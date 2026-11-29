@@ -4,6 +4,13 @@
   overflow: hidden;
 }
 
+/* The field and its shade reach the stage's top edge, behind the bar: they take the sheet's inner
+   corners there (the stage's radius less its hairline). Neither holds a scroller. */
+.home > .dither,
+.home-veil {
+  border-radius: calc(var(--r-xl) - 1px) calc(var(--r-xl) - 1px) 0 0;
+}
+
 /*
  * The field darkens itself behind the centre column; this adds only a faint, very wide breath of
  * shade under the headline, with no edge anywhere. It is kept light on purpose: together with the
