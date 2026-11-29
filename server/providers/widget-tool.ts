@@ -27,7 +27,7 @@ export function isWidgetTool(name: string | undefined): boolean {
 /** The agent's only guidance: when a visual is worth it, what the frame gives, what it forbids. */
 export const WIDGET_DESCRIPTION = `Show a visual inline in the conversation: a chart, diagram, comparison, small dashboard, interactive explainer, UI mockup, or a form with choices. It appears in place of this call while you write it.
 
-Use it when seeing or trying beats reading: numbers with a shape (trends, distributions, comparisons), structure (architecture, flows, states), a choice for the user to make, a concept easier to explore than to explain. Not for plain answers, short lists, code to copy, or anything a sentence or a markdown table says as well. Keep the explanation in your text.
+Reach for it readily: whenever what you report has a shape, show it and keep the words short. The results of several checks or runs, a comparison of options, figures over time or across items, the state of many things at once (files, tests, tasks, accounts), a before and after, structure (architecture, flows, states), a choice for the user to make, a concept easier to explore than to explain. A report after long work reads best as two or three sentences and one widget that carries the detail, not as a long text. Not for a plain answer, a short list, code to copy, or what one sentence says as well.
 
 \`code\` is an HTML fragment or one <svg>, not a full page. It lands in a body with 16px padding, a transparent background over dark ink, ivory text in Inter, and styled defaults for headings, text, tables, buttons (class "primary" for the one main action), inputs, selects, checkboxes, radios, ranges and code. Plain HTML already looks right: add CSS for layout only. Stay monochrome and dark: text tones var(--text), var(--text-2), var(--text-3); panels var(--surface), var(--surface-2); hairlines var(--line), var(--line-2); chart tones var(--series-1) to var(--series-4); var(--good), var(--bad), var(--warn) only for meaning; var(--font-mono), var(--r-md). Helpers: .card (inner groups only), .row, .stack, .grid, .stat (.stat-value, .stat-label), .meter (style="--p:.4", one <span> inside), .num for aligned figures, .muted.
 
@@ -51,7 +51,7 @@ export const WIDGET_INPUT_SCHEMA = {
 
 /** One line for agents that may not have the tool (a Codex thread resumed from elsewhere). */
 export const WIDGET_FENCE_HINT =
-  'Sable can show visuals inline: when a chart, diagram or small interactive explainer beats text, call the show_widget tool. If that tool is not available, put the same HTML or SVG in a fenced code block with the info string widget (```widget) and it will be rendered.';
+  'Sable can show visuals inline. Prefer showing to telling: when what you report has a shape (results of several checks, a comparison, figures, the state of several things, a structure, a choice to make), call the show_widget tool and keep your text to the conclusion, in place of a long text. If that tool is not available, put the same HTML or SVG in a fenced code block with the info string widget (```widget) and it will be rendered.';
 
 /** The tool's answer to a widget that was shown (both agents). Real turns restated the values without it. */
 export const WIDGET_SHOWN =
