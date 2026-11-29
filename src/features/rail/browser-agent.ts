@@ -246,7 +246,10 @@ async function serve(req: BrowserRequest, attest?: string): Promise<BrowserAnswe
     return marked(tab, 'open', async () => {
       let sawLoad = false;
       // The page view may not exist yet (panel closed, or another pane in front): open the panel on it.
-      useStore.getState().setUi({ railOpen: true, railTab: 'browser', browserUrl: url });
+      // The page is this chat's: a person who went to another chat meanwhile keeps that chat's panel
+      // as it is, and the page waits for this chat's own Browser tab (`browserFor`, `wantedHere`).
+      const st = useStore.getState();
+      st.setUi(st.ui.activeSessionId === sessionId ? { railOpen: true, railTab: 'browser', browserUrl: url, browserFor: sessionId } : { browserUrl: url, browserFor: sessionId });
       const settled = await waitFor(
         tab,
         () => {
@@ -530,7 +533,8 @@ async function signIn(req: BrowserRequest, c: PageController, url: string, token
   const probe = (await within(c.run(signInProbeScript(refs, false)), 5_000).catch(() => null)) as { error?: string; origin?: string; user?: Rect; pass?: Rect; submit?: Rect | null; vw?: number } | null;
 
   // The card is only for a person who is looking: this window focused and its Browser tab on screen.
-  useStore.getState().setUi({ railOpen: true, railTab: 'browser' });
+  // Only in this chat's own panel (each chat has its own): never opened in the chat now on screen.
+  if (useStore.getState().ui.activeSessionId === c.sessionId) useStore.getState().setUi({ railOpen: true, railTab: 'browser' });
   const looking = () => document.visibilityState === 'visible' && document.hasFocus() && activeTab(c.sessionId) === tab && useStore.getState().ui.activeSessionId === c.sessionId;
   if (!looking()) {
     void sh.cancel(wc, '', token, 'not-looking').catch(() => {});

@@ -27,6 +27,7 @@ import { ChatMenu } from '@/features/export/ChatMenu';
 import { shallow } from 'zustand/shallow';
 import { useLaggedStore } from '@/lib/lagged';
 import { railTabAt } from '@/features/rail/tabs';
+import { railOf } from '@/state/rail-memory';
 import { isNarrow } from '@/lib/narrow';
 import { useStore } from '@/state/store';
 import { IconButton, Tip, TipProvider, Toasts } from '@/ui';
@@ -386,7 +387,6 @@ export function App() {
   const conn = useStore((s) => s.conn);
   const activeId = useStore((s) => s.ui.activeSessionId);
   const sidebarOpen = useSidebarShown();
-  const railOpen = useStore((s) => s.ui.railOpen);
   const fontScale = useStore((s) => s.settings.fontScale);
   const setUi = useStore((s) => s.setUi);
   // The open session's id and title only: the shell must not re-render on every usage tick.
@@ -409,6 +409,9 @@ export function App() {
   // What the stage shows: in a swap the view asked for is built one frame later, under the veil (useShownView).
   const { shown, mode: viewMode } = useShownView({ key: liveKey, sessionId: liveSession, raceId: liveRace }, stageBody);
   const { key: viewKey, sessionId, raceId } = shown;
+  // The panel is the chat's own (state/rail-memory.ts), read for the chat the stage SHOWS: in a change
+  // of view it changes with the view, under the veil, never a frame ahead of it.
+  const railOpen = useStore((s) => railOf(s.ui, sessionId).open);
   // The panel waits while the first message's composer glides to the dock: the session mounts
   // first, the panel opens once the card has landed (only read while the panel is meant to be open).
   const handingOff = useSyncExternalStore(subscribeHandoff, () => railOpen && handoffPhase() === 'flying');
@@ -416,14 +419,20 @@ export function App() {
   // Where the column cannot keep its width the panel slides over the conversation's edge and the
   // conversation takes its new width once, at the end (`railSteps`). Decided as the panel is
   // asked to open or close, from the page as it is then.
-  const [railMode, setRailMode] = useState({ shown: railShown, step: false });
-  if (railMode.shown !== railShown) setRailMode({ shown: railShown, step: railSteps(railShown) });
+  // A change of chat puts the panel in that chat's state at once (`jump`): no spring, no slide, the
+  // stage laid out once, with the view the veil brings. Only the person's own open or close moves.
+  const [railMode, setRailMode] = useState({ shown: railShown, step: false, session: sessionId, jump: false });
+  if (railMode.shown !== railShown || railMode.session !== sessionId) {
+    const jump = railMode.session !== sessionId;
+    setRailMode({ shown: railShown, step: !jump && railMode.shown !== railShown && railSteps(railShown), session: sessionId, jump });
+  }
   const railStep = railMode.step;
+  const railJump = railMode.jump;
   // The column's width as motion holds it: `slideRail` sets it in the frame of the press, so
   // motion's own next render writes that width and not the one before it.
   const railWidth = useMotionValue<number | string>(0);
   railWidthValue = railWidth;
-  useRailMotion(railShown, railStep);
+  useRailMotion(railShown, railStep, railJump);
   // A closed panel keeps its contents while the session stays (inert, zero wide, its panes told
   // they are hidden): opening it again mounts nothing, and the Browser's pages are not loaded again.
   // Another session drops it; its own panel mounts when first opened.
@@ -548,7 +557,7 @@ export function App() {
             )}
           </main>
 
-          <AnimatePresence initial={false} onExitComplete={railGone}>
+          <AnimatePresence initial={false} onExitComplete={railGone} custom={railJump}>
             {railMounted && (
               <motion.aside
                 key="rail"
@@ -557,15 +566,18 @@ export function App() {
                 data-open={railShown || undefined}
                 inert={!railShown}
                 // The panel's contents resolve through the dither veil (and dissolve into it on close),
-                // so only reduced motion fades them.
-                initial={{ width: 0, opacity: reducedMotion() ? 0 : 1 }}
+                // so only reduced motion fades them. A chat that opens with its panel open has it there.
+                initial={railJump && railShown ? { width: 'var(--rail-fit)', opacity: 1 } : { width: 0, opacity: reducedMotion() ? 0 : 1 }}
                 animate={railShown ? { width: 'var(--rail-fit)', opacity: 1 } : { width: 0, opacity: reducedMotion() ? 0 : 1 }}
-                exit={{ width: 0, opacity: reducedMotion() ? 0 : 1, transition: RAIL_SPRING }}
+                // A function of the presence's `custom`: the exit is decided when the panel leaves (a
+                // change to a chat whose panel is closed leaves at once), not when it last rendered.
+                variants={RAIL_EXIT}
+                exit="exit"
                 // Just past critical damping: the edge arrives without passing its place, so nothing
                 // beside it ever moves back. Where the panel slides instead (`slideRail`), the column
                 // takes its width in the frame of the press: set there, and held here at once (a
                 // delayed confirmation let motion hold the old width until it came).
-                transition={railStep ? { duration: 0 } : RAIL_SPRING}
+                transition={railStep || railJump ? { duration: 0 } : RAIL_SPRING}
                 // Closed but kept: the same clean-up as when it leaves the page.
                 onAnimationComplete={railShown ? releaseRail : railGone}
               >
@@ -713,11 +725,20 @@ function watchRail() {
   frame.postRender(railTick, true);
 }
 
-function useRailMotion(shown: boolean, step: boolean) {
+function useRailMotion(shown: boolean, step: boolean, jump: boolean) {
   const first = useRef(true);
   useLayoutEffect(() => {
     if (first.current) {
       first.current = false;
+      return;
+    }
+    if (jump) {
+      // A change of chat: the panel is in its state at once, nothing slides or freezes.
+      stopRailSlide();
+      releaseRail();
+      clearRailCover();
+      railWidthValue?.jump(shown ? 'var(--rail-fit)' : 0);
+      if (!shown) document.querySelector<HTMLElement>('.stage > .topbar')?.style.removeProperty('--rail-live');
       return;
     }
     if (step) {
@@ -743,6 +764,10 @@ function useRailMotion(shown: boolean, step: boolean) {
 }
 
 const RAIL_SPRING = { type: 'spring', stiffness: 400, damping: 42 } as const;
+/** The panel leaving: on its spring when the person closes it, at once when the chat changes (`custom`: the jump). */
+const RAIL_EXIT: Variants = {
+  exit: (jump: boolean) => ({ width: 0, opacity: reducedMotion() ? 0 : 1, transition: jump ? { duration: 0 } : RAIL_SPRING }),
+};
 /**
  * The slide (a compositor animation), the panel's one clock where the column changes its width.
  * In: it arrives decelerating, like the spring. Out: it leaves without a tail. The stage is at its
