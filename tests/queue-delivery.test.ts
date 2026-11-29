@@ -2,12 +2,13 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { QueuedMessage } from '../shared/protocol';
-import { rowActs, rowDelivery } from '../src/features/composer/queue-rows';
+import { PAUSED_WORDS, keptByHand, rowActs, rowDelivery, trayActs } from '../src/features/composer/queue-rows';
 
 const read = (file: string) => readFileSync(path.join(__dirname, '..', file), 'utf8').replace(/\r\n/g, '\n');
 const queued = (over: Partial<QueuedMessage> = {}): QueuedMessage => ({ id: 'q1', text: 'answer me', createdAt: 1, ...over });
 
-describe('what a queued message says of its delivery', () => {
+// The phone (not rebuilt this round) still reads rowDelivery and rowActs; the desktop reads trayActs.
+describe('what a queued message says of its delivery (the phone)', () => {
   it('a message the bridge issued and got no receipt for: its reason, Send again and Discard', () => {
     const d = rowDelivery(queued({ byHand: true, issuedUuid: 'u-1', steerWait: { reason: 'Issued to Claude. Receipt unknown.' } }));
     expect(d).toEqual({ reason: 'Issued to Claude. Receipt unknown.', again: true, hand: false });
@@ -48,44 +49,59 @@ describe('what a queued message says of its delivery', () => {
   });
 });
 
-describe('the desktop’s tray row', () => {
+describe('the desktop’s tray: queued, or steered, nothing between', () => {
   const tray = read('src/features/composer/QueueTray.tsx');
-  const row = tray.slice(tray.indexOf('function Row('), tray.indexOf('/** An icon that grows a label pill'));
+  const row = tray.slice(tray.indexOf('function Row('), tray.indexOf('const ACT: Record<TrayAct'));
 
-  it('says the reason after the words, in place of the hand mark, and in its accessible name', () => {
-    expect(row).toMatch(/const delivery = rowDelivery\(q\);/);
-    expect(row).toMatch(/\{delivery\.reason && \(\s*<span className="cq-why truncate" title=\{delivery\.reason\}>\s*\{delivery\.reason\}\s*<\/span>\s*\)\}/);
-    expect(row).toMatch(/\{delivery\.hand && \(/);
-    expect(row).not.toMatch(/\{q\.byHand && \(/);
-    expect(row).toContain("${delivery.reason ? `${delivery.reason} ` : ''}Alt+Arrow keys move it.`}");
-    expect(row.indexOf('className="cq-text truncate"')).toBeLessThan(row.indexOf('className="cq-why truncate"'));
+  it('acts: Steer only while a turn runs and the agent steers, then Edit and Remove; never a send of what was sent', () => {
+    expect(trayActs(queued(), true, true)).toEqual(['steer', 'edit', 'remove']);
+    expect(trayActs(queued(), true, false)).toEqual(['edit', 'remove']);
+    expect(trayActs(queued(), false, true)).toEqual(['edit', 'remove']);
+    // A message whose delivery is not known reads as any queued message: Sable sends it again by itself.
+    expect(trayActs(queued({ resend: true, issuedUuid: 'u-1', steerWait: { reason: 'Issued to Claude. Receipt unknown.' } }), false, true)).toEqual(['edit', 'remove']);
+    expect(trayActs(queued({ byHand: true, steerWait: { reason: 'Issued to Claude. Receipt unknown.' } }), true, true)).toEqual(['steer', 'edit', 'remove']);
   });
 
-  it('names its acts by the delivery and sends them down the row’s own paths', () => {
-    expect(row).toMatch(/const acts = rowActs\(delivery, running && steerable\);/);
-    expect(row).toMatch(/label=\{acts\.send\} onClick=\{onSend\}/);
-    expect(row).toMatch(/<Act icon="trash" label=\{acts\.remove\} onClick=\{\(\) => onRemove\(ref\.current\)\} \/>/);
-    // The same two bridge calls as any row: nothing new is sent, nothing new moves.
+  it('a row the person kept by hand (Spare) keeps its hand mark and its own Send at rest', () => {
+    expect(keptByHand(queued({ byHand: true }))).toBe(true);
+    expect(keptByHand(queued({ byHand: true, steerWait: { reason: 'x' } }))).toBe(false);
+    expect(trayActs(queued({ byHand: true }), false, true)).toEqual(['send', 'edit', 'remove']);
+    expect(trayActs(queued({ byHand: true }), true, true)).toEqual(['steer', 'edit', 'remove']);
+  });
+
+  it('never says Send now, Send again or Discard, and shows no reason line', () => {
+    for (const words of ['Send now', 'Send again', 'Discard', 'Steer now', 'cq-why', 'delivery.reason', 'rowDelivery']) expect(tray).not.toContain(words);
+    expect(row).toMatch(/const acts = trayActs\(q, running, steerable\);/);
+    expect(tray).toMatch(/steer: \{ icon: 'fast-forward', label: 'Steer'/);
+    // The same bridge calls as before: Steer is queue.sendNow while a turn runs (the bridge steers it).
     expect(tray).toMatch(/onSend=\{\(\) => void sendQueuedNow\(sessionId, q\.id\)\}/);
     expect(tray).toMatch(/void removeQueued\(sessionId, q\.id\)/);
-    const actions = read('src/state/actions.ts');
-    expect(actions).toMatch(/export const removeQueued = \(sessionId: string, id: string\) => bridge\.call\('queue\.remove', \{ sessionId, id \}\)/);
-    expect(actions).toMatch(/export const sendQueuedNow = \(sessionId: string, id: string\) => bridge\.call\('queue\.sendNow', \{ sessionId, id \}\)/);
   });
 
-  it('draws the reason in the row’s second tone and never lets it take more than half the row', () => {
+  it('says "Queued" once, in the head; a paused queue says why there, with one Resume for the whole tray', () => {
+    expect(tray).toMatch(/\{paused \? PAUSED_WORDS\[paused\] : 'Queued'\}/);
+    expect(tray.match(/className="cq-resume"/g)).toHaveLength(1);
+    expect(row).not.toMatch(/>\s*Queued\s*</);
+    expect(row).not.toContain('Resume');
+    expect(PAUSED_WORDS).toEqual({ failed: 'Paused: the last turn failed', ended: 'Paused: the last turn ended early', restart: 'Paused: Sable restarted mid-turn' });
+    // While a turn runs nothing is paused (the queue goes at its end).
+    expect(tray).toMatch(/paused=\{running \? undefined : paused\}/);
+    const actions = read('src/state/actions.ts');
+    expect(actions).toMatch(/export const resumeQueue = \(sessionId: string\) => bridge\.call\('queue\.resume', \{ sessionId \}\)/);
+  });
+
+  it('lays the acts over the row’s end: nothing in the row moves when they show', () => {
     const css = read('src/features/composer/composer.css');
-    const why = /\n\.cq-why \{([^}]*)\}/.exec(css)?.[1] ?? '';
-    expect(why).toMatch(/color: var\(--text-3\);/);
-    expect(why).toMatch(/font-size: var\(--t-small\);/);
-    expect(why).toMatch(/flex: 0 1 auto;/);
-    // Never more than half the row: in a narrow pane the words are not squeezed out.
-    expect(Number(/max-width: (\d+)%/.exec(why)?.[1])).toBeLessThanOrEqual(50);
-    // No motion of its own but stepping back by opacity under the first act's label: a row that comes
-    // or goes is the dock's glide.
-    expect(why).not.toMatch(/animation/);
-    expect(/transition: ([^;]*);/.exec(why)?.[1]).toBe('opacity var(--d-1) var(--ease)');
-    expect(css).toMatch(/\n\.cq-row:has\(\.cq-act:first-child:is\(:hover, :focus-visible\)\) \.cq-why \{\s*opacity: 0;\s*\}/);
+    const acts = /\n\.cq-actions \{([^}]*)\}/.exec(css)?.[1] ?? '';
+    expect(acts).toMatch(/position: absolute;/);
+    expect(acts).toMatch(/opacity: 0;/);
+    expect(acts).toMatch(/pointer-events: none;/);
+    expect(/transition: ([^;]*);/.exec(acts)?.[1]).toBe('opacity var(--d-1) var(--ease)');
+    // Rows stay 28 px, the words on the field's edge (6 + 10).
+    const r = /\n\.cq-row \{\n  position: relative;([^}]*)\}/.exec(css)?.[1] ?? '';
+    expect(r).toMatch(/height: 28px;/);
+    expect(r).toMatch(/padding: 0 3px 0 10px;/);
+    expect(css).not.toMatch(/\n\.cq-why \{/);
   });
 });
 

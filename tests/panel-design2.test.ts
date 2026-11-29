@@ -72,6 +72,6 @@ describe('the strips above the composer are one stack with the pane', () => {
   it('the queue tray names its rows with a word and no number', () => {
     const tray = read('src/features/composer/QueueTray.tsx');
     expect(tray).not.toMatch(/cq-count|<Roll/);
-    expect(tray).toMatch(/<span className="cq-title">Queued<\/span>/);
+    expect(tray).toMatch(/className="cq-title truncate"[^>]*>\s*\{paused \? PAUSED_WORDS\[paused\] : 'Queued'\}/);
   });
 });

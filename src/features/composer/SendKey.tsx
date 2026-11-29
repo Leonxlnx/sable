@@ -1,5 +1,5 @@
-import { memo, useLayoutEffect, useRef, useState, type ReactElement, useSyncExternalStore } from 'react';
-import { Tip } from '@/ui';
+import { memo, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode, useSyncExternalStore } from 'react';
+import { Kbd, Tip } from '@/ui';
 import { keyTipOffset } from './key-tip';
 import { sendKeys } from './enter-keys';
 
@@ -95,7 +95,7 @@ export const SendKey = memo(function SendKey({ canSend, busy, showStop, steerabl
     shown.current = showStop;
     if (slot.current?.matches(':hover')) setQuiet(true);
   }, [showStop]);
-  const tip = (label: string, keys: string, el: ReactElement) =>
+  const tip = (label: ReactNode, keys: string | undefined, el: ReactElement) =>
     quiet ? (
       el
     ) : (
@@ -112,11 +112,21 @@ export const SendKey = memo(function SendKey({ canSend, busy, showStop, steerabl
   // where Enter makes a new line. An agent that takes nothing mid-turn queues on Ctrl+Enter too (OpenCode).
   const keys = sendKeys(steer ? 'steer' : queueing ? 'queue' : 'send', { steerable, sendWithEnter });
 
+  // While a turn runs the tip says what both sends do: the key queues, Ctrl+Enter steers.
+  const both = queueing && steerable && !steer;
   return (
     <div className="cmp-keys" ref={slot} onPointerEnter={measure} onFocus={measure} onPointerLeave={() => quiet && setQuiet(false)}>
       {tip(
-        label,
-        keys,
+        both ? (
+          <span className="tip-sends">
+            Queue <Kbd combo={keys} />
+            <span className="tip-sends-dot">·</span>
+            Steer <Kbd combo={sendKeys('steer', { steerable, sendWithEnter })} />
+          </span>
+        ) : (
+          label
+        ),
+        both ? undefined : keys,
         <button
           type="button"
           className="cmp-send"

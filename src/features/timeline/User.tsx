@@ -6,10 +6,9 @@ import { ImageView } from '@/components/ImageView';
 import { Icon } from '@/icons';
 import { formatBytes } from '@/lib/format';
 import { requestWhileCut } from './whole-request';
-import { rewindTo, steerNow } from '@/state/actions';
+import { rewindTo } from '@/state/actions';
 import { useStore } from '@/state/store';
-import { IconButton, Popover, PopoverClose, PopoverContent, PopoverTrigger, Switch, Tip } from '@/ui';
-import { PROVIDER_NAME } from '@/art/Logo';
+import { IconButton, Popover, PopoverClose, PopoverContent, PopoverTrigger, Switch } from '@/ui';
 import { fieldBeat } from '@/art/events';
 import { landInTimeline } from '@/features/composer/flight';
 import { parseReview } from '@/features/review/model';
@@ -20,7 +19,7 @@ import { WebOrigin } from '@/features/web/WebOrigin';
 import { MessageAgain } from './Again';
 import { useTimeline } from './ctx';
 import { Stamp } from './Stamp';
-import { firstAutoAt, steerWaitLine, steerWaitSpoken, waitingOn, waitsAsSteer } from './steer-wait';
+import { steeredLine, waitingOn, waitsAsSteer } from './steer-wait';
 import { hasThumbnail } from './step-row';
 import { MOVE_GLIDE_MS, endShift, glideOffset, isLongMessage, rowLeft, rowMoved, takenInPlace, watchMessage, willMove } from './user-card';
 import { useTick } from './util';
@@ -58,85 +57,37 @@ function useSeen(ref: RefObject<Element | null>): boolean {
 }
 
 /**
- * The one line under a steered message that still waits (steer-wait.ts): what it waits on and for
- * how long, or the time left until the bridge sends it by itself, and "Send now" where the bridge
- * can interrupt for it. It renders with its own card's changes and with the conversation's clock,
- * which it follows only while it can be seen; the steps under way are read then, never per event.
+ * The one line under a steered message that still waits (steer-wait.ts `steeredLine`): that it is
+ * steered and what it goes in after ("Steered · after Run the build"). Nothing to press and no clock:
+ * the message goes into the running turn by itself (the bridge interrupts for it when it has waited
+ * `AppSettings.steerAfterMs`). It renders with its own card's changes and with the conversation's
+ * clock, which it follows only while it can be seen; the steps under way are read then, never per event.
  */
 const SteerWait = memo(function SteerWait({ item }: { item: UserItem }) {
   const { sessionId } = useTimeline();
   const box = useRef<HTMLDivElement>(null);
   const seen = useSeen(box);
-  const tick = useTick(seen);
-  // The shared clock stands still while nothing follows it: the line never reads a time older than its own.
-  const [floor, setFloor] = useState(Date.now);
-  useEffect(() => {
-    if (seen) setFloor(Date.now());
-  }, [seen]);
-  const now = Math.max(tick, floor);
-  const agent = useStore((s) => {
-    const provider = s.sessions[sessionId]?.provider;
-    return provider ? PROVIDER_NAME[provider] : undefined;
-  });
+  useTick(seen);
   const stepId = item.steerWait?.stepId;
   // The step the bridge names, as its title or state changes; everything else is read with the clock.
   useStore((s) => {
     const step = stepId ? s.data[sessionId]?.items[stepId] : undefined;
     return step?.type === 'tool' ? `${step.status}|${step.title}` : '';
   });
-  const [sending, setSending] = useState(false);
-  const here = useRef(true);
-  useEffect(() => {
-    here.current = true;
-    return () => {
-      here.current = false;
-    };
-  }, []);
 
   const d = useStore.getState().data[sessionId];
   const at = (id: string) => d?.items[id];
-  const roots = d?.roots ?? [];
-  const line = steerWaitLine({ item, steps: waitingOn(at, roots, stepId), agent, autoAt: firstAutoAt(at, roots), now, sending });
-
-  const send = async () => {
-    if (line.disabled) return;
-    setSending(true);
-    await steerNow(sessionId, item.id);
-    if (here.current) setSending(false);
-  };
+  const line = steeredLine(waitingOn(at, d?.roots ?? [], stepId));
 
   return (
-    <div className="steer-wait" ref={box} data-phase={line.phase}>
-      <span className="steer-wait-text" role="status" aria-live="off" aria-label={steerWaitSpoken(line)}>
-        {/* Why it still waits, in the bridge's words: it stands where the countdown stood, or before it. */}
-        {line.why && (
-          <span className="steer-wait-why truncate" title={line.why}>
-            {line.why}
-          </span>
-        )}
-        {line.label && <span className="steer-wait-label truncate">{line.label}</span>}
-        {line.clock && (
-          <>
-            {line.phase === 'waiting' && (
-              <span className="steer-wait-dot" aria-hidden>
-                ·
-              </span>
-            )}
-            <span className="steer-wait-clock num">
-              <span aria-hidden>{line.room}</span>
-              <span>{line.clock}</span>
-            </span>
-          </>
-        )}
+    <div className="steer-wait" ref={box}>
+      <span className="steer-wait-text" role="status" aria-live="off" aria-label={line.spoken}>
+        <span className="steer-wait-word">{line.word}</span>
+        <span className="steer-wait-dot" aria-hidden>
+          ·
+        </span>
+        <span className="steer-wait-label truncate">{line.after}</span>
       </span>
-      {line.action && (
-        <Tip label={line.cost}>
-          <button type="button" className="steer-now" aria-disabled={line.disabled || undefined} onClick={() => void send()}>
-            <Icon name="arrow-up" size={11} />
-            Send now
-          </button>
-        </Tip>
-      )}
     </div>
   );
 });

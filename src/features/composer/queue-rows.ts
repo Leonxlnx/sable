@@ -56,5 +56,34 @@ export function rowActs(d: Pick<RowDelivery, 'again'>, steer: boolean): { send: 
   return d.again ? { send: 'Send again', remove: 'Discard' } : { send: steer ? 'Steer now' : 'Send now', remove: 'Remove' };
 }
 
+/**
+ * The desktop tray's acts on one row, in the order they stand (QueueTray.tsx). A queued message goes
+ * by itself as the next turn, so nothing here sends what was already sent: "Steer" moves it into
+ * the running turn (only while a turn runs and the agent takes a message mid-turn), "Send" exists
+ * only for a row the person kept by hand (a Spare row, `byHand` with no reason) at rest; then "Edit"
+ * and "Remove". The bridge's reasons are never shown: a message whose delivery is not known is sent
+ * again by Sable itself (`QueuedMessage.resend`).
+ */
+export type TrayAct = 'steer' | 'send' | 'edit' | 'remove';
+
+export function trayActs(q: Pick<QueuedMessage, 'byHand' | 'steerWait'>, running: boolean, steerable: boolean): TrayAct[] {
+  const hand = !!q.byHand && !waitReason(q.steerWait);
+  const first: TrayAct[] = running && steerable ? ['steer'] : hand && !running ? ['send'] : [];
+  return [...first, 'edit', 'remove'];
+}
+
+/** A row the person kept by hand (a Spare row): it goes out only when they send it. */
+export const keptByHand = (q: Pick<QueuedMessage, 'byHand' | 'steerWait'>) => !!q.byHand && !waitReason(q.steerWait);
+
+/** What the tray's head says when the queue waits for the person (`SessionMeta.queuePaused`); absent: "Queued". */
+export const PAUSED_WORDS = {
+  failed: 'Paused: the last turn failed',
+  ended: 'Paused: the last turn ended early',
+  restart: 'Paused: Sable restarted mid-turn',
+} as const;
+
 /** A submitted row keeps its provisional element. Older and remote rows use their bridge id. */
 export const keyOf = (row: QueuedMessage) => row.submitId ? 'expect:' + row.submitId : row.id;
+
+/** What a row kept by hand says of itself (its mark's tooltip). */
+export const keepByHandWord = 'Goes out when you send it';
