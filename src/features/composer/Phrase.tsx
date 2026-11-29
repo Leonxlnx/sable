@@ -258,11 +258,11 @@ const Phrase = forwardRef<PhraseHandle, Props & { late: boolean }>(function Phra
 
   const q = query.trim();
   const own: Row[] = choice.models.map((m) => {
-    const n = modelName(m) ?? m.id;
+    const n = modelName(m, choice.models) ?? m.id;
     return { provider: choice.provider, m, name: n, hit: q ? fuzzy(q, n) : undefined };
   });
   const away: Row[] = others.map((o) => {
-    const n = modelName(o.m) ?? o.m.id;
+    const n = modelName(o.m, others.filter((x) => x.provider === o.provider).map((x) => x.m)) ?? o.m.id;
     return { provider: o.provider, m: o.m, name: n, hit: q ? fuzzy(q, n) : undefined };
   });
   // The groups: the chat's own models, then each other agent's under its name. A filter looks

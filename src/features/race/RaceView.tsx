@@ -29,7 +29,7 @@ function useSideNames(ids: [string, string]): { provider: ProviderId; label: str
       .map((id) => {
         const m = s.sessions[id];
         const models = s.data[id]?.caps?.models;
-        const model = m?.model ? modelNameById(m.model, models) : modelName(models?.find((x) => x.isDefault));
+        const model = m?.model ? modelNameById(m.model, models) : modelName(models?.find((x) => x.isDefault), models);
         return `${m?.provider ?? 'demo'}\u0001${model ?? ''}`;
       })
       .join('\u0000'),

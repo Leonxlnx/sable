@@ -128,7 +128,7 @@ export function Models() {
           <ul className="mset-list" aria-label={`${PROVIDER_NAME[provider]} models`}>
             {models.map((m) => {
               const target = aliasTarget(m);
-              const name = target ? m.name.replace(/\s*\(.*\)\s*$/, '') : (modelName(m) ?? m.id);
+              const name = target ? m.name.replace(/\s*\(.*\)\s*$/, '') : (modelName(m, models) ?? m.id);
               const on = shownFor(m.id);
               return (
                 <li key={m.id} className="mset-row" data-off={!on || undefined}>
@@ -163,7 +163,7 @@ export function Models() {
           <>
             {visible.length > 0 && (
               <Row label="Model">
-                <Pick label="Model" value={modelId} options={visible.map((m) => ({ value: m.id, label: modelName(m) ?? m.id }))} onChange={(id) => patch('defaultModels', id)} />
+                <Pick label="Model" value={modelId} options={visible.map((m) => ({ value: m.id, label: modelName(m, visible) ?? m.id }))} onChange={(id) => patch('defaultModels', id)} />
               </Row>
             )}
             {efforts.length > 0 && (

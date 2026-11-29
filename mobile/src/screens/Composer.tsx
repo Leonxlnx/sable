@@ -158,7 +158,7 @@ export function Composer({ sid }: { sid: string }) {
   const effort = s.effort ?? model?.defaultEffort;
   const speeds = offeredSpeeds(model, false);
   const speed = speedFor(model, s.speed);
-  const modelLabel = modelName(model) ?? modelNameById(s.model, caps?.models) ?? 'Model';
+  const modelLabel = modelName(model, caps?.models) ?? modelNameById(s.model, caps?.models) ?? 'Model';
   const away = AGENTS.filter((p) => p !== s.provider && signedIn(providers[p]));
   // Every choice shows at once (the store holds it against older answers). Accepted, it is the field's
   // truth; refused, the field goes back to what the desktop last said, but only for the newest choice
@@ -181,7 +181,7 @@ export function Composer({ sid }: { sid: string }) {
   };
   const setup: SetupState = {
     agent: s.provider,
-    models: models.map((m) => ({ id: m.id, name: modelName(m) ?? m.name })),
+    models: models.map((m) => ({ id: m.id, name: modelName(m, models) ?? m.name })),
     model: s.model,
     onModel: (id) => choose('model', id, () => conn.call('session.setModel', { sessionId: sid, model: id })),
     efforts,
@@ -198,7 +198,7 @@ export function Composer({ sid }: { sid: string }) {
     // The other agents' models: picking one switches this chat to that agent, in place.
     others: away.map((p) => {
       const c = allCaps[`${p}:${s.cwd}`];
-      return { provider: p, models: c ? visibleModels(p, c.models, visibility).map((m) => ({ id: m.id, name: modelName(m) ?? m.name })) : null };
+      return { provider: p, models: c ? visibleModels(p, c.models, visibility).map((m) => ({ id: m.id, name: modelName(m, c.models) ?? m.name })) : null };
     }),
     othersOff: running || !online,
     onOther: (provider, id) => {
