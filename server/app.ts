@@ -78,6 +78,7 @@ import { orderAccounts } from './accounts/order';
 import { allowsEverything, withBrowserLine } from './providers/browser-tool';
 import { agentLimitOf, ownReplays } from './providers/claude-tools';
 import { keepPlanName } from './providers/plans';
+import { limitsText, type LimitsToolAccount } from './providers/limits-tool';
 import { profileOf } from './services/profile';
 import { anyPageHeld, registerSignIns } from './services/sign-ins';
 import { CUSTOM_AGENT_ONLY, customAgent, customOf } from './services/custom';
@@ -85,7 +86,7 @@ import { parseUntil, runCheck, UntilLoops } from './core/until';
 import { ChatTitles, type TitleModel, type TitleOwner, type TitlePrompt } from './core/titles';
 import { Lanes, LaneUnavailable, worktreesRoot } from './core/lanes';
 import { backgroundAgentName, isAllModelsWeekly } from './core/limit-policy';
-import { matchesWindowModel, windowForModel, windowModel } from '../shared/limit-windows';
+import { isSessionWindow, matchesWindowModel, windowForModel, windowModel } from '../shared/limit-windows';
 import { mergeWindows } from './services/limits';
 import { workOf, WAKE_DELIVERY_GRACE_MS, type ChatWork } from './core/work';
 import { effectiveModel, planWeight, SPARE_STALE_RETRY_MS, SpareWaits, type SpareAccount, type SpareRun } from './core/spare';
@@ -815,6 +816,30 @@ export class App {
 
   // ── accounts ──
 
+  /**
+   * `usage_limits` (providers/limits-tool.ts): the chat's account with every window, the agent's other
+   * accounts in short, from the readings Sable holds. Nothing is read from an agent for it.
+   */
+  private async usageLimitsText(rt: SessionRuntime): Promise<{ ok: boolean; text: string }> {
+    const provider = rt.meta.provider;
+    const current = rt.meta.accountId ?? DEFAULT_ACCOUNT;
+    const reports = this.handlers.has('usage.limits') ? await this.call('usage.limits', {}).catch(() => []) : [];
+    const info = this.cache.get<ProviderInfo>(`info:${provider}`);
+    const list = this.accountList(provider);
+    const rank = (l: RateLimit) => (isSessionWindow(l) ? 0 : isAllModelsWeekly(l) ? 1 : 2);
+    const accounts: LimitsToolAccount[] = list.map((a) => {
+      const key = accountKey(provider, a.id);
+      const report = reports.find(r => r.provider === provider && r.accountId === a.id);
+      const live = this.limitsCache.get(key);
+      const known = report?.limits ?? [];
+      const limits = live?.length ? (this.limitsPartial.has(key) && known.length ? mergeWindows(known, live) : live) : known;
+      const auth = info?.accounts?.find(row => row.id === a.id)?.auth ?? (a.id === DEFAULT_ACCOUNT ? info?.auth : undefined);
+      return { name: list.length > 1 ? a.label : auth?.plan ?? a.label, plan: auth?.plan, inUse: a.id === current, signedIn: !!auth?.loggedIn,
+        readAt: report?.readAt, limits: [...limits].sort((x, y) => rank(x) - rank(y)) };
+    });
+    return { ok: true, text: limitsText(this.provider(provider, current).name, accounts, Date.now()) };
+  }
+
   private delegateProvider(id: ProviderId, account?: string) {
     // A delegated task uses the account as a chat does: an account worked only through sub-agents
     // (Codex helpers of a Claude chat) counted as untouched, and its limits were never read again.
@@ -839,6 +864,11 @@ export class App {
         const rt = this.sessions.get(session.id);
         if (this.disposed || !rt || rt.meta !== session.meta) return { ok: false, text: 'No session is attached yet.' };
         return this.tracker.track(rt, args, itemId);
+      },
+      usageLimits: (session) => {
+        const rt = this.sessions.get(session.id);
+        if (this.disposed || !rt || rt.meta !== session.meta) return Promise.resolve({ ok: false, text: 'No session is attached yet.' });
+        return this.usageLimitsText(rt);
       },
       runAgent: (session, call, itemId, signal) => {
         const rt = this.sessions.get(session.id);

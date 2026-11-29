@@ -49,6 +49,8 @@ export interface ProviderContext {
   runAgent?: (rt: SessionRuntime, call: AgentCall, itemId: string | undefined, signal?: AbortSignal) => Promise<{ ok: boolean; text: string }>;
   /** `track_work` for `rt`: a process the agent started outside its tools, watched from now on (see `track-tool.ts`, `core/track.ts`). `itemId`: the call's own step. */
   trackWork?: (rt: SessionRuntime, args: unknown, itemId: string | undefined) => { ok: boolean; text: string };
+  /** `usage_limits` for `rt`: the plan windows of its account and the agent's other accounts, from the reading Sable holds (see `limits-tool.ts`). */
+  usageLimits?: (rt: SessionRuntime) => Promise<{ ok: boolean; text: string }>;
 }
 
 /** How a message goes to the agent (`ProviderSession.send`). */

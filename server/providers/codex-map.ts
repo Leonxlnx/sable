@@ -29,6 +29,7 @@ import { describeDevice, deviceOp } from './device-tool';
 import { agentOfTool, describeAgentCall } from './agent-tool';
 import { describeProfileCall, isProfileTool } from './profile-tool';
 import { describeTrackCall, isTrackTool } from './track-tool';
+import { describeLimitsCall, isLimitsTool } from './limits-tool';
 import type {
   RateLimitResetCreditsSummary,
   AskForApproval,
@@ -702,6 +703,16 @@ export function draftItem(item: ThreadItem, opts: { streaming?: boolean } = {}):
         return tool({
           name: item.tool,
           ...describeTrackCall(item.arguments),
+          status,
+          input: item.arguments,
+          ...(status !== 'running' ? { result: { text, isError: status === 'error' || undefined }, endedAt: done(status) } : {}),
+        });
+      }
+      // The plan limits read for the agent: one line.
+      if (!item.namespace && isLimitsTool(item.tool)) {
+        return tool({
+          name: item.tool,
+          ...describeLimitsCall(),
           status,
           input: item.arguments,
           ...(status !== 'running' ? { result: { text, isError: status === 'error' || undefined }, endedAt: done(status) } : {}),

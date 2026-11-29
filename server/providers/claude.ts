@@ -69,6 +69,7 @@ import { WIDGET_FENCE_HINT, WIDGET_SERVER, WIDGET_TOOL_ID, widgetsEnabled } from
 import { AGENT_TOOLS, agentOfTool, agentToolId, type AgentCall } from './agent-tool';
 import { PROFILE_TOOL_ID } from './profile-tool';
 import { TRACK_TOOL_ID } from './track-tool';
+import { LIMITS_TOOL_ID } from './limits-tool';
 import { toolReceipt, type WantedReceipts } from '../core/delegate-result';
 import { readDelegateIds } from '../../shared/synthetic';
 import { claimStep } from '../core/sub-agent';
@@ -739,8 +740,16 @@ export class ClaudeProvider implements Provider {
           return rt ? trackWork(rt, args, stepId) : { ok: false, text: 'No session is attached yet.' };
         }
       : undefined;
-    const own = this.widgets() || browser || device || delegates.length > 0 || !!profile || !!track;
-    const allowed = [...(this.widgets() ? [WIDGET_TOOL_ID] : []), ...(browser ? BROWSER_TOOL_IDS : []), ...(device ? DEVICE_TOOL_IDS : []), ...delegates.map(agentToolId), ...(profile ? [PROFILE_TOOL_ID] : []), ...(track ? [TRACK_TOOL_ID] : [])];
+    // usage_limits: the plan windows of the chat's account, so the agent can pace its work (a chat's own agent only).
+    const usageLimits = this.ctx.usageLimits;
+    const limits = usageLimits && !meta.id?.startsWith('sub-') && !meta.options?.readOnly
+      ? () => {
+          const rt = owner.session?.runtime();
+          return rt ? usageLimits(rt) : Promise.resolve({ ok: false, text: 'No session is attached yet.' });
+        }
+      : undefined;
+    const own = this.widgets() || browser || device || delegates.length > 0 || !!profile || !!track || !!limits;
+    const allowed = [...(this.widgets() ? [WIDGET_TOOL_ID] : []), ...(browser ? BROWSER_TOOL_IDS : []), ...(device ? DEVICE_TOOL_IDS : []), ...delegates.map(agentToolId), ...(profile ? [PROFILE_TOOL_ID] : []), ...(track ? [TRACK_TOOL_ID] : []), ...(limits ? [LIMITS_TOOL_ID] : [])];
     const runAgent = this.ctx.runAgent;
     const delegate =
       delegates.length && runAgent
@@ -781,7 +790,7 @@ export class ClaudeProvider implements Provider {
       // Generative UI: an in-process server with the show_widget tool, allowed without asking.
       // The user's own MCP servers still load from their settings.
       ...(own
-        ? { mcpServers: { [WIDGET_SERVER]: widgetServer({ widgets: this.widgets(), session: browser ? () => owner.session?.runtime() : undefined, device: device ? () => owner.session?.runtime() : undefined, delegate, profile, track }) }, allowedTools: allowed }
+        ? { mcpServers: { [WIDGET_SERVER]: widgetServer({ widgets: this.widgets(), session: browser ? () => owner.session?.runtime() : undefined, device: device ? () => owner.session?.runtime() : undefined, delegate, profile, track, limits }) }, allowedTools: allowed }
         : {}),
       canUseTool: (name, toolInput, o) =>
         owner.session ? owner.session.canUseTool(name, toolInput, o) : Promise.resolve({ behavior: 'deny', message: 'No session is attached yet.' } as PermissionResult),
@@ -3209,6 +3218,8 @@ class ClaudeSession implements ProviderSession {
     if (name === PROFILE_TOOL_ID) return { behavior: 'allow', updatedInput: input };
     // track_work only tells Sable which process to watch: nothing is started or changed.
     if (name === TRACK_TOOL_ID) return { behavior: 'allow', updatedInput: input };
+    // usage_limits only reads the reading Sable holds.
+    if (name === LIMITS_TOOL_ID) return { behavior: 'allow', updatedInput: input };
 
     if (name === 'AskUserQuestion') {
       const questions = describeTool(name, input).detail.questions ?? [];

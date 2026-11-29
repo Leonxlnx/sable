@@ -8,6 +8,7 @@ import { BROWSER_CORE, BROWSER_DESCRIPTIONS, BROWSER_OPS, BROWSER_PARAMS, BROWSE
 import { WIDGET_CODE_DESCRIPTION, WIDGET_DESCRIPTION, WIDGET_SERVER, WIDGET_TITLE_DESCRIPTION, WIDGET_TOOL, widgetResult } from './widget-tool';
 import { PROFILE_DESCRIPTION, PROFILE_FACT_DESCRIPTION, PROFILE_TOOL } from './profile-tool';
 import { TRACK_DESCRIPTION, TRACK_PARAMS, TRACK_TOOL } from './track-tool';
+import { LIMITS_DESCRIPTION, LIMITS_TOOL } from './limits-tool';
 
 /**
  * The in-process MCP server that gives Claude Code Sable's own tools: `show_widget` while generative
@@ -29,6 +30,8 @@ export function widgetServer(
     profile?: (fact: unknown) => { ok: boolean; text: string };
     /** track_work: a process the agent started outside its tools, watched by Sable (`stepId`: the call's own step). */
     track?: (args: unknown, stepId?: string) => { ok: boolean; text: string };
+    /** usage_limits: the plan windows of the chat's account, read from what Sable holds. */
+    limits?: () => Promise<{ ok: boolean; text: string }>;
   } = { widgets: true },
 ): McpSdkServerConfigWithInstance {
   const tools = [];
@@ -97,6 +100,22 @@ export function widgetServer(
         },
         // Sable only watches the process: nothing is started, signalled or read outside the chat's folder.
         { annotations: { title: 'Track work', readOnlyHint: true, destructiveHint: false, openWorldHint: false }, alwaysLoad: true },
+      ),
+    );
+  }
+  const limits = opts.limits;
+  if (limits) {
+    tools.push(
+      tool(
+        LIMITS_TOOL,
+        LIMITS_DESCRIPTION,
+        {},
+        async () => {
+          const r = await limits();
+          return { content: [{ type: 'text' as const, text: r.text }], isError: !r.ok };
+        },
+        // Read-only and local: the answer is the reading Sable already holds.
+        { annotations: { title: 'Plan limits', readOnlyHint: true, destructiveHint: false, openWorldHint: false }, alwaysLoad: true },
       ),
     );
   }
