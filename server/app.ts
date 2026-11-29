@@ -6209,22 +6209,29 @@ export class App {
         open.why = !this.lazy.has(sessionId) ? 'loaded' : this.unreadable.has(sessionId) ? 'unreadable' : page !== 'end' ? 'whole' :
           rt.meta.pendingRestart ? 'restart' : this.untilLost.has(sessionId) ? 'until' : 'unknown';
         if (open.why === 'loaded') open.readMs = 0;
-        else void this.hydrateAsync(rt).then(() => { if (!this.unreadable.has(sessionId)) open.readMs = Opens.since(open); }, () => {});
       }
+      // When the authoritative read this open started (or joined) has ended.
+      const timeRead = (read: Promise<void>) => { if (open && open.readMs < 0) void read.then(() => { if (!this.unreadable.has(sessionId)) open.readMs = Opens.since(open); }, () => {}); };
       if (page === 'end' && this.lazy.has(sessionId) && !this.unreadable.has(sessionId) && !rt.meta.pendingRestart && !this.untilLost.has(sessionId)) {
         const read = this.store.readSessionEndWhy(sessionId);
         if (open) Object.assign(open, { why: read.why, base: read.base, tail: read.tail, count: read.count });
         const preview = read.end;
         if (preview) {
           setImmediate(() => {
-            if (!this.disposed && this.sessions.get(sessionId) === rt) void this.hydrateAsync(rt).catch(err => this.log('session read failed', String(err)));
+            if (!this.disposed && this.sessions.get(sessionId) === rt) {
+              const read = this.hydrateAsync(rt);
+              timeRead(read);
+              void read.catch(err => this.log('session read failed', String(err)));
+            }
           });
           if (rt.meta.unread && !peek) rt.update({ unread: false });
           if (open) open.firstMs = Opens.since(open);
           return { ...rt.snapshot(), ...preview };
         }
       }
-      await this.hydrateAsync(rt);
+      const read = this.hydrateAsync(rt);
+      timeRead(read);
+      await read;
       if (open && open.firstMs < 0) open.firstMs = Opens.since(open);
       if (this.unreadable.has(sessionId)) return rt.snapshot();
       // Fetched ahead of an open (`peek`): not read yet.
