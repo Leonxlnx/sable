@@ -468,6 +468,14 @@ export interface SessionMeta {
   speed?: string;
   /** Sable restarted mid-turn. Kept until the recovered timeline records how the turn ended. */
   pendingRestart?: boolean;
+  /**
+   * The queue waits for the person (the tray's head says why, with Resume, `queue.resume`):
+   * `failed` the last turn failed (an error, a limit with no account to move to), `ended` it was cut
+   * (its process went), `restart` Sable restarted mid-turn. Absent: what is queued goes by itself
+   * as the next turn. A Stop by the person never pauses the queue. Cleared when a turn begins,
+   * the queue empties or the person resumes.
+   */
+  queuePaused?: 'failed' | 'ended' | 'restart';
   /** Background agents and SDK-list-only tasks lost with a process, awaiting delivery to the agent. */
   lostReports?: { key: string; name: string }[];
   /** Recent automatic lost-work sends and the permanent hold after a recovery process died promptly. */
@@ -1740,7 +1748,7 @@ export interface AppSettings {
   conciseReplies: boolean;
   /** Ask interactive agents to acknowledge messages before working. Absent means on. */
   replyFirst?: boolean;
-  /** Zero disables automatic interruption of unread Claude steers. */
+  /** Zero disables automatic interruption of unread Claude steers. Absent: 10 s. */
   steerAfterMs?: number;
   /**
    * Generative UI: agents get a `show_widget` tool and answers render ```widget and ```mermaid
@@ -2688,6 +2696,12 @@ export interface QueuedMessage {
   createdAt: number;
   /** Kept from a Spare wait that was cancelled or could not start: it goes out only when sent by hand, never at a turn's end. */
   byHand?: boolean;
+  /**
+   * Its delivery is not known (issued with no receipt, a provider receipt that was not saved, a
+   * phone send that was not confirmed): Sable sends it again by itself at the next opportunity with
+   * a hidden note naming its Delivery ID (`resentNote` in `shared/synthetic.ts`). Never by hand.
+   */
+  resend?: true;
 }
 
 export interface RpcMethods {
@@ -2939,6 +2953,8 @@ export interface RpcMethods {
   'queue.reorder': { params: { sessionId: string; ids: string[] }; result: { ok: boolean } };
   /** Takes a queued message out of the queue and gives it to the agent now (steered into the running turn, if any). */
   'queue.sendNow': { params: { sessionId: string; id: string }; result: { ok: boolean } };
+  /** Lets a paused queue (`SessionMeta.queuePaused`) go on: its first message goes as the next turn. */
+  'queue.resume': { params: { sessionId: string }; result: { ok: boolean } };
 
   'permission.respond': { params: { sessionId: string; requestId: string; optionId: string; message?: string }; result: { ok: boolean } };
   'question.respond': {
@@ -3249,7 +3265,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   modelVisibility: {},
   conciseReplies: true,
   replyFirst: true,
-  steerAfterMs: 30_000,
+  steerAfterMs: 10_000,
 };
 
 /**

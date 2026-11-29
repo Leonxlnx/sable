@@ -72,18 +72,19 @@ describe('steering with the Demo agent', () => {
     expect(notes(h.rt).at(-1)).toMatchObject({ text: 'Your message is back in the queue', detail: 'The turn failed before the agent took it.' });
   });
 
-  it('a stop before the agent takes a steer puts it back in the queue with a note', async () => {
+  it('a stop before the agent takes a steer: the steers go on as the next turns, oldest first, once each', async () => {
     const h = await demo();
     await h.send('Refactor the session expiry logic out of the auth middleware');
     await until(() => h.rt.snapshot().permissions.length === 1, 'permission');
-    await h.send('one', true);
-    await h.send('two', true);
+    await h.send('hi one', true);
+    await h.send('hi two', true);
     await h.app.call('session.interrupt', { sessionId: h.id });
-    await until(() => !h.rt.turnActive, 'stopped');
-    await tick();
-    expect(h.rt.queue.map((q) => q.text)).toEqual(['one', 'two']);
-    expect(notes(h.rt).at(-1)).toMatchObject({ text: '2 messages are back in the queue', detail: 'The turn stopped before the agent took them.' });
-    expect(users(h.rt).some((u) => u.state === 'queued')).toBe(false);
+    // A Stop never holds what waits: no "back in the queue" line, the first goes as the next turn.
+    await until(() => users(h.rt).some((u) => u.text === 'hi one' && u.state === 'sent'), 'one goes');
+    expect(notes(h.rt).some((n) => /back in the queue/.test(n.text))).toBe(false);
+    await until(() => users(h.rt).some((u) => u.text === 'hi two' && u.state === 'sent') && !h.rt.turnActive, 'two goes after it');
+    expect(users(h.rt).map((u) => u.text)).toEqual(['Refactor the session expiry logic out of the auth middleware', 'hi one', 'hi two']);
+    expect(h.rt.queue).toEqual([]);
   });
 
   it('a steer still waiting when Sable closed goes back to the queue on the next start, not stuck in the timeline', async () => {
@@ -237,7 +238,7 @@ async function codex(opts: { steer?: 'ok' | 'fail' } = {}) {
 const count = (calls: { method: string }[], method: string) => calls.filter((c) => c.method === method).length;
 
 describe('steering with Codex', () => {
-  it('a refused steer and then a stop: the message goes back to the queue once, no turn starts for it', async () => {
+  it('a refused steer and then a stop: the message goes as the next turn, once', async () => {
     const h = await codex({ steer: 'fail' });
     await h.send('first');
     await until(() => count(h.calls, 'turn/start') === 1 && h.rt.turnActive, 'turn 1');
@@ -246,13 +247,15 @@ describe('steering with Codex', () => {
     await tick();
     await h.app.call('session.interrupt', { sessionId: h.id });
     h.complete('turn1', 'interrupted');
+    // A Stop never holds the queue: it goes as the next turn, and exactly once (before: the adapter's
+    // own queue started a turn with it while the bridge also put it back).
+    await until(() => count(h.calls, 'turn/start') === 2, 'the next turn');
     await tick(40);
-    expect(h.rt.turnActive).toBe(false);
-    // Before: the adapter's own queue started a turn with it while the bridge also put it back.
-    expect(count(h.calls, 'turn/start')).toBe(1);
-    expect(h.rt.queue.map((q) => q.text)).toEqual(['steer me']);
-    expect(users(h.rt).map((u) => u.text)).toEqual(['first']);
-    expect(notes(h.rt).at(-1)?.text).toBe('Your message is back in the queue');
+    expect(count(h.calls, 'turn/start')).toBe(2);
+    expect(JSON.stringify(h.calls.filter((c) => c.method === 'turn/start')[1].params.input)).toContain('steer me');
+    expect(h.rt.queue).toEqual([]);
+    expect(users(h.rt).filter((u) => u.text === 'steer me')).toHaveLength(1);
+    h.complete('turn2', 'completed');
   });
 
   it('a refused steer and a normal end: it runs as the next turn, marked sent', async () => {
@@ -272,7 +275,7 @@ describe('steering with Codex', () => {
     h.complete('turn2', 'completed');
   });
 
-  it('a steer while the turn is being stopped is not steered into it; it waits in the queue', async () => {
+  it('a steer while the turn is being stopped is not steered into it; it goes as the next turn', async () => {
     const h = await codex({ steer: 'ok' });
     await h.send('first');
     await until(() => h.rt.turnActive && count(h.calls, 'turn/start') === 1, 'turn 1');
@@ -283,9 +286,13 @@ describe('steering with Codex', () => {
     await tick();
     expect(count(h.calls, 'turn/steer')).toBe(0);
     h.complete('turn1', 'interrupted');
+    // Once the stopped turn settled it goes as the next turn by itself, once.
+    await until(() => count(h.calls, 'turn/start') === 2, 'the next turn');
     await tick(40);
-    expect(count(h.calls, 'turn/start')).toBe(1);
-    expect(h.rt.queue.map((q) => q.text)).toEqual(['wait, do this instead']);
+    expect(count(h.calls, 'turn/start')).toBe(2);
+    expect(count(h.calls, 'turn/steer')).toBe(0);
+    expect(h.rt.queue).toEqual([]);
+    h.complete('turn2', 'completed');
   });
 
   it('an accepted steer is marked sent where it was written', async () => {

@@ -276,6 +276,11 @@ describe('the note and the summary go only with a message the agent took (review
     await until(() => ctl.sent.length === 1 && rt.meta.status !== 'running', 'the failed send');
     expect(ctl.sent[0].text).toMatch(/User: hi/);
     expect(rt.meta.moveNote?.summary).toBeDefined();
+    // The refused message waits in the queue, paused (it never reached the agent); this test is about
+    // the note, so it is removed before the next message (else it goes after that message's turn).
+    expect(rt.meta.queuePaused).toBe('failed');
+    expect(rt.queue.map(q => q.text)).toEqual(['one']);
+    await first.app.call('queue.remove', { sessionId: rt.id, id: rt.queue[0].id });
 
     // Sable restarts: the summary is still there for the next message.
     await first.app.dispose();

@@ -141,7 +141,7 @@ describe('#8: the answer a title is named with is the one the successful result 
 });
 
 describe('#9: a steer read after a stop', () => {
-  it('shows what Claude Code read, keeps an edited copy queued, and lifts no hold: nothing queued goes out', async () => {
+  it('shows what Claude Code read, and the edited copy and the rest go on by themselves after that turn', async () => {
     const h = await claudeApp();
     const a = await h.send('Refactor the session module');
     h.replay(a, 'Refactor the session module');
@@ -167,9 +167,11 @@ describe('#9: a steer read after a stop', () => {
     h.result([b]);
     expect(h.rt.turnActive).toBe(false);
     await tick(60);
-    // The stop's hold holds: nothing went out without the person.
-    expect(h.pushed).toHaveLength(sent);
-    expect(h.rt.queue.map((q) => q.text)).toEqual(['and keep the old exports for one release', 'and add tests']);
+    // A Stop holds nothing: the edit (new words, no note) goes as the next turn.
+    expect(h.pushed).toHaveLength(sent + 1);
+    expect(JSON.stringify(h.pushed.at(-1)?.message.content)).toContain('and keep the old exports for one release');
+    expect(JSON.stringify(h.pushed.at(-1)?.message.content)).not.toContain('Delivery ID');
+    expect(h.rt.queue.map((q) => q.text)).toEqual(['and add tests']);
   });
 
   it('an unchanged copy is taken out of the queue (never sent twice), and the next message the person sends lifts the hold', async () => {

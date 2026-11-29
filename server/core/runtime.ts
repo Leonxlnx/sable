@@ -279,6 +279,9 @@ export class SessionRuntime {
   set unreadQueueHeld(value: boolean) {
     if (this.unreadHeld === value) return;
     this.unreadHeld = value;
+    // The hold is lifted (the person sent, resumed, a phone's message was admitted): the tray's
+    // "Paused" goes with it, and the queue goes on.
+    if (!value && this.meta.queuePaused) this.update({ queuePaused: undefined });
     this.onWakeEligibilityChanged?.();
     if (!value && this.queue.length) this.onQueueRunnable?.();
   }
@@ -863,11 +866,18 @@ export class SessionRuntime {
 
   // ── queue ──
 
+  /** Queue ids Sable has sent again by itself (`QueuedMessage.resend`): a second uncertain copy is not sent a third time. */
+  readonly resentIds = new Set<string>();
+
   /** Only pre-pairing callers have a socket guard. Its owner is this chat's waiting row. */
   readonly transientQueueGuards = new Map<string, () => boolean>();
 
   private queueChanged() {
-    if (!this.queue.length) this.unreadQueueHeld = false;
+    if (!this.queue.length) {
+      this.unreadQueueHeld = false;
+      // Nothing waits: nothing is paused either.
+      if (this.meta.queuePaused) this.update({ queuePaused: undefined });
+    }
     this.onWakeEligibilityChanged?.();
     this.emit({ type: 'queue.updated', sessionId: this.id, queue: this.queue.map((q) => ({ ...q })) });
     this.onDirty(this, 'items');
@@ -905,7 +915,10 @@ export class SessionRuntime {
       if (q.issuedUuid) {
         edited.issuedPayload ??= { text: q.text, attachments: q.attachments };
         if (edited.issuedPayload.text === text && isDeepStrictEqual(edited.issuedPayload.attachments ?? [], files ?? [])) delete edited.issuedPayload;
-        edited.byHand = true;
+        // Its delivery stays unknown: it goes again by itself (an edited copy carries no resend note).
+        delete edited.byHand;
+        delete edited.steerWait;
+        edited.resend = true;
       }
       this.queue[at] = edited;
       this.queueRev.set(id, (this.queueRev.get(id) ?? 0) + 1);
@@ -998,7 +1011,12 @@ export class SessionRuntime {
     const steerWait = { reason: 'Claude still has this input queued.' };
     if (row === card) this.patch<UserItem>(id, { issuedTo, steerWait });
     else {
-      Object.assign(row, { issuedTo, steerWait, byHand: true });
+      // The live process still holds it: it is not sent again while it does (`deliverQueued`).
+      const entry = row as QueuedMessage;
+      entry.issuedTo = issuedTo;
+      entry.resend = true;
+      delete entry.byHand;
+      delete entry.steerWait;
       this.queueChanged();
     }
   }
@@ -1012,8 +1030,12 @@ export class SessionRuntime {
       delete row.issuedPayload;
       delete row.issuedUuid;
       delete row.issuedTo;
-      row.byHand = true;
-      this.queueReason(row.id, 'Claude received the original message. The edit waits for you.');
+      // The original reached the agent; the edit is new words and goes as the next message.
+      delete row.byHand;
+      delete row.resend;
+      delete row.steerWait;
+      this.queueChanged();
+      this.onQueueRunnable?.();
     } else {
       this.rollbackReserved(row.id);
       this.takeQueued(row.id);
@@ -1031,9 +1053,13 @@ export class SessionRuntime {
     const row = this.queue.find(q => q.issuedUuid === uuid);
     const reason = 'The Claude process ended. Check the conversation before sending again.';
     if (row?.issuedTo?.stillQueued) {
+      // Its delivery is unknown now: it goes again by itself at the next opportunity.
       delete row.issuedTo.stillQueued;
-      row.steerWait = { reason };
+      delete row.steerWait;
+      delete row.byHand;
+      row.resend = true;
       this.queueChanged();
+      this.onQueueRunnable?.();
     }
     const card = this.items.find((i): i is UserItem => i.type === 'user' && i.issuedUuid === uuid);
     if (card?.issuedTo?.stillQueued) this.patch<UserItem>(card.id, { issuedTo: { ...card.issuedTo, stillQueued: undefined }, steerWait: { reason } });
@@ -1044,18 +1070,21 @@ export class SessionRuntime {
     if (!entry) return;
     delete entry.issuedUuid;
     delete entry.issuedTo;
-    if (!entry.issuedPayload) delete entry.byHand;
     delete entry.issuedPayload;
-    entry.steerWait = { reason: 'Claude confirmed withdrawal.' };
+    // Withdrawn for certain: an ordinary queued message again, which goes by itself.
+    delete entry.byHand;
+    delete entry.resend;
+    delete entry.steerWait;
     this.queueChanged();
-    if (!entry.byHand) this.onQueueRunnable?.();
+    this.onQueueRunnable?.();
   }
 
   /** Keep a failed offer actionable, including an idle card whose provider never wrote it. */
   returnUnwritten(ids: readonly string[], why: string) {
     const waiting = new Set(ids.filter(id => this.get<UserItem>(id)?.state === 'queued'));
-    this.returnUntaken({ ids: waiting, byHand: waiting });
-    for (const id of waiting) this.queueReason(id, why);
+    // Why is the bridge's own log; the row only says it is queued, and Sable sends it again by itself.
+    void why;
+    this.returnUntaken({ ids: waiting, resend: waiting });
   }
 
   /** An outstanding native request owns its waiting cards until its receipt settles. */
@@ -1075,10 +1104,15 @@ export class SessionRuntime {
    * left waiting, as after a restart) go back to the front of the queue in the order they were
    * sent, so none is lost. With `reason`, one quiet line in the timeline says so. Returns how many.
    */
-  returnUntaken(opts: { ids?: ReadonlySet<string>; from?: UserItem[]; all?: boolean; byHand?: ReadonlySet<string>; holdQueue?: boolean; reason?: 'stopped' | 'failed' | 'closed' } = {}): number {
+  returnUntaken(opts: { ids?: ReadonlySet<string>; from?: UserItem[]; all?: boolean; resend?: ReadonlySet<string>; holdQueue?: boolean; reason?: 'stopped' | 'failed' | 'closed' } = {}): number {
     const candidates = opts.ids ? Array.from(opts.ids, id => this.index.get(id)) : opts.from?.filter(i => this.get(i.id) === i) ?? this.items;
-    const untaken = candidates.filter((i): i is UserItem => i?.type === 'user' && !i.parentId &&
+    const found = candidates.filter((i): i is UserItem => i?.type === 'user' && !i.parentId &&
       (!!opts.ids || i.state === 'queued' && !i.heldAtLimit && (opts.all || !this.pendingNativeInputs.has(i)) && (opts.all || !!i.steered || !!i.steerAttempts || !!i.issuedUuid)));
+    // Sable sends a message whose delivery is not known again once, by itself (`resend`). A copy
+    // that is again not confirmed was written twice: it stays where it stands as sent, never a loop.
+    const twice = found.filter(u => this.resentIds.has(u.id) && (u.issuedUuid || u.awaitingNativeReceipt));
+    for (const u of twice) this.patch<UserItem>(u.id, { state: 'sent', steerWait: undefined, awaitingNativeReceipt: undefined });
+    const untaken = twice.length ? found.filter(u => !twice.includes(u)) : found;
     if (!untaken.length) return 0;
     if (opts.holdQueue) this.unreadQueueHeld = true;
     for (const u of untaken) {
@@ -1091,9 +1125,10 @@ export class SessionRuntime {
       ...(u.submitPrint && { submitPrint: u.submitPrint }), ...(u.phoneSender && { phoneSender: u.phoneSender }),
       ...(u.steerOrder && { steerOrder: u.steerOrder }), ...(u.steerAttempts && { steerAttempts: u.steerAttempts }),
       ...(u.until && { until: u.until }),
-      ...(u.issuedUuid && { issuedUuid: u.issuedUuid, ...(!u.steered && { issuedAtRest: true as const }), issuedTo: u.issuedTo, steerWait: { reason: u.issuedTo?.stillQueued ? 'Claude still has this input queued.' : 'Issued to Claude. Receipt unknown.' } }),
-      ...(opts.all && u.awaitingNativeReceipt && { steerWait: { reason: 'The provider receipt was not saved. Check the conversation before sending again.' } }),
-      ...(u.issuedUuid || opts.all && u.awaitingNativeReceipt || opts.byHand?.has(u.id) ? { byHand: true } : {}),
+      ...(u.issuedUuid && { issuedUuid: u.issuedUuid, ...(!u.steered && { issuedAtRest: true as const }), issuedTo: u.issuedTo }),
+      // Its delivery is not known: never a row that waits for a press. Sable sends it again by itself
+      // at the next opportunity, with a note naming its Delivery ID (shared/synthetic.ts resentNote).
+      ...(u.issuedUuid || opts.all && u.awaitingNativeReceipt || opts.resend?.has(u.id) ? { resend: true as const } : {}),
     }));
     this.requeue(returned);
     if (returned.some(q => q.steerOrder)) {
@@ -1104,7 +1139,7 @@ export class SessionRuntime {
     if (opts.reason) {
       const one = untaken.length === 1;
       const it = one ? 'it' : 'them';
-      const why = untaken.some(u => u.issuedUuid) ? 'Claude did not confirm delivery. Review the waiting messages before sending again.' : opts.reason === 'closed' ? `Sable closed before the agent took ${it}.` : opts.reason === 'failed' ? `The turn failed before the agent took ${it}.` : `The turn stopped before the agent took ${it}.`;
+      const why = untaken.some(u => u.issuedUuid) ? 'The agent did not confirm delivery, so Sable sends it again.' : opts.reason === 'closed' ? `Sable closed before the agent took ${it}.` : opts.reason === 'failed' ? `The turn failed before the agent took ${it}.` : `The turn stopped before the agent took ${it}.`;
       this.notice('info', one ? 'Your message is back in the queue' : `${untaken.length} messages are back in the queue`, why);
     }
     return untaken.length;

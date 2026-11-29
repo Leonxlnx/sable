@@ -117,7 +117,9 @@ describe('a slow agent start', () => {
     expect(rt.meta.status).toBe('idle');
     expect(rt.items.map((i) => i.type)).toEqual(['user', 'notice']);
     expect(rt.items[1]).toMatchObject({ variant: 'interrupted' });
-    await sending;
+    // The stopped message was never written: neither queued nor steered, the send is refused so its
+    // words go back into the field, and its card leaves.
+    await expect(sending).rejects.toThrow(/Stopped before the agent started/);
     await sleep(300);
     // The agent is there now, and the stopped message never went out.
     expect(rt.handle).toBeDefined();
@@ -129,10 +131,10 @@ describe('a slow agent start', () => {
     await app.call('session.send', { sessionId: snap.session.id, text: 'hi again' });
     for (let i = 0; i < 100 && !rt.items.some((x) => x.type === 'turn'); i++) await sleep(50);
     expect(rt.items.some((x) => x.type === 'turn')).toBe(true);
-    // The stopped message was never written to the agent, so it is not a sent card: it waits in the queue by
-    // hand with the reason (0.2.37: "sent" means the provider wrote it), and nothing of it is lost.
+    // The stopped message never comes back by itself after a later message: it is in the person's field.
+    await sleep(300);
     expect(rt.items.filter((x) => x.type === 'user').map((u) => (u as { text: string }).text)).toEqual(['hi again']);
-    expect(rt.queue).toMatchObject([{ text: 'hi', byHand: true, steerWait: { reason: 'Stopped before the provider opened.' } }]);
+    expect(rt.queue).toEqual([]);
     await app.dispose();
   });
 });

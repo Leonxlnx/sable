@@ -346,7 +346,7 @@ describe('OpenCode turns', () => {
     ready();
     await sending;
     expect(fake.prompts()).toHaveLength(0);
-    expect(rt.queue.find(q => q.id === item.id)).toMatchObject({ text: item.text, byHand: true });
+    expect(rt.queue.find(q => q.id === item.id)).toMatchObject({ text: item.text, resend: true });
   });
 
 

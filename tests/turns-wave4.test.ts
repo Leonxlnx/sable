@@ -116,7 +116,7 @@ async function claudeApp() {
 }
 
 describe('#11: a wake Claude Code starts by itself after a stop', () => {
-  it('keeps the stop\'s hold: the queued message waits for the person when the wake ends', async () => {
+  it('a Stop holds nothing: the queued message goes once the wake the agent began by itself has ended', async () => {
     const h = await claudeApp();
     const a = await h.send('Refactor the session module');
     h.replay(a, 'Refactor the session module');
@@ -134,8 +134,10 @@ describe('#11: a wake Claude Code starts by itself after a stop', () => {
     h.state('idle');
     expect(h.rt.turnActive).toBe(false);
     await tick(60);
-    expect(h.pushed).toHaveLength(sent);
-    expect(h.rt.queue.map((q) => q.text)).toEqual(['and add tests']);
+    // Never into the wake: only after it, as the next turn, once.
+    expect(h.pushed).toHaveLength(sent + 1);
+    expect(h.pushed.at(-1)?.message.content).toBe('and add tests');
+    expect(h.rt.queue).toEqual([]);
   });
 
   it('the person writing into the wake lifts the hold, as for any turn the agent began', async () => {

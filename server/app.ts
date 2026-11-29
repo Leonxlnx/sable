@@ -45,7 +45,7 @@ interface RefusalMark {
   stops: number;
   closes: number;
 }
-import { DELEGATE_REPORT, delegateReport, syntheticOf, lostTasksNote, RESUME_AFTER_SIGN_IN, RESUME_LOST, signInBackgroundNote } from '../shared/synthetic';
+import { DELEGATE_REPORT, delegateReport, syntheticOf, lostTasksNote, resentNote, RESUME_AFTER_SIGN_IN, RESUME_LOST, signInBackgroundNote } from '../shared/synthetic';
 import { normalizeBackdrop } from '../shared/backdrop';
 import { HANDOVER_JOIN, personalOrigin, readableTitle, RESUME_AFTER_RESET, RESUME_LIMIT_RESET, RESUME_SUMMARY_TRAILER, RESUME_UNDER_ANOTHER, resumeBackgroundNote } from '../shared/synthetic';
 import { Races, type Contender } from './core/race';
@@ -256,6 +256,12 @@ const accountKey = (provider: ProviderId, accountId: string) => `${provider}:${a
 type KnownLimits = Map<string, { limits?: RateLimit[]; planLimits?: boolean }>;
 
 /** The bridge application: owns providers, sessions and persistence. Transport-agnostic. */
+/** A saved queue entry whose delivery is not known: sent again by Sable itself, never a row that waits for a press. */
+function unheld(q: QueuedMessage): QueuedMessage {
+  const { byHand: _byHand, steerWait: _steerWait, ...rest } = q;
+  return { ...rest, resend: true };
+}
+
 export class App {
   beforeFirstInput?: (sessionId: string) => Promise<void>;
   readonly store: Store;
@@ -1642,7 +1648,7 @@ export class App {
       const card = rt.get<UserItem>(id);
       if (!card) return;
       const caller = this.senderGuard(card.phoneSender, rt.id) ?? this.steerSenders.get(card);
-      const delay = this.store.state.settings.steerAfterMs ?? 30_000;
+      const delay = this.store.state.settings.steerAfterMs ?? 10_000;
       const exhausted = (card.steerAttempts ?? 0) >= 2;
       const arm = (retry: boolean, reason?: string) => rt.waitForSteer(id, exhausted ? 0 : retry ? Math.max(delay * 2, 5000) : delay, () => {
         const send = async () => {
@@ -1680,6 +1686,8 @@ export class App {
       }, 0);
     };
     rt.onTurnStart = (r) => {
+      // The chat goes on: a paused queue goes with it at this turn's end.
+      if (r.meta.queuePaused) r.update({ queuePaused: undefined });
       // A compaction before a move is no round of an until loop, nor a turn Spare started.
       if (this.compacting.has(r.id)) return;
       this.until.turnStarted(r);
@@ -1819,7 +1827,10 @@ export class App {
     // A queue entry and the card handed to the provider share one ID. At a crash the
     // RPC can still be outstanding. The card owns that delivery once it exists.
     const users = new Set(file.items.filter(i => i.type === 'user').map(i => i.id));
-    const queue = file.queue?.filter(q => !users.has(q.id)).map(q => q.issuedUuid ? { ...q, byHand: true, steerWait: { reason: 'Issued to Claude. Receipt unknown.' } } : q);
+    // An entry whose delivery is not known goes again by itself (`resend`), never a row that waits for a
+    // press; a by-hand row of an older version with a reason was one of those. A Spare row (by hand,
+    // no reason) stays the person's explicit hold.
+    const queue = file.queue?.filter(q => !users.has(q.id)).map(q => q.issuedUuid || q.byHand && q.steerWait?.reason ? unheld(q) : q);
     const journal = file.items.some(i => i.type === 'tool' && (i.delegateDeliveryId || i.delegateAttempt))
       ? this.delegateJournal.read(rt.id) : [];
     const lostNames = rt.loadRestored(file.items, file.todos, queue ?? []);
@@ -1835,6 +1846,7 @@ export class App {
     }
     // Its turn ran when Sable closed: the bridge knows it was cut, and says so once ("Ended early"),
     // at the time of the turn's last item, never now (the chat may be read hours later).
+    const cutByRestart = !!rt.meta.pendingRestart;
     let restartNotice: string | undefined;
     if (rt.meta.pendingRestart) {
       const cutAt = lastAct(rt.items);
@@ -1853,13 +1865,12 @@ export class App {
     const legacy = rt.meta.provider === 'claude' ? rt.items.filter((i): i is UserItem =>
       i.type === 'user' && i.state === 'queued' && !!i.steered && !i.steerOrder && !i.issuedUuid) : [];
     for (const item of legacy) inFlight.add(item.id);
-    rt.returnUntaken({ all: true, reason: 'closed', byHand: inFlight });
-    for (const item of legacy) rt.queueReason(item.id, 'Delivery before the update was not confirmed.');
+    rt.returnUntaken({ all: true, reason: 'closed', resend: inFlight });
     // Old files only named the UUID. Pin the available Claude leg before a later move changes it.
     for (const q of rt.queue) if (q.issuedUuid && !q.issuedTo && rt.meta.provider === 'claude') {
       q.issuedTo = { provider: 'claude', accountId: rt.meta.accountId, session: rt.meta.providerSessionId, cwd: rt.meta.cwd };
-      rt.queueReason(q.id, 'Checking the original Claude receipt.');
     }
+    this.queueAtLoad(rt, cutByRestart);
     const lost = this.untilLost.get(rt.id);
     if (lost) this.until.restored(rt, lost), this.untilLost.delete(rt.id);
     return restartNotice;
@@ -2022,11 +2033,10 @@ export class App {
     } catch (err) {
       if (err instanceof LaneUnavailable && early) rt.remove(early.id);
       if (!early || err instanceof LaneUnavailable) throw err;
-      const stopped = this.stoppedEarly.delete(early.id);
-      rt.returnUntaken({ ids: new Set([early.id]), byHand: new Set([early.id]) });
-      rt.queueReason(early.id, stopped ? 'Stopped before the provider opened.' : (err as Error).message);
-      if (stopped) return 'queued' as const;
-      rt.update({ status: 'error', lastError: (err as Error).message });
+      if (this.stoppedEarly.delete(early.id)) return this.stoppedBeforeOpen(rt, early);
+      // Never written: an ordinary queued message again. After a failed start the queue waits for Resume.
+      rt.returnUntaken({ ids: new Set([early.id]) });
+      rt.update({ status: 'error', lastError: (err as Error).message, queuePaused: 'failed' });
       rt.notice('error', 'Could not send the message', (err as Error).message);
       return 'queued' as const;
     } finally {
@@ -2035,11 +2045,7 @@ export class App {
       if (early) this.earlyWaiting.set(rt.id, (this.earlyWaiting.get(rt.id) ?? []).filter((id) => id !== early.id));
     }
     // Stopped while the agent was starting: the message stays where it was sent, and is not sent later.
-    if (early && this.stoppedEarly.delete(early.id)) {
-      rt.returnUntaken({ ids: new Set([early.id]), byHand: new Set([early.id]) });
-      rt.queueReason(early.id, 'Stopped before the provider opened.');
-      return 'queued' as const;
-    }
+    if (early && this.stoppedEarly.delete(early.id)) return this.stoppedBeforeOpen(rt, early);
     // Its phone was removed while it waited: it never goes out (one shown early leaves the chat, said in a line).
     const gone = () => {
       if (!ctx?.allowed || ctx.allowed()) return;
@@ -2687,6 +2693,8 @@ export class App {
       if (reports.length && this.sessions.get(rt.id) === rt) void rt.persistDelegate?.().catch(lateEnd).then(() => this.delegateJournal.forget(rt.id, offers.map(record => record.key)))
         .catch(err => this.log('delegate receipt save failed', err));
     };
+    const resent = this.resendNotes.get(item.id);
+    if (resent) blocks.unshift(resentNote(resent));
     if (blocks.length) out.item = { ...out.item, text: [out.item.text, ...blocks].join('\n\n') };
     const confirms = rt.meta.provider === 'claude' || rt.meta.provider === 'codex' || (rt.meta.provider === 'opencode' && (!!out.count || reports.length > 0));
     const taken = receipt || reports.length ? () => { settleReports(true); out.taken?.(); receipt?.(true); } : out.taken;
@@ -5110,11 +5118,16 @@ export class App {
     }
     if (error || rt.stopRequested || hold) {
       this.pendingDrains.delete(rt);
-      // Steered messages the agent never took go back to the queue, to send or edit again.
-      const back = rt.returnUntaken({ reason: error ? 'failed' : 'stopped' });
-      if (hold && !this.steerEnds.has(rt) && !back && rt.queue.length) rt.notice('info', 'Queued messages wait', 'The agent did not say how the last turn ended. Send them when you are ready.');
-      // An until loop waits for the next turn, as the queue waits for the user.
+      // A Stop by the person never holds the queue: what is queued goes as the next turn once the
+      // stopped turn has settled. Only a turn that failed or was cut pauses it, said in the tray's head.
+      const personStop = this.personStops.get(rt) === this.stopsOf(rt) && rt.stopRequested && !error;
+      // Steered messages the agent never took go back to the queue (the front, in the order sent).
+      // After a Stop they simply go on, so no line says they came back.
+      rt.returnUntaken(personStop ? {} : { reason: error ? 'failed' : 'stopped' });
+      // An until loop waits for the next turn.
       this.until.turnHeld(rt);
+      if (personStop) this.drainAfterStop(rt);
+      else if (rt.queue.length && !rt.meta.queuePaused && (error || hold)) rt.update({ queuePaused: error ? 'failed' : 'ended' });
       return;
     }
     // The chat's first turn settled: a small model names it from the message it took, in the background.
@@ -5135,6 +5148,51 @@ export class App {
 
   /** Sessions whose next queued message is being taken back by a phone: the queue goes on when that take settles. */
   private drainWaiting = new Set<string>();
+  /**
+   * The person stopped while the agent was still opening with this message: it was never written,
+   * and it is neither queued nor steered (it would go by itself later, after a message they sent
+   * since). Its card leaves and the send is refused, so its words go back into the field.
+   */
+  private stoppedBeforeOpen(rt: SessionRuntime, early: UserItem): never {
+    rt.remove(early.id);
+    throw new NotNow('Stopped before the agent started. Your message is back in the field.');
+  }
+
+  /** The stop count at the person's last own Stop (`session.interrupt`): a close or Sable's own stop is another count. */
+  private personStops = new WeakMap<SessionRuntime, number>();
+  /** Queue ids being sent again by Sable itself, with the Delivery ID their note names (`resentNote`). */
+  private resendNotes = new Map<string, string>();
+
+  /**
+   * The person stopped the turn: what is queued goes as the next turn once the stopped turn has
+   * settled (the adapter's own bookkeeping first). The queued message is the person's next message,
+   * so the stop's hold ends with it, the same way it ends when they send.
+   */
+  private drainAfterStop(rt: SessionRuntime) {
+    const stops = this.stopsOf(rt);
+    setTimeout(() => {
+      if (this.disposed || this.sessions.get(rt.id) !== rt || rt.turnActive || this.stopsOf(rt) !== stops || !rt.stopRequested) return;
+      if (!this.nextAutomaticMessage(rt)) return;
+      rt.unreadQueueHeld = false;
+      this.sendNextQueued(rt, true);
+    }, 0);
+  }
+
+  /**
+   * A chat read with messages in its queue: they go by themselves (a hold an older version saved
+   * after a Stop is released), unless the turn before them was cut by a restart or failed, which the
+   * tray's head says, with Resume.
+   */
+  private queueAtLoad(rt: SessionRuntime, cutByRestart: boolean) {
+    if (!rt.queue.length || rt.meta.queuePaused || !this.nextAutomaticMessage(rt)) return;
+    if (cutByRestart) return void rt.update({ queuePaused: 'restart' });
+    let lastRoot: TimelineItem | undefined;
+    for (let i = rt.items.length - 1; i >= 0 && !lastRoot; i--) if (!rt.items[i].parentId) lastRoot = rt.items[i];
+    if (lastRoot?.type === 'notice' && (lastRoot.variant === 'error' || lastRoot.early)) return void rt.update({ queuePaused: lastRoot.early ? 'ended' : 'failed' });
+    setTimeout(() => {
+      if (!this.disposed && this.sessions.get(rt.id) === rt && !rt.turnActive) this.sendNextQueued(rt);
+    }, 0);
+  }
   private pendingDrains = new WeakSet<SessionRuntime>();
   private updateDrains = new WeakSet<SessionRuntime>();
 
@@ -5152,6 +5210,7 @@ export class App {
   private releaseRefusalQueue(rt: SessionRuntime, card: string) {
     if (this.refusalQueues.get(rt) !== card) return;
     this.refusalQueues.delete(rt);
+    if (rt.meta.queuePaused === 'failed') rt.update({ queuePaused: undefined });
     this.scheduleLossWake(rt);
     if (rt.queue.length) setTimeout(() => {
       this.sendNextQueued(rt);
@@ -5173,9 +5232,11 @@ export class App {
   }
 
   /** After a turn: the next queued message goes out, or (nothing waits) an until loop runs its check. */
-  private sendNextQueued(rt: SessionRuntime): void {
+  private sendNextQueued(rt: SessionRuntime, afterStop = false): void {
     if (this.updates?.installing) return void this.updateDrains.add(rt);
-    if (this.disposed || this.sessions.get(rt.id) !== rt || rt.turnActive || rt.unreadQueueHeld || rt.stopRequested || this.refusalQueues.has(rt)) return;
+    if (this.disposed || this.sessions.get(rt.id) !== rt || rt.turnActive || rt.unreadQueueHeld || rt.stopRequested && !afterStop || this.refusalQueues.has(rt)) return;
+    // Paused (a failed or cut turn, a restart mid-turn): the person resumes it (`queue.resume`).
+    if (rt.meta.queuePaused) return;
     if (this.steerEnds.has(rt) || this.sending.has(rt.id) || this.switching.has(rt.id)) return void this.pendingDrains.add(rt);
     if (this.sendHolds.has(rt.id)) return void this.heldSends.add(rt.id);
     // Moving to another account: the queue goes on there once the move is done.
@@ -5302,6 +5363,16 @@ export class App {
       if (this.disposed || this.sessions.get(rt.id) !== rt || this.stopsOf(rt) !== stops) throw new NotNow('The chat was stopped or closed.');
     }
     const waiting = rt.queue.find(q => q.id === id);
+    if (waiting?.issuedUuid && !caller) {
+      // Sent again by Sable itself: the original receipt is looked for once, within its bound; found,
+      // the row became the sent card it was. A live process that still holds it is left to deliver it.
+      if (waiting.issuedTo?.stillQueued || rt.handle?.stillQueued?.(waiting.issuedUuid)) return false;
+      const stops = this.stopsOf(rt);
+      await this.restoreSteerReceipts(rt, waiting.issuedUuid);
+      // A turn began meanwhile (the person sent): the drain looks again when it ends.
+      if (this.disposed || this.sessions.get(rt.id) !== rt || this.stopsOf(rt) !== stops || rt.turnActive) return false;
+      if (rt.queue.find(q => q.id === id) !== waiting) return !rt.queue.some(q => q.id === id);
+    }
     if (waiting?.issuedUuid && caller) {
       if (rt.handle?.stillQueued?.(waiting.issuedUuid)) {
         rt.queueReason(id, 'Claude still has this input queued.');
@@ -5333,10 +5404,6 @@ export class App {
       return false;
     }
     const entry = reserved.message;
-    if (entry.issuedUuid && !caller) {
-      rt.rollbackReserved(id);
-      return false;
-    }
     if (entry.issuedUuid && (entry.issuedTo?.stillQueued || rt.handle?.stillQueued?.(entry.issuedUuid))) {
       rt.rollbackReserved(id);
       rt.queueReason(id, 'Claude still has this input queued.');
@@ -5344,15 +5411,23 @@ export class App {
     }
     const sender = entry.phoneSender && entry.phoneSender.kind !== 'web' && caller && !caller.allowed && !steerNow ? undefined : this.senderGuard(entry.phoneSender, rt.id) ?? (rt.transientQueueGuards.has(id) ? { allowed: rt.transientQueueGuards.get(id) } : undefined);
     const guard = sender?.allowed && caller?.allowed ? { ...sender, allowed: () => sender.allowed!() && caller.allowed!() } : sender ?? caller;
+    // A copy of a message whose first delivery is not known carries a note for the agent, appended at
+    // the provider write (never on the card): an edited copy is new words and carries none.
+    if ((entry.resend || entry.issuedUuid) && !entry.issuedPayload) {
+      this.resendNotes.set(id, entry.issuedUuid ?? id);
+      rt.resentIds.add(id);
+    }
     try {
       still(guard);
-      if (await this.deliver(rt, entry.text, entry.attachments, { id, until: entry.until, submitPrint: entry.submitPrint, steerOrder: entry.steerOrder, ...(entry.issuedUuid || entry.steerAttempts ? { ts: entry.createdAt, steerAttempts: entry.steerAttempts ?? 1 } : {}), ...(steerNow && { steerNow, ts: entry.createdAt, steerAttempts: (entry.steerAttempts ?? 0) + 1 }) }, guard, !!caller) === 'queued') {
+      if (await this.deliver(rt, entry.text, entry.attachments, { id, until: entry.until, submitPrint: entry.submitPrint, steerOrder: entry.steerOrder, ...(entry.issuedUuid || entry.steerAttempts ? caller ? { ts: entry.createdAt, steerAttempts: entry.steerAttempts ?? 1 } : { ts: entry.createdAt } : {}), ...(steerNow && { steerNow, ts: entry.createdAt, steerAttempts: (entry.steerAttempts ?? 0) + 1 }) }, guard, !!caller) === 'queued') {
         rt.rollbackReserved(id);
         return true;
       }
     } catch (err) {
       rt.rollbackReserved(id);
       throw err;
+    } finally {
+      this.resendNotes.delete(id);
     }
     const delivered = this.takeReserved(rt, id, reserved.rev);
     if (delivered && caller) await rt.persistInput?.();
@@ -5367,8 +5442,8 @@ export class App {
     try { entry = rt.enqueue(text, attachments, ctx.phoneSender); }
     finally { this.enqueueSubmission = undefined; }
     if (!wait) {
+      // Held from the drain only while this very send is tried (below); never left for a press.
       entry.byHand = true;
-      rt.queueReason(id, 'Delivery was not confirmed. Review before sending again.');
     }
     const staged = rt.reserveQueued(id);
     if (!staged) throw new NotNow('The waiting message has changed.');
@@ -5394,7 +5469,14 @@ export class App {
           rt.onQueueRunnable?.();
         }
       } catch (err) {
-        rt.queueReason(id, (err as Error).message);
+        this.log('phone send deferred', (err as Error).message);
+      }
+      // Not delivered now: an ordinary queued message, which goes by itself.
+      if (rt.queue.includes(entry) && entry.byHand) {
+        delete entry.byHand;
+        delete entry.steerWait;
+        rt.updateQueued(id, entry.text);
+        rt.onQueueRunnable?.();
       }
     }
     await rt.persistInput!();
@@ -6463,10 +6545,24 @@ export class App {
 
     this.register('session.steerNow', ({ sessionId, itemId }, ctx) => this.steerNow(this.runtime(sessionId), itemId, ctx));
 
+    this.register('queue.resume', async ({ sessionId }, ctx) => {
+      const rt = this.runtime(sessionId);
+      if (this.lazy.has(sessionId)) {
+        await this.hydrateAsync(rt);
+        still(ctx);
+      }
+      if (rt.meta.queuePaused) rt.update({ queuePaused: undefined });
+      rt.unreadQueueHeld = false;
+      if (!rt.turnActive && rt.queue.length) setTimeout(() => this.sendNextQueued(rt), 0);
+      return { ok: true };
+    });
+
     this.register('session.interrupt', async ({ sessionId }, ctx) => {
       const rt = this.runtime(sessionId);
       rt.stopRequested = true;
       this.stopped(rt);
+      // The person's own Stop (not a close): the queue goes on once the stopped turn settles.
+      this.personStops.set(rt, this.stopsOf(rt));
       if (this.lazy.has(sessionId)) {
         await this.hydrateAsync(rt);
         still(ctx);

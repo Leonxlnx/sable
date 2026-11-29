@@ -141,20 +141,19 @@ describe('steering', () => {
     const h = await setup({ mode: 'default' });
     await h.send(REFACTOR);
     await until(() => h.rt.snapshot().permissions.length === 1, 'permission');
-    await h.send('queued first');
+    await h.send('hello there');
     const [q] = h.rt.queue;
     expect(await h.app.call('queue.sendNow', { sessionId: h.id, id: q.id })).toEqual({ ok: true });
-    const u = h.users().find((x) => x.text === 'queued first')!;
+    const u = h.users().find((x) => x.text === 'hello there')!;
     expect(u).toMatchObject({ steered: true, state: 'queued' });
     expect(h.rt.queue).toEqual([]);
 
-    // Stopped before the agent took it: it goes back to the queue (out of the timeline), nothing is sent.
+    // Stopped before the agent took it: a Stop never holds what waits, so it goes as the next turn, once.
     await h.app.call('session.interrupt', { sessionId: h.id });
+    await until(() => h.users().some((x) => x.text === 'hello there' && x.state === 'sent'), 'the next turn');
     await h.idle();
-    await new Promise((r) => setTimeout(r, 30));
-    expect(h.users().map((x) => x.text)).toEqual([REFACTOR]);
-    expect(h.rt.queue).toMatchObject([{ id: u.id, text: 'queued first' }]);
-    expect(h.turns()).toHaveLength(0);
+    expect(h.users().filter((x) => x.text === 'hello there')).toHaveLength(1);
+    expect(h.rt.queue).toEqual([]);
   });
 
   it('demo replies to steered messages plainly', () => {
