@@ -13,6 +13,7 @@ import { AgentWorkMark } from '@/features/session/WorkMark';
 import { Icon } from '@/icons';
 import { windowShell } from '@/lib/desktop';
 import { baseName, formatTokens } from '@/lib/format';
+import { clickIntent, keepsSelection, useClickChain } from '@/lib/click-chain';
 import { goHome, openSettings, renameSession, toggleTriage } from '@/state/actions';
 import { useActiveProvider, useHotkey } from '@/state/hooks';
 import { SessionAccount } from '@/features/accounts';
@@ -893,24 +894,29 @@ function ContextMeter({ sessionId }: { sessionId: string }) {
  * same rename the sidebar row offers; Enter or leaving the field saves, Escape keeps the old title.
  */
 function TitleName({ id, title }: { id: string; title: string }) {
-  const [editing, setEditing] = useState(false);
-  if (editing) return <TitleField id={id} title={title} onDone={() => setEditing(false)} />;
+  // Not editing, or since when (`performance.now()` of the double click; -Infinity from the keyboard).
+  const [editing, setEditing] = useState<number | null>(null);
+  if (editing != null) return <TitleField id={id} title={title} clickedAt={editing} onDone={() => setEditing(null)} />;
   return (
     <button
       type="button"
       className="truncate topbar-name"
       aria-label={`${title}. Rename`}
-      onDoubleClick={() => setEditing(true)}
+      // The press of a second or third click selects no word of the title on its way to the field.
+      onMouseDown={(e) => keepsSelection(e.detail) && e.preventDefault()}
+      // A double click renames, and so does a triple (its third click keeps the field: lib/click-chain.ts).
       // A click from the keyboard (Enter or Space) has no pointer detail.
-      onClick={(e) => e.detail === 0 && setEditing(true)}
+      onClick={(e) => clickIntent(e.detail) !== 'open' && setEditing(e.detail === 0 ? -Infinity : performance.now())}
     >
       {title}
     </button>
   );
 }
 
-function TitleField({ id, title, onDone }: { id: string; title: string; onDone: () => void }) {
+function TitleField({ id, title, clickedAt, onDone }: { id: string; title: string; clickedAt: number; onDone: () => void }) {
   const ref = useRef<HTMLInputElement>(null);
+  // The third click of a triple keeps the field open, the title selected, also beside the field in the title's place.
+  useClickChain(ref, clickedAt, titleLine);
   const [value, setValue] = useState(title);
   const done = useRef(false);
   useLayoutEffect(() => {
@@ -946,6 +952,8 @@ function TitleField({ id, title, onDone }: { id: string; title: string; onDone: 
     />
   );
 }
+
+const titleLine = (el: HTMLElement) => el.closest('.topbar-title');
 
 /** The race the stage shows: `ui.race` while no session is open and both of its chats are there. */
 function useOpenRace(sessionId: string | null): string | null {

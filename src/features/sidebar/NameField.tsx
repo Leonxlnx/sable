@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { useClickChain } from '@/lib/click-chain';
 import { TAKE_BACKS, blurTo, cleanName, editStep, focusAfterMenu, movesFocus, pressAt, type EditStep } from './rename';
 
 interface Props {
@@ -11,6 +12,8 @@ interface Props {
    * from the keyboard, so focus goes back to the row (after a press, the press decides where it is).
    */
   onDone: (name: string | undefined, back: boolean) => void;
+  /** Opened by a double click at this time (`performance.now()`): the next click of a triple keeps it open, its name selected (lib/click-chain.ts). */
+  clickedAt?: number;
 }
 
 /** How long after a key that moves focus (Tab, a shortcut) a focus move counts as the person's. */
@@ -22,8 +25,10 @@ const KEY_WINDOW = 800;
  * keeps it until the edit is meant to end (rename.ts): its own listeners, not React's blur, since a
  * row the list moves while it is edited loses focus inside React's commit.
  */
-export function NameField({ value, placeholder, label, className, onDone }: Props) {
+export function NameField({ value, placeholder, label, className, onDone, clickedAt = -Infinity }: Props) {
   const ref = useRef<HTMLInputElement>(null);
+  // Its line (the row's inner box): a press beside the text there continues the clicks too.
+  useClickChain(ref, clickedAt, lineOf);
   const [text, setText] = useState(value);
   const textRef = useRef(text);
   textRef.current = text;
@@ -128,3 +133,5 @@ export function NameField({ value, placeholder, label, className, onDone }: Prop
     />
   );
 }
+
+const lineOf = (el: HTMLElement) => el.parentElement;
