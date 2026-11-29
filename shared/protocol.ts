@@ -2718,6 +2718,8 @@ export interface RpcMethods {
     result: {
       reasons: Record<string, number>;
       opens: { agoMs: number; why: string; peek: boolean; base: number; tail: number; count: number; firstMs: number; readMs: number }[];
+      /** What reading ahead after start-up did (`server/core/warm.ts`): chats read, bytes of their files, milliseconds. */
+      warmed: { chats: number; bytes: number; ms: number };
     };
   };
   'auth.refresh': { params: { provider: ProviderId; accountId?: string }; result: ProviderInfo };

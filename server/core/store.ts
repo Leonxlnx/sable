@@ -364,6 +364,16 @@ export class Store {
     return this.sessionFiles.readEndFor(id);
   }
 
+  /** The bytes of a chat's files when its whole read goes to the reading worker, else 0 (`core/warm.ts`). */
+  sessionWorkerBytes(id: string) {
+    return this.sessionFiles.workerBytes(id);
+  }
+
+  /** A save of a chat is due or being written. */
+  get saving() {
+    return this.sessionPending.size > 0 || this.activeSaves.size > 0 || this.sessionTimers.size > 0;
+  }
+
   loadSession(id: string): SessionData {
     return this.sessionFiles.load(id);
   }

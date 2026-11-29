@@ -1200,6 +1200,14 @@ export class SessionFiles {
 
   private ending = new Map<string, Promise<ReturnType<SessionFiles['readEndWhy']>>>();
 
+  /** The bytes of a chat's two files when its whole read goes to the worker, else 0 (small, missing, unknown). */
+  workerBytes(id: string) {
+    try {
+      const base = statSync(this.pathOf(id), { throwIfNoEntry: false }), tail = this.tailStat(id);
+      return base && tail !== null && this.large(base.size, tail?.size ?? 0) ? base.size + (tail?.size ?? 0) : 0;
+    } catch { return 0; }
+  }
+
   /**
    * The end of a big chat from its files, as `readEnd` gives it, without its byte window: the base is walked
    * backward from its end to the row the footer names as the end page's first (`endId`), in blocks read off

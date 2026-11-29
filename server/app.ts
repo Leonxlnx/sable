@@ -98,6 +98,8 @@ import { bootMark } from './util/boot';
 import { DeadlineExceeded, lateEnd, withDeadline } from './util/deadline';
 import { stallMark, stalls } from './util/stalls';
 import { Opens } from './core/opens';
+import { pickWarm, WARM } from './core/warm';
+import { hasWork } from '../shared/work-label';
 import { cliPresentSoon } from './util/cli-present';
 
 /**
@@ -631,6 +633,53 @@ export class App {
     const owing = [...this.sessions.values()].filter((rt) => rt.meta.movedFrom).sort((a, b) => (a.meta.returnAt ?? 0) - (b.meta.returnAt ?? 0));
     const waits = returnsAtStart(owing.map((rt) => rt.meta.returnAt), Date.now(), pacing);
     owing.forEach((rt, i) => this.armReturn(rt, waits[i]));
+    this.warmQueue = undefined;
+    this.armWarm(WARM.firstMs);
+  }
+
+  // ── reading ahead the chats likely to be opened next (`core/warm.ts`) ──
+  private warmTimer?: NodeJS.Timeout;
+  private warmQueue?: string[];
+  private warmSince = 0;
+  /** When the last open was asked (`session.snapshot` from a window): the person's reads go first. */
+  private lastOpenAt = 0;
+  /** What reading ahead did, for `diag.opens`: chats read, bytes of their files, milliseconds. */
+  private warmed = { chats: 0, bytes: 0, ms: 0 };
+
+  private armWarm(ms: number) {
+    clearTimeout(this.warmTimer);
+    this.warmTimer = setTimeout(() => void this.warmNext(), ms);
+    this.warmTimer.unref?.();
+  }
+
+  private warmInTheWay() {
+    if (this.disposed || this.updates?.installing) return 'quit';
+    if (performance.now() - this.lastOpenAt < WARM.quietMs || this.reading.size || this.store.saving) return 'busy';
+    for (const rt of this.sessions.values()) {
+      if (this.lazy.has(rt.id)) continue;
+      if (rt.meta.status === 'running' || rt.meta.status === 'starting' || hasWork(rt.meta)) return 'busy';
+    }
+  }
+
+  private async warmNext() {
+    const now = performance.now();
+    this.warmSince ||= now;
+    const why = this.warmInTheWay();
+    if (why === 'quit') return;
+    if (why) { if (now - this.warmSince < WARM.giveUpMs) this.armWarm(WARM.everyMs); return; }
+    this.warmQueue ??= pickWarm([...this.sessions.values()].filter(rt => this.lazy.has(rt.id) && !this.unreadable.has(rt.id) && !rt.meta.pendingRestart)
+      .map(rt => ({ id: rt.id, pinned: rt.meta.pinned, archived: rt.meta.archived, updatedAt: rt.meta.updatedAt, bytes: this.store.sessionWorkerBytes(rt.id) })), bytes => bytes > 0);
+    const id = this.warmQueue.shift();
+    if (!id) return;
+    const rt = this.sessions.get(id);
+    if (rt && this.lazy.has(id) && !this.unreadable.has(id)) {
+      const began = performance.now(), bytes = this.store.sessionWorkerBytes(id);
+      try { await this.hydrateAsync(rt); }
+      catch (err) { this.log('reading ahead failed', String(err)); }
+      if (!this.lazy.has(id)) Object.assign(this.warmed, { chats: this.warmed.chats + 1, bytes: this.warmed.bytes + bytes, ms: this.warmed.ms + Math.round(performance.now() - began) });
+    }
+    this.warmSince = 0;
+    if (this.warmQueue.length) this.armWarm(WARM.everyMs);
   }
 
   log = (...args: unknown[]) => {
@@ -5858,7 +5907,7 @@ export class App {
     // ── auth ──
     this.register('auth.journal', ({ limit }) => this.journal.lines(limit));
     this.register('diag.stalls', () => stalls.read());
-    this.register('diag.opens', () => this.opens.read());
+    this.register('diag.opens', () => ({ ...this.opens.read(), warmed: { ...this.warmed } }));
     this.register('auth.refresh', ({ provider, accountId = DEFAULT_ACCOUNT }) => {
       this.provider(provider, accountId);
       this.accountUse.set(accountKey(provider, accountId), Date.now());
@@ -6202,6 +6251,8 @@ export class App {
     this.register('session.create', (p, ctx) => this.createSession(p, {}, ctx));
 
     this.register('session.snapshot', async ({ sessionId, peek, page, keepFrom }) => {
+      // An open from a window: reading ahead (`warmNext`) waits for the person's reads.
+      if (page === 'end' || page === undefined) this.lastOpenAt = performance.now();
       const rt = this.runtime(sessionId);
       // The first open of each chat since start, for `diag.opens`: codes, sizes and times only.
       const open = page === 'end' || page === undefined ? this.opens.begin(sessionId, !!peek) : undefined;
@@ -6914,6 +6965,7 @@ export class App {
     this.closeWebIngress?.();
     // Tracked rows stay as they are on disk: the next start looks at their processes again.
     this.tracker.dispose();
+    clearTimeout(this.warmTimer);
     clearTimeout(this.heldLimitsTimer);
     const deadline = Date.now() + 9800;
     for (const rt of this.sessions.values()) this.steerControls.get(rt)?.abort(new NotNow('The chat was closed.'));
