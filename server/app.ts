@@ -6215,7 +6215,10 @@ export class App {
       if (page === 'end' && this.lazy.has(sessionId) && !this.unreadable.has(sessionId) && !rt.meta.pendingRestart && !this.untilLost.has(sessionId)) {
         // A big chat's end is read off the main thread (`readEndAsync`): while it was read the chat may have
         // been read whole, removed or marked, and then that answers.
-        const read = await this.store.readSessionEndFor(sessionId);
+        const reading = this.store.readSessionEndFor(sessionId);
+        // The whole read starts beside it (a worker and the I/O pool): its end is not put off by the preview's.
+        if (reading instanceof Promise) { const whole = this.hydrateAsync(rt); timeRead(whole); void whole.catch(() => {}); }
+        const read = await reading;
         if (open) Object.assign(open, { why: read.why, base: read.base, tail: read.tail, count: read.count });
         const preview = read.end && this.sessions.get(sessionId) === rt && this.lazy.has(sessionId) && !this.unreadable.has(sessionId) &&
           !rt.meta.pendingRestart && !this.untilLost.has(sessionId) ? read.end : undefined;
