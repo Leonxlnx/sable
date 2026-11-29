@@ -6,6 +6,7 @@ import { PROVIDER_NAME, ProviderMark, StatusGlyph } from '@/art/Logo';
 import { fieldBeat } from '@/art/events';
 import { SpareClock, spareLine } from '@/features/composer/SpareStrip';
 import { Icon, type IconName } from '@/icons';
+import { clickIntent, keepsSelection, markClickOpen, takeClickOpen } from '@/lib/click-chain';
 import { plural, timeAgo } from '@/lib/format';
 import { interrupt, openSession, prefetchSession, renameSession, updateSession } from '@/state/actions';
 import { accountName } from '@/state/hooks';
@@ -308,9 +309,19 @@ const Frag = ({ children }: { children: ReactNode }) => <>{children}</>;
  * it has answered, `ownName`): between the field going and the answer the old title stood again for
  * two frames.
  */
+/** A double click (or the second click of a triple) on the row's name: the rename opens, and the next click of the triple keeps it open. */
+function renameByClicks(ctx: RowCtx, id: string) {
+  if (renamingId === id) return;
+  markClickOpen();
+  ctx.setRenaming(id);
+}
+
 function RenameField({ session, title: shown, onGiven, onDone }: { session: SessionMeta; title: string; onGiven: Dispatch<SetStateAction<string | null>>; onDone: () => void }) {
+  // Read once, as the field opens: whether clicks opened it, and when.
+  const [clickedAt] = useState(takeClickOpen);
   return (
     <NameField
+      clickedAt={clickedAt}
       value={shown}
       label="Session title"
       className="srow-rename"
@@ -466,12 +477,16 @@ export const SessionRow = memo(function SessionRow({ id, enter, mix }: { id: str
             data-id={session.id}
             aria-current={active ? 'page' : undefined}
             title={[label, who, reviewLabel].filter(Boolean).join(' · ') || undefined}
-            onClick={() => {
+            // The press of a second or third click selects no word of the name on its way to the field.
+            onMouseDown={(e) => keepsSelection(e.detail) && e.preventDefault()}
+            onClick={(e) => {
+              // A double or triple click renames (below); its later clicks open nothing again.
+              if (clickIntent(e.detail) === 'rename') return renameByClicks(ctx, session.id);
               // The stage answers in this frame, also when the chat has to be fetched first.
               cueOpen(session.id);
               openSession(session.id);
             }}
-            onDoubleClick={() => ctx.setRenaming(session.id)}
+            onDoubleClick={() => renameByClicks(ctx, session.id)}
             onKeyDown={onKeyDown}
           >
             <span className="srow-title truncate">{title}</span>

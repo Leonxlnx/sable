@@ -28,6 +28,7 @@ import { bootMark } from '@/lib/boot';
 import { correctsGuess, helloProviders, homeAgent, keepKnownAuth } from '@/lib/sign-in';
 import { attention, heard, startNotify } from '@/lib/notify';
 import type { Reviews } from '@/features/review/model';
+import { railKey, railNext, railRestore, type RailMemory } from './rail-memory';
 
 export { changedSince } from './revision';
 
@@ -75,7 +76,8 @@ export interface SessionData {
   queue: QueuedMessage[];
 }
 
-export type RailTab = 'changes' | 'files' | 'browser' | 'device' | 'terminal' | 'tasks' | 'context' | 'agents';
+export type { RailTab } from './rail-memory';
+import type { RailTab } from './rail-memory';
 export type SettingsSection = 'general' | 'appearance' | 'accounts' | 'usage' | 'models' | 'permissions' | 'phone' | 'customize' | 'mcp' | 'hooks' | 'skills' | 'agents' | 'memory' | 'profile' | 'prompts' | 'shortcuts' | 'about';
 
 export interface AuthFlow {
@@ -99,11 +101,16 @@ export type Draft = import('@/features/composer/restore').FieldDraft;
 interface Ui {
   activeSessionId: string | null;
   sidebarOpen: boolean;
+  /** The side panel of what the stage is asked to show: open, and its tab. Each chat keeps its own (`railMemory`). */
   railOpen: boolean;
   railTab: RailTab;
+  /** Every chat's own panel (and home's), newest last, bounded (state/rail-memory.ts). Kept in step by `setUi`. */
+  railMemory: RailMemory;
   railFile?: string;
   /** A page the panel's Browser tab should open (it clears this once taken). */
   browserUrl?: string;
+  /** The chat that page is for (stamped by `setUi` with the chat in view when not given): no other chat's Browser tab takes it. */
+  browserFor?: string | null;
   paletteOpen: boolean;
   settings: SettingsSection | null;
   projectPicker: boolean;
@@ -272,16 +279,30 @@ export const useStore = create<Store>((set, get) => ({
     homeEffort: {},
     homeAccount: {},
     ...persistedUi,
+    railMemory: railRestore(persistedUi.railMemory),
   },
 
   setUi: (patch) => {
     // A change of what the stage shows: an open still waiting for its chat (actions.openSession) yields to it.
     if ('activeSessionId' in patch || 'race' in patch) navigations++;
-    set((s) => ({ ui: { ...s.ui, ...patch } }));
+    set((s) => {
+      const ui = { ...s.ui, ...patch };
+      // The panel is the chat's own: a change of chat brings that chat's, a change of the panel is the current chat's.
+      const rail = railNext(
+        { key: railKey(s.ui.activeSessionId), open: s.ui.railOpen, tab: s.ui.railTab, mem: s.ui.railMemory },
+        { key: railKey(ui.activeSessionId), open: patch.railOpen, tab: patch.railTab },
+      );
+      ui.railOpen = rail.open;
+      ui.railTab = rail.tab;
+      ui.railMemory = rail.mem;
+      // A page asked for is for the chat in view when it was asked, unless the caller says whose.
+      if (patch.browserUrl && !('browserFor' in patch)) ui.browserFor = ui.activeSessionId;
+      return { ui };
+    });
     if (patch.homeProvider) homeChosen = true;
-    const { activeSessionId, sidebarOpen, railOpen, railTab, homeProvider, homeCwd, homeChat, homeModel, homeMode, homeEffort, homeAccount, homeUltracode } = get().ui;
+    const { activeSessionId, sidebarOpen, railOpen, railTab, railMemory, homeProvider, homeCwd, homeChat, homeModel, homeMode, homeEffort, homeAccount, homeUltracode } = get().ui;
     try {
-      localStorage.setItem(UI_KEY, JSON.stringify({ activeSessionId, sidebarOpen, railOpen, railTab, homeProvider: homeChosen ? homeProvider : undefined, homeCwd, homeChat, homeModel, homeMode, homeEffort, homeAccount, homeUltracode }));
+      localStorage.setItem(UI_KEY, JSON.stringify({ activeSessionId, sidebarOpen, railOpen, railTab, railMemory, homeProvider: homeChosen ? homeProvider : undefined, homeCwd, homeChat, homeModel, homeMode, homeEffort, homeAccount, homeUltracode }));
     } catch {
       /* private mode */
     }

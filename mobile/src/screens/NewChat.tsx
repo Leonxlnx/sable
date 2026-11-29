@@ -118,7 +118,7 @@ export function useNewChat(active: boolean): NewChoice {
     };
   }, [active, agent, capsFolder]);
 
-  const models = useMemo(() => (agent && caps ? visibleModels(agent, caps.models, settings?.modelVisibility).map((m) => ({ id: m.id, name: modelName(m) ?? m.name })) : []), [agent, caps, settings?.modelVisibility]);
+  const models = useMemo(() => (agent && caps ? visibleModels(agent, caps.models, settings?.modelVisibility).map((m) => ({ id: m.id, name: modelName(m, caps.models) ?? m.name })) : []), [agent, caps, settings?.modelVisibility]);
   const mine = saved.agent === agent;
   const model =
     mine && saved.model && models.some((m) => m.id === saved.model)

@@ -371,6 +371,16 @@ export function getTabs(sessionId: string): Tabs {
   return t;
 }
 
+/**
+ * Whether a page asked for elsewhere in the app (`ui.browserUrl`) is this chat's to open: one asked
+ * for a chat (`ui.browserFor`) opens only in that chat's Browser tab, never in the one that happens to
+ * be on screen when it is taken (an agent's `browser_open` in chat A, the person already in chat B).
+ * One asked with no chat in view is the next Browser tab's.
+ */
+export function wantedHere(url: string | undefined, forId: string | null | undefined, sessionId: string): boolean {
+  return !!url && (forId == null || forId === sessionId);
+}
+
 /** The tab the session's Browser tab shows, which is the one the agent's tools act on. */
 export const activeTab = (sessionId: string): string => getTabs(sessionId).active;
 

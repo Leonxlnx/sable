@@ -69,10 +69,33 @@ export function aliasTarget(m: ModelInfo): string | undefined {
  * ("Fable" described as "Fable 5.2 · …" reads "Fable 5.2"), and an alias reads as the
  * model it resolves to.
  */
-export function modelName(m: ModelInfo | undefined): string | undefined {
+export function modelName(m: ModelInfo | undefined, models?: readonly ModelInfo[]): string | undefined {
   if (!m) return undefined;
   const named = namedIn(m.description);
-  return named && (aliasTarget(m) || named.toLowerCase().startsWith(m.name.toLowerCase())) ? named : m.name;
+  const own = named && (aliasTarget(m) || named.toLowerCase().startsWith(m.name.toLowerCase())) ? named : m.name;
+  // A bare family ("Opus", "Fable") reads as the newest of that family the list names, once it is known.
+  return VERSION.test(own) ? own : (newestOfFamilyNamed(own, models, m.id) ?? own);
+}
+
+/**
+ * The newest versioned name of a family among `models` ("opus" → "Opus 5.5"), for a model known
+ * only by its family: an alias id the list does not hold ('opus', 'fable', 'opus[1m]'), a listed
+ * alias whose description names no version, a sub-agent's `model: 'sonnet'`. Undefined while no
+ * model of that family is known (the family name stands until the caps arrive, then this answers).
+ */
+function newestOfFamilyNamed(name: string, models: readonly ModelInfo[] | undefined, skip?: string): string | undefined {
+  if (!models?.length) return undefined;
+  const family = familyOf(name).family;
+  if (!family) return undefined;
+  let best: { name: string; version: number[] } | undefined;
+  for (const m of models) {
+    if (m.id === skip) continue;
+    const n = namedIn(m.description) ?? m.name;
+    const f = familyOf(n);
+    if (f.family !== family || !f.version.length) continue;
+    if (!best || compareVersions(f.version, best.version) > 0) best = { name: n, version: f.version };
+  }
+  return best?.name;
 }
 
 /**
@@ -83,7 +106,19 @@ export function modelName(m: ModelInfo | undefined): string | undefined {
 export function modelNameById(id: string | undefined, models: ModelInfo[] | undefined): string | undefined {
   if (!id) return undefined;
   const listed = models?.find((m) => m.id === id);
-  if (listed) return modelName(listed);
+  if (listed) return modelName(listed, models);
+  // Claude Code's 'default' when the list does not hold it: the model the list marks as its default.
+  if (id === 'default') {
+    const d = models?.find((m) => m.isDefault && m.id !== 'default');
+    if (d) return modelName(d, models);
+  }
+  const readable = readableId(id);
+  // A bare family id ("opus", "fable[1m]"): the newest of that family the list names, else the family alone.
+  return VERSION.test(readable) ? readable : (newestOfFamilyNamed(readable, models) ?? readable);
+}
+
+/** An id made readable: "claude-opus-5-5-20261101" → "Opus 5.5", "gpt-6.1-sol" → "GPT-6.1-Sol". */
+function readableId(id: string): string {
   const words = id
     .replace(/\[.*?\]$/, '')
     .replace(/^claude-/, '')

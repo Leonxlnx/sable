@@ -71,7 +71,7 @@ describe('model names', () => {
     const opus: ModelInfo = { id: 'opus', name: 'Opus', description: 'Opus 5.5 · Best for everyday, complex tasks' };
     // Listed beside the model it names, the alias is left out of the menu; in use, it stands in for it.
     expect(ids(visibleModels('claude', [alias, opus], undefined))).toEqual(['opus']);
-    expect(visibleModels('claude', [alias, opus], undefined, 'default').map(modelName)).toEqual(['Opus 5.5']);
+    expect(visibleModels('claude', [alias, opus], undefined, 'default').map((m) => modelName(m))).toEqual(['Opus 5.5']);
   });
 
   it('names a model known only by its id', () => {

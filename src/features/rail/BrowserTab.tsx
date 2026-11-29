@@ -43,6 +43,7 @@ import {
   usePreviews,
   useRecent,
   useTabs,
+  wantedHere,
   type AgentWork,
   type Device,
   type FeedEntry,
@@ -699,12 +700,14 @@ export function BrowserTab({ sessionId, active }: { sessionId: string; active: b
   }
 
   // Another part of the app asked for a page (a local link in the conversation, /browser, the palette).
-  const wanted = useStore((s) => s.ui.browserUrl);
+  // Only a page asked for this chat: another chat's waits for that chat's own Browser tab.
+  const wanted = useStore((s) => (wantedHere(s.ui.browserUrl, s.ui.browserFor, sessionId) ? s.ui.browserUrl : undefined));
   useEffect(() => {
-    if (!wanted || useStore.getState().ui.browserUrl !== wanted) return;
-    useStore.getState().setUi({ browserUrl: undefined });
+    const ui = useStore.getState().ui;
+    if (!wanted || ui.browserUrl !== wanted || !wantedHere(ui.browserUrl, ui.browserFor, sessionId)) return;
+    useStore.getState().setUi({ browserUrl: undefined, browserFor: undefined });
     go(wanted);
-  }, [wanted, go]);
+  }, [wanted, go, sessionId]);
 
   useEffect(() => {
     if (!active || getPage(tabId).url) return;
