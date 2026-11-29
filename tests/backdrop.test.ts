@@ -107,7 +107,7 @@ describe('migrateBackdrop', () => {
     new Store(dir); // creates the folder
     writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ projects: [], sessions: [], accounts: [], settings }));
     const s = new Store(dir).state.settings as typeof DEFAULT_SETTINGS & { rev: number };
-    expect(s.rev).toBe(4);
+    expect(s.rev).toBe(5);
     expect(s.backdropConfig).toMatchObject({ pattern: 'aurora', speed: 0 });
     expect(s.backdropImages).toEqual([]);
 
@@ -130,7 +130,7 @@ describe('migrateQuietDefault (rev 4)', () => {
 
   it('moves an untouched old default to the new default', () => {
     const s = load('untouched', OLD);
-    expect(s.rev).toBe(4);
+    expect(s.rev).toBe(5);
     expect(s.backdropConfig).toEqual(DEFAULT_BACKDROP);
   });
 

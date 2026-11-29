@@ -293,6 +293,12 @@ export class Store {
       versioned.backdropConfig = migrateQuietDefault(versioned.backdropConfig);
       versioned.rev = 4;
     }
+    // A waiting steer interrupts after 10 s now. A stored 30 s is the old default, which every profile
+    // has saved since the setting came (nobody chose it): it moves once; 30 s can be chosen again.
+    if (versioned.rev < 5) {
+      if (versioned.steerAfterMs === 30_000) versioned.steerAfterMs = DEFAULT_SETTINGS.steerAfterMs;
+      versioned.rev = 5;
+    }
     versioned.backdropImages = (Array.isArray(versioned.backdropImages) ? versioned.backdropImages : []).filter((i) => isBackdropImageId(i?.id));
     versioned.backdropConfig = normalizeBackdrop(
       versioned.backdropConfig,

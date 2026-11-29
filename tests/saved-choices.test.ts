@@ -88,7 +88,7 @@ describe('saved choices after an update', () => {
       const got = s.settings as unknown as Record<string, unknown>;
       // Every top-level choice is as saved (the backdrop config is checked below).
       for (const [k, v] of Object.entries(settings)) if (k !== 'backdropConfig' && k !== 'rev') expect(got[k], k).toEqual(v);
-      expect(got.rev).toBe(4);
+      expect(got.rev).toBe(5);
       // The backdrop: every field the user set is still there.
       const bc = s.settings.backdropConfig as unknown as Record<string, unknown>;
       for (const [k, v] of Object.entries(settings.backdropConfig)) expect(bc[k], `backdropConfig.${k}`).toEqual(v);
@@ -102,6 +102,23 @@ describe('saved choices after an update', () => {
       ]);
     });
   }
+
+  it('a stored 30 s steer interrupt is the old default and moves to 10 s once; a choice made after stays', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'sable-saved-steer-'));
+    dirs.push(dir);
+    const write = (settings: Record<string, unknown>) => writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ projects: [], settings, sessions: [], accounts: [] }));
+    // Saved by a version before the change: the old default, which nobody chose.
+    write({ ...settingsOf('0.1.3'), steerAfterMs: 30_000 });
+    expect(new Store(dir).state.settings.steerAfterMs).toBe(10_000);
+    // Other saved values are choices and stay.
+    for (const chosen of [0, 1, 120_000]) {
+      write({ ...settingsOf('0.1.3'), steerAfterMs: chosen });
+      expect(new Store(dir).state.settings.steerAfterMs).toBe(chosen);
+    }
+    // 30 s picked again after the move (the profile carries the new mark) is a choice too.
+    write({ ...settingsOf('0.1.3'), steerAfterMs: 30_000, rev: 5 });
+    expect(new Store(dir).state.settings.steerAfterMs).toBe(30_000);
+  });
 
   it('a profile without a version mark keeps a backdrop config it already has', () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'sable-saved-norev-'));
