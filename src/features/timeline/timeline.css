@@ -2885,25 +2885,25 @@ button:hover > .row-caret {
   border-radius: var(--r-sm);
 }
 
-/* A turn just sent (TurnView marks it fresh): its live line arrives under the message as the sent
-   words land there (composer/flight.ts, about half a second), the same way: rise, the tiles build
-   in their diagonal order, then the words. Only while live: the summary line that replaces it has
+/* A turn just sent (TurnView marks it fresh): its live line arrives under the message at once, the
+   moment the turn begins (a first send at rest must show that the agent started): a short rise, the
+   tiles build in their diagonal order, then the words 120 ms in. Only while live: the summary line that replaces it has
    its own landing. */
 .tl-work[data-enter][data-live] > .work-head {
-  animation: rise-in 300ms var(--ease-out) 220ms backwards;
+  animation: rise-in 220ms var(--ease-out) backwards;
 }
 
 .tl-work[data-enter][data-live] > .work-head .tiles-active i {
   animation:
     tile-wave 1.5s var(--ease) infinite,
     tile-build 260ms var(--ease-out) backwards;
-  animation-delay: calc(var(--d) * 105ms), calc(var(--d) * 42ms + 240ms);
+  animation-delay: calc(var(--d) * 105ms), calc(var(--d) * 42ms + 40ms);
 }
 
 /* The figures come with the words: a line that arrives already counting (the segment a steer opens
    has its time and steps at once) never shows them beside an empty title. */
 .tl-work[data-enter][data-live] > .work-head :is(.work-label, .work-time) {
-  animation: fade-in 220ms var(--ease) 380ms backwards;
+  animation: fade-in 180ms var(--ease) 120ms backwards;
 }
 
 /* The live line of a later checkpoint (TurnView marks it `data-next`): it starts under the note
@@ -2926,7 +2926,7 @@ button:hover > .row-caret {
    took `.shimmer`'s loop away for good, and a still title reads as a stalled turn. */
 .tl-work[data-enter][data-live] > .work-head .work-live-title.shimmer {
   animation:
-    fade-in 220ms var(--ease) 380ms backwards,
+    fade-in 180ms var(--ease) 120ms backwards,
     shimmer 2.4s linear infinite;
 }
 
@@ -2938,7 +2938,7 @@ button:hover > .row-caret {
 
 /* Effects shed (`data-quality`): the fade stays, the sweep goes, as for every `.shimmer`. */
 :root[data-quality] .tl-work[data-enter][data-live] > .work-head .work-live-title.shimmer {
-  animation: fade-in 220ms var(--ease) 380ms backwards;
+  animation: fade-in 180ms var(--ease) 120ms backwards;
 }
 
 :root[data-quality] .tl-work[data-next][data-live] > .work-head .work-live-title.shimmer {

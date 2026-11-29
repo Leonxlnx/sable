@@ -77,7 +77,8 @@ const SteerWait = memo(function SteerWait({ item }: { item: UserItem }) {
 
   const d = useStore.getState().data[sessionId];
   const at = (id: string) => d?.items[id];
-  const line = steeredLine(waitingOn(at, d?.roots ?? [], stepId));
+  // Only a step still under way: a step the bridge named that has since ended is not what it waits behind.
+  const line = steeredLine(waitingOn(at, d?.roots ?? [], stepId).filter((s) => s.status === 'running' || s.status === 'pending' || s.status === 'awaiting'));
 
   return (
     <div className="steer-wait" ref={box}>
