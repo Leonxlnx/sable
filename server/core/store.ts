@@ -359,9 +359,9 @@ export class Store {
     return this.sessionFiles.readEnd(id);
   }
 
-  /** `readSessionEnd` with why it gave nothing and the sizes it saw (`diag.opens`). */
-  readSessionEndWhy(id: string) {
-    return this.sessionFiles.readEndWhy(id);
+  /** The end the snapshot handler serves: a big chat's read off the main thread (`SessionFiles.readEndFor`). */
+  readSessionEndFor(id: string) {
+    return this.sessionFiles.readEndFor(id);
   }
 
   loadSession(id: string): SessionData {

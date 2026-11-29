@@ -90,7 +90,11 @@ describe('reading a provisional conversation', () => {
       expect((await app.call('session.snapshot', { sessionId: 'a', page: 'end', peek: true })).page?.kind).toBe('provisional');
       await app.call('session.snapshot', { sessionId: 'a', page: 'real' });
       await app.call('session.snapshot', { sessionId: 'a', page: 'end' });
-      const read = await app.call('diag.opens', {});
+      let read = await app.call('diag.opens', {});
+      for (let i = 0; i < 100 && read.opens[0]?.readMs < 0; i++) {
+        await new Promise(resolve => setTimeout(resolve, 10));
+        read = await app.call('diag.opens', {});
+      }
       expect(read.opens).toHaveLength(1);
       const [open] = read.opens;
       expect(open).toMatchObject({ why: 'provisional', peek: true, count: 3100, tail: -1 });

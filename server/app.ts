@@ -6213,9 +6213,13 @@ export class App {
       // When the authoritative read this open started (or joined) has ended.
       const timeRead = (read: Promise<void>) => { if (open && open.readMs < 0) void read.then(() => { if (!this.unreadable.has(sessionId)) open.readMs = Opens.since(open); }, () => {}); };
       if (page === 'end' && this.lazy.has(sessionId) && !this.unreadable.has(sessionId) && !rt.meta.pendingRestart && !this.untilLost.has(sessionId)) {
-        const read = this.store.readSessionEndWhy(sessionId);
+        // A big chat's end is read off the main thread (`readEndAsync`): while it was read the chat may have
+        // been read whole, removed or marked, and then that answers.
+        const read = await this.store.readSessionEndFor(sessionId);
         if (open) Object.assign(open, { why: read.why, base: read.base, tail: read.tail, count: read.count });
-        const preview = read.end;
+        const preview = read.end && this.sessions.get(sessionId) === rt && this.lazy.has(sessionId) && !this.unreadable.has(sessionId) &&
+          !rt.meta.pendingRestart && !this.untilLost.has(sessionId) ? read.end : undefined;
+        if (read.end && !preview && open) open.why = 'late';
         if (preview) {
           setImmediate(() => {
             if (!this.disposed && this.sessions.get(sessionId) === rt) {
