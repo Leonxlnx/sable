@@ -6,6 +6,7 @@ import { accountKey, applyEvent, useStore, type Store } from '../src/state/store
 import { ConnectCard } from '../src/features/connect/Connect';
 import { AccountSwitcher } from '../src/features/accounts/Switcher';
 import { readStaleFullLimits } from '../src/state/actions';
+import { READING_FRESH_MS, READING_STALE_MS, staleReading } from '../src/features/usage/stale';
 
 const menu = vi.hoisted(() => ({
   select: undefined as (() => void) | undefined,
@@ -65,32 +66,54 @@ it('shows the last signed-in row during a read and offers Sign in on a confirmed
   expect(card()).toContain('>Sign in</button>');
 });
 
-it('opening the switcher and its pane spaces stale full accounts and checks each at most once in ten minutes', async () => {
+it('opening the switcher and its pane spaces stale accounts and checks each at most once in ten minutes', async () => {
   vi.useFakeTimers();
+  // `room` has room and a young reading: left alone. `old` has room too, but its reading is hours old; `lapsed`
+  // was read before its window's reset passed: both no longer say how the account stands and are read again.
   const accounts = [account('default'), account('full'), account('room'), account('new'), account('out', { loggedIn: false }),
-    account('key', { loggedIn: true, method: 'api_key' }), account('unmetered')];
+    account('key', { loggedIn: true, method: 'api_key' }), account('unmetered'), account('old'), account('lapsed')];
   setAccounts(accounts);
+  const now = Date.now();
+  const roomy = new Set(['room', 'old', 'lapsed']);
   const reports = accounts.map(({ id }): LimitsReport => ({ provider: 'claude', accountId: id, history: {}, pace: {},
-    readAt: Date.now() - (id === 'new' ? 60_000 : 700_000), planLimits: id !== 'unmetered',
-    limits: [{ id: 'model_Fable', label: 'Weekly Fable', percent: id === 'room' ? 0 : 100 }] }));
+    readAt: now - (id === 'new' ? 60_000 : id === 'old' ? 3 * 3600_000 : 700_000), planLimits: id !== 'unmetered',
+    limits: [{ id: 'model_Fable', label: 'Weekly Fable', percent: roomy.has(id) ? 40 : 100, ...(id === 'lapsed' ? { resetsAt: now - 60_000 } : {}) }] }));
   useStore.setState({ limitReports: Object.fromEntries(reports.map(r => [accountKey('claude', r.accountId), r])) });
   renderToStaticMarkup(createElement(AccountSwitcher));
   expect(menu.call).not.toHaveBeenCalled();
   menu.open!(true);
+  const read = (accountId: string) => ['provider.limits', { provider: 'claude', accountId, force: true, quiet: true }];
   const pane = () => readStaleFullLimits({ provider: 'claude', accountId: 'full' });
   void pane();
   await vi.advanceTimersByTimeAsync(0);
-  expect(menu.call.mock.calls).toEqual([['provider.limits', { provider: 'claude', accountId: 'default', force: true }]]);
+  expect(menu.call.mock.calls).toEqual([read('default')]);
   await vi.advanceTimersByTimeAsync(4000);
-  expect(menu.call.mock.calls[1]).toEqual(['provider.limits', { provider: 'claude', accountId: 'full', force: true }]);
+  expect(menu.call.mock.calls[1]).toEqual(read('full'));
+  await vi.advanceTimersByTimeAsync(8000);
+  expect(menu.call.mock.calls).toEqual([read('default'), read('full'), read('old'), read('lapsed')]);
   menu.open!(false);
   menu.open!(true);
   await pane();
-  expect(menu.call).toHaveBeenCalledTimes(2);
-  await vi.advanceTimersByTimeAsync(599_999);
+  expect(menu.call).toHaveBeenCalledTimes(4);
+  await vi.advanceTimersByTimeAsync(591_999);
   await pane();
-  expect(menu.call).toHaveBeenCalledTimes(2);
+  expect(menu.call).toHaveBeenCalledTimes(4);
   await vi.advanceTimersByTimeAsync(1);
   await pane();
-  expect(menu.call).toHaveBeenCalledTimes(3);
+  expect(menu.call).toHaveBeenCalledTimes(5);
+});
+
+it('a reading is stale when it holds work back, a window reset since, or it is hours old', () => {
+  const now = 1_800_000_000_000;
+  const week = (resetsAt?: number) => [{ id: 'seven_day', label: 'Week', percent: 40, ...(resetsAt ? { resetsAt } : {}) }];
+  expect(staleReading(undefined, week(), true, now)).toBe(false);
+  expect(staleReading(now - READING_FRESH_MS, week(), true, now)).toBe(false);
+  expect(staleReading(now - READING_FRESH_MS - 1, week(), true, now)).toBe(true);
+  expect(staleReading(now - READING_FRESH_MS - 1, week(), false, now)).toBe(false);
+  expect(staleReading(now - READING_STALE_MS, week(), false, now)).toBe(false);
+  expect(staleReading(now - READING_STALE_MS - 1, week(), false, now)).toBe(true);
+  // A reset ahead changes nothing; one that passed after the reading does; one the reading already followed does not.
+  expect(staleReading(now - 3_600_000, week(now + 60_000), false, now)).toBe(false);
+  expect(staleReading(now - 3_600_000, week(now - 60_000), false, now)).toBe(true);
+  expect(staleReading(now - 3_600_000, week(now - 2 * 3_600_000), false, now)).toBe(false);
 });

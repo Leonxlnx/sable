@@ -2,7 +2,7 @@ import { Fragment, memo, useEffect, useMemo, useRef, useState, type CSSPropertie
 import { DEFAULT_ACCOUNT, type AccountInfo, type LimitPace, type LimitsReport, type ProviderId, type ProviderInfo, type RateLimit } from '@shared/protocol';
 import { ProviderMark, PROVIDER_NAME } from '@/art/Logo';
 import { useNow } from '@/lib/useNow';
-import { openSettings, readLimitsNow, refreshLimits, setSettings } from '@/state/actions';
+import { openSettings, readLimitsNow, readStaleFullLimits, refreshLimits, setSettings } from '@/state/actions';
 import { accountName, useLimitsReport } from '@/state/hooks';
 import { accountKey, useStore } from '@/state/store';
 import { cx, IconButton, Switch, Tip } from '@/ui';
@@ -172,7 +172,10 @@ export function useLimitsRefresh(refs: AccountRef[], ready: boolean) {
   runRef.current = run;
 
   useEffect(() => {
-    if (ready && sig) runRef.current(false);
+    if (!ready || !sig) return;
+    runRef.current(false);
+    // And a real read for every account whose reading no longer says how it stands (`staleReading`).
+    void readStaleFullLimits();
   }, [ready, sig]);
   // And again while the view stays open. A cheap read keeps an account with a live agent current;
   // one whose figures have aged (no agent of it running) is read for real, at most this often.

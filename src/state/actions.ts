@@ -3,6 +3,7 @@ import { DEFAULT_BACKDROP, normalizeBackdrop } from '@shared/backdrop';
 import { bridge } from '@/lib/bridge';
 import { accountsOf } from '@/features/accounts/model';
 import { heldForLimits, isApiKeyAuth } from '../../server/core/limit-refresh';
+import { READING_FRESH_MS, staleReading } from '@/features/usage/stale';
 import { addComment, clearReview, editComment, removeComment, reviewMessage, type ReviewComment } from '@/features/review/model';
 import { accountKey, accountLiveCaps, applySnapshot, applyWholeItem, capsKey, completeSession, loadSession, navigationCount, touchKept, trimKept, useStore, type RailTab, type SettingsSection, type Store } from './store';
 import { seenCaps } from '@/features/composer/caps-seen';
@@ -805,7 +806,11 @@ const switcherQueued = new Set<string>();
 let switcherReads = Promise.resolve();
 let nextSwitcherRead = 0;
 
-/** An open menu checks all its rows. Its side pane joins the same spaced queue for just its row. */
+/**
+ * A view that lists accounts (the switcher's menu, its side pane for one row, Settings › Usage) has
+ * every stale reading read again (`staleReading`: it holds work back, a window reset since, or it
+ * is hours old), one account at a time, four seconds apart.
+ */
 export function readStaleFullLimits(only?: { provider: ProviderId; accountId: string }) {
   for (const provider of ['claude', 'codex'] as const) {
     if (only && only.provider !== provider) continue;
@@ -819,8 +824,9 @@ export function readStaleFullLimits(only?: { provider: ProviderId; accountId: st
         const report = state.limitReports[key];
         if (!info?.installed || !account?.auth.loggedIn || isApiKeyAuth(account.auth) || report?.planLimits === false || report?.readAt === undefined) return false;
         const now = Date.now();
-        return now - report.readAt > 600_000 && now - (switcherReadsAt.get(key) ?? -Infinity) >= 600_000 &&
-          heldForLimits(report.limits.length ? report.limits : state.limits[key] ?? [], state.settings.accountCaps?.[`${provider}:${id}`], now);
+        const rows = report.limits.length ? report.limits : state.limits[key] ?? [];
+        return now - (switcherReadsAt.get(key) ?? -Infinity) >= READING_FRESH_MS &&
+          staleReading(report.readAt, rows, heldForLimits(rows, state.settings.accountCaps?.[`${provider}:${id}`], now), now);
       };
       if (switcherQueued.has(key) || !due()) continue;
       switcherQueued.add(key);
@@ -829,7 +835,8 @@ export function readStaleFullLimits(only?: { provider: ProviderId; accountId: st
         if (wait > 0) await new Promise(r => setTimeout(r, wait));
         if (!due()) return;
         switcherReadsAt.set(key, Date.now());
-        await readLimitsNow(provider, id);
+        // The view's own refresh: nothing is said when the account cannot be read just now.
+        await bridge.call('provider.limits', { provider, accountId: id, force: true, quiet: true }).catch(() => []);
         nextSwitcherRead = Date.now() + 4000;
       }).finally(() => switcherQueued.delete(key));
     }

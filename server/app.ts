@@ -816,6 +816,9 @@ export class App {
   // ── accounts ──
 
   private delegateProvider(id: ProviderId, account?: string) {
+    // A delegated task uses the account as a chat does: an account worked only through sub-agents
+    // (Codex helpers of a Claude chat) counted as untouched, and its limits were never read again.
+    this.accountUse.set(accountKey(id, account ?? DEFAULT_ACCOUNT), Date.now());
     const provider = this.provider(id, account);
     return provider.forDelegate?.() ?? provider;
   }
@@ -1231,7 +1234,7 @@ export class App {
    * this one ran (a throttled or refused read hands back the last known rows and says nothing).
    * `force: 'fresh'` goes past the agent's own throttles (a reset's reading after its dialog).
    */
-  private async readLimits(provider: ProviderId, accountId: string, force: boolean | 'fresh', { requested = !!force, feedback = false } = {}): Promise<{ limits: RateLimit[]; fresh: boolean; signIn: number }> {
+  private async readLimits(provider: ProviderId, accountId: string, force: boolean | 'fresh', { requested = !!force, feedback = false, quiet = false } = {}): Promise<{ limits: RateLimit[]; fresh: boolean; signIn: number }> {
     const key = accountKey(provider, accountId);
     const signIn = this.signInGen.get(key) ?? 0;
     const cached = () => ({ limits: this.limitsCache.get(key) ?? [], fresh: false, signIn });
@@ -1249,7 +1252,8 @@ export class App {
       if (force !== true || this.disposed || this.updates?.installing) return;
       const working = plan && (busy() || limitsAfterTurn.has(p));
       if (working) limitsAfterTurn.add(p);
-      if (!feedback) return;
+      // A view's own refresh of a stale reading says nothing: only a read the person asked for does.
+      if (!feedback || quiet) return;
       const now = Date.now();
       if (now - (this.limitsToastAt.get(key) ?? -Infinity) < 60_000) return;
       this.limitsToastAt.set(key, now);
@@ -6029,12 +6033,12 @@ export class App {
 
     this.register('provider.caps', ({ provider, cwd, accountId, refresh }) => this.capsFast(provider, cwd, accountId, refresh));
     this.register('provider.prewarm', (p) => this.prewarm(p));
-    this.register('provider.limits', async ({ provider, accountId = DEFAULT_ACCOUNT, force }) => {
+    this.register('provider.limits', async ({ provider, accountId = DEFAULT_ACCOUNT, force, quiet }) => {
       if (force) {
         this.provider(provider, accountId);
         this.accountUse.set(accountKey(provider, accountId), Date.now());
       }
-      return (await this.readLimits(provider, accountId, !!force, { feedback: !!force })).limits;
+      return (await this.readLimits(provider, accountId, !!force, { feedback: !!force, quiet: !!quiet })).limits;
     });
     // Spends a reset credit: only the confirmed click in the UI calls this, never anything automatic.
     this.register('provider.useReset', async ({ provider, accountId = DEFAULT_ACCOUNT, key }) => {

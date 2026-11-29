@@ -2751,8 +2751,12 @@ export interface RpcMethods {
   /** Models, modes, commands… for a provider before any session exists. */
   /** With `refresh`, the agent is asked again (the model menu opened on a list older than an hour). */
   'provider.caps': { params: { provider: ProviderId; cwd?: string; accountId?: string; refresh?: boolean }; result: Capabilities };
-  /** `force`: the user asked; may start a short agent process when none is running (no tokens). */
-  'provider.limits': { params: { provider: ProviderId; accountId?: string; force?: boolean }; result: RateLimit[] };
+  /**
+   * `force`: the user asked; may start a short agent process when none is running (no tokens).
+   * `quiet`: a view's own refresh of a stale reading: forced the same way, and nothing is said
+   * when the account cannot be read just now.
+   */
+  'provider.limits': { params: { provider: ProviderId; accountId?: string; force?: boolean; quiet?: boolean }; result: RateLimit[] };
   /**
    * Spends one reset credit of the account (only after the user confirmed it), then reads the
    * limits again. `key` identifies one attempt: the same key on a retry never spends a second one.
