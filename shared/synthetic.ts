@@ -105,6 +105,17 @@ export function trackedEndReport(o: { pid: number; ran?: string; why?: 'closed' 
   return `This is no sub-agent: it is the work you asked Sable to track (process ${o.pid}). ${end} Sable only watched it and does not know its exit code.\n${log}\nCheck what it left, then carry on with the task.`;
 }
 
+/**
+ * After a message whose delivery Sable could not confirm (`QueuedMessage.resend`): Sable sends it
+ * again by itself, and this note, appended at the provider write (never on the card), lets the agent
+ * tell a second copy from a new message. Read back from a transcript it is Sable's (`importedSteerText`).
+ */
+export const RESENT_HEAD = 'Sable sent this message again: it could not confirm that the earlier copy reached you.';
+export const RESENT_COPY = 'If you already have the message with this Delivery ID, ignore this copy.';
+export const resentNote = (deliveryId: string) =>
+  `<system-reminder>${RESENT_HEAD}\nDelivery ID: ${deliveryId.replace(/[^\w-]/g, '').slice(0, 64)}\n${RESENT_COPY} The earlier copy may carry no ID: if the same words already stand just before, it is that message.</system-reminder>`;
+const RESENT_BLOCK = /(?:\n\n<system-reminder>Sable sent this message again: it could not confirm that the earlier copy reached you\.\nDelivery ID: [\w-]{1,64}\n[^<]*<\/system-reminder>)+(?=$|\n\n(?:\[Attached file: |<attachment name="|<system-reminder>))/;
+
 export const STEER_NOW_BLOCK ='<system-reminder>Work was interrupted because the person asked for an answer now. Answer their message first, then continue the interrupted work if it still makes sense. Tell them what was lost, including any unfinished foreground sub-agent progress.</system-reminder>';
 
 const COMMAND_TAGS = new Set(['command-name', 'command-message', 'command-args', 'command-contents']);
@@ -691,7 +702,7 @@ export function nativePersonalWords(text: string): string | undefined {
 
 /** Recover the legacy single SDK block. Unwrap only the suffixes the bridge appends, in reverse order. */
 export function importedSteerText(text: string): string {
-  let out = withoutHandover(text).replace(BROWSER_LINE, '');
+  let out = withoutHandover(text).replace(BROWSER_LINE, '').replace(RESENT_BLOCK, '');
   // Codex buildInput can append inline files after all the bridge's decorations.
   out = out.replace(/(?:\n\n<system-reminder>A background sub-agent reported\.\n[^<]*<\/system-reminder>)+(?=$|\n\n(?:\[Attached file: |<attachment name="))/, '');
   out = out.replace(/\n\n<system-reminder>\nThis conversation moved to another account of the same person[.,][\s\S]*?\n<\/system-reminder>(?=$|\n\n(?:\[Attached file: |<attachment name="))/, '');

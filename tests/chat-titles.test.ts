@@ -268,7 +268,8 @@ describe('a chat named in the bridge', () => {
     await until(() => h.rt.items.some((i) => i.type === 'user'), 'early message');
     await h.app.call('session.interrupt', { sessionId: h.id });
     open();
-    await early;
+    // Never written: the send is refused and its words go back into the field.
+    await expect(early).rejects.toThrow(/Stopped before the agent started/);
     await h.send('hello friend');
     await until(() => h.fake.asked.length === 1, 'asked');
     expect(h.fake.asked[0].user).toContain('hello friend');

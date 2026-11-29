@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { PHONE_OWN_METHODS, type TimelineItem, type ToolItem, type UserItem } from '../shared/protocol';
+import { DEFAULT_SETTINGS, PHONE_OWN_METHODS, type TimelineItem, type ToolItem, type UserItem } from '../shared/protocol';
 import {
   AUTO_GRACE_MS,
   STEER_AFTER,
@@ -10,6 +10,7 @@ import {
   foregroundSteps,
   steerAfterChoice,
   steerAfterMs,
+  steeredLine,
   steerWaitLine,
   steerWaitSpoken,
   waitedRoom,
@@ -289,10 +290,9 @@ describe('why a steer still waits', () => {
     expect(at('retry')).toMatchObject({ phase: 'countdown', why: 'Claude did not confirm withdrawal.', clock: '0:25' });
   });
 
-  it('is cut before the words and the clock after it are, on the desktop and on the phone', () => {
+  it('is cut before the words and the clock after it are on the phone; the desktop shows no reason at all', () => {
     const css = read('src/features/timeline/timeline.css');
-    expect(css).toMatch(/\n\.steer-wait-why \{\s*min-width: 0;\s*\}/);
-    expect(css).toMatch(/\n\.steer-wait-why \+ \.steer-wait-label \{\s*flex-shrink: 0;\s*\}/);
+    expect(css).not.toMatch(/steer-wait-why/);
     const phone = read('mobile/src/styles/chat.css');
     expect(phone).toMatch(/\n\.steer-note-label\[data-why\] \+ \.steer-note-label \{\s*flex-shrink: 0;\s*\}/);
     const screen = read('mobile/src/screens/Timeline.tsx');
@@ -340,12 +340,10 @@ describe('the row with the line', () => {
     expect(px(waiting, 'padding-top')).toBe(8);
   });
 
-  it('keeps the chip at the line’s height and its words on the card’s edge', () => {
-    const chip = /\n\.steer-now \{([^}]*)\}/;
-    expect(px(chip, 'height')).toBe(px(line, 'height'));
-    // Its right padding hangs past the card's edge by exactly itself.
-    const pad = /padding:\s*0 (\d+)px 0 \d+px/.exec(chip.exec(css)?.[1] ?? '');
-    expect(Number(pad?.[1])).toBe(-px(chip, 'margin-right'));
+  it('has nothing to press: no chip, no clock, the words on the card’s edge', () => {
+    expect(css).not.toMatch(/\n\.steer-now \{/);
+    expect(css).not.toMatch(/\n\.steer-wait-clock \{/);
+    expect(line.exec(css)?.[1]).toMatch(/justify-content: flex-end;/);
   });
 });
 
@@ -380,15 +378,29 @@ describe('the phone', () => {
   });
 });
 
+describe('the desktop’s line under a steered message', () => {
+  it('says Steered and what it goes in after, the step the bridge names first', () => {
+    expect(steeredLine([{ title: 'Run the build' }, { title: 'Read' }])).toEqual({ word: 'Steered', after: 'after Run the build', spoken: 'Steered, goes in after Run the build' });
+    expect(steeredLine([{ title: '  ' }]).after).toBe('after the running step');
+    expect(steeredLine([]).after).toBe('at the next step');
+  });
+});
+
 describe('Settings: interrupt for a waiting message', () => {
-  it('offers at once, 30 seconds, two minutes and never, and stores what the bridge reads', () => {
-    expect(STEER_AFTER.map((o) => o.label)).toEqual(['At once', 'After 30 seconds', 'After 2 minutes', 'Never']);
-    expect(STEER_AFTER.map((o) => steerAfterMs(o.id))).toEqual([1, 30_000, 120_000, 0]);
+  it('offers at once, 10 seconds, 30 seconds, two minutes and never, and stores what the bridge reads', () => {
+    expect(STEER_AFTER.map((o) => o.label)).toEqual(['At once', '10 seconds', '30 seconds', '2 minutes', 'Never']);
+    expect(STEER_AFTER.map((o) => steerAfterMs(o.id))).toEqual([1, 10_000, 30_000, 120_000, 0]);
   });
 
-  it('shows a stored value as its choice: absent is 30 seconds, zero is never, anything else the nearest', () => {
-    expect(steerAfterChoice(undefined)).toBe('30s');
-    expect(steerAfterChoice(Number.NaN)).toBe('30s');
+  it('the bridge and the default agree: absent is 10 seconds', () => {
+    expect(DEFAULT_SETTINGS.steerAfterMs).toBe(10_000);
+    expect(read('server/app.ts')).toContain('this.store.state.settings.steerAfterMs ?? 10_000');
+  });
+
+  it('shows a stored value as its choice: absent is 10 seconds, a saved 30,000 stays 30 seconds, zero is never, anything else the nearest', () => {
+    expect(steerAfterChoice(undefined)).toBe('10s');
+    expect(steerAfterChoice(Number.NaN)).toBe('10s');
+    expect(steerAfterChoice(10_000)).toBe('10s');
     expect(steerAfterChoice(0)).toBe('never');
     expect(steerAfterChoice(-1)).toBe('never');
     expect(steerAfterChoice(1)).toBe('now');

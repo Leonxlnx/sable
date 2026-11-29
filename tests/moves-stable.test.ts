@@ -252,14 +252,14 @@ describe('move and quit races', { timeout: 20000 }, () => {
       const back = start({}, { home: h.home });
       const snap = await back.app.call('session.snapshot', { sessionId: rt.id });
       // One instruction, and where it truly stands (0.2.37): the provider never confirmed the write before the
-      // quit, so it is back in the queue for the person to send again, and no card claims it was sent.
-      expect(snap.queue).toMatchObject([{ text: entry.text, byHand: true }]);
+      // quit, so it is back in the queue for Sable to send again (with its note), and no card claims it was sent.
+      expect(snap.queue).toMatchObject([{ text: entry.text, resend: true }]);
       expect(snap.queue).toHaveLength(1);
       expect(snap.items.filter(i => i.type === 'user' && i.text === entry.text)).toEqual([]);
     } finally { wait.release(); await delivery; }
   });
 
-  it('keeps an interrupted queued steer for a manual retry after restart', async () => {
+  it('keeps an interrupted queued steer for Sable’s own resend after restart', async () => {
     const h = start(), rt = await chat(h, DEFAULT_ACCOUNT);
     rt.beginTurn();
     const entered = gate(), reply = gate();
@@ -272,7 +272,7 @@ describe('move and quit races', { timeout: 20000 }, () => {
       const back = start({}, { home: h.home });
       const snap = await back.app.call('session.snapshot', { sessionId: rt.id });
       expect(snap.items.filter(i => i.id === entry.id)).toHaveLength(0);
-      expect(snap.queue).toMatchObject([{ id: entry.id, text: entry.text, byHand: true }]);
+      expect(snap.queue).toMatchObject([{ id: entry.id, text: entry.text, resend: true }]);
     } finally { reply.release(); await delivery; }
   });
 

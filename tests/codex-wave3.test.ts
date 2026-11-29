@@ -287,7 +287,7 @@ it.each([false, true])('restores the queued instruction once when quit interrupt
         expect(snap.queue).toEqual([]);
         expect(snap.items.filter(i => i.type === 'user' && i.text === entry.text)).toMatchObject([{ id: entry.id, state: 'sent' }]);
       } else {
-        expect(snap.queue.filter(q => q.text === entry.text)).toMatchObject([{ id: entry.id, byHand: true }]);
+        expect(snap.queue.filter(q => q.text === entry.text)).toMatchObject([{ id: entry.id, resend: true }]);
         expect(snap.items.some(i => i.id === entry.id)).toBe(false);
       }
       expect(h.count('turn/start')).toBe(1);

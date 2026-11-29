@@ -2159,7 +2159,7 @@ class CodexSession implements ProviderSession {
       if (!x.check || passes(x.check)) return true;
       this.finishInput(x.item, false);
       if (x.item.phoneSender) {
-        this.rt.returnUntaken({ ids: new Set([x.item.id]), byHand: new Set([x.item.id]) });
+        this.rt.returnUntaken({ ids: new Set([x.item.id]) });
         this.rt.queueReason(x.item.id, 'This phone is no longer paired. Send again from the desktop.');
       } else this.rt.remove(x.item.id);
       this.rt.notice('info', 'A message from a removed phone was not sent');

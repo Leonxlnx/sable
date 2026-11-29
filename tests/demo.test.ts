@@ -569,23 +569,17 @@ describe('queueing', () => {
     expect(at(u3.id)).toBeLessThan(at(turnIds[2]));
   });
 
-  it('sends nothing automatically after an interrupt', async () => {
+  it('after an interrupt the queued message goes as the next turn by itself (a Stop never holds the queue)', async () => {
     const h = await setup('default');
     await h.send(REFACTOR);
     await until(() => h.permissions().length === 1, 'permission');
     await h.send('hi');
     await h.app.call('session.interrupt', { sessionId: h.id });
+    await until(() => users(h).length === 2, 'the queued message goes');
     await h.idle();
-    await tick(60);
-    expect(h.rt.turnActive).toBe(false);
-    expect(h.rt.queue.map((q) => q.text)).toEqual(['hi']);
-    expect(users(h).map((u) => u.text)).toEqual([REFACTOR]);
-
-    // A new message goes straight out; the queue follows once that turn ends normally.
-    await h.send('hello');
-    await until(() => users(h).length === 3, 'queued message after the next turn');
-    await h.idle();
-    expect(users(h).map((u) => u.text)).toEqual([REFACTOR, 'hello', 'hi']);
+    expect(h.rt.queue).toEqual([]);
+    expect(users(h).map((u) => u.text)).toEqual([REFACTOR, 'hi']);
+    expect(h.rt.meta.queuePaused).toBeUndefined();
   });
 
   it('updates, removes and sends a queued message now', async () => {

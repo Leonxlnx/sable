@@ -15,7 +15,7 @@ import { searchFiles, type FileHit } from '@/lib/workspace';
 import { homeChoice, interrupt, sendMessage, setHomeUltracode, setUltracode, startFromHome } from '@/state/actions';
 import { useHotkey } from '@/state/hooks';
 import { useStore } from '@/state/store';
-import { Tip } from '@/ui';
+import { Kbd, Tip } from '@/ui';
 import { readFiles, withTextAttachments } from './attach';
 import { AttachmentRow } from './Attachments';
 import { useChoice } from './choice';
@@ -40,7 +40,7 @@ import { SpareStrip } from './SpareStrip';
 import { CustomStrip } from '@/features/customize/CustomStrip';
 import { ReviewBar } from '@/features/review/ReviewBar';
 import { SendKey } from './SendKey';
-import { enterAction } from './enter-keys';
+import { enterAction, sendKeys } from './enter-keys';
 import { SuggestMenu } from './SuggestMenu';
 import { modelCommand } from './model-command';
 import { UltraChip, UltraEdge } from './Ultracode';
@@ -1146,6 +1146,9 @@ export const Composer = memo(function Composer({ sessionId, variant, autoFocus }
               </>
             )}
           </div>
+          {/* While a turn runs and the field has words: what the two sends do. It takes only the bar's
+              free space (it never moves a chip) and is not in the page otherwise. */}
+          {queueing && !!text.trim() && <SendHint steerable={steerable} sendWithEnter={sendWithEnter !== false} />}
           <div className="cmp-side cmp-right">
             <div className="cmp-agent" inert={shell || undefined}>
               {/* Ultracode: a switch of its own beside the phrase, at any level. */}
@@ -1184,5 +1187,29 @@ export const Composer = memo(function Composer({ sessionId, variant, autoFocus }
       {dropping && <StageDrop host={dropHost} images={images} />}
       {variant === 'home' && <HomeChips onClosed={focus} />}
     </div>
+  );
+});
+
+/**
+ * While a turn runs and the field has words, one quiet hint in the bar's free space: what the two
+ * sends do ("Enter queues · Ctrl+Enter steers"; an agent that takes nothing mid-turn only queues).
+ * It is laid out from the bar's free space alone, so no chip moves for it, and it is not in the
+ * page at rest.
+ */
+const SendHint = memo(function SendHint({ steerable, sendWithEnter }: { steerable: boolean; sendWithEnter: boolean }) {
+  return (
+    <span className="cmp-hint" aria-hidden>
+      <span className="cmp-hint-in">
+        <Kbd combo={sendKeys('queue', { steerable, sendWithEnter })} />
+        <span>queues</span>
+        {steerable && (
+          <>
+            <span className="cmp-hint-dot">·</span>
+            <Kbd combo={sendKeys('steer', { steerable, sendWithEnter })} />
+            <span>steers</span>
+          </>
+        )}
+      </span>
+    </span>
   );
 });

@@ -19,6 +19,7 @@ import type { SessionRuntime } from '../server/core/runtime';
 import { ClaudeProvider } from '../server/providers/claude';
 import { CodexProvider } from '../server/providers/codex';
 import type { ProviderSession } from '../server/providers/types';
+import { RESENT_HEAD } from '../shared/synthetic';
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -182,8 +183,8 @@ describe('#11: a Claude Code result that cannot be told apart', () => {
       await h.stop();
       await vi.advanceTimersByTimeAsync(2_500);
       expect(h.rt.queue.map(q => q.text)).toEqual(['first']);
-      expect(h.rt.queue[0]).toMatchObject({ byHand: true, issuedUuid: first });
-      // This test drains a confirmed withdrawal. A missing receipt alone leaves it manual.
+      expect(h.rt.queue[0]).toMatchObject({ resend: true, issuedUuid: first });
+      // This test drains a confirmed withdrawal (a missing receipt alone is sent again by Sable, with its note).
       h.rt.confirmDropped(first);
       await h.send('second');
 
@@ -191,7 +192,12 @@ describe('#11: a Claude Code result that cannot be told apart', () => {
       // Run the queue dispatch before inspecting the chat, as in the failing order.
       await vi.advanceTimersByTimeAsync(5);
       await vi.waitFor(() => expect(h.pushed).toHaveLength(3));
-      expect(h.pushed.map(m => m.message.content)).toEqual(['first', 'second', 'first']);
+      // The second message's own receipt is not known either (its result names nothing): Sable sends it
+      // again by itself with the note naming its Delivery ID, ahead of the withdrawn first one.
+      expect(h.pushed.slice(0, 2).map(m => m.message.content)).toEqual(['first', 'second']);
+      expect(JSON.stringify(h.pushed[2].message.content)).toContain(RESENT_HEAD);
+      const resent = h.pushed[2].message.content as string | { text: string }[];
+      expect((typeof resent === 'string' ? resent : resent[0].text).split('\n')[0]).toBe('second');
       expect(h.pushed[2].uuid).not.toBe(first);
       expect(await activeAfterFrame).toBe(false);
       expect(h.rt.turnActive).toBe(true);
@@ -200,8 +206,13 @@ describe('#11: a Claude Code result that cannot be told apart', () => {
       await h.result(true, h.procs[0]);
       expect(h.rt.turnActive).toBe(true);
       await h.result();
+      // The withdrawn first message goes next, by itself, as its own turn.
+      await vi.advanceTimersByTimeAsync(5);
+      await vi.waitFor(() => expect(h.pushed).toHaveLength(4));
+      expect(h.pushed[3].message.content).toBe('first');
+      await h.result();
       expect(h.rt.turnActive).toBe(false);
-      expect(h.turns().map(t => t.error)).toEqual([undefined, undefined]);
+      expect(h.turns().map(t => t.error).every(e => e === undefined)).toBe(true);
     } finally {
       vi.useRealTimers();
     }

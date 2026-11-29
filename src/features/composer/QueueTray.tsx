@@ -5,10 +5,10 @@ import { Icon } from '@/icons';
 import { Tip } from '@/ui';
 import { dissolve, ghostOf } from '@/lib/dissolve';
 import { play, reducedMotion } from '@/lib/motion';
-import { acknowledgedOrder, bindRow, keyOf, rowActs, rowDelivery, withExpected, type ExpectedRow } from './queue-rows';
+import { PAUSED_WORDS, acknowledgedOrder, bindRow, keepByHandWord, keptByHand, keyOf, trayActs, withExpected, type ExpectedRow, type TrayAct } from './queue-rows';
 import { landInTray, launchFromTray } from './flight';
 import { STACK_EASE, aboveTray, clearFor, glideMs, glideY, rowMoves, trayShare } from './stack-glide';
-import { removeQueued, reorderQueue, sendQueuedNow } from '@/state/actions';
+import { removeQueued, reorderQueue, resumeQueue, sendQueuedNow } from '@/state/actions';
 import { useStore } from '@/state/store';
 
 const NONE: QueuedMessage[] = [];
@@ -214,9 +214,10 @@ export interface QueueTrayProps {
 }
 
 /**
- * Messages sent while the agent works, held by the bridge until the turn ends. A tray tucked
- * behind the composer's top edge: numbered one-line rows, drag (or Alt+Arrow) to reorder, and
- * per-row actions on hover or focus.
+ * Messages sent while the agent works: each goes by itself as the next turn when the running turn
+ * is over. A tray tucked behind the composer's top edge, part of the composer: one head ("Queued",
+ * or why the queue is paused with Resume), one-line rows on the field's text edge, drag (or
+ * Alt+Arrow) to reorder, and quiet acts on hover or focus (Steer, Edit, Remove).
  */
 export const QueueTray = memo(function QueueTray({ sessionId, queue, running, steerable, onEdit, onFocusComposer }: QueueTrayProps) {
   const reduced = useReducedMotion();
@@ -232,6 +233,7 @@ export const QueueTray = memo(function QueueTray({ sessionId, queue, running, st
   // be in the page, hidden and folding away, and would have come back unseen.
   const lives = useRef(new Map<string, number>());
   const provisional = useStore(s => s.data[sessionId]?.provisional);
+  const paused = useStore(s => s.sessions[sessionId]?.queuePaused);
   const held = useRef(queue);
   held.current = queue;
   const leave = useCallback((id: string, on: boolean) => {
@@ -330,7 +332,7 @@ export const QueueTray = memo(function QueueTray({ sessionId, queue, running, st
             // The tray's own motion is the dock's glide (`glideTray`, `foldTray`): nothing here moves it.
             exit={{ opacity: 1, transition: { duration: 0 } }}
           >
-            <TrayBody sessionId={sessionId} queue={shown} held={queue} lives={lives.current} running={running} steerable={steerable} onEdit={onEdit} onFocusComposer={onFocusComposer} reduced={!!reduced} onLeave={leave} />
+            <TrayBody sessionId={sessionId} queue={shown} held={queue} lives={lives.current} running={running} steerable={steerable} paused={running ? undefined : paused} onEdit={onEdit} onFocusComposer={onFocusComposer} reduced={!!reduced} onLeave={leave} />
           </motion.section>
         )}
       </AnimatePresence>
@@ -338,7 +340,7 @@ export const QueueTray = memo(function QueueTray({ sessionId, queue, running, st
   );
 });
 
-function TrayBody({ sessionId, queue, held, lives, running, steerable, onEdit, onFocusComposer, reduced, onLeave }: QueueTrayProps & { held: QueuedMessage[]; lives: ReadonlyMap<string, number>; reduced: boolean; onLeave: (id: string, on: boolean) => void }) {
+function TrayBody({ sessionId, queue, held, lives, running, steerable, paused, onEdit, onFocusComposer, reduced, onLeave }: QueueTrayProps & { held: QueuedMessage[]; lives: ReadonlyMap<string, number>; paused?: keyof typeof PAUSED_WORDS; reduced: boolean; onLeave: (id: string, on: boolean) => void }) {
   // While a row is dragged the order is local; it goes to the bridge when the row is dropped.
   const [order, setOrder] = useState(queue);
   const dragging = useRef(false);
@@ -413,10 +415,19 @@ function TrayBody({ sessionId, queue, held, lives, running, steerable, onEdit, o
 
   return (
     <>
-      {/* The words of the head and of every row start where the field's own words do (16 in). A
-          word and no number: the rows themselves say how many. */}
-      <div className="cq-head">
-        <span className="cq-title">Queued</span>
+      {/* The words of the head and of every row start where the field's own words do (16 in). One
+          word, once, for every row and no number: the rows themselves say how many. A paused queue
+          says why in its place, with the one act for the whole tray. */}
+      <div className="cq-head" data-paused={paused ? '' : undefined}>
+        <span className="cq-title truncate" role={paused ? 'status' : undefined}>
+          {paused ? PAUSED_WORDS[paused] : 'Queued'}
+        </span>
+        {paused && (
+          <button type="button" className="cq-resume" onClick={() => void resumeQueue(sessionId)}>
+            <Icon name="play" size={11} />
+            Resume
+          </button>
+        )}
       </div>
       <Reorder.Group as="ul" axis="y" values={rows} onReorder={setOrder} className="cq-list scroll" ref={listRef} role="list">
         <AnimatePresence initial={false}>
@@ -495,10 +506,10 @@ function Row({ q, i, count, running, steerable, reduced, onDragStart, onDragEnd,
   const [lifted, setLifted] = useState(false);
   const atts = q.attachments?.length ?? 0;
   const text = firstLine(q.text);
-  // Its delivery (queue-rows.ts): the bridge's reason in the row's second tone, and for a message
-  // whose delivery is not known "Send again" and "Discard" in place of "Send now" and "Remove".
-  const delivery = rowDelivery(q);
-  const acts = rowActs(delivery, running && steerable);
+  // Steer (a turn runs and the agent takes a message mid-turn), Edit, Remove; Send only for a row
+  // kept by hand at rest (queue-rows.ts `trayActs`). Nothing sends again what was sent.
+  const hand = keptByHand(q);
+  const acts = trayActs(q, running, steerable);
   const provisional = isProvisional(q.id);
 
   const grab = (e: ReactPointerEvent) => {
@@ -519,9 +530,8 @@ function Row({ q, i, count, running, steerable, reduced, onDragStart, onDragEnd,
       data-qrow
       data-qid={q.id}
       data-lifted={lifted || undefined}
-      data-why={delivery.reason ? '' : undefined}
       tabIndex={0}
-      aria-label={`Queued message ${i + 1} of ${count}: ${text}${atts ? `, ${atts} attached` : ''}. ${delivery.reason ? `${delivery.reason} ` : ''}Alt+Arrow keys move it.`}
+      aria-label={`Queued message ${i + 1} of ${count}: ${text}${atts ? `, ${atts} attached` : ''}. ${hand ? `${keepByHandWord}. ` : ''}Alt+Arrow keys move it.`}
       // A row comes and goes with the dock's glide (QueueTray's layout effect): it is simply there,
       // its words brought by the message that flies in; one that leaves is out of the layout at once.
       initial={false}
@@ -543,44 +553,46 @@ function Row({ q, i, count, running, steerable, reduced, onDragStart, onDragEnd,
     >
       {/* No number before the words: the order is the list's own, and the text keeps the field's edge. */}
       <span className="cq-text truncate">{text || ' '}</span>
-      {/* Why it is here, in the bridge's words ("Issued to Claude. Receipt unknown."). */}
-      {delivery.reason && (
-        <span className="cq-why truncate" title={delivery.reason}>
-          {delivery.reason}
-        </span>
-      )}
       {/* Kept from a Spare wait: it goes out only when sent by hand, not when the turn ends. */}
-      {delivery.hand && (
-        <Tip label="Goes out when you send it" side="top">
-          <span className="cq-n" data-hand>
+      {hand && (
+        <Tip label={keepByHandWord} side="top">
+          <span className="cq-mark" data-hand>
             <Icon name="hand" size={12} />
           </span>
         </Tip>
       )}
       {atts > 0 && (
-        <span className="cq-att" aria-hidden>
+        <span className="cq-mark cq-att" aria-hidden>
           <Icon name="attach" size={12} />
           <span className="num">{atts}</span>
         </span>
       )}
-      {/* A row standing in until the bridge has the message: nothing to act on yet. */}
+      {/* The acts lie over the row's end on hover or focus: nothing in the row moves for them. A row
+          standing in until the bridge has the message has nothing to act on yet. */}
       <span className="cq-actions" hidden={provisional || undefined}>
-        <Act icon={running && steerable ? 'fast-forward' : 'arrow-up'} label={acts.send} onClick={onSend} />
-        <Act icon="pencil" label="Edit" onClick={onEdit} />
-        <Act icon="trash" label={acts.remove} onClick={() => onRemove(ref.current)} />
+        {acts.map((a) => (
+          <Act key={a} act={a} onClick={a === 'edit' ? onEdit : a === 'remove' ? () => onRemove(ref.current) : onSend} />
+        ))}
       </span>
     </Reorder.Item>
   );
 }
 
-/** An icon that grows a label pill to its left on hover or focus (a clip, so nothing reflows). */
-function Act({ icon, label, onClick }: { icon: 'fast-forward' | 'arrow-up' | 'pencil' | 'trash'; label: string; onClick: () => void }) {
+const ACT: Record<TrayAct, { icon: 'fast-forward' | 'arrow-up' | 'pencil' | 'trash'; label: string; tip: string }> = {
+  steer: { icon: 'fast-forward', label: 'Steer', tip: 'Steer into the running turn' },
+  send: { icon: 'arrow-up', label: 'Send', tip: 'Send' },
+  edit: { icon: 'pencil', label: 'Edit', tip: 'Edit' },
+  remove: { icon: 'trash', label: 'Remove', tip: 'Remove' },
+};
+
+/** One quiet act: an icon with its tooltip (the tray's acts are few and always the same). */
+function Act({ act, onClick }: { act: TrayAct; onClick: () => void }) {
+  const a = ACT[act];
   return (
-    <button type="button" className="cq-act" aria-label={label} onClick={onClick} onPointerDown={(e) => e.stopPropagation()}>
-      <span className="cq-act-pill" aria-hidden>
-        <span className="cq-act-label">{label}</span>
-      </span>
-      <Icon name={icon} size={13} />
-    </button>
+    <Tip label={a.tip} side="top">
+      <button type="button" className="cq-act" data-act={act} aria-label={a.label} onClick={onClick} onPointerDown={(e) => e.stopPropagation()}>
+        <Icon name={a.icon} size={13} />
+      </button>
+    </Tip>
   );
 }

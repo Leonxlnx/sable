@@ -2306,7 +2306,7 @@ describe('interrupt and send now', () => {
     h.result([h.first], true);
     expect(await answer).toEqual({ ok: true });
     expect(h.interrupt.mock.calls).toEqual([[[h.first]]]);
-    expect(h.rt.get<UserItem>(last.id)?.steerWait?.autoAt).toBeGreaterThanOrEqual(last.ts + 30_000);
+    expect(h.rt.get<UserItem>(last.id)?.steerWait?.autoAt).toBeGreaterThanOrEqual(last.ts + 10_000);
   });
 
   it('keeps an unconfirmed survivor manual until its matching cancellation arrives', async () => {
@@ -2319,7 +2319,7 @@ describe('interrupt and send now', () => {
     await until(() => !!h.interrupt.mock.calls.length, 'scoped interrupt');
     h.result([h.first], true);
     await answer;
-    expect(h.rt.queue.find(q => q.id === last.id)).toMatchObject({ byHand: true, issuedUuid: c });
+    expect(h.rt.queue.find(q => q.id === last.id)).toMatchObject({ resend: true, issuedUuid: c });
     await h.app.call('queue.update', { sessionId: h.id, id: last.id, text: last.text, attachments: [] });
     expect(h.rt.queue.find(q => q.id === last.id)?.issuedUuid).toBe(c);
     expect(await h.app.call('queue.sendNow', { sessionId: h.id, id: last.id })).toEqual({ ok: false });
@@ -2702,16 +2702,18 @@ describe('interrupt and send now', () => {
     const snap = await app.call('session.snapshot', { sessionId: h.id });
     expect(sdk.history).toHaveBeenCalledWith('cc1', expect.objectContaining({ dir: h.rt.meta.cwd }));
     expect(snap.items).toContainEqual(expect.objectContaining({ type: 'user', providerId: h.uuid, text: h.card.text }));
-    expect(snap.queue).toMatchObject([{ text: 'edited', byHand: true }]);
+    expect(snap.queue).toMatchObject([{ text: 'edited' }]);
+    expect(snap.queue[0].byHand).toBeUndefined();
     expect(snap.queue[0].issuedUuid).toBeUndefined();
   });
 
-  it('keeps the card manual and explains an unavailable issuing account', async () => {
+  it('keeps an unavailable issuing account’s card for an automatic resend', async () => {
     const h = await waitingSteer();
     h.rt.returnUntaken({ ids: new Set([h.card.id]) });
     h.app.provider('claude').steerReceipts = async () => { throw Error('account unavailable'); };
     await (h.app as unknown as { restoreSteerReceipts: (rt: SessionRuntime) => Promise<void> }).restoreSteerReceipts(h.rt);
-    expect(h.rt.queue[0]).toMatchObject({ byHand: true, issuedUuid: h.uuid, steerWait: { reason: expect.stringContaining('unavailable') } });
+    expect(h.rt.queue[0]).toMatchObject({ resend: true, issuedUuid: h.uuid });
+    expect(h.rt.queue[0].byHand).toBeUndefined();
   });
 
   it('retires terminal cancellation evidence for a confirmed recall', async () => {
@@ -2731,7 +2733,7 @@ describe('interrupt and send now', () => {
     const app = new App({ home: h.home, quiet: true, providers: [() => h.app.providers.get('claude')!] });
     cleanups.push(() => app.dispose());
     const snap = await app.call('session.snapshot', { sessionId: h.id });
-    expect(snap.queue).toMatchObject([{ id: h.card.id, issuedUuid: h.uuid, byHand: true }]);
+    expect(snap.queue).toMatchObject([{ id: h.card.id, issuedUuid: h.uuid, resend: true }]);
     await app.store.flush();
     expect(await app.call('queue.remove', { sessionId: h.id, id: h.card.id })).toEqual({ ok: true });
     expect(app.store.loadSession(h.id).queue?.some(q => q.id === h.card.id)).toBeFalsy();
@@ -2756,7 +2758,7 @@ describe('interrupt and send now', () => {
     const rt = new SessionRuntime({ ...h.rt.meta }, () => {}, () => {});
     rt.loadRestored(saved.items, saved.todos, saved.queue ?? []);
     rt.returnUntaken({ all: true, reason: 'closed' });
-    expect(rt.queue).toMatchObject([{ id: h.card.id, text: h.card.text, byHand: true, issuedUuid: h.uuid }]);
+    expect(rt.queue).toMatchObject([{ id: h.card.id, text: h.card.text, resend: true, issuedUuid: h.uuid }]);
   });
   it('recalls two steers, interrupts once and starts the person’s turn oldest first with a hidden note', async () => {
     const h = await waitingSteer();

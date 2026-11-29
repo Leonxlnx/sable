@@ -198,6 +198,19 @@ export function steerWaitLine({ item, steps, agent, autoAt: first, now, sending 
   return { phase: 'waiting', why: '', label, clock: timed ? waitedWords(ran) : '', room: timed ? waitedRoom(ran) : '', action, disabled: false, cost };
 }
 
+/**
+ * The desktop's one line under a steered message the agent has not taken yet (User.tsx
+ * `SteerWait`): it says that the message is steered and what it goes in after, nothing else. The
+ * message goes into the running turn by itself (the bridge interrupts for it after
+ * `AppSettings.steerAfterMs`), so there is nothing to press and no clock: "Steered · after Run the
+ * build", "Steered · at the next step".
+ */
+export function steeredLine(steps: readonly Pick<ToolItem, 'title'>[]): { word: string; after: string; spoken: string } {
+  const lead = steps[0]?.title.replace(/\s+/g, ' ').trim();
+  const after = steps.length ? `after ${lead || 'the running step'}` : 'at the next step';
+  return { word: 'Steered', after, spoken: `Steered, goes in ${after}` };
+}
+
 /** The whole line as one sentence, for a screen reader that asks for it. */
 export const steerWaitSpoken = (line: Pick<SteerWaitLine, 'label' | 'clock'> & { why?: string }): string => [line.why, line.label, line.clock].filter(Boolean).join(' ');
 
@@ -206,19 +219,20 @@ export const steerWaitSpoken = (line: Pick<SteerWaitLine, 'label' | 'clock'> & {
 /** The choices, in the order they stand. `0` is the bridge's "never by itself"; "At once" stores 1 ms. */
 export const STEER_AFTER = [
   { id: 'now', ms: 1, label: 'At once' },
-  { id: '30s', ms: 30_000, label: 'After 30 seconds' },
-  { id: '2m', ms: 120_000, label: 'After 2 minutes' },
+  { id: '10s', ms: 10_000, label: '10 seconds' },
+  { id: '30s', ms: 30_000, label: '30 seconds' },
+  { id: '2m', ms: 120_000, label: '2 minutes' },
   { id: 'never', ms: 0, label: 'Never' },
 ] as const;
 
 export type SteerAfter = (typeof STEER_AFTER)[number]['id'];
 
 /** What a choice stores. */
-export const steerAfterMs = (id: SteerAfter): number => STEER_AFTER.find((o) => o.id === id)?.ms ?? 30_000;
+export const steerAfterMs = (id: SteerAfter): number => STEER_AFTER.find((o) => o.id === id)?.ms ?? 10_000;
 
-/** The choice a stored value shows as: absent is 30 seconds, 0 (or less) is never, anything else the nearest. */
+/** The choice a stored value shows as: absent is 10 seconds, 0 (or less) is never, anything else the nearest (a saved 30,000 stays 30 seconds). */
 export function steerAfterChoice(ms: number | undefined): SteerAfter {
-  if (ms === undefined || !Number.isFinite(ms)) return '30s';
+  if (ms === undefined || !Number.isFinite(ms)) return '10s';
   if (ms <= 0) return 'never';
   let best: (typeof STEER_AFTER)[number] = STEER_AFTER[0];
   for (const o of STEER_AFTER) if (o.ms > 0 && Math.abs(o.ms - ms) < Math.abs(best.ms - ms)) best = o;

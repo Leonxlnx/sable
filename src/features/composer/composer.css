@@ -772,6 +772,62 @@
   height: 28px;
 }
 
+/* While a turn runs and the field has words (Composer.tsx `SendHint`): what the two sends do, in
+   the bar's free space and nowhere else (flex-basis 0, so no chip moves). Too narrow for it whole,
+   it wraps onto a second line the bar cuts away: it is there whole or not at all. */
+.cmp-hint {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  justify-content: center;
+  min-width: 0;
+  height: 28px;
+  overflow: hidden;
+  font-size: var(--t-small);
+  line-height: 28px;
+  color: var(--text-3);
+  pointer-events: none;
+  animation: cmp-hint-in var(--d-2) var(--ease-out) both;
+}
+
+.cmp-hint::before {
+  content: '';
+  width: 0;
+  height: 28px;
+}
+
+.cmp-hint-in {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  white-space: nowrap;
+}
+
+.cmp-hint-dot {
+  margin: 0 2px;
+  color: var(--text-4);
+}
+
+@keyframes cmp-hint-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* The send key's tip while a turn runs: both sends, each with its keys. */
+.tip-sends {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.tip-sends-dot {
+  margin: 0 2px;
+  opacity: 0.6;
+}
+
 .cmp-side:first-child {
   flex-shrink: 0;
 }
@@ -2206,7 +2262,46 @@
 
 /* A word in the strip's own tone, regular: it names the rows, it is not a heading over them. */
 .cq-title {
+  min-width: 0;
   color: var(--text-3);
+}
+
+/* Paused (SessionMeta.queuePaused): why, a step clearer, as it waits on the person; Resume, the
+   one act for the whole tray, at the head's end on the rows' acts' edge. */
+.cq-head[data-paused] .cq-title {
+  color: var(--text-2);
+}
+
+.cq-resume {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  margin-left: auto;
+  margin-right: -8px;
+  padding: 0 8px 0 7px;
+  border-radius: var(--r-ctl-xs);
+  font-size: var(--t-small);
+  color: var(--text);
+  background-color: var(--fill-1);
+  transition:
+    background-color var(--d-1) var(--ease),
+    scale var(--d-spring-soft) var(--spring-soft);
+}
+
+.cq-resume:hover {
+  background-color: var(--fill-2);
+}
+
+.cq-resume:active {
+  scale: var(--press);
+  transition-duration: var(--d-1), 70ms;
+}
+
+.cq-resume:focus-visible {
+  outline: var(--focus-w) solid var(--focus);
+  outline-offset: var(--focus-inset);
 }
 
 /* An odometer: the old value leaves its clipped line as the new one arrives. */
@@ -2320,16 +2415,14 @@
   box-shadow: var(--glass-edge), var(--shadow-pop);
 }
 
-.cq-n {
-  width: 12px;
+/* A small mark after the words, in the row's second tone: a message kept by hand (Spare), and the
+   count of its attachments. */
+.cq-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   flex-shrink: 0;
-  color: var(--text-4);
-}
-
-/* A message kept from a Spare wait: goes out only by hand. */
-.cq-n[data-hand] {
-  display: grid;
-  place-items: center;
+  font-size: var(--t-micro);
   color: var(--text-3);
 }
 
@@ -2344,39 +2437,50 @@
   color: var(--text);
 }
 
-/* Why a message is here, in the bridge's words (queue-rows.ts `rowDelivery`: "Issued to Claude.
-   Receipt unknown."): the row's second tone, after the words. It keeps its own width and the words
-   give way; it never takes more than 45% of the row, so in a narrow pane it is cut before the
-   words are gone. */
-.cq-why {
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 45%;
-  font-size: var(--t-small);
-  color: var(--text-3);
-  transition: opacity var(--d-1) var(--ease);
+/* The acts lie over the row's end (QueueTray.tsx `Act`), shown on hover or focus: nothing in the
+   row moves for them and at rest the words have the whole row. Their ground is the row's own (the
+   tray's panel under the row's fill, `--cq-fill`), and a short fade in the same two layers lets the
+   words go under them. */
+.cq-row {
+  --cq-fill: transparent;
 }
 
-/* The first act's label grows out over the reason's end: the reason steps back while that act is
-   pointed at or focused, so the pill never cuts it mid-word. */
-.cq-row:has(.cq-act:first-child:is(:hover, :focus-visible)) .cq-why {
-  opacity: 0;
+.cq-row:is(:hover, :focus-within) {
+  --cq-fill: var(--fill-1);
 }
 
-.cq-att {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  flex-shrink: 0;
-  font-size: var(--t-micro);
-  color: var(--text-3);
+.cq-row:focus-visible {
+  --cq-fill: var(--fill-2);
 }
 
 .cq-actions {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  bottom: 2px;
   display: flex;
-  flex-shrink: 0;
+  align-items: center;
+  gap: 1px;
+  padding-left: 2px;
+  border-radius: calc(var(--r-ctl-xs) * 2);
+  background-color: var(--panel);
+  background-image: linear-gradient(var(--cq-fill), var(--cq-fill));
   opacity: 0;
+  pointer-events: none;
   transition: opacity var(--d-1) var(--ease);
+}
+
+.cq-actions::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 100%;
+  bottom: 0;
+  width: 20px;
+  background:
+    linear-gradient(to right, transparent, var(--cq-fill)),
+    linear-gradient(to right, transparent, var(--panel));
+  pointer-events: none;
 }
 
 /* A row standing in until the bridge has the message (QueueTray `expectQueued`). */
@@ -2386,82 +2490,42 @@
 
 .cq-row:is(:hover, :focus-within, :focus-visible) .cq-actions {
   opacity: 1;
+  pointer-events: auto;
 }
 
 .cq-row[data-lifted] .cq-actions {
   opacity: 0;
 }
 
-/* Each action is an icon; on hover or focus a pill grows out of it to the left with its label. */
+/* Each act a bare icon chip of the row's rhythm: the hover fill, its name in a tooltip. */
 .cq-act {
-  position: relative;
   display: grid;
   place-items: center;
-  width: 26px;
+  width: 24px;
   height: 24px;
-  border-radius: 12px;
+  border-radius: 50%;
   color: var(--text-3);
-  transition: color var(--d-1) var(--ease);
-}
-
-.cq-act > svg {
-  position: relative;
-  z-index: 1;
-}
-
-.cq-act-pill {
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  display: flex;
-  align-items: center;
-  padding: 0 24px 0 10px;
-  border-radius: 12px;
-  background-color: #08080a;
-  white-space: nowrap;
-  clip-path: inset(0 0 0 calc(100% - 26px) round 12px);
-  opacity: 0;
   transition:
-    clip-path 110ms var(--ease-out),
-    opacity 80ms var(--ease);
+    background-color var(--d-1) var(--ease),
+    color var(--d-1) var(--ease),
+    scale var(--d-spring-soft) var(--spring-soft);
 }
 
-.cq-act-label {
-  font-size: var(--t-small);
-  font-weight: var(--w-medium);
+.cq-act:hover {
   color: var(--text);
-  opacity: 0;
-  transition: opacity 90ms var(--ease) 40ms;
+  background-color: var(--fill-1);
 }
 
-.cq-act:is(:hover, :focus-visible) {
-  z-index: 2;
+.cq-act:active {
+  background-color: var(--fill-2);
+  scale: var(--press);
+  transition-duration: var(--d-1), var(--d-1), 70ms;
+}
+
+.cq-act:focus-visible {
   color: var(--text);
-  outline: none;
-}
-
-.cq-act:is(:hover, :focus-visible) .cq-act-pill {
-  opacity: 1;
-  clip-path: inset(0 0 0 0 round 12px);
-}
-
-.cq-act:focus-visible .cq-act-pill {
-  box-shadow: inset 0 0 0 1px var(--focus);
-}
-
-.cq-act:is(:hover, :focus-visible) .cq-act-label {
-  opacity: 1;
-}
-
-.cq-act:active .cq-act-pill {
-  background-color: #000;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .cq-act-pill {
-    transition: opacity 80ms linear;
-  }
+  outline: var(--focus-w) solid var(--focus);
+  outline-offset: var(--focus-inset);
 }
 
 /* ── mention pills: a layer behind the field with the same metrics ── */

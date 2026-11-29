@@ -807,7 +807,7 @@ class OpenCodeSession implements ProviderSession {
   private returnRefused(item: UserItem) {
     if (!item.phoneSender) return this.rt.remove(item.id);
     const ids = new Set([item.id]);
-    this.rt.returnUntaken({ ids, byHand: ids });
+    this.rt.returnUntaken({ ids });
     this.rt.queueReason(item.id, 'This phone is no longer paired. Send again from the desktop.');
   }
 

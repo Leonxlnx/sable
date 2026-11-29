@@ -2763,8 +2763,7 @@ class ClaudeSession implements ProviderSession {
             this.forgetRecalled(uuid);
           }
           this.held = undefined;
-          this.rt.returnUntaken({ ids, byHand: ids, holdQueue: true });
-          for (const id of ids) this.rt.queueReason(id, 'Held locally. Claude did not finish the previous turn.');
+          this.rt.returnUntaken({ ids, resend: ids, holdQueue: true });
           this.finishTurn(undefined, false, true);
         }, 10_000);
         this.heldDeadline.unref?.();

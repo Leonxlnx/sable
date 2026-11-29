@@ -332,6 +332,8 @@ export function reorderQueue(sessionId: string, ids: string[]) {
 }
 /** Gives a queued message to the agent now (mid-turn when one is running). */
 export const sendQueuedNow = (sessionId: string, id: string) => bridge.call('queue.sendNow', { sessionId, id }).catch(fail);
+/** A paused queue (`SessionMeta.queuePaused`) goes on: its first message goes as the next turn. */
+export const resumeQueue = (sessionId: string) => bridge.call('queue.resume', { sessionId }).catch(fail);
 
 /**
  * "Send now" on a steered message that still waits (its card in the conversation, `itemId`): the

@@ -13,7 +13,7 @@ import { runSubAgent } from '../server/core/sub-agent';
 import { SessionRuntime } from '../server/core/runtime';
 import type { Provider } from '../server/providers/types';
 import type { TextItem, ToolItem } from '../shared/protocol';
-import { DELEGATE_REPORT, delegateReport, parseSynthetic, readDelegateIds, syntheticOf, userItemText } from '../shared/synthetic';
+import { DELEGATE_REPORT, delegateReport, parseSynthetic, readDelegateIds, RESENT_COPY, syntheticOf, userItemText } from '../shared/synthetic';
 import { App } from '../server/app';
 import { REPLY_FIRST_PROMPT } from '../shared/protocol';
 import { CodexRpc } from '../server/providers/codex-rpc';
@@ -147,9 +147,21 @@ it.each([true, false])('keeps ownership of a written steer across turn completio
   g.open();
   await send;
   await tick();
-  expect(h.count('turn/start')).toBe(1);
-  if (accepted) expect(h.rt.items.find(i => i.type === 'user' && i.text === 'once only')).toMatchObject({ state: 'sent' });
-  else expect(h.rt.queue.find(q => q.text === 'once only')).toMatchObject({ byHand: true, steerWait: { reason: expect.stringContaining('receipt') } });
+  if (accepted) {
+    expect(h.count('turn/start')).toBe(1);
+    expect(h.rt.items.find(i => i.type === 'user' && i.text === 'once only')).toMatchObject({ state: 'sent' });
+  } else {
+    // Its receipt is unknown: Sable sends it again by itself as the next turn, once, with the note
+    // that names its Delivery ID, and never leaves it for a press.
+    await until(() => h.count('turn/start') === 2, 'the resend');
+    await tick(50);
+    expect(h.count('turn/start')).toBe(2);
+    const input = JSON.stringify(h.calls.filter(c => c.method === 'turn/start')[1].params);
+    expect(input).toContain('once only');
+    expect(input).toContain('Delivery ID: ');
+    expect(input).toContain(RESENT_COPY);
+    expect(h.rt.queue.some(q => q.text === 'once only')).toBe(false);
+  }
 });
 
 
