@@ -2624,8 +2624,11 @@ class CodexSession implements ProviderSession {
         if (n) rt.notice('info', n.text, n.detail);
         return;
       }
-      case 'model/rerouted':
-        return void rt.notice('model', `Switched to ${p.toModel}`, p.fromModel ? `Rerouted from ${p.fromModel}` : undefined);
+      case 'model/rerouted': {
+        // By the model's name where the agent's list knows it: a raw id never stands in the conversation.
+        const named = (id: unknown) => (typeof id === 'string' && id ? rt.caps?.models.find((m) => m.id === id)?.name ?? id : undefined);
+        return void rt.notice('model', `Switched to ${named(p.toModel) ?? 'another model'}`, p.fromModel ? `Rerouted from ${named(p.fromModel)}` : undefined);
+      }
       case 'serverRequest/resolved':
         this.prompts.get(String(p.requestId))?.abort();
         return;
