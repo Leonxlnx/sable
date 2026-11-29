@@ -97,6 +97,7 @@ import { VERSION } from './version';
 import { bootMark } from './util/boot';
 import { DeadlineExceeded, lateEnd, withDeadline } from './util/deadline';
 import { stallMark, stalls } from './util/stalls';
+import { Opens } from './core/opens';
 import { cliPresentSoon } from './util/cli-present';
 
 /**
@@ -1689,6 +1690,8 @@ export class App {
   }
 
   private reading = new Map<string, Promise<void>>();
+  /** The first open of each chat since start (`diag.opens`). */
+  private opens = new Opens();
   private installed = new WeakSet<SessionRuntime>();
   private installingTimeline = new WeakMap<SessionRuntime, { meta: boolean; items: boolean }>();
 
@@ -5855,6 +5858,7 @@ export class App {
     // ── auth ──
     this.register('auth.journal', ({ limit }) => this.journal.lines(limit));
     this.register('diag.stalls', () => stalls.read());
+    this.register('diag.opens', () => this.opens.read());
     this.register('auth.refresh', ({ provider, accountId = DEFAULT_ACCOUNT }) => {
       this.provider(provider, accountId);
       this.accountUse.set(accountKey(provider, accountId), Date.now());
@@ -6199,17 +6203,29 @@ export class App {
 
     this.register('session.snapshot', async ({ sessionId, peek, page, keepFrom }) => {
       const rt = this.runtime(sessionId);
+      // The first open of each chat since start, for `diag.opens`: codes, sizes and times only.
+      const open = page === 'end' || page === undefined ? this.opens.begin(sessionId, !!peek) : undefined;
+      if (open) {
+        open.why = !this.lazy.has(sessionId) ? 'loaded' : this.unreadable.has(sessionId) ? 'unreadable' : page !== 'end' ? 'whole' :
+          rt.meta.pendingRestart ? 'restart' : this.untilLost.has(sessionId) ? 'until' : 'unknown';
+        if (open.why === 'loaded') open.readMs = 0;
+        else void this.hydrateAsync(rt).then(() => { if (!this.unreadable.has(sessionId)) open.readMs = Opens.since(open); }, () => {});
+      }
       if (page === 'end' && this.lazy.has(sessionId) && !this.unreadable.has(sessionId) && !rt.meta.pendingRestart && !this.untilLost.has(sessionId)) {
-        const preview = this.store.readSessionEnd(sessionId);
+        const read = this.store.readSessionEndWhy(sessionId);
+        if (open) Object.assign(open, { why: read.why, base: read.base, tail: read.tail, count: read.count });
+        const preview = read.end;
         if (preview) {
           setImmediate(() => {
             if (!this.disposed && this.sessions.get(sessionId) === rt) void this.hydrateAsync(rt).catch(err => this.log('session read failed', String(err)));
           });
           if (rt.meta.unread && !peek) rt.update({ unread: false });
+          if (open) open.firstMs = Opens.since(open);
           return { ...rt.snapshot(), ...preview };
         }
       }
       await this.hydrateAsync(rt);
+      if (open && open.firstMs < 0) open.firstMs = Opens.since(open);
       if (this.unreadable.has(sessionId)) return rt.snapshot();
       // Fetched ahead of an open (`peek`): not read yet.
       if (rt.meta.unread && !peek) rt.update({ unread: false });

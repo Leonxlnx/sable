@@ -359,6 +359,11 @@ export class Store {
     return this.sessionFiles.readEnd(id);
   }
 
+  /** `readSessionEnd` with why it gave nothing and the sizes it saw (`diag.opens`). */
+  readSessionEndWhy(id: string) {
+    return this.sessionFiles.readEndWhy(id);
+  }
+
   loadSession(id: string): SessionData {
     return this.sessionFiles.load(id);
   }

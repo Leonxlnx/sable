@@ -201,6 +201,15 @@ function baseEnd(io: typeof fs, fd: number, size: number, limit: number, bytes: 
   return { gen: Number(head[1]), start, footer, emptyFooter, end: offset + nl, backwards };
 }
 
+/** Why `baseEnd` gave nothing, in one word, from the file's first and last bytes (for `diag.opens`). */
+function footerWhy(io: typeof fs, fd: number, size: number) {
+  try {
+    if (!/^\{"gen":\d+,"items":\[\n/.test(readBytes(io, fd, 0, Math.min(80, size)).toString())) return 'nogen';
+    const last = readBytes(io, fd, Math.max(0, size - 4096), Math.min(4096, size)).toString();
+    return last.includes('"hasOver":true') ? 'hasover' : 'footer';
+  } catch { return 'error'; }
+}
+
 /** Bounded fast path for the writer's line format. Unusual layouts and large
  * replacement tails use the general streaming parser below. */
 function scanLines(io: typeof fs, fd: number, tailFd: number | undefined, projectItems: boolean,
@@ -1054,49 +1063,62 @@ export class SessionFiles {
 
   /** Display-only, never installs an index or changes the file's read/write state. */
   readEnd(id: string) {
+    return this.readEndWhy(id).end;
+  }
+
+  /** `readEnd` with why it gave nothing (one short word per refusal) and the sizes it saw, for `diag.opens`. */
+  readEndWhy(id: string) {
+    const seen = { why: 'error', base: -1, tail: -1, count: -1 };
+    const no = (why: string) => { seen.why = why; return { ...seen, end: undefined }; };
     let fd: number | undefined, tailFd: number | undefined;
     try {
-      if (this.stagedRead(id)) return;
-      fd = openSync(this.pathOf(id), 'r');
+      if (this.stagedRead(id)) return no('staged');
+      try { fd = openSync(this.pathOf(id), 'r'); }
+      catch (err) { return no((err as NodeJS.ErrnoException).code === 'ENOENT' ? 'nofile' : 'open'); }
       const size = fs.fstatSync(fd).size;
+      seen.base = size;
       const limit = 2 << 20;
-      if (size < 64 << 10) return;
+      if (size < 64 << 10) return no('small');
       const end = baseEnd(fs, fd, size, limit, readBytes);
       // Only the counted writer identifies the array that just ended. Its
       // hasOver footer is rejected by baseEnd, even beyond the byte window.
-      if (!end) return;
+      if (!end) return no(footerWhy(fs, fd, size));
       const count = end.footer.itemCount, roots = end.footer.rootCount;
-      if (!Number.isSafeInteger(count) || count <= SNAPSHOT_THRESHOLD ||
-        !Number.isSafeInteger(roots) || roots < 0 || roots > count) return;
+      if (Number.isSafeInteger(count)) seen.count = count;
+      if (!Number.isSafeInteger(count)) return no('uncounted');
+      if (count <= SNAPSHOT_THRESHOLD) return no('few');
+      if (!Number.isSafeInteger(roots) || roots < 0 || roots > count) return no('roots');
       try { tailFd = openSync(this.tailOf(id), 'r'); }
       catch (err) { if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err; }
       let tail: Tail | null = null, from = count;
       const valid = (item: TimelineItem) => item && typeof item.id === 'string' && typeof item.type === 'string' && !isLight(item);
       if (tailFd !== undefined) {
         const length = fs.fstatSync(tailFd).size;
-        if (length > limit) return;
-        tail = JSON.parse(readBytes(fs, tailFd, 0, length).toString());
-        if (tail?.baseCount !== undefined && (count !== tail.baseCount || roots !== tail.baseRoots)) return;
+        seen.tail = length;
+        if (length > limit) return no('tailbig');
+        try { tail = JSON.parse(readBytes(fs, tailFd, 0, length).toString()); }
+        catch { return no('tailbad'); }
+        if (tail?.baseCount !== undefined && (count !== tail.baseCount || roots !== tail.baseRoots)) return no('tailcount');
         if (!tail || tail.baseGen !== end.gen || !Number.isSafeInteger(tail.from) || tail.from! < 0 || tail.from! > count ||
             !Array.isArray(tail.items) || !tail.items.every(valid) ||
             tail.over !== undefined && (!Array.isArray(tail.over) || !tail.over.every(valid)) ||
-            tail.todos !== undefined && !Array.isArray(tail.todos) || tail.queue !== undefined && !Array.isArray(tail.queue)) return;
+            tail.todos !== undefined && !Array.isArray(tail.todos) || tail.queue !== undefined && !Array.isArray(tail.queue)) return no('tailbad');
         from = sessionTail(end.gen, 0, tail, count, new Map())!.from;
       }
-      if (this.claims(id).length) return; // Reconcile both names before displaying a provisional end.
-      if (tailFd === undefined && this.tailStat(id) !== undefined) return;
+      if (this.claims(id).length) return no('claims'); // Reconcile both names before displaying a provisional end.
+      if (tailFd === undefined && this.tailStat(id) !== undefined) return no('tailstat');
       const over = new Map(tail?.over?.map(item => [item.id, item]));
       const suffix = tail?.items ?? [];
       const reverse: TimelineItem[] = [];
       const endId = tail ? tail.endId : end.footer.endId;
-      if (typeof endId !== 'string') return;
+      if (typeof endId !== 'string') return no('noend');
       let found = suffix.some(i => i.id === endId);
       let prompts = suffix.filter(turnBoundary).length;
       let skip = count - from;
       let omittedRoots = roots;
       for (const record of end.backwards()) {
         const item = record.parse();
-        if (!valid(item)) return;
+        if (!valid(item)) return no('row');
         if (skip > 0) { skip--; if (!item.parentId) omittedRoots--; continue; }
         if (prompts >= 9 && found && !over.size) break;
         const replacement = over.get(item.id) ?? item;
@@ -1106,19 +1128,21 @@ export class SessionFiles {
         if (replacement.id === endId) found = true;
         if (turnBoundary(replacement)) prompts++;
       }
-      if (skip || over.size || !found || prompts < 9) return;
+      if (skip || !found || prompts < 9) return no('window');
+      if (over.size) return no('over');
       const rows = reverse.reverse().concat(suffix);
-      if (new Set(rows.map(i => i.id)).size !== rows.length) return;
+      if (new Set(rows.map(i => i.id)).size !== rows.length) return no('dup');
       const start = snapshotEnd(rows).start;
-      if (!turnBoundary(rows[start]) || rows[start].id !== endId) return;
+      if (!turnBoundary(rows[start]) || rows[start].id !== endId) return no('start');
       const before = from - reverse.length + start;
-      if (before < 0 || omittedRoots < 0 || from + suffix.length <= SNAPSHOT_THRESHOLD) return;
+      if (before < 0 || omittedRoots < 0 || from + suffix.length <= SNAPSHOT_THRESHOLD) return no('before');
       for (let i = 0; i < start; i++) if (!rows[i].parentId) omittedRoots++;
-      return { items: rows.slice(start), todos: tail?.todos ?? end.footer.todos as Todo[],
+      seen.why = 'provisional';
+      return { ...seen, end: { items: rows.slice(start), todos: tail?.todos ?? end.footer.todos as Todo[],
         queue: (tail?.queue ?? end.footer.queue ?? []) as QueuedMessage[],
         page: { kind: 'provisional' as const, before, rootsBefore: omittedRoots,
-          recentAt: Math.max(0, recentStart(rows, workerCut.turns) - start) } };
-    } catch { return; }
+          recentAt: Math.max(0, recentStart(rows, workerCut.turns) - start) } } };
+    } catch { return no('error'); }
     finally { if (tailFd !== undefined) closeSync(tailFd); if (fd !== undefined) closeSync(fd); }
   }
 
