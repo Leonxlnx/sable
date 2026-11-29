@@ -17,7 +17,7 @@ import { transcript } from '../server/providers/codex-map';
 import { DemoProvider } from '../server/providers/demo';
 import { steerReply } from '../server/providers/demo-script';
 import { defaultProviders } from '../server/providers/index';
-import { claudePlan, codexPlan } from '../server/providers/plans';
+import { claudeFamilyOnly, claudePlan, codexPlan, keepPlanName } from '../server/providers/plans';
 import type { ProviderContext } from '../server/providers/types';
 
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -328,9 +328,31 @@ describe('short answers', () => {
 // ─────────────────────────────────── plan names ─────────────────────────────────
 
 describe('plan names', () => {
+  it('Claude Code: a plan read as its family only keeps the name known for the sign-in', () => {
+    const status = { ...claudePlan({ subscriptionType: 'max' }), loggedIn: true, email: 'a@example.test' };
+    const sdk = { ...claudePlan({ subscriptionType: 'Claude Ultra' }), loggedIn: true, email: 'a@example.test' };
+    // The owner's report: an Ultra account read "Max" whenever the status answered after the SDK.
+    expect(keepPlanName(status, sdk)).toEqual({ loggedIn: true, email: 'a@example.test', plan: 'Ultra', planId: 'Claude Ultra' });
+    // Nothing known, or the family's own plan known: as read.
+    expect(keepPlanName(status, undefined)).toBe(status);
+    expect(keepPlanName(status, { plan: 'Max', planId: 'Claude Max', email: 'a@example.test' })).toBe(status);
+    // Another person's sign-in, or a plan of another family, never lends its name.
+    expect(keepPlanName(status, { ...sdk, email: 'b@example.test' })).toBe(status);
+    expect(keepPlanName(status, { plan: 'Team', planId: 'Claude Team', email: 'a@example.test' })).toBe(status);
+    // A source that names the plan is taken as read: a real change from Ultra to Max shows.
+    const named = { ...claudePlan({ subscriptionType: 'Claude Max' }), loggedIn: true, email: 'a@example.test' };
+    expect(keepPlanName(named, sdk)).toBe(named);
+    expect(claudeFamilyOnly('max')).toBe(true);
+    expect(claudeFamilyOnly('Claude Max')).toBe(false);
+    expect(claudeFamilyOnly('team')).toBe(false);
+    expect(claudeFamilyOnly(undefined)).toBe(false);
+  });
+
   it('Claude Code: the CLI wording wins, then the subscription, then the sign-in method', () => {
     expect(claudePlan({ authMethod: 'claude.ai', subscriptionType: 'max' }, 'Login method: Claude Ultra account\nEmail: x')).toEqual({ plan: 'Ultra', planId: 'max' });
-    expect(claudePlan({ authMethod: 'claude.ai', subscriptionType: 'max' })).toEqual({ plan: 'Max', planId: 'max' });
+    expect(claudePlan({ authMethod: 'claude.ai', subscriptionType: 'max' })).toEqual({ plan: 'Max', planId: 'max', planFamily: true });
+    expect(claudePlan({ authMethod: 'claude.ai', subscriptionType: 'max' }, 'Login method: Claude Max account')).toEqual({ plan: 'Max', planId: 'max' });
+    expect(claudePlan({ subscriptionType: 'Claude Max' })).toEqual({ plan: 'Max', planId: 'Claude Max' });
     expect(claudePlan({ authMethod: 'claude.ai', subscriptionType: 'pro' })).toEqual({ plan: 'Pro', planId: 'pro' });
     expect(claudePlan({ subscriptionType: 'team' })).toEqual({ plan: 'Team', planId: 'team' });
     expect(claudePlan({ subscriptionType: 'enterprise' })).toEqual({ plan: 'Enterprise', planId: 'enterprise' });

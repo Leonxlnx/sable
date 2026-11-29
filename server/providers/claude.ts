@@ -58,7 +58,7 @@ import { killTree, retireReader, runCli, spawnCli } from '../util/proc';
 import { agentLimitOf, appPictures, backgroundTaskOf, baseName, describeTool, flattenContent, mapResult, mergeWorkflow, normalizeTodos, peekPartialInput, plainWords, previewDiff, taskKindOf, wakeOf, workflowStart, type TaskKind } from './claude-tools';
 import type { Provider, ProviderContext, ProviderSession, SendOptions, WarmChoice } from './types';
 import { limitsAfterTurn } from '../core/limit-refresh';
-import { claudePlan } from './plans';
+import { claudeFamilyOnly, claudePlan, type PlanName } from './plans';
 import { carryClaudeConversation } from '../accounts/handover';
 import { chatReplyInstruction, CONCISE_REPLIES_PROMPT, STEER_FIRST_BLOCK } from '../../shared/protocol';
 import { UNTIL_INPUT_END, nativePersonalPrompt, nativePersonalWords, endsWithSteerNote, syntheticOf, withoutHandover, HANDOVER_JOIN, STEER_NOW_BLOCK, isAuthFailure, isCompactOutput, isStandIn, parseSynthetic, stripWrappers, syntheticLine } from '../../shared/synthetic';
@@ -416,8 +416,17 @@ export class ClaudeProvider implements Provider {
     const apiKey = !!a?.apiKeySource && a.apiKeySource !== 'none';
     if (!a || !(a.email || a.subscriptionType || apiKey || (a.apiProvider && a.apiProvider !== 'firstParty'))) return;
     const method = apiKey ? 'apiKey' : a.tokenSource;
+    const plan = claudePlan({ ...a, authMethod: method });
+    this.notePlan(a.email, plan);
     return { id: this.id, name: this.name, installed: true, version: this.infoCache?.info.version,
-      auth: { loggedIn: true, email: a.email, org: a.organization, method, ...claudePlan({ ...a, authMethod: method }) } };
+      auth: { loggedIn: true, email: a.email, org: a.organization, method, ...plan } };
+  }
+
+  /** The plan's own name as a source that names it said it (the SDK's account, the status text), for this run. */
+  private planKnown?: { email?: string; plan: string; planId?: string };
+
+  private notePlan(email: string | undefined, plan: PlanName) {
+    if (plan.plan && !plan.planFamily) this.planKnown = { email, plan: plan.plan, planId: plan.planId };
   }
 
   private async readStatus(force: boolean): Promise<ProviderInfo> {
@@ -463,14 +472,21 @@ export class ClaudeProvider implements Provider {
       if (!status || status.code === null) throw new Error('Unknown status');
       const s = JSON.parse(status.stdout.slice(status.stdout.indexOf('{')));
       if (typeof s.loggedIn !== 'boolean') throw new Error('Unknown status');
-      const text = s.loggedIn && !s.subscriptionType ? await this.cli('status', ['auth', 'status', '--text'], 6000) : undefined;
-      const plan = s.loggedIn ? claudePlan(s, text?.code === 0 ? text.stdout : undefined) : {};
+      // The status word "max" is Max and Ultra alike: the plan's own name is kept when this run
+      // already heard it for this sign-in, else the status text is asked for it, once.
+      const family = claudeFamilyOnly(s.subscriptionType);
+      const named = family && this.planKnown && (!s.email || !this.planKnown.email || s.email === this.planKnown.email) ? this.planKnown : undefined;
+      const text = s.loggedIn && !named && (!s.subscriptionType || family) ? await this.cli('status', ['auth', 'status', '--text'], 6000) : undefined;
+      const read: PlanName = s.loggedIn ? claudePlan(s, text?.code === 0 ? text.stdout : undefined) : {};
+      const plan: PlanName = named && read.planFamily ? { plan: named.plan, planId: named.planId } : read;
+      if (s.loggedIn) this.notePlan(s.email, plan);
       info.auth = {
         loggedIn: !!s.loggedIn,
         method: s.authMethod,
         email: s.email,
         plan: plan.plan,
         planId: plan.planId,
+        ...(plan.planFamily ? { planFamily: true } : {}),
         org: s.orgName,
       };
     } catch {

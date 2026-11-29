@@ -77,6 +77,7 @@ import { pinFolder } from './core/contain';
 import { orderAccounts } from './accounts/order';
 import { allowsEverything, withBrowserLine } from './providers/browser-tool';
 import { agentLimitOf, ownReplays } from './providers/claude-tools';
+import { keepPlanName } from './providers/plans';
 import { profileOf } from './services/profile';
 import { anyPageHeld, registerSignIns } from './services/sign-ins';
 import { CUSTOM_AGENT_ONLY, customAgent, customOf } from './services/custom';
@@ -1150,7 +1151,8 @@ export class App {
         const info = own ? base : cold ? cached : base.installed ? await this.accountAuth(provider, a.id, force === a.id) : undefined;
         const read = info?.auth ?? { loggedIn: false, ...(cold && { checking: true }) };
         const known = cached?.auth ?? (own ? previous?.auth : undefined);
-        const auth = read.checking && known?.loggedIn ? known : read;
+        // A plan read as its family only ("Max" for an Ultra account) keeps the name known for the sign-in.
+        const auth = read.checking && known?.loggedIn ? known : keepPlanName(read, known);
         return { a, own, info, cold, auth };
       }),
     );

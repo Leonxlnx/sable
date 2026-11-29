@@ -25,6 +25,11 @@ export interface AuthState {
   plan?: string;
   /** The agent's raw plan / subscription value ("max", "plus", "Claude Ultra"…), when it reported one. */
   planId?: string;
+  /**
+   * `plan` is only the plan's family: Claude Code's status says "max" for Max and for Ultra, and
+   * nothing named the plan itself yet. The bridge keeps a name it knows for the sign-in over it.
+   */
+  planFamily?: boolean;
   org?: string;
 }
 

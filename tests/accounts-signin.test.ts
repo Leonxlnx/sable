@@ -99,7 +99,8 @@ it('completes the browser sign-in on its own process while the idle chat holds 1
   expect(busy.q.close).not.toHaveBeenCalled();
   expect((await app.call('provider.caps', params)).models).not.toEqual(oldCaps.models);
   expect(await p.limits()).toEqual([]);
-  const auth = { loggedIn: true, plan: 'Max', planId: 'max', org: 'Work', method: 'oauth', email: 'new@example.invalid' };
+  // "max" alone is the family's word (Max and Ultra share it): the plan says so until something names it.
+  const auth = { loggedIn: true, plan: 'Max', planId: 'max', planFamily: true, org: 'Work', method: 'oauth', email: 'new@example.invalid' };
   const updated = events.findLast(e => e.type === 'provider.updated');
   expect(updated?.provider.accounts?.find(a => a.id === account.id)?.auth).toEqual(auth);
   expect((await p.info(true)).auth).toEqual(auth);
