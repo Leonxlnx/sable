@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -36,13 +36,29 @@ it('D3 retries the original registry without replacing a missing or unreadable f
   const store = new Store(dir);
   rmdirSync(file);
   expect(store.reloadRegistry()).toBe(false);
-  writeFileSync(file, '{broken');
+  mkdirSync(file);
   expect(store.reloadRegistry()).toBe(false);
   store.saveState(); await store.flush();
-  expect(readFileSync(file, 'utf8')).toBe('{broken');
+  rmdirSync(file);
   writeFileSync(file, JSON.stringify({ accounts: [{ id: 'restored' }] }));
   expect(store.reloadRegistry()).toBe(true);
   expect(store.state.accounts.map(a => a.id)).toEqual(['restored']);
+  await store.seal();
+});
+
+it('D3 never stays paused on a registry that reads but is damaged: it is kept aside and Sable goes on', async () => {
+  const dir = folder(), file = path.join(dir, 'state.json');
+  mkdirSync(file);
+  const store = new Store(dir);
+  rmdirSync(file);
+  writeFileSync(file, '{broken');
+  expect(store.reloadRegistry()).toBe(true);
+  expect(store.registryUnavailable).toBe(false);
+  const aside = readdirSync(dir).filter(n => n.startsWith('state.json.corrupt-'));
+  expect(aside.map(n => readFileSync(path.join(dir, n), 'utf8'))).toEqual(['{broken']);
+  expect(store.takeRecoveryNotice()?.text).toMatch(/defaults/);
+  await store.flush();
+  expect(JSON.parse(readFileSync(file, 'utf8')).sessions).toEqual([]);
   await store.seal();
 });
 

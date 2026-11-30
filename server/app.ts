@@ -326,6 +326,8 @@ export class App {
   private removingAccounts = new Set<string>();
   /** Chats whose file is there but could not be read: their timeline is empty, so no move may start them over from it. */
   private unreadable = new Set<string>();
+  /** Chats whose damaged file was set aside by their last read (`SessionData.damaged` 'base'): what a window showed of them before is gone. */
+  private recoveredBase = new Set<string>();
 
   /** Returns due at the same moment go this far apart (`RETURN_AT_START_MS.gap`; tests shorten it). */
   private returnGapMs = RETURN_AT_START_MS.gap;
@@ -815,7 +817,20 @@ export class App {
     for (const rt of this.sessions.values()) this.emit({ type: 'session.added', session: rt.meta });
     for (const id of this.providers.keys()) void this.emitProvider(id).catch(() => {});
     this.emit({ type: 'toast', level: 'success', text: 'Your saved chats and settings are available again.' });
+    this.sayRecovery();
     return true;
+  }
+
+  /**
+   * Once, when a window is there to show it: what Sable did about a damaged state.json (restored from a
+   * copy, or rebuilt from the chat files). Said a moment after the window's first answer, once its launch
+   * has made way, so the toast is read and not lost under it.
+   */
+  private sayRecovery() {
+    const notice = this.store.takeRecoveryNotice();
+    if (!notice) return;
+    this.log('registry recovery:', notice.text);
+    setTimeout(() => { if (!this.disposed) this.emit({ type: 'toast', level: notice.level, text: notice.text }); }, 1500).unref?.();
   }
 
   private registryRetry?: NodeJS.Timeout;
@@ -846,11 +861,14 @@ export class App {
     if (!h) throw new Error(`Unknown method: ${method}`);
     const id = (params as { sessionId?: string } | undefined)?.sessionId;
     // Send and Stop record their order before joining the same cold read.
-    if (id && this.lazy.has(id) && method !== 'session.snapshot' && method !== 'session.send' && method !== 'session.interrupt') {
+    const cold = !!id && this.lazy.has(id);
+    if (id && cold && method !== 'session.snapshot' && method !== 'session.send' && method !== 'session.interrupt') {
       await this.hydrateAsync(this.runtime(id));
       still(ctx);
     }
     if (id && method.startsWith('queue.') && this.unreadable.has(id)) throw new Error('This chat could not be read from disk');
+    // An edit of rows a window saw before the read found the chat's file damaged: those rows are gone.
+    if (id && cold && method.startsWith('queue.') && this.recoveredBase.delete(id)) throw new Error("This chat's saved history could not be read, so nothing was changed. Read the note in the chat, then try again.");
     if (this.disposed) throw new NotNow('Sable is closing.');
     return (await h(params as never, ctx)) as RpcMethods[M]['result'];
   }
@@ -1804,9 +1822,11 @@ export class App {
         const changes = { meta: false, items: false };
         let meta: SessionMeta | undefined;
         try {
+          this.recoveredBase.delete(rt.id);
           file = await this.store.loadSessionAsync(rt.id);
           if (this.sessions.get(rt.id) !== rt || this.disposed) return;
           if (file.unreadable) throw Error('Unreadable session file');
+          if (file.damaged === 'base') this.recoveredBase.add(rt.id);
           meta = { ...rt.meta };
           this.installingTimeline.set(rt, changes);
           const installed = stallMark('chat.install');
@@ -1946,6 +1966,15 @@ export class App {
     // Background commands still running when Sable closed were lost with it (D-lost): said once, where the
     // chat stopped, their names on demand (the agent hears it with its next message, `takeLost`).
     if (lostNames.length) rt.add<NoticeItem>({ type: 'notice', variant: 'info', text: lostLine(lostNames.length, 'restart'), detail: lostNames.join('\n'), ts: lastAct(rt.items) });
+    // A file of the chat was damaged (a power cut) and set aside beside it: said once, where the chat stops.
+    if (file.damaged === 'tail') {
+      rt.add<NoticeItem>({ type: 'notice', variant: 'error', level: 'warn', text: 'The last minutes before Sable closed could not be read.',
+        detail: 'The damaged part is kept beside the chat in Sable\'s sessions folder.', ts: lastAct(rt.items) });
+    } else if (file.damaged === 'base') {
+      rt.add<NoticeItem>({ type: 'notice', variant: 'error', level: 'warn', text: 'This chat\'s saved history could not be read.',
+        detail: rt.meta.providerSessionId ? 'The agent still has its own conversation: send a message to go on. The damaged file is kept beside the chat in Sable\'s sessions folder.'
+          : 'The damaged file is kept beside the chat in Sable\'s sessions folder.' });
+    }
     // What was in flight when Sable closed ended then, not now (the chat may be opened much later).
     rt.settle('cancelled', { endUnknown: true });
     // Messages still waiting for the agent when Sable closed (a steer not taken yet) would wait forever: back to the queue.
@@ -6003,6 +6032,7 @@ export class App {
       bootMark('hello:asked');
       const state = await this.state(ctx.settled);
       bootMark('hello:answered');
+      this.sayRecovery();
       return state;
     });
 
@@ -6512,6 +6542,9 @@ export class App {
       await this.hydrateAsync(rt);
       still(ctx);
       if (this.unreadable.has(sessionId)) throw new Error('This chat could not be read from disk');
+      // Written against what a window showed before the read (a provisional end, a phone's copy): the read
+      // found the chat's file damaged and set it aside, so the person sees the note first and sends again.
+      if (stops !== undefined && this.recoveredBase.delete(sessionId)) throw new Error("This chat's saved history could not be read, so this was not sent. Read the note in the chat, then send it again.");
       if (this.disposed || stops !== undefined && this.stopsOf(rt) !== stops) throw new NotNow('The agent was stopped or closed before the message went out.');
       const print = messagePrint(text, attachments);
       const identity = typeof submitId === 'string' && submitId.length > 0 && submitId.length <= 128

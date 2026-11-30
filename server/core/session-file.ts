@@ -10,6 +10,7 @@ import { Worker } from 'node:worker_threads';
 import type { QueuedMessage, TimelineItem, Todo } from '../../shared/protocol';
 import { cutItem, isLight, LIGHT, recentStart, workerCut, ROW_ROOT, SNAPSHOT_THRESHOLD, snapshotEnd, turnBoundary } from './trim';
 import { stallMark } from '../util/stalls';
+import { hasNul, parseJsonObject, setAside, syncDir } from '../util/durable';
 
 /**
  * A session's timeline on disk, as a base file and a small tail. For a large base the reader
@@ -54,6 +55,8 @@ export interface SessionData {
   receiptRepair?: string[];
   /** The file exists but could not be read: the session shows empty and its file is left alone. */
   unreadable?: boolean;
+  /** A damaged file was set aside on this read (a power cut): its tail (the chat loaded from its base), or its base (the chat is empty). */
+  damaged?: 'tail' | 'base';
 }
 
 export interface SessionSave extends SessionData {
@@ -159,7 +162,7 @@ function baseEnd(io: typeof fs, fd: number, size: number, limit: number, bytes: 
   if (nl < 0 || buf[nl + 1] !== 93 || buf.includes('\n],"over":[')) return;
   const footerText = buf.toString('utf8', nl + 1);
   const footer = JSON.parse('{"items":[' + footerText);
-  if (Object.keys(footer).some(k => !['items', 'todos', 'queue', 'itemCount', 'rootCount', 'endId', 'foldedTail', 'supersededTail', 'receiptRepair', 'recoveredClaims'].includes(k)) ||
+  if (Object.keys(footer).some(k => !['items', 'todos', 'queue', 'itemCount', 'rootCount', 'endId', 'foldedTail', 'supersededTail', 'receiptRepair', 'recoveredClaims', 'chat'].includes(k)) ||
       !Array.isArray(footer.todos) || (footer.queue !== undefined && !Array.isArray(footer.queue))) return;
   // The provisional read stops at its byte budget. Hydration can keep walking
   // backwards a block at a time, even across a single multi-megabyte record.
@@ -872,7 +875,17 @@ export class SessionFiles {
   constructor(private readonly pathOf: (id: string) => string,
     private readonly compactLive?: (id: string, saved: TimelineItem, preview: TimelineItem) => void,
     private readonly exclusively = (action: () => void) => { action(); return true; },
-    private readonly legacyCleanupBusy = () => false) {}
+    private readonly legacyCleanupBusy = () => false,
+    /** The chat's record for its own files (`state-recovery.ts` `chatRecord`), so a lost registry can be rebuilt from them. */
+    private readonly describe?: (id: string) => object | undefined) {}
+
+  /** `,"chat":{…}` for a tail's or a small base's footer, or nothing. */
+  private chatField(id: string) {
+    try {
+      const record = this.describe?.(id);
+      return record ? ',"chat":' + JSON.stringify(record) : '';
+    } catch { return ''; }
+  }
 
   private writerTemp(id: string, file: string) {
     try {
@@ -1341,7 +1354,78 @@ export class SessionFiles {
     finally { await fh?.close().catch(() => {}); }
   }
 
+  /**
+   * A chat's timeline. A file that reads but is damaged (all zeros, cut, not JSON: what a power cut leaves)
+   * is set aside beside it (`<name>.corrupt-<time>`, never deleted) and the chat loads without it: a damaged
+   * tail leaves the base (`damaged: 'tail'`), a damaged base leaves an empty chat (`damaged: 'base'`), which
+   * its agent can still resume. A file that cannot be READ (locked, an I/O error) stays as before: the chat
+   * is unreadable for now and nothing is written to it.
+   */
   load(id: string): SessionData {
+    return this.salvaged(id, () => this.loadOnce(id)) as SessionData;
+  }
+
+  async loadAsync(id: string): Promise<SessionData> {
+    return this.salvaged(id, () => this.loadAsyncOnce(id));
+  }
+
+  private salvaged(id: string, read: () => SessionData): SessionData;
+  private salvaged(id: string, read: () => Promise<SessionData>): Promise<SessionData>;
+  private salvaged(id: string, read: () => SessionData | Promise<SessionData>): SessionData | Promise<SessionData> {
+    let damaged: 'tail' | 'base' | undefined;
+    const next = (data: SessionData, tries: number): SessionData | Promise<SessionData> => {
+      if (!data.unreadable || tries >= 2) {
+        if (!damaged || data.unreadable) return data;
+        // A read that had to set something aside never authorizes the optional rewrite of what is left.
+        const installed = this.bases.get(id);
+        if (installed) delete installed.migration;
+        return { ...data, damaged };
+      }
+      const set = this.salvage(id);
+      if (!set) return data;
+      if (set === 'base') return { items: [], todos: [], damaged: 'base' };
+      damaged = 'tail';
+      const again = read();
+      return again instanceof Promise ? again.then(d => next(d, tries + 1)) : next(again, tries + 1);
+    };
+    const first = read();
+    return first instanceof Promise ? first.then(d => next(d, 0)) : next(first, 0);
+  }
+
+  /**
+   * Sets aside what a power cut left of a chat's files, when that is why it could not be read. Only a file
+   * that reads and is plainly not a document goes: one Sable could not read (locked, I/O) or one that parses
+   * (an odd field: perhaps a newer version's) stays where it is. 'tail' when the tail went, 'base' when the
+   * base went (with its tail, which continues a base that is no more).
+   */
+  private salvage(id: string): 'tail' | 'base' | undefined {
+    try {
+      if (this.deleted.has(id) || this.writing.has(id) || this.stagedRead(id) || this.claims(id).length) return;
+      const tail = this.tailOf(id), file = this.pathOf(id);
+      if (inspectSessionFile(tail) === 'damaged') {
+        const aside = setAside(tail);
+        if (!aside) return;
+        // Read again before anyone believes it: another bridge may have written a good tail meanwhile.
+        if (inspectSessionFile(aside) !== 'damaged') { putBack(aside, tail); return; }
+        console.warn('Set aside a damaged chat tail', id);
+        this.bases.delete(id);
+        return 'tail';
+      }
+      if (inspectSessionFile(file) === 'damaged') {
+        const aside = setAside(file);
+        if (!aside) return;
+        if (inspectSessionFile(aside) !== 'damaged') { putBack(aside, file); return; }
+        console.warn('Set aside a damaged chat file', id);
+        if (statSync(tail, { throwIfNoEntry: false })) setAside(tail, undefined, new Date(), 'orphan');
+        this.bases.delete(id);
+        this.unreadable.delete(id);
+        return 'base';
+      }
+    } catch { /* Could not establish the damage: the chat stays unreadable for now. */ }
+    return;
+  }
+
+  private loadOnce(id: string): SessionData {
     const staged = this.stagedRead(id);
     const file = staged && !staged.tail ? staged.file : this.pathOf(id);
     const suffix = staged?.tail ? staged.file : this.tailOf(id);
@@ -1360,7 +1444,7 @@ export class SessionFiles {
     return this.finish(id, readJson<BaseFile>(file), stat, tail, undefined, staged);
   }
 
-  async loadAsync(id: string): Promise<SessionData> {
+  private async loadAsyncOnce(id: string): Promise<SessionData> {
     const staged = this.stagedRead(id);
     const file = staged && !staged.tail ? staged.file : this.pathOf(id);
     const suffix = staged?.tail ? staged.file : this.tailOf(id);
@@ -1373,7 +1457,7 @@ export class SessionFiles {
     if (!this.large(stat.size, tail?.size ?? 0)) {
       // Read and parsed in this task: a chat of some megabytes holds the bridge while it is.
       const read = stallMark('chat.read');
-      try { return this.load(id); }
+      try { return this.loadOnce(id); }
       finally { read(); }
     }
     const previous = this.bases.get(id);
@@ -1470,7 +1554,7 @@ export class SessionFiles {
       const cleanTail = !tailStat && !tail || !!tailStat && !!merge && tail?.from === from && validMeta(tail) &&
         (tail.baseCount === undefined && tail.baseRoots === undefined || tail.baseCount === items.length && tail.baseRoots === roots) &&
         (!tail.over || new Set(tail.over.map(i => i.id)).size === tail.over.length) &&
-        Object.keys(tail).every(k => ['baseGen', 'from', 'items', 'over', 'baseCount', 'baseRoots', 'endId', 'todos', 'queue'].includes(k));
+        Object.keys(tail).every(k => ['baseGen', 'from', 'items', 'over', 'baseCount', 'baseRoots', 'endId', 'todos', 'queue', 'chat'].includes(k));
       if (cleanTail && (base.gen === undefined || !old) && validMeta(base) &&
           Object.keys(base).every(k => ['gen', 'items', 'todos', 'queue', 'over'].includes(k)) &&
           data.items.every(i => i.id.length && typeof i.type === 'string') &&
@@ -1932,7 +2016,7 @@ export class SessionFiles {
       const tmp = this.writerTemp(id, this.tailOf(id));
       const head = `{"baseGen":${base.gen},"from":${from},"items":[\n`;
       const endId = endRow(items, save.facts?.length === items.length ? save.facts : undefined)?.id;
-      const end = `\n],"baseCount":${base.count},"baseRoots":${base.roots}${endId ? ',"endId":' + JSON.stringify(endId) : ''},"todos":${JSON.stringify(save.todos ?? [])}${save.queue ? `,"queue":${JSON.stringify(save.queue)}` : ''}${save.receiptRepair?.length ? ',"receiptRepair":' + JSON.stringify(save.receiptRepair) : ''}}`;
+      const end = `\n],"baseCount":${base.count},"baseRoots":${base.roots}${endId ? ',"endId":' + JSON.stringify(endId) : ''},"todos":${JSON.stringify(save.todos ?? [])}${save.queue ? `,"queue":${JSON.stringify(save.queue)}` : ''}${save.receiptRepair?.length ? ',"receiptRepair":' + JSON.stringify(save.receiptRepair) : ''}${this.chatField(id)}}`;
       const source = new BaseReader(this.pathOf(id), base);
       let written;
       try {
@@ -2017,7 +2101,13 @@ export class SessionFiles {
     const superseded = folded?.isFile() && folded.ino ? knownHash ?? tailIdentity(folded) : previous?.deferredTail;
     const proof = migration?.foldedTail ? ',"foldedTail":"' + migration.foldedTail + '/' :
       superseded ? ',"supersededTail":"' + superseded + '/' : '';
-    const foot = (items.length ? '\n]' : ']') + (proof ? meta + counts + proof : counts + meta + '}');
+    // The chat's record rides in the footer only of a base every reader parses whole: a footer key the fast
+    // readers of 0.2.46 do not know turns their quick open of a large base off (its tail carries the record).
+    const chat = migration ? '' : this.chatField(id);
+    const foot = (before: number) => {
+      const own = chat && before < READ.inWorkerAbove ? meta + chat : meta;
+      return (items.length ? '\n]' : ']') + (proof ? own + counts + proof : counts + own + '}');
+    };
     const sections: WriteSection[] = ['ids' in save ? { head, ids: save.ids } : { head, items: save.items }];
     if (orphans?.length) sections.push({ head: '\n],"over":[\n', items: orphans });
     const written = await writeLines(tmp, sections, foot, source, Infinity, migration, !!proof);
@@ -2085,6 +2175,8 @@ async function renameRetry(from: string, to: string, commit: () => void, migrati
         finally { renamed(); }
       }
       commit();
+      // The rename itself on disk where the platform can flush a folder (a no-op on Windows; durable.ts).
+      await syncDir(path.dirname(to));
       return;
     } catch (err) {
       const code = (err as NodeJS.ErrnoException).code;
@@ -2260,7 +2352,8 @@ function singleLine(bytes: Buffer) {
 
 /** Write bounded batches. A projected item's opaque bytes pass straight from one base to the next. */
 type WriteSection = { head: string; items: TimelineItem[] } | { head: string; ids: string[] };
-async function writeLines(file: string, sections: WriteSection[], foot: string, source: BaseReader, limit = Infinity, migration?: MigrationWrite, sign = false) {
+async function writeLines(file: string, sections: WriteSection[], footer: string | ((size: number) => string), source: BaseReader, limit = Infinity, migration?: MigrationWrite, sign = false) {
+  let foot = typeof footer === 'string' ? footer : '';
   const check = migration?.check;
   const digest = sign || Number.isFinite(limit) ? createHash('sha256') : undefined;
   const fh = await open(file, check ? 'wx' : 'w');
@@ -2359,6 +2452,7 @@ async function writeLines(file: string, sections: WriteSection[], foot: string, 
       }
       sizes.push(chars - start);
     }
+    if (typeof footer === 'function') foot = footer(size);
     append(Buffer.from(foot));
     await flush();
     const hash = digest?.digest('hex');
@@ -2367,9 +2461,47 @@ async function writeLines(file: string, sections: WriteSection[], foot: string, 
       await fh.writeFile(trailer);
       chars += trailer.length;
     }
+    // On disk before it is renamed into place: a power cut must never leave the new name over data that
+    // never reached the disk (30 Nov: whole tails and a base of zeros). In the I/O pool, off the main thread.
+    await fh.sync();
     let staged;
     try { if (digest) staged = fs.fstatSync(fh.fd, { bigint: true }); }
     catch { /* Cleanup can verify the published pair later. */ }
     return { size: chars + foot.length, sizes, index, notices, hash, staged };
   } finally { await fh.close(); }
+}
+
+/** Above this a damaged-file check reads only the first and last bytes (the whole parse is for files any reader parses whole). */
+const INSPECT_WHOLE = READ.inWorkerAbove;
+const INSPECT_ENDS = 64 << 10;
+
+/**
+ * What a chat file that could not be loaded is: `damaged` when it reads but is plainly not what the writer
+ * makes (empty, a NUL byte, cut, not JSON: a power cut's work), `ok` when it parses (the refusal was about
+ * its content, which is left alone), `missing`, `unreadable` (it cannot be read: locked, an I/O error), or
+ * `unknown` (a large file whose ends look whole: nothing is decided about it).
+ */
+export function inspectSessionFile(file: string): 'ok' | 'damaged' | 'missing' | 'unreadable' | 'unknown' {
+  let fd: number;
+  try { fd = openSync(file, 'r'); }
+  catch (err) { return (err as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing' : 'unreadable'; }
+  try {
+    const st = fs.fstatSync(fd);
+    // Only a plain file can be damaged; anything else in its place is left alone.
+    if (!st.isFile()) return 'unreadable';
+    const size = st.size;
+    if (!size) return 'damaged';
+    if (size <= INSPECT_WHOLE) return parseJsonObject(readBytes(fs, fd, 0, size)) ? 'ok' : 'damaged';
+    const head = readBytes(fs, fd, 0, INSPECT_ENDS), end = readBytes(fs, fd, size - INSPECT_ENDS, INSPECT_ENDS);
+    if (hasNul(head) || hasNul(end)) return 'damaged';
+    const first = head.find(b => b > 32), last = end.findLast(b => b > 32);
+    return first !== 123 || last !== 125 ? 'damaged' : 'unknown';
+  } catch { return 'unreadable'; }
+  finally { try { closeSync(fd); } catch { /* Already closed. */ } }
+}
+
+/** A file set aside that turned out whole goes back, unless something took its place meanwhile. */
+function putBack(aside: string, file: string) {
+  try { if (!statSync(file, { throwIfNoEntry: false })) fs.renameSync(aside, file); }
+  catch { /* It stays beside, kept, under its aside name. */ }
 }

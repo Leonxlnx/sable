@@ -898,8 +898,16 @@ it.each(['short', 'damaged', 'stale tail', 'bad prefix', 'orphan', 'bad tail', '
   await store.loadSessionAsync('a');
   store.scheduleMigration('a', () => true);
   await advance(store, 60_000);
-  expect(readFileSync(file('a')).equals(original)).toBe(true);
-  if (tail) expect(readFileSync(file('a.tail')).equals(tail)).toBe(true);
+  // A file that reads but is damaged is set aside under its own bytes, never migrated or written over.
+  const kept = (name: string) => {
+    const dir = path.dirname(file('a'));
+    if (existsSync(path.join(dir, name))) return readFileSync(path.join(dir, name));
+    const aside = readdirSync(dir).filter(n => n.startsWith(name + '.corrupt-'));
+    expect(aside).toHaveLength(1);
+    return readFileSync(path.join(dir, aside[0]));
+  };
+  expect(kept('a.json').equals(original)).toBe(true);
+  if (tail) expect(kept('a.tail.json').equals(tail)).toBe(true);
   await store.seal();
 });
 

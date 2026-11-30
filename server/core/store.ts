@@ -1,6 +1,7 @@
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { writeFile, rename } from 'node:fs/promises';
+import { inspectJson, parseJsonObject, setAside, writeDurable } from '../util/durable';
+import { chatRecord, copyTime, mergeRecords, readRegistry, sessionRecords, StateBackups, type RegistryFile } from './state-recovery';
 import { isDeepStrictEqual } from 'node:util';
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -139,6 +140,13 @@ export class Store {
   private verifying?: Promise<void>;
   private recoveryOwed = false;
   private startupBusy = false;
+  /** The text state.json holds now, known to parse (read whole at start, or written by this store and read back): what its backup keeps. */
+  private lastGood?: string;
+  private backups?: StateBackups;
+  /** What registry.json last received, without its time: it is written again only when this changes. */
+  private registryKey?: string;
+  /** state.json was damaged and Sable came back from a copy, the registry sidecar or the chat files: said once at start (`takeRecoveryNotice`). */
+  private recoveryNotice?: { level: 'info' | 'error'; text: string };
 
   /** The runtime's own row for an id, when the bridge gave the way to ask (a bare store has none). */
   private runtimeRow?: (session: string, id: string) => TimelineItem | undefined;
@@ -152,11 +160,16 @@ export class Store {
       const admitted = this.withRecoveryLock(action);
       if (!admitted) this.retryRecovery();
       return admitted;
-    }, () => this.startupBusy);
+    }, () => this.startupBusy, id => {
+      const meta = this.state?.sessions?.find(s => s.id === id);
+      return meta && chatRecord(meta);
+    });
     this.dir = dir ?? process.env.SABLE_HOME ?? path.join(homedir(), '.sable');
     mkdirSync(path.join(this.dir, 'sessions'), { recursive: true });
     this.state = this.readState() ?? { projects: [], settings: { ...DEFAULT_SETTINGS }, sessions: [], accounts: [] };
     this.normalizeState();
+    // A state put together again is written at once (durably, with the damaged file kept aside).
+    if (this.recoveryNotice) this.saveState();
     const claim = '.sable-store.' + process.pid + '.' + randomUUID() + '.owner';
     const owner = path.join(this.dir, claim);
     try { writeFileSync(owner, '', { flag: 'wx' }); }
@@ -267,7 +280,15 @@ export class Store {
     this.state = restored;
     this.normalizeState();
     this.unreadableState = false;
+    if (this.recoveryNotice) this.saveState();
     return true;
+  }
+
+  /** What Sable did about a damaged state.json at start, once: the window shows it (`App`). */
+  takeRecoveryNotice() {
+    const notice = this.recoveryNotice;
+    this.recoveryNotice = undefined;
+    return notice;
   }
 
   private normalizeState() {
@@ -317,15 +338,107 @@ export class Store {
     return path.join(this.dir, 'sessions', `${id}.json`);
   }
 
+  private get registryPath() {
+    return path.join(this.dir, 'registry.json');
+  }
+
+  /**
+   * The registry. Only a state.json that cannot be READ (locked, no permission, an I/O error) pauses
+   * changes (`unreadableState`, tried again by the app). One that reads but is damaged (all zeros, cut,
+   * not JSON: what a power cut leaves) is set aside and Sable comes back from what it kept (`recoverState`).
+   */
   private readState(): StateFile | null {
-    try {
-      const state = JSON.parse(readFileSync(this.statePath, 'utf8'));
-      if (!plain(state)) throw new Error('Invalid session registry');
-      return state as unknown as StateFile;
-    } catch (err) {
-      this.unreadableState ||= (err as NodeJS.ErrnoException).code !== 'ENOENT';
-      return null;
+    let bytes: Buffer;
+    try { bytes = readFileSync(this.statePath); }
+    catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+        this.unreadableState = true;
+        return null;
+      }
+      return this.recoverState();
     }
+    const state = parseJsonObject(bytes);
+    if (!state) return this.recoverState(bytes);
+    this.lastGood = bytes.toString('utf8');
+    this.sweepStateTemps();
+    return state as unknown as StateFile;
+  }
+
+  /**
+   * Puts the registry together again: the damaged file (when there is one) is moved aside as
+   * `state.json.corrupt-<time>`, never deleted; then the last good copies newest first, then a temporary
+   * file an interrupted write left that parses; whatever was found is brought up to date with what
+   * registry.json and the chats' own files know that is newer (chats made since, names given since).
+   * When nothing parses, the chat list is made from registry.json and the chat files, with the settings
+   * at their defaults. A missing state.json with nothing kept is a new profile (null).
+   */
+  private recoverState(damaged?: Buffer): StateFile | null {
+    const backups = this.backups ??= new StateBackups(this.statePath);
+    let found: { state: StateFile; file: string; time: number } | undefined;
+    const temps = () => {
+      try {
+        const name = path.basename(this.statePath);
+        return readdirSync(this.dir)
+          .filter(n => n.startsWith(name + '.') && n.endsWith('.tmp'))
+          .map(n => path.join(this.dir, n))
+          .map(file => ({ file, time: statSync(file).mtimeMs }))
+          .sort((a, b) => b.time - a.time)
+          .map(t => t.file);
+      } catch { return []; }
+    };
+    for (const file of [...backups.candidates(), ...temps()]) {
+      const read = inspectJson(file);
+      if (read.state !== 'ok') continue;
+      let time = 0;
+      try { time = statSync(file).mtimeMs; } catch { /* Read just now: its time is not needed to use it. */ }
+      found = { state: read.value as unknown as StateFile, file, time };
+      break;
+    }
+    const registry = readRegistry(this.registryPath);
+    const records = sessionRecords(path.join(this.dir, 'sessions'));
+    if (!damaged && !found && !registry && !records.size) return null;
+    if (damaged) {
+      const aside = setAside(this.statePath, damaged);
+      // The damaged file could be neither moved nor copied: it is left alone, and nothing is written over it.
+      if (!aside) {
+        this.unreadableState = true;
+        return null;
+      }
+      console.warn('state.json was damaged; kept as', path.basename(aside));
+    }
+    const state: StateFile = found?.state ?? { projects: [], settings: { ...DEFAULT_SETTINGS, onboarded: true }, sessions: [], accounts: [] };
+    if (!Array.isArray(state.sessions)) state.sessions = [];
+    const since = found?.time ?? 0;
+    if (registry && registry.savedAt > since) {
+      state.projects = registry.projects;
+      if (registry.groups) state.groups = registry.groups;
+      if (registry.chatsOrder !== undefined) state.chatsOrder = registry.chatsOrder;
+      state.accounts = registry.accounts as StoredAccount[];
+    }
+    state.sessions = mergeRecords(state.sessions, since, registry, records, id => {
+      try { return !!statSync(path.join(this.dir, 'sessions', id + '.json'), { throwIfNoEntry: false }); } catch { return true; }
+    });
+    if (found) {
+      this.recoveryNotice = { level: 'info', text: `Restored your chats and settings from the copy of ${copyTime(found.time)}.` };
+    } else if (state.sessions.length || state.accounts.length || state.projects.length) {
+      this.recoveryNotice = { level: 'error', text: 'Sable rebuilt your chat list from the chat files: names you gave may be missing.' };
+    } else {
+      this.recoveryNotice = { level: 'error', text: 'Sable could not read its saved chats and settings and started with the defaults. The damaged file is kept.' };
+    }
+    console.warn('Recovered the registry:', found ? 'from ' + path.basename(found.file) : 'rebuilt', state.sessions.length, 'chats');
+    return state;
+  }
+
+  /** Temporary files of state writes a crash left more than a week ago, once state.json reads whole. */
+  private sweepStateTemps() {
+    try {
+      const names = [path.basename(this.statePath), path.basename(this.registryPath)];
+      for (const name of readdirSync(this.dir)) {
+        if (!name.endsWith('.tmp') || !names.some(n => name.startsWith(n + '.'))) continue;
+        const file = path.join(this.dir, name);
+        if (Date.now() - statSync(file).mtimeMs > 7 * 86_400_000) rmSync(file, { force: true });
+      }
+    } catch { /* Left for another start. */ }
   }
 
   private schedule(file: string, data: () => unknown, delay: number) {
@@ -348,13 +461,40 @@ export class Store {
     const written = stallMark('state.write');
     const contents = JSON.stringify(data());
     written();
+    const state = file === this.statePath;
     this.writingState = this.writingState.catch(() => {}).then(async () => {
-      const tmp = `${file}.${process.pid}.tmp`;
-      await writeFile(tmp, contents, 'utf8');
-      await rename(tmp, file);
+      await writeDurable(file, contents, {
+        beforeRename: state ? async tmp => {
+          // Only a version that reads back whole replaces the last good one.
+          if (readFileSync(tmp, 'utf8') !== contents) throw new Error('The registry did not read back as written');
+          if (this.lastGood !== undefined) {
+            try { await (this.backups ??= new StateBackups(this.statePath)).keep(this.lastGood); }
+            catch (err) { console.warn('Could not keep a copy of state.json', (err as Error).message); }
+          }
+        } : undefined,
+      });
+      if (!state) return;
+      this.lastGood = contents;
+      await this.writeRegistry().catch(err => console.warn('Could not write registry.json', (err as Error).message));
     });
     if (this.sealed) await this.writingState;
     else await this.writingState.catch(() => {});
+  }
+
+  /**
+   * Mirrors what state.json holds besides the settings (projects, groups, account labels, each chat's
+   * record) in registry.json, written durably only when it changed (not for a chat's time alone), so it is
+   * seldom written and rarely at the moment state.json is.
+   */
+  private async writeRegistry() {
+    const { projects, groups, chatsOrder, accounts, sessions } = this.state;
+    const now = Date.now();
+    const records = sessions.map(s => chatRecord(s, now));
+    const key = JSON.stringify({ projects, groups, chatsOrder, accounts, sessions: records.map(({ savedAt: _s, updatedAt: _u, ...r }) => r) });
+    if (key === this.registryKey) return;
+    const file: RegistryFile = { v: 1, savedAt: now, projects, ...(groups ? { groups } : {}), ...(chatsOrder !== undefined ? { chatsOrder } : {}), accounts, sessions: records };
+    await writeDurable(this.registryPath, JSON.stringify(file));
+    this.registryKey = key;
   }
 
   saveState() {

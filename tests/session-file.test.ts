@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { TextItem, TimelineItem } from '../shared/protocol';
@@ -197,11 +197,24 @@ describe('session files: a base and a small tail', () => {
 
   it('never writes over a file it could not read', async () => {
     const { files, pathOf } = setup();
-    writeFileSync(pathOf('bad'), '{"items":[{"id":"x"'); // damaged
+    mkdirSync(pathOf('bad')); // Exists, and every read of it fails.
     const f = files.load('bad');
     expect(f).toMatchObject({ items: [], unreadable: true });
     await files.save('bad', save([text('new', 'n')], 'all'));
-    expect(readFileSync(pathOf('bad'), 'utf8')).toBe('{"items":[{"id":"x"');
+    expect(statSync(pathOf('bad')).isDirectory()).toBe(true);
+    expect(readdirSync(path.dirname(pathOf('bad')))).toEqual(['bad.json']);
+  });
+
+  it('sets a damaged base aside, keeps its bytes and starts the chat over', async () => {
+    const { dir, files, pathOf } = setup();
+    writeFileSync(pathOf('bad'), '{"items":[{"id":"x"'); // cut
+    expect(files.load('bad')).toEqual({ items: [], todos: [], damaged: 'base' });
+    const aside = readdirSync(dir).filter(n => n.startsWith('bad.json.corrupt-'));
+    expect(aside).toHaveLength(1);
+    expect(readFileSync(path.join(dir, aside[0]), 'utf8')).toBe('{"items":[{"id":"x"');
+    await files.save('bad', save([text('new', 'n')], 'all'));
+    expect(raw(pathOf('bad')).items.map((i: TimelineItem) => i.id)).toEqual(['n']);
+    expect(readFileSync(path.join(dir, aside[0]), 'utf8')).toBe('{"items":[{"id":"x"');
   });
 
   it('writes the base anew on the first save after reading a file of an older version', async () => {
@@ -278,17 +291,28 @@ describe('session files: a base and a small tail', () => {
       expect(inWorker.items).toEqual(items);
       expect(inWorker).toEqual(new SessionFiles(pathOf).load('s'));
       writeFileSync(pathOf('bad'), '{"items":[');
-      expect(await new SessionFiles(pathOf).loadAsync('bad')).toMatchObject({ unreadable: true, items: [] });
+      expect(await new SessionFiles(pathOf).loadAsync('bad')).toMatchObject({ damaged: 'base', items: [] });
       // A tail that is there but cannot be read is not a missing tail: nothing is shown as the older base,
       // nothing is written over it, and once it reads again the whole conversation is back.
       const whole = readFileSync(tail('s'), 'utf8');
-      writeFileSync(tail('s'), whole.slice(0, Math.floor(whole.length / 2)));
+      unlinkSync(tail('s'));
+      mkdirSync(tail('s'));
       const held = new SessionFiles(pathOf);
       expect(held.load('s')).toMatchObject({ unreadable: true, items: [] });
+      expect(await held.loadAsync('s')).toMatchObject({ unreadable: true, items: [] });
       await held.save('s', save([text('lost', 'x')], 'all'));
-      expect(readFileSync(tail('s'), 'utf8')).toBe(whole.slice(0, Math.floor(whole.length / 2)));
+      expect(statSync(tail('s')).isDirectory()).toBe(true);
+      rmdirSync(tail('s'));
       writeFileSync(tail('s'), whole);
       expect(held.load('s').items).toEqual(items);
+      // A tail that reads but is damaged (cut, or zeros from a power cut) is set aside: the base is shown, older by the tail.
+      writeFileSync(tail('s'), whole.slice(0, Math.floor(whole.length / 2)));
+      const cut = await new SessionFiles(pathOf).loadAsync('s');
+      expect(cut.damaged).toBe('tail');
+      expect(cut.unreadable).toBeUndefined();
+      expect(cut.items.length).toBeLessThan(items.length);
+      expect(items.slice(0, cut.items.length)).toEqual(cut.items);
+      expect(existsSync(tail('s'))).toBe(false);
     } finally {
       Object.assign(READ, was);
     }

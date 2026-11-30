@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -127,7 +127,7 @@ describe('reading a provisional conversation', () => {
       expect(files.readEndWhy('a')).toMatchObject({ why: 'tailbad', tail: 1 });
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
-  it('refuses a provisional send and queue edits when the authoritative base is damaged', async () => {
+  it('refuses a provisional send when the authoritative base is damaged, and keeps the damaged file aside', async () => {
     const { app, home } = savedChat(history());
     const file = path.join(home, 'sessions/a.json');
     const damaged = readFileSync(file, 'utf8').replace('"id":"u0"', '"id":broken');
@@ -135,11 +135,28 @@ describe('reading a provisional conversation', () => {
     const open = vi.spyOn(app.provider('demo'), 'open');
     try {
       expect((await app.call('session.snapshot', { sessionId: 'a', page: 'end' })).page?.kind).toBe('provisional');
-      await expect(app.call('session.send', { sessionId: 'a', text: 'Keep these words', submitId: 'retry' })).rejects.toThrow('This chat could not be read from disk');
-      await expect(app.call('queue.reorder', { sessionId: 'a', ids: [] })).rejects.toThrow('This chat could not be read from disk');
+      await expect(app.call('session.send', { sessionId: 'a', text: 'Keep these words', submitId: 'retry' })).rejects.toThrow("This chat's saved history could not be read, so this was not sent.");
       expect(open).not.toHaveBeenCalled();
       expect(app.runtime('a').items.some(i => i.type === 'user')).toBe(false);
-    } finally { await app.dispose(); expect(readFileSync(file, 'utf8')).toBe(damaged); rmSync(home, { recursive: true, force: true }); }
+      // What the provisional view showed is gone: the chat says so once, where it starts again.
+      expect(app.runtime('a').items.map(i => i.type === 'notice' ? i.text : i.type)).toEqual(["This chat's saved history could not be read."]);
+    } finally {
+      await app.dispose();
+      const dir = path.dirname(file);
+      const aside = readdirSync(dir).filter(n => n.startsWith('a.json.corrupt-'));
+      expect(aside.map(n => readFileSync(path.join(dir, n), 'utf8'))).toEqual([damaged]);
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a cold queue edit of rows a damaged base held', async () => {
+    const { app, home } = savedChat(history());
+    const file = path.join(home, 'sessions/a.json');
+    writeFileSync(file, readFileSync(file, 'utf8').replace('"id":"u0"', '"id":broken'));
+    try {
+      await expect(app.call('queue.reorder', { sessionId: 'a', ids: [] })).rejects.toThrow("This chat's saved history could not be read, so nothing was changed.");
+      await expect(app.call('queue.reorder', { sessionId: 'a', ids: [] })).resolves.not.toThrow();
+    } finally { await app.dispose(); rmSync(home, { recursive: true, force: true }); }
   });
   it('withdraws a provisional send when Stop arrives during its read', async () => {
     const { app, home } = savedChat(history());

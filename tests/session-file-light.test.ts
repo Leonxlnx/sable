@@ -1,5 +1,5 @@
 import { once } from 'node:events';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -528,14 +528,17 @@ it('preserves a valid base when the reading worker itself dies', async () => {
   expect((await files.loadAsync('src')).items).not.toHaveLength(0);
 });
 
-it('leaves malformed worker input unreadable without a synchronous retry', async () => {
+it('sets malformed worker input aside without a synchronous retry', async () => {
   const { file } = fixture();
   writeFileSync(file('src'), '{"gen":42,"items":[\n{"id":"bad"},\n');
   const files = new SessionFiles(file);
   const sync = vi.spyOn(files, 'load');
-  expect(await files.loadAsync('src')).toMatchObject({ unreadable: true });
+  expect(await files.loadAsync('src')).toEqual({ items: [], todos: [], damaged: 'base' });
+  const dir = path.dirname(file('src'));
+  const aside = readdirSync(dir).filter(n => n.startsWith('src.json.corrupt-'));
+  expect(aside.map(n => readFileSync(path.join(dir, n), 'utf8'))).toEqual(['{"gen":42,"items":[\n{"id":"bad"},\n']);
   await files.save('src', () => ({ items: [], todos: [], dirty: 'all' }));
-  expect(readFileSync(file('src'), 'utf8')).toBe('{"gen":42,"items":[\n{"id":"bad"},\n');
+  expect(JSON.parse(readFileSync(file('src'), 'utf8')).items).toEqual([]);
   expect(sync).not.toHaveBeenCalled();
 });
 

@@ -7,7 +7,7 @@
  */
 import { createRequire } from 'node:module';
 import { cutItems, isLight, LIGHT } from '../server/core/trim';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -102,8 +102,13 @@ describe('a very long chat is held once', () => {
       return row;
     })).toStrictEqual(cutItems(items));
     for (const bad of ['\u0001', '\\q', '\\']) {
-      writeFileSync(file, duplicate.replace(image, image.slice(0, -1) + bad));
-      expect((await filesOf(home).loadAsync('a')).unreadable).toBe(true);
+      const broken = duplicate.replace(image, image.slice(0, -1) + bad);
+      writeFileSync(file, broken);
+      // Never read as a shorter or altered chat: set aside whole, the chat starts over empty.
+      const got = await filesOf(home).loadAsync('a');
+      expect(got).toEqual({ items: [], todos: [], damaged: 'base' });
+      const kept = readdirSync(path.dirname(file)).filter(n => n.startsWith('a.json.corrupt-')).map(n => readFileSync(path.join(path.dirname(file), n), 'utf8'));
+      expect(kept).toContain(broken);
     }
   });
 
@@ -142,16 +147,20 @@ describe('a very long chat is held once', () => {
     expect(filesOf(home).load('a').items).toEqual(items);
   });
 
-  it('a big base cut off in the middle is unreadable, never a shorter chat', async () => {
+  it('a big base cut off in the middle is set aside, never a shorter chat', async () => {
     const home = tmp();
     const file = path.join(home, 'sessions', 'a.json');
     writeBase(file, Array.from({ length: 200 }, (_, i) => step(i)));
     const whole = readFileSync(file);
-    writeFileSync(file, whole.subarray(0, Math.floor(whole.length * 0.6)));
+    const cut = whole.subarray(0, Math.floor(whole.length * 0.6));
+    writeFileSync(file, cut);
     small();
     const got = await filesOf(home).loadAsync('a');
-    expect(got.unreadable).toBe(true);
+    expect(got.unreadable).toBeUndefined();
+    expect(got.damaged).toBe('base');
     expect(got.items).toEqual([]);
+    const kept = readdirSync(path.dirname(file)).filter(n => n.startsWith('a.json.corrupt-'));
+    expect(kept.map(n => readFileSync(path.join(path.dirname(file), n)).equals(cut))).toEqual([true]);
   });
 
   it('an older base (one long line) above the line size still reads whole in the worker', async () => {
