@@ -2728,6 +2728,19 @@ export interface RpcMethods {
       marked: { agoMs: number; what: string; ms: number }[];
     };
   };
+  /**
+   * The first open of each chat since start (`server/core/opens.ts`): provisional or why not, file sizes, the
+   * footer's count, the time to the first answer and to the authoritative read. Codes, sizes and times only.
+   */
+  'diag.opens': {
+    params: Record<string, never>;
+    result: {
+      reasons: Record<string, number>;
+      opens: { agoMs: number; why: string; peek: boolean; base: number; tail: number; count: number; firstMs: number; readMs: number }[];
+      /** What reading ahead after start-up did (`server/core/warm.ts`): chats read, bytes of their files, milliseconds. */
+      warmed: { chats: number; bytes: number; ms: number };
+    };
+  };
   'auth.refresh': { params: { provider: ProviderId; accountId?: string }; result: ProviderInfo };
   'auth.login': { params: { provider: ProviderId; accountId?: string }; result: { started: boolean } };
   /** The code the browser showed instead of returning to Sable ("code#state"): finishes the sign-in in progress. */

@@ -84,6 +84,49 @@ function savedChat(rows: TimelineItem[], interrupted: boolean | 'awaiting' = fal
 }
 
 describe('reading a provisional conversation', () => {
+  it('records the first open of each chat for diag.opens, in codes, sizes and times only', async () => {
+    const { app, home } = savedChat(history());
+    try {
+      expect((await app.call('session.snapshot', { sessionId: 'a', page: 'end', peek: true })).page?.kind).toBe('provisional');
+      await app.call('session.snapshot', { sessionId: 'a', page: 'real' });
+      await app.call('session.snapshot', { sessionId: 'a', page: 'end' });
+      let read = await app.call('diag.opens', {});
+      for (let i = 0; i < 100 && read.opens[0]?.readMs < 0; i++) {
+        await new Promise(resolve => setTimeout(resolve, 10));
+        read = await app.call('diag.opens', {});
+      }
+      expect(read.opens).toHaveLength(1);
+      const [open] = read.opens;
+      expect(open).toMatchObject({ why: 'provisional', peek: true, count: 3100, tail: -1 });
+      expect(open.base).toBeGreaterThan(64 << 10);
+      expect(open.firstMs).toBeGreaterThanOrEqual(0);
+      expect(open.readMs).toBeGreaterThanOrEqual(open.firstMs);
+      expect(read.reasons).toEqual({ provisional: 1 });
+      expect(Object.keys(open).sort()).toEqual(['agoMs', 'base', 'count', 'firstMs', 'peek', 'readMs', 'tail', 'why']);
+    } finally { await app.dispose(); rmSync(home, { recursive: true, force: true }); }
+  });
+  it('names why a first open waited for the whole read', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'sable-end-why-'));
+    const file = path.join(dir, 'a.json'), files = new SessionFiles(() => file), rows = history();
+    const doc = (head: string, list: TimelineItem[], foot: string) =>
+      head + '"items":[\n' + list.map(i => JSON.stringify(i)).join(',\n') + '\n],' + foot + '"todos":[]}';
+    try {
+      expect(files.readEndWhy('a').why).toBe('nofile');
+      writeFileSync(file, doc('{"gen":1,', rows.slice(0, 5), ''));
+      expect(files.readEndWhy('a').why).toBe('small');
+      writeFileSync(file, doc('{"gen":42,', rows, ''));
+      expect(files.readEndWhy('a')).toMatchObject({ why: 'uncounted', count: -1 });
+      writeFileSync(file, doc('{', rows, ''));
+      expect(files.readEndWhy('a').why).toBe('nogen');
+      writeFileSync(file, doc('{"gen":42,', rows, '"endId":"u612","hasOver":true,"itemCount":3100,"rootCount":2480,'));
+      expect(files.readEndWhy('a').why).toBe('hasover');
+      writeFileSync(file, doc('{"gen":42,', rows, '"endId":"u612","itemCount":2000,"rootCount":1600,'));
+      expect(files.readEndWhy('a')).toMatchObject({ why: 'few', count: 2000 });
+      writeFileSync(file, doc('{"gen":42,', rows, '"endId":"u612","itemCount":3100,"rootCount":2480,'));
+      writeFileSync(path.join(dir, 'a.tail.json'), '{');
+      expect(files.readEndWhy('a')).toMatchObject({ why: 'tailbad', tail: 1 });
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
   it('refuses a provisional send and queue edits when the authoritative base is damaged', async () => {
     const { app, home } = savedChat(history());
     const file = path.join(home, 'sessions/a.json');

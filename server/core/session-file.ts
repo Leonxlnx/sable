@@ -201,6 +201,52 @@ function baseEnd(io: typeof fs, fd: number, size: number, limit: number, bytes: 
   return { gen: Number(head[1]), start, footer, emptyFooter, end: offset + nl, backwards };
 }
 
+/** Why `baseEnd` gave nothing, in one word, from the file's first and last bytes (for `diag.opens`). */
+function footerWhy(io: typeof fs, fd: number, size: number) {
+  try {
+    if (!/^\{"gen":\d+,"items":\[\n/.test(readBytes(io, fd, 0, Math.min(80, size)).toString())) return 'nogen';
+    const last = readBytes(io, fd, Math.max(0, size - 4096), Math.min(4096, size)).toString();
+    return last.includes('"hasOver":true') ? 'hasover' : 'footer';
+  } catch { return 'error'; }
+}
+
+/** A base of more rows than this names the row its end page begins at (`endId`, with its counts), when it has one. */
+export const COUNT_FROM = 256;
+
+/** The row the end page begins at, as the writer names it in the footer: always above the snapshot threshold
+ * (as before), and from `COUNT_FROM` rows on when the chat has an end page at all (a chat of few rows can be
+ * hundreds of megabytes: its end is then served from its files too, `readEndAsync`). */
+function endRow(items: TimelineItem[], facts?: ArrayLike<number>) {
+  if (items.length <= COUNT_FROM) return;
+  const { start } = snapshotEnd(items, facts);
+  return items.length > SNAPSHOT_THRESHOLD || start > 0 ? items[start] : undefined;
+}
+
+/** Bounds of `readEndAsync`: the footer it reads, the tail it parses, the end page it walks. */
+export const ENDS = { footer: 1 << 20, tail: 16 << 20, bytes: 512 << 20, ms: 4000, block: 4 << 20 };
+
+/** The rows of a base from its last line backward, each with its byte offset, read in blocks off the main thread. */
+async function* linesBack<H>(fh: H, readAt: (fh: H, offset: number, length: number) => Promise<Buffer>, start: number, end: number) {
+  let pos = end;
+  // The end part of a row whose beginning lies in a block not read yet.
+  let frag: Buffer | undefined;
+  while (pos > start) {
+    const length = Math.min(ENDS.block, pos - start);
+    pos -= length;
+    const block = await readAt(fh, pos, length);
+    const data = frag ? Buffer.concat([block, frag]) : block;
+    let cursor = data.length;
+    for (;;) {
+      const nl = cursor > 0 ? data.lastIndexOf(10, cursor - 1) : -1;
+      if (nl < 0) { frag = Buffer.from(data.subarray(0, cursor)); break; }
+      yield { line: data.subarray(nl + 1, cursor), offset: pos + nl + 1 };
+      cursor = nl;
+    }
+  }
+  // The head ends with a newline, so what is left begins the first row.
+  if (frag?.length) yield { line: frag, offset: start };
+}
+
 /** Bounded fast path for the writer's line format. Unusual layouts and large
  * replacement tails use the general streaming parser below. */
 function scanLines(io: typeof fs, fd: number, tailFd: number | undefined, projectItems: boolean,
@@ -1054,49 +1100,62 @@ export class SessionFiles {
 
   /** Display-only, never installs an index or changes the file's read/write state. */
   readEnd(id: string) {
+    return this.readEndWhy(id).end;
+  }
+
+  /** `readEnd` with why it gave nothing (one short word per refusal) and the sizes it saw, for `diag.opens`. */
+  readEndWhy(id: string) {
+    const seen = { why: 'error', base: -1, tail: -1, count: -1 };
+    const no = (why: string) => { seen.why = why; return { ...seen, end: undefined }; };
     let fd: number | undefined, tailFd: number | undefined;
     try {
-      if (this.stagedRead(id)) return;
-      fd = openSync(this.pathOf(id), 'r');
+      if (this.stagedRead(id)) return no('staged');
+      try { fd = openSync(this.pathOf(id), 'r'); }
+      catch (err) { return no((err as NodeJS.ErrnoException).code === 'ENOENT' ? 'nofile' : 'open'); }
       const size = fs.fstatSync(fd).size;
+      seen.base = size;
       const limit = 2 << 20;
-      if (size < 64 << 10) return;
+      if (size < 64 << 10) return no('small');
       const end = baseEnd(fs, fd, size, limit, readBytes);
       // Only the counted writer identifies the array that just ended. Its
       // hasOver footer is rejected by baseEnd, even beyond the byte window.
-      if (!end) return;
+      if (!end) return no(footerWhy(fs, fd, size));
       const count = end.footer.itemCount, roots = end.footer.rootCount;
-      if (!Number.isSafeInteger(count) || count <= SNAPSHOT_THRESHOLD ||
-        !Number.isSafeInteger(roots) || roots < 0 || roots > count) return;
+      if (Number.isSafeInteger(count)) seen.count = count;
+      if (!Number.isSafeInteger(count)) return no('uncounted');
+      if (count <= SNAPSHOT_THRESHOLD) return no('few');
+      if (!Number.isSafeInteger(roots) || roots < 0 || roots > count) return no('roots');
       try { tailFd = openSync(this.tailOf(id), 'r'); }
       catch (err) { if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err; }
       let tail: Tail | null = null, from = count;
       const valid = (item: TimelineItem) => item && typeof item.id === 'string' && typeof item.type === 'string' && !isLight(item);
       if (tailFd !== undefined) {
         const length = fs.fstatSync(tailFd).size;
-        if (length > limit) return;
-        tail = JSON.parse(readBytes(fs, tailFd, 0, length).toString());
-        if (tail?.baseCount !== undefined && (count !== tail.baseCount || roots !== tail.baseRoots)) return;
+        seen.tail = length;
+        if (length > limit) return no('tailbig');
+        try { tail = JSON.parse(readBytes(fs, tailFd, 0, length).toString()); }
+        catch { return no('tailbad'); }
+        if (tail?.baseCount !== undefined && (count !== tail.baseCount || roots !== tail.baseRoots)) return no('tailcount');
         if (!tail || tail.baseGen !== end.gen || !Number.isSafeInteger(tail.from) || tail.from! < 0 || tail.from! > count ||
             !Array.isArray(tail.items) || !tail.items.every(valid) ||
             tail.over !== undefined && (!Array.isArray(tail.over) || !tail.over.every(valid)) ||
-            tail.todos !== undefined && !Array.isArray(tail.todos) || tail.queue !== undefined && !Array.isArray(tail.queue)) return;
+            tail.todos !== undefined && !Array.isArray(tail.todos) || tail.queue !== undefined && !Array.isArray(tail.queue)) return no('tailbad');
         from = sessionTail(end.gen, 0, tail, count, new Map())!.from;
       }
-      if (this.claims(id).length) return; // Reconcile both names before displaying a provisional end.
-      if (tailFd === undefined && this.tailStat(id) !== undefined) return;
+      if (this.claims(id).length) return no('claims'); // Reconcile both names before displaying a provisional end.
+      if (tailFd === undefined && this.tailStat(id) !== undefined) return no('tailstat');
       const over = new Map(tail?.over?.map(item => [item.id, item]));
       const suffix = tail?.items ?? [];
       const reverse: TimelineItem[] = [];
       const endId = tail ? tail.endId : end.footer.endId;
-      if (typeof endId !== 'string') return;
+      if (typeof endId !== 'string') return no('noend');
       let found = suffix.some(i => i.id === endId);
       let prompts = suffix.filter(turnBoundary).length;
       let skip = count - from;
       let omittedRoots = roots;
       for (const record of end.backwards()) {
         const item = record.parse();
-        if (!valid(item)) return;
+        if (!valid(item)) return no('row');
         if (skip > 0) { skip--; if (!item.parentId) omittedRoots--; continue; }
         if (prompts >= 9 && found && !over.size) break;
         const replacement = over.get(item.id) ?? item;
@@ -1106,20 +1165,180 @@ export class SessionFiles {
         if (replacement.id === endId) found = true;
         if (turnBoundary(replacement)) prompts++;
       }
-      if (skip || over.size || !found || prompts < 9) return;
+      if (skip || !found || prompts < 9) return no('window');
+      if (over.size) return no('over');
       const rows = reverse.reverse().concat(suffix);
-      if (new Set(rows.map(i => i.id)).size !== rows.length) return;
+      if (new Set(rows.map(i => i.id)).size !== rows.length) return no('dup');
       const start = snapshotEnd(rows).start;
-      if (!turnBoundary(rows[start]) || rows[start].id !== endId) return;
+      if (!turnBoundary(rows[start]) || rows[start].id !== endId) return no('start');
       const before = from - reverse.length + start;
-      if (before < 0 || omittedRoots < 0 || from + suffix.length <= SNAPSHOT_THRESHOLD) return;
+      if (before < 0 || omittedRoots < 0 || from + suffix.length <= SNAPSHOT_THRESHOLD) return no('before');
       for (let i = 0; i < start; i++) if (!rows[i].parentId) omittedRoots++;
-      return { items: rows.slice(start), todos: tail?.todos ?? end.footer.todos as Todo[],
+      seen.why = 'provisional';
+      return { ...seen, end: { items: rows.slice(start), todos: tail?.todos ?? end.footer.todos as Todo[],
         queue: (tail?.queue ?? end.footer.queue ?? []) as QueuedMessage[],
         page: { kind: 'provisional' as const, before, rootsBefore: omittedRoots,
-          recentAt: Math.max(0, recentStart(rows, workerCut.turns) - start) } };
-    } catch { return; }
+          recentAt: Math.max(0, recentStart(rows, workerCut.turns) - start) } } };
+    } catch { return no('error'); }
     finally { if (tailFd !== undefined) closeSync(tailFd); if (fd !== undefined) closeSync(fd); }
+  }
+
+  /** The read of a chat's end the snapshot handler asks for: `readEndAsync` for a chat whose whole read goes to
+   * the worker (big in bytes, however few its rows), else the bounded synchronous `readEndWhy`. */
+  readEndFor(id: string): ReturnType<SessionFiles['readEndWhy']> | Promise<ReturnType<SessionFiles['readEndWhy']>> {
+    let base, tail;
+    try { base = statSync(this.pathOf(id), { throwIfNoEntry: false }); tail = this.tailStat(id); }
+    catch { return this.readEndWhy(id); }
+    if (!base || !this.large(base.size, tail?.size ?? 0)) return this.readEndWhy(id);
+    let read = this.ending.get(id);
+    if (!read) {
+      read = this.readEndAsync(id).finally(() => this.ending.delete(id));
+      this.ending.set(id, read);
+    }
+    return read;
+  }
+
+  private ending = new Map<string, Promise<ReturnType<SessionFiles['readEndWhy']>>>();
+
+  /** The bytes of a chat's two files when its whole read goes to the worker, else 0 (small, missing, unknown). */
+  workerBytes(id: string) {
+    try {
+      const base = statSync(this.pathOf(id), { throwIfNoEntry: false }), tail = this.tailStat(id);
+      return base && tail !== null && this.large(base.size, tail?.size ?? 0) ? base.size + (tail?.size ?? 0) : 0;
+    } catch { return 0; }
+  }
+
+  /**
+   * The end of a big chat from its files, as `readEnd` gives it, without its byte window: the base is walked
+   * backward from its end to the row the footer names as the end page's first (`endId`), in blocks read off
+   * the main thread, each row cut to the window's density as it is met (a picture's base64 is never made a
+   * string: `largeRowReader`), the work given up every `SLICE_MS`. Nothing before that row is read, so the
+   * cost is the end page's bytes. The rules that keep it the chat's real end or nothing are `readEnd`'s
+   * (generation, counts, tail, claims, no override left unplaced, unique ids, the footer's row a prompt
+   * boundary where the end begins); the one rule it does not keep is the count: a chat of few rows but many
+   * bytes has an end page too. Display-only, as `readEnd`.
+   */
+  async readEndAsync(id: string) {
+    const seen = { why: 'error', base: -1, tail: -1, count: -1 };
+    const no = (why: string) => { seen.why = why; return { ...seen, end: undefined }; };
+    let fh: Awaited<ReturnType<typeof open>> | undefined;
+    const readAt = async (handle: NonNullable<typeof fh>, offset: number, length: number) => {
+      const buf = Buffer.allocUnsafe(length);
+      for (let at = 0; at < length;) {
+        const { bytesRead } = await handle.read(buf, at, length - at, offset + at);
+        if (!bytesRead) throw Error('Incomplete session file');
+        at += bytesRead;
+      }
+      return buf;
+    };
+    try {
+      if (this.stagedRead(id)) return no('staged');
+      try { fh = await open(this.pathOf(id), 'r'); }
+      catch (err) { return no((err as NodeJS.ErrnoException).code === 'ENOENT' ? 'nofile' : 'open'); }
+      const size = (await fh.stat()).size;
+      seen.base = size;
+      if (size < 64 << 10) return no('small');
+      const limit = Math.min(size, ENDS.footer);
+      const head = await readAt(fh, 0, Math.min(80, size)), last = await readAt(fh, size - limit, limit);
+      const end = baseEnd(fs, -1, size, limit, (_io, _fd, offset, length) => offset === 0 ? head.subarray(0, length) : last.subarray(offset - (size - limit), offset - (size - limit) + length));
+      if (!end) {
+        const nogen = !/^\{"gen":\d+,"items":\[\n/.test(head.toString());
+        return no(nogen ? 'nogen' : last.includes('"hasOver":true') ? 'hasover' : 'footer');
+      }
+      const count = end.footer.itemCount, roots = end.footer.rootCount;
+      if (!Number.isSafeInteger(count)) return no('uncounted');
+      seen.count = count;
+      if (!Number.isSafeInteger(roots) || roots < 0 || roots > count) return no('roots');
+      let tail: Tail | null = null, from = count;
+      const valid = (item: TimelineItem) => item && typeof item.id === 'string' && typeof item.type === 'string' && !isLight(item);
+      let tailText: Buffer | undefined;
+      try {
+        const th = await open(this.tailOf(id), 'r');
+        try {
+          const length = (await th.stat()).size;
+          seen.tail = length;
+          if (length > ENDS.tail) return no('tailbig');
+          tailText = await readAt(th, 0, length);
+        } finally { await th.close(); }
+      } catch (err) { if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err; }
+      if (tailText) {
+        try { tail = JSON.parse(tailText.toString()); }
+        catch { return no('tailbad'); }
+        tailText = undefined;
+        if (tail?.baseCount !== undefined && (count !== tail.baseCount || roots !== tail.baseRoots)) return no('tailcount');
+        if (!tail || tail.baseGen !== end.gen || !Number.isSafeInteger(tail.from) || tail.from! < 0 || tail.from! > count ||
+            !Array.isArray(tail.items) || !tail.items.every(valid) ||
+            tail.over !== undefined && (!Array.isArray(tail.over) || !tail.over.every(valid)) ||
+            tail.todos !== undefined && !Array.isArray(tail.todos) || tail.queue !== undefined && !Array.isArray(tail.queue)) return no('tailbad');
+        from = sessionTail(end.gen, 0, tail, count, new Map())!.from;
+      }
+      if (this.claims(id).length) return no('claims');
+      if (!tail && this.tailStat(id) !== undefined) return no('tailstat');
+      const over = new Map(tail?.over?.map(item => [item.id, item]));
+      const suffix = tail?.items ?? [];
+      const endId = tail ? tail.endId : end.footer.endId;
+      if (typeof endId !== 'string') return no('noend');
+      let found = suffix.some(i => i.id === endId);
+      // Which rows are recent (the last RECENT_TURNS turns) decides their cut, as the authoritative reader does.
+      let turns = suffix.filter(i => i.type === 'turn').length;
+      const reverse: TimelineItem[] = [];
+      let skip = count - from, omittedRoots = roots, walked = 0;
+      const large = largeRowReader(isUtf8, workerCut, bufferLimits.MAX_STRING_LENGTH);
+      let since = performance.now();
+      const started = since;
+      if (!found || skip > 0) for await (const { line, offset } of linesBack(fh, readAt, end.start, end.end)) {
+        walked += line.length;
+        if (walked > ENDS.bytes || performance.now() - started > ENDS.ms) return no('budget');
+        const lastRow = offset + line.length === end.end;
+        if (!lastRow && line.at(-1) !== 44) return no('row');
+        const body = lastRow ? line : line.subarray(0, line.length - 1);
+        const recent = turns <= workerCut.turns;
+        const cut = (it: TimelineItem) => cutItem(it, recent ? workerCut.recent : workerCut.old);
+        let item: TimelineItem | undefined;
+        if (body.length >= (recent ? 32 << 10 : 4 << 10)) {
+          try { item = large(body, recent, cut)?.value; }
+          catch { /* An ambiguous row gets one ordinary parse. */ }
+          // Turn records are small: a big row that is (or is replaced by) one would have been cut at the wrong density.
+          if (item && (item.type === 'turn' || over.get(item.id)?.type === 'turn')) return no('row');
+        }
+        if (!item) {
+          const parsed = JSON.parse(body.toString()) as TimelineItem;
+          if (!valid(parsed)) return no('row');
+          item = parsed;
+        }
+        if (!item || typeof item.id !== 'string' || isLight(item)) return no('row');
+        if (skip > 0) { skip--; if (!item.parentId) omittedRoots--; if (found && skip <= 0) break; continue; }
+        const replacement = over.get(item.id) ?? item;
+        over.delete(item.id);
+        if (replacement.type === 'turn') turns++;
+        if (!item.parentId) omittedRoots--;
+        reverse.push(replacement === item ? cut(item) : cut(replacement));
+        if (replacement.id === endId) found = true;
+        if (found && skip <= 0) break;
+        if (performance.now() - since >= SLICE_MS) {
+          await new Promise<void>(resolve => setImmediate(resolve));
+          since = performance.now();
+        }
+      }
+      if (skip > 0 || !found) return no('window');
+      if (over.size) return no('over');
+      const rows = reverse.reverse().concat(suffix);
+      if (new Set(rows.map(i => i.id)).size !== rows.length) return no('dup');
+      const start = rows.findIndex(i => i.id === endId);
+      // The end page begins at the footer's row: with one more prompt before it, the rule of `snapshotEnd`
+      // starts there (a live row inside the page would start it earlier, and the writer would have named that).
+      const probe: TimelineItem = { type: 'user', id: '\0probe', ts: 0, text: '.' } as TimelineItem;
+      if (start < 0 || !turnBoundary(rows[start]) || snapshotEnd([probe, ...rows.slice(start)]).start !== 1) return no('start');
+      const before = from - reverse.length + start;
+      if (before < 0 || omittedRoots < 0) return no('before');
+      for (let i = 0; i < start; i++) if (!rows[i].parentId) omittedRoots++;
+      seen.why = 'provisional';
+      return { ...seen, end: { items: rows.slice(start), todos: tail?.todos ?? end.footer.todos as Todo[],
+        queue: (tail?.queue ?? end.footer.queue ?? []) as QueuedMessage[],
+        page: { kind: 'provisional' as const, before, rootsBefore: omittedRoots,
+          recentAt: Math.max(0, recentStart(rows, workerCut.turns) - start) } } };
+    } catch { return no('error'); }
+    finally { await fh?.close().catch(() => {}); }
   }
 
   load(id: string): SessionData {
@@ -1712,7 +1931,7 @@ export class SessionFiles {
     if (!whole && base && over) {
       const tmp = this.writerTemp(id, this.tailOf(id));
       const head = `{"baseGen":${base.gen},"from":${from},"items":[\n`;
-      const endId = items.length > SNAPSHOT_THRESHOLD ? items[snapshotEnd(items, save.facts?.length === items.length ? save.facts : undefined).start].id : undefined;
+      const endId = endRow(items, save.facts?.length === items.length ? save.facts : undefined)?.id;
       const end = `\n],"baseCount":${base.count},"baseRoots":${base.roots}${endId ? ',"endId":' + JSON.stringify(endId) : ''},"todos":${JSON.stringify(save.todos ?? [])}${save.queue ? `,"queue":${JSON.stringify(save.queue)}` : ''}${save.receiptRepair?.length ? ',"receiptRepair":' + JSON.stringify(save.receiptRepair) : ''}}`;
       const source = new BaseReader(this.pathOf(id), base);
       let written;
@@ -1787,7 +2006,7 @@ export class SessionFiles {
     if ('ids' in save) roots = save.roots;
     else if (facts) for (let i = 0; i < facts.length; i++) roots += facts[i] & ROW_ROOT;
     else roots = save.items.reduce((n, i) => n + Number(!i.parentId), 0);
-    const endId = 'ids' in save ? save.endId : save.items.length > SNAPSHOT_THRESHOLD ? save.items[snapshotEnd(save.items, facts).start].id : undefined;
+    const endId = 'ids' in save ? save.endId : endRow(save.items, facts)?.id;
     const counts = endId ? `,"endId":${JSON.stringify(endId)}${orphans?.length ? ',"hasOver":true' : ''},"itemCount":${items.length},"rootCount":${roots}` : '';
     const receipts = 'receiptRepair' in save && save.receiptRepair?.length ? ',"receiptRepair":' + JSON.stringify(save.receiptRepair) : '';
     const claims = this.bases.get(id)?.claims;
