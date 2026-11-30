@@ -232,6 +232,22 @@
   min-width: 0;
 }
 
+/* The model it runs on, with its version, right-aligned before the agent's mark and the time: dim,
+   one size under the title, the first thing to give way on a narrow row. */
+.agx-model {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 42%;
+  font-size: var(--t-small);
+  font-weight: var(--w-regular);
+  color: var(--text-3);
+}
+
+/* Report pending: the hourglass in the row's quiet ink. */
+.agx-mark[data-state='pending'] {
+  color: var(--text-3);
+}
+
 /* Waiting on you: the one amber mark. */
 .agx-wait-dot {
   width: 7px;

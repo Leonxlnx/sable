@@ -1507,6 +1507,18 @@ html[data-away] .sheet-body::before {
   text-overflow: ellipsis;
 }
 
+/* A sub-agent's model with its version, dim, after its title: the first to give way on a narrow row. */
+.wn-model {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 38%;
+  font-size: var(--t-small);
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .wn-time {
   flex-shrink: 0;
   font-size: var(--t-small);
