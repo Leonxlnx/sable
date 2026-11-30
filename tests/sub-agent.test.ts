@@ -194,6 +194,22 @@ describe('sub-agent tool', () => {
     expect(nested.every((i) => i.id.startsWith('sub-'))).toBe(true);
   });
 
+  it('puts the model the child runs on onto its step, for the Agents tab and the phone', async () => {
+    const { app, home } = setup();
+    const snap = await app.call('session.create', { provider: 'demo', cwd: path.join(home, 'p') });
+    const parent = app.runtime(snap.session.id);
+    const step = parent.add<ToolItem>({ type: 'tool', name: 'delegate_to_codex', kind: 'agent', title: 'Say hi', status: 'running', detail: {} });
+    const r = await runSubAgent(
+      { provider: (id, acc) => app.provider(id, acc), accountFor: () => undefined, defaultModel: () => 'demo-large', modeFor: () => 'bypassPermissions', log: () => {} },
+      parent,
+      { agent: 'demo', description: 'Say hi', prompt: 'hi', model: 'demo-deep' },
+      step.id,
+    );
+    expect(r.ok).toBe(true);
+    // The call's model wins over the agent's default.
+    expect(parent.get<ToolItem>(step.id)?.model).toBe('demo-deep');
+  });
+
   it('keeps a Demo child waiting for permission after its foreground call is released', async () => {
     const { app, home } = setup();
     const snap = await app.call('session.create', { provider: 'demo', cwd: path.join(home, 'p') });

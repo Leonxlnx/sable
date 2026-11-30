@@ -3,10 +3,11 @@ import type { TaskMark, TimelineItem, ToolItem, WorkflowRun } from '@shared/prot
 import { syntheticOf, type TaskOutcome } from '@shared/synthetic';
 import { workflowGlance } from '@/features/timeline/agent-line';
 import { changedSince } from '@/state/revision';
+import { delegateWord } from '@/features/timeline/delegate-word';
 import { isAgentItem, isAgentLive, isBackgroundCommand, isJob, type RowState } from './now-model';
 
 // The pure part (what works now, a row's state, jobs), which the phone reads too: now-model.ts.
-export { STATE_MARK, isBackgroundCommand, isJob, jobRan, jobRowState, lastLine, nowRows, progressIndex, readProgress, type NowRow, type Progress, type RowState } from './now-model';
+export { STATE_MARK, isBackgroundCommand, isJob, jobRan, jobRowState, lastLine, doingNow, nowRows, progressIndex, readProgress, type NowRow, type Progress, type RowState } from './now-model';
 
 /**
  * What the Agents tab reads from a session, worked out so that a streamed step costs next to
@@ -511,6 +512,8 @@ export interface Wave {
    * at the tab (`seenAt`). Only news is red; an older failure is a quiet word.
    */
   news: number;
+  /** Handed-over tasks among them whose report the chat's agent has not read yet (`reportWaits`). */
+  pending?: number;
 }
 
 export interface Overview {
@@ -520,6 +523,14 @@ export interface Overview {
   waves: Wave[];
   done: number;
   failed: number;
+  /** Finished (not failed), with a report the chat's agent has not read yet (`reportWaits`), across every wave. */
+  pending: number;
+}
+
+/** A finished handed-over task whose report waits for the chat's agent ("Report pending", "With your next message"). */
+export function reportWaits(item: ToolItem): boolean {
+  const w = delegateWord(item);
+  return w === 'Report pending' || w === 'With your next message';
 }
 
 /**
@@ -531,21 +542,28 @@ export function overview(ids: readonly string[], live: string, items: Items, use
   const done: string[] = [];
   ids.forEach((id, i) => (live[i] === '1' ? working : done).push(id));
   let failed = 0;
+  let pending = 0;
   const waves = groupDone(done, items, users, roots).map((g, index): Wave => {
     const bad: string[] = [];
     const rest: string[] = [];
     let news = 0;
+    let waits = 0;
     for (const id of g.ids) {
       const it = items[id];
       if (it?.type === 'tool' && outcomeOf(it) === 'failed') {
         bad.push(id);
         if (failureIsNews(it, index === 0, seenAt)) news++;
-      } else rest.push(id);
+      } else {
+        rest.push(id);
+        // A failure says so by its mark; only the others count as reports that wait.
+        if (it?.type === 'tool' && reportWaits(it)) waits++;
+      }
     }
     failed += bad.length;
-    return { user: g.user, ids: bad.length ? [...bad, ...rest] : g.ids, failed: bad.length, at: items[g.user]?.ts ?? 0, news };
+    pending += waits;
+    return { user: g.user, ids: bad.length ? [...bad, ...rest] : g.ids, failed: bad.length, at: items[g.user]?.ts ?? 0, news, ...(waits ? { pending: waits } : {}) };
   });
-  return { working, waves, done: done.length, failed };
+  return { working, waves, done: done.length, failed, pending };
 }
 
 /** The waves of one earlier day, as one line of history. */
@@ -649,15 +667,32 @@ export function commandRowState(state: CommandState): RowState {
 }
 
 /**
- * The tab's header says what is true now, as one figure: "2 working" (everything that works, the
- * cards right under it say what each is), "1 serving" when only servers run. Nothing when nothing
- * works: never a total of what ended or failed over the chat's whole life. The sidebar and the
- * conversation's last line name the work (`workLabel`); here the list itself does.
+ * The tab's header answers "is anything working" at a glance, in the tail line's units: "3 working ·
+ * 1 report pending · 12 done". First everything that works (sub-agents, workflows, commands, jobs;
+ * the cards right under it say what each is), or "1 serving" when only servers run; then the reports
+ * that wait for the chat's agent (every wave); then how the newest wave ended (`done` and `failed`:
+ * the agents the person's latest message set going that have finished), never a total over the
+ * chat's whole life (26 Nov: "948 done · 27 failed"). Nothing when there is nothing of it.
  */
-export function agentsHeader(n: { serving?: number; working: number; running: number; jobs?: number }): string {
+export function agentsHeader(n: { serving?: number; working: number; running: number; jobs?: number; pending?: number; done?: number; failed?: number }): string {
+  const parts: string[] = [];
   const now = n.working + n.running + (n.jobs ?? 0);
-  if (now > 0) return `${now} working`;
-  return n.serving ? `${n.serving} serving` : '';
+  if (now > 0) parts.push(`${now} working`);
+  else if (n.serving) parts.push(`${n.serving} serving`);
+  if (n.pending) parts.push(n.pending === 1 ? '1 report pending' : `${n.pending} reports pending`);
+  if (n.failed) parts.push(`${n.failed} failed`);
+  if (n.done) parts.push(`${n.done} done`);
+  return parts.join(' · ');
+}
+
+/**
+ * The header's figures of the newest wave (`agentsHeader`): its finished agents that are neither
+ * failed nor waiting with a report, and its failures. Zero without a wave.
+ */
+export function newestWave(view: Pick<Overview, 'waves'>): { done: number; failed: number } {
+  const w = view.waves[0];
+  if (!w) return { done: 0, failed: 0 };
+  return { done: Math.max(0, w.ids.length - w.failed - (w.pending ?? 0)), failed: w.failed };
 }
 
 // ── tracked jobs (`track_work`) ──

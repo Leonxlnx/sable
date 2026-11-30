@@ -180,7 +180,9 @@ describe('where the word is drawn', () => {
 
   it('in the Agents tab: the row’s word, in the quiet tone whatever the outcome, and "Stopping" on the card', () => {
     const tab = read('src/features/rail/AgentsTab.tsx');
-    expect(tab).toMatch(/const report = delegateWord\(item\);\s*const word = report \|\| \(outcome === 'done' \? '' : OUTCOME_WORD\[outcome\]\);/);
+    // Day 9: a report that waits is said by the row's hourglass (and the opened facts); other report words stay in the row.
+    expect(tab).toMatch(/const report = delegateWord\(item\);[\s\S]{0,240}const waits = outcome !== 'failed' && reportWaits\(item\);\s*const word = waits \? '' : report \|\| \(outcome === 'done' \? '' : OUTCOME_WORD\[outcome\]\);/);
+    expect(tab).toMatch(/<StateMark state=\{waits \? 'pending' : agentState\(outcome\)\} \/>/);
     expect(tab).toMatch(/<span className="agx-outcome" data-report=\{report \? '' : undefined\}>\{word\}<\/span>/);
     expect(tab).toMatch(/const doing = awaiting \? 'Needs your approval' : stopping \? 'Stopping' : now \|\|/);
     expect(read('src/features/rail/agents.css')).toMatch(/\n\.agx-row \.agx-outcome\[data-report\] \{\s*color: var\(--text-3\);\s*\}/);

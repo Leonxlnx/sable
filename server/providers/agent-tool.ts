@@ -11,6 +11,18 @@ import { WIDGET_SERVER } from './widget-tool';
 export const AGENT_TOOLS: Partial<Record<ProviderId, string>> = { codex: 'delegate_to_codex', claude: 'delegate_to_claude' };
 const NAMES: Partial<Record<ProviderId, string>> = { codex: 'Codex', claude: 'Claude Code' };
 
+/**
+ * A sub-agent's model as an agent named it, fit for `ToolItem.model`: a plain id or alias of at most
+ * 80 characters; '' for anything else (no name, `inherit`, Claude Code's `<synthetic>`, a long or
+ * odd string).
+ */
+export function callModel(v: unknown): string {
+  if (typeof v !== 'string') return '';
+  const s = v.trim();
+  if (!s || s.length > 80 || s === 'inherit' || s.startsWith('<') || !/^[\w.:@/[\]-]+$/.test(s)) return '';
+  return s;
+}
+
 /** The agent a tool name hands work to (plain, or as Claude Code names an MCP tool). */
 export function agentOfTool(name: string | undefined): ProviderId | undefined {
   if (!name) return undefined;

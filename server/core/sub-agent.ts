@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { DeadlineExceeded, lateEnd, withDeadline } from '../util/deadline';
 import type { BridgeEvent, NoticeItem, PermissionRequest, ProviderId, Question, SessionMeta, TimelineItem, ToolItem, UserItem } from '../../shared/protocol';
-import { agentToolId, AGENT_TOOLS, describeAgentCall, type AgentCall } from '../providers/agent-tool';
+import { agentToolId, AGENT_TOOLS, callModel, describeAgentCall, type AgentCall } from '../providers/agent-tool';
 import type { Provider } from '../providers/types';
 import { delegateAnswer, MAX_DELEGATE_RESULT } from './delegate-result';
 import { SessionRuntime, type PermissionAnswer } from './runtime';
@@ -55,6 +55,12 @@ class ChildRuntime extends SessionRuntime {
       }
       case 'item.removed':
         return p.remove(this.pid(e.id));
+      case 'session.updated': {
+        // The model the child runs on, once it says (its agent may resolve a default): on its step.
+        const model = callModel(e.patch.model);
+        if (model && this.under && p.get<ToolItem>(this.under)?.model !== model) p.patch<ToolItem>(this.under, { model });
+        return;
+      }
       default:
         return; // its status, caps and the like are its own
     }
@@ -153,6 +159,9 @@ export async function runSubAgent(
     parent.add<ToolItem>({ type: 'tool', id: itemId, name, ...describeAgentCall(call.agent, call), input: call, status: 'running' });
   }
   const child = new ChildRuntime(meta, parent, itemId, !!opts.readOnly);
+  // The model it starts on, on its step for the Agents tab and the phone (a later word of the child's own replaces it).
+  const startModel = callModel(meta.model);
+  if (itemId && startModel && parent.get<ToolItem>(itemId)?.model !== startModel) parent.patch<ToolItem>(itemId, { model: startModel });
   let finished!: (error?: string) => void;
   const ended = new Promise<string | undefined>((resolve) => (finished = resolve));
   let workEnded = false;
