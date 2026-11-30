@@ -1,5 +1,5 @@
 import { mkdirSync, readFileSync } from 'node:fs';
-import { rename, writeFile } from 'node:fs/promises';
+import { writeDurable } from '../util/durable';
 import path from 'node:path';
 import type { LimitPace, LimitsMeta, LimitsReport, ProviderId, RateLimit } from '../../shared/protocol';
 
@@ -114,9 +114,7 @@ export class LimitsBook {
     this.writing = this.writing
       .then(async () => {
         mkdirSync(path.dirname(this.file), { recursive: true });
-        const tmp = `${this.file}.${process.pid}.tmp`;
-        await writeFile(tmp, text, 'utf8');
-        await rename(tmp, this.file);
+        await writeDurable(this.file, text);
       })
       .catch(() => {
         /* best effort: the next read writes again */

@@ -1,5 +1,5 @@
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, sign, X509Certificate, type KeyObject } from 'node:crypto';
-import { closeSync, constants, fstatSync, openSync, chmodSync, existsSync, lstatSync, linkSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, fstatSync, fsyncSync, openSync, chmodSync, existsSync, lstatSync, linkSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { runOff } from './web-run';
 import { isIPv4 } from 'node:net';
@@ -96,6 +96,9 @@ function publish(file: string, bytes: Buffer | string, replace = false) {
   const tmp = file + '.' + randomBytes(8).toString('hex');
   writeFileSync(tmp, bytes, { flag: 'wx', mode: 0o600 });
   try {
+    // On disk before it is published under its name (a power cut must not leave a key of zeros).
+    const fd = openSync(tmp, 'r+');
+    try { fsyncSync(fd); } finally { closeSync(fd); }
     if (replace) return renameSync(tmp, file);
     try { linkSync(tmp, file); }
     catch (err) { if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err; }

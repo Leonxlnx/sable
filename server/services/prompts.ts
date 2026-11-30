@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync } from 'node:fs';
+import { writeDurableSync } from '../util/durable';
 import path from 'node:path';
 import type { SavedPrompt } from '../../shared/protocol';
 import type { App } from '../app';
@@ -137,12 +138,9 @@ export class PromptStore {
       renameSync(this.file, path.join(path.dirname(this.file), `prompts.damaged-${Date.now()}.json`));
     }
     this.damaged = false;
-    const tmp = `${this.file}.tmp`;
     try {
-      writeFileSync(tmp, JSON.stringify({ version: 1, prompts: list } satisfies PromptsFile, null, 2), 'utf8');
-      renameSync(tmp, this.file);
+      writeDurableSync(this.file, JSON.stringify({ version: 1, prompts: list } satisfies PromptsFile, null, 2));
     } catch (err) {
-      rmSync(tmp, { force: true });
       throw new Error(`Saved prompts could not be written (${(err as NodeJS.ErrnoException).code ?? 'error'}). Nothing was changed.`);
     }
     this.list = list;

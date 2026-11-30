@@ -2,6 +2,7 @@ import { constants, copyFile, lstat, mkdir, opendir, realpath, rename, unlink, u
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { openContained } from '../core/contain';
+import { syncFile } from '../util/durable';
 
 export type Agent = 'claude' | 'codex';
 const SAFE_ID = /^[\w-]{1,128}$/;
@@ -222,6 +223,8 @@ function copy(from: string, to: string, rel: string) {
     try {
       const now = new Date();
       await utimes(out, now, now);
+      // On disk before the move removes the source's copy (a power cut must never leave the only copy as zeros).
+      await syncFile(out);
       if (out !== dst) await rename(out, dst);
     } finally { if (out !== dst) await unlink(out).catch(err => { if (!missing(err)) throw err; }); }
     return true;

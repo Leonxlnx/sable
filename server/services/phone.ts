@@ -2,7 +2,8 @@ import { webEvent, webItem, webQueue, webSession, webTail } from './web-view';
 import { registerWeb, type WebChannel, type WebOptions } from './web-remote';
 import { requireWebMessage, webSteerRefusal } from './web-policy';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, statSync, writeFileSync, writeSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync } from 'node:fs';
+import { writeDurableSync } from '../util/durable';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -1260,9 +1261,7 @@ export class PhoneService {
     const write = (): boolean => {
       try {
         mkdirSync(path.dirname(this.file), { recursive: true });
-        const tmp = `${this.file}.tmp`;
-        writeFileSync(tmp, JSON.stringify(this.data, null, 2));
-        renameSync(tmp, this.file);
+        writeDurableSync(this.file, JSON.stringify(this.data, null, 2), { tmp: `${this.file}.tmp` });
         if (this.saveError) {
           this.saveError = undefined;
           this.changed();
@@ -1505,15 +1504,7 @@ export class PhoneService {
     const next: PhoneFile = { ...this.data, devices };
     try {
       mkdirSync(path.dirname(this.file), { recursive: true });
-      const tmp = `${this.file}.tmp`;
-      const fd = openSync(tmp, 'w');
-      try {
-        writeSync(fd, JSON.stringify(next, null, 2));
-        fsyncSync(fd);
-      } finally {
-        closeSync(fd);
-      }
-      renameSync(tmp, this.file);
+      writeDurableSync(this.file, JSON.stringify(next, null, 2), { tmp: `${this.file}.tmp` });
     } catch (err) {
       this.app.log('phone: could not save a pairing', (err as Error).message);
       return false;

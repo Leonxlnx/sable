@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { writeDurableSync } from '../util/durable';
 import path from 'node:path';
 import type { App } from '../app';
 import type { AppSettings, Project, ProfileEntry, UserProfile } from '../../shared/protocol';
@@ -380,9 +381,7 @@ export class ProfileService implements ProfileAccess {
   }
 
   private save(text: string, announce = true) {
-    const tmp = `${this.file}.tmp`;
-    writeFileSync(tmp, text, 'utf8');
-    renameSync(tmp, this.file);
+    writeDurableSync(this.file, text);
     this.cache = undefined;
     if (announce) this.opts.emit?.(this.view(text));
   }

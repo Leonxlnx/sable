@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { writeDurableSync } from '../util/durable';
 import path from 'node:path';
 import type { SignInInfo } from '../../shared/protocol';
 import type { App } from '../app';
@@ -301,12 +302,9 @@ export class SignInStore {
   /** Written to a file beside it, then moved over it: a cut-off write never leaves half a file. */
   private save(list: Entry[]) {
     mkdirSync(path.dirname(this.file), { recursive: true });
-    const tmp = `${this.file}.${process.pid}.tmp`;
     try {
-      writeFileSync(tmp, JSON.stringify({ version: 1, signIns: list } satisfies SignInsFile, null, 2), { encoding: 'utf8', mode: 0o600 });
-      renameSync(tmp, this.file);
+      writeDurableSync(this.file, JSON.stringify({ version: 1, signIns: list } satisfies SignInsFile, null, 2), { mode: 0o600 });
     } catch (err) {
-      rmSync(tmp, { force: true });
       throw new Error(`Sign-ins could not be written (${(err as NodeJS.ErrnoException).code ?? 'error'}).`);
     }
   }

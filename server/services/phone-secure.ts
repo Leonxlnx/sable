@@ -1,5 +1,6 @@
 import { createCipheriv, createDecipheriv, createECDH, createHash, createPrivateKey, createPublicKey, generateKeyPairSync, hkdfSync, sign, type KeyObject } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync } from 'node:fs';
+import { writeDurableSync } from '../util/durable';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { deflateRaw } from 'node:zlib';
@@ -80,10 +81,8 @@ export function loadIdentity(file: string, log: (...args: unknown[]) => void = (
   }
   const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
   mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.tmp`;
   // Readable by the user only where the system has modes; on Windows the profile folder's own access list keeps it the user's.
-  writeFileSync(tmp, privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600 });
-  renameSync(tmp, file);
+  writeDurableSync(file, privateKey.export({ type: 'pkcs8', format: 'pem' }) as string, { mode: 0o600 });
   try {
     chmodSync(file, 0o600);
   } catch {

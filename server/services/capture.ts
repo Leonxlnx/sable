@@ -16,6 +16,7 @@
  * `maxTurns` turns per session, removed with the session. The browser is `capture-browser.ts`.
  */
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { writeDurableSync } from '../util/durable';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { BridgeEvent, CaptureView, TimelineItem, ToolItem, TurnCapture } from '../../shared/protocol';
@@ -401,7 +402,7 @@ export class CaptureService {
     if (!index) return;
     try {
       mkdirSync(path.dirname(this.file(sessionId)), { recursive: true });
-      writeFileSync(this.file(sessionId), JSON.stringify(index));
+      writeDurableSync(this.file(sessionId), JSON.stringify(index));
     } catch (err) {
       this.host.log('could not save captures', (err as Error).message);
     }

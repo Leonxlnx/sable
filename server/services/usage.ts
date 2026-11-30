@@ -1,5 +1,6 @@
 import { createReadStream } from 'node:fs';
-import { mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, stat } from 'node:fs/promises';
+import { writeDurable } from '../util/durable';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -440,9 +441,7 @@ export class UsageScanner {
     if (!file || !this.loaded) return;
     try {
       await mkdir(path.dirname(file), { recursive: true });
-      const tmp = `${file}.${process.pid}.tmp`;
-      await writeFile(tmp, JSON.stringify(this.index), 'utf8');
-      await rename(tmp, file);
+      await writeDurable(file, JSON.stringify(this.index));
     } catch {
       /* the cache is best effort */
     }

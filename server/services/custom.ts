@@ -8,6 +8,7 @@ import type { AppSettings, CustomBuild, CustomState, ProviderId, SessionMeta, Se
 import { CUSTOM_READY_MS } from '../../shared/protocol';
 import type { App } from '../app';
 import { VERSION } from '../version';
+import { writeDurableSync } from '../util/durable';
 import { remoteRef } from './css-scan';
 
 /**
@@ -237,9 +238,7 @@ export class Customizer {
     this.file = { ...this.file, ...patch };
     for (const k of Object.keys(this.file) as (keyof BuildFile)[]) if (this.file[k] === undefined) delete this.file[k];
     mkdirSync(path.dirname(this.buildFile), { recursive: true });
-    const tmp = `${this.buildFile}.tmp`;
-    writeFileSync(tmp, JSON.stringify(this.file, null, 2));
-    renameSync(tmp, this.buildFile);
+    writeDurableSync(this.buildFile, JSON.stringify(this.file, null, 2));
   }
 
   /** Your build is offered in this version. */

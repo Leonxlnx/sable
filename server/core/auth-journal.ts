@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { appendFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile } from 'node:fs/promises';
+import { writeDurable } from '../util/durable';
 import path from 'node:path';
 import type { ProviderId } from '../../shared/protocol';
 
@@ -114,8 +115,7 @@ export class AuthJournal {
     try {
       await mkdir(path.dirname(this.file), { recursive: true });
       if (this.written + batch.length > capacity + 128) {
-        await writeFile(this.file + '.tmp', encode(rows));
-        await rename(this.file + '.tmp', this.file);
+        await writeDurable(this.file, encode(rows));
         this.written = rows.length;
       } else {
         await appendFile(this.file, encode(batch));

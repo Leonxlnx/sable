@@ -31,7 +31,8 @@
  * turn ends (for the count, only in a chat that has seen states), one at a time across chats.
  */
 import { createHash, webcrypto } from 'node:crypto';
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { writeDurableSync } from '../util/durable';
 import { type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import type { FileDiff, GitFileStatus, SeenFile, SeenMarkResult, SeenState } from '../../shared/protocol';
@@ -295,9 +296,7 @@ export class SeenStore {
     this.cache.set(id, next);
     mkdirSync(this.dir, { recursive: true });
     const file = this.file(id);
-    const tmp = `${file}.${process.pid}.tmp`;
-    writeFileSync(tmp, JSON.stringify(next));
-    renameSync(tmp, file);
+    writeDurableSync(file, JSON.stringify(next));
     this.known.set(id, true);
   }
 

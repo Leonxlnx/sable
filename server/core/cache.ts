@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
-import { rename, writeFile } from 'node:fs/promises';
+import { writeDurable } from '../util/durable';
 import path from 'node:path';
 
 /**
@@ -45,9 +45,7 @@ export class DiskCache {
     const next = prev
       .then(async () => {
         mkdirSync(this.dir, { recursive: true });
-        const tmp = `${file}.${process.pid}.tmp`;
-        await writeFile(tmp, JSON.stringify({ key, value }), 'utf8');
-        await rename(tmp, file);
+        await writeDurable(file, JSON.stringify({ key, value }));
       })
       .catch(() => {
         /* the cache is best effort */

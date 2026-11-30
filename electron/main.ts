@@ -1,5 +1,6 @@
 import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, Menu, nativeImage, powerMonitor, powerSaveBlocker, screen, session, shell, webContents, type MenuItemConstructorOptions, type Rectangle, type WebContents } from 'electron';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { writeDurableSync } from '../server/util/durable';
 import nodeModule from 'node:module';
 import path from 'node:path';
 import { closeForQuit } from './quit';
@@ -165,7 +166,7 @@ function saveWindowState(w: BrowserWindow) {
       maximized: w.isMaximized(),
     };
     mkdirSync(path.dirname(stateFile()), { recursive: true });
-    writeFileSync(stateFile(), JSON.stringify(state));
+    writeDurableSync(stateFile(), JSON.stringify(state));
   } catch {
     /* not worth failing a close over */
   }
