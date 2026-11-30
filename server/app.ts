@@ -1820,7 +1820,9 @@ export class App {
     const key = JSON.stringify(record);
     const was = this.records.get(rt);
     this.records.set(rt, key);
-    if (!seen && was !== undefined && was !== key) this.saveTimeline(rt);
+    // A chat with nothing in it has no file to carry it (registry.json does): a file only for its name would
+    // also make start-up take it for a chat with a timeline (the tagged-title clean-up looks for the file).
+    if (!seen && was !== undefined && was !== key && rt.items.length) this.saveTimeline(rt);
   }
   private installingTimeline = new WeakMap<SessionRuntime, { meta: boolean; items: boolean }>();
 

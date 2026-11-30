@@ -476,8 +476,10 @@ describe('back to the account a limit moved the chat from', { timeout: 20_000 },
     const id = h.rt.id;
     const dir = (h.app as unknown as { store: { dir: string } }).store.dir;
     await h.app.dispose();
-    // Its file is damaged meanwhile.
-    writeFileSync(path.join(dir, 'sessions', `${id}.json`), '{"items":[{"id":"x"');
+    // Its file cannot be read meanwhile (a folder in its place: since 0.2.47 a file that reads but is damaged
+    // is set aside and the chat opens recovered, so only a read that fails leaves it unreadable).
+    rmSync(path.join(dir, 'sessions', `${id}.json`), { force: true });
+    mkdirSync(path.join(dir, 'sessions', `${id}.json`));
     const next = start({ home: h.home, returnAtStartMs: { first: 120, gap: 40 } });
     const rt = next.app.runtime(id);
     expect(rt.meta.movedFrom).toBe(h.max3.id);
