@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AgentInfo, ModelInfo, TimelineItem, ToolItem, WorkflowAgent } from '../shared/protocol';
 import { agentModelId, agentModelName, agentModelProvider } from '../src/features/rail/agent-model';
 import { STATE_MARK, agentsHeader, doingNow, liveKey, newestWave, overview, progressIndex, readProgress, reportWaits } from '../src/features/rail/agents-model';
+import { readFileSync } from 'node:fs';
 import { callModel } from '../server/providers/agent-tool';
 
 // Brief D (day 9): the Agents tab says who works, on what model, in what state.
@@ -140,5 +141,11 @@ describe('the tab’s head answers “is anything working”', () => {
     expect(reportWaits(agent('h', { delegateReport: 'pending', delegateWait: 'budget' }))).toBe(true);
     expect(reportWaits(agent('d', { delegateReport: 'delivered' }))).toBe(false);
     expect(STATE_MARK.pending).toBe('hourglass');
+  });
+});
+
+describe('the phone reads the same model', () => {
+  it('brings nothing of the window with it', () => {
+    expect(readFileSync('src/features/rail/agent-model.ts', 'utf8')).not.toMatch(/from '@\//);
   });
 });
