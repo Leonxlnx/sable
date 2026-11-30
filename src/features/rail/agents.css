@@ -11,6 +11,23 @@
    The panel's grid: rows and cards stand 8 px in from the pane's edge, what they hold 16 px (the
    bars' own left edge, 17 px from the panel's outer line). Rows are the panel's 30 px. */
 
+/* The head's figures give way at their end on a narrow panel; the word "Agents" never does. */
+.rail-bar-meta.agx-head-meta {
+  flex-shrink: 1;
+  min-width: 0;
+}
+
+.rail-bar:has(> .agx-head-meta) > .rail-bar-title {
+  flex-shrink: 0;
+}
+
+/* A narrow panel keeps more of each task: the model gives way sooner. */
+@container agx (max-width: 340px) {
+  .agx-model {
+    max-width: 30%;
+  }
+}
+
 .agx-list {
   /* The mark's column and the gap after it: the sub-line and the opened detail start at the title. */
   --agx-mark: 16px;
@@ -25,7 +42,7 @@
 
 /* The scroller is the measure of the working section's height (cqh below). */
 .agx-scroll {
-  container-type: size;
+  container: agx / size;
 }
 
 /* ── working now: one block that sticks to the top of the pane ── */
@@ -306,7 +323,7 @@
 /* The live time: fixed width, so the figures tick in place. */
 .agx-time {
   flex-shrink: 0;
-  min-width: 5ch;
+  min-width: 6ch;
   font-size: var(--t-small);
   font-weight: var(--w-regular);
   text-align: right;
@@ -535,11 +552,14 @@
   min-width: 0;
 }
 
-/* One figure: the time it took, or how it ended when that was not done. */
+/* One figure: the time it took, or how it ended when that was not done. As wide as the live time's
+   column at least, so the models before it end on one edge ("Failed" fits it). */
 .agx-meta {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   flex-shrink: 0;
+  min-width: 6ch;
   font-size: var(--t-small);
   color: var(--text-3);
   white-space: nowrap;

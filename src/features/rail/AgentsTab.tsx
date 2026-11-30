@@ -195,7 +195,9 @@ function AgentsList({ sessionId }: { sessionId: string }) {
       <div className="rail-bar">
         <span className="rail-bar-title">Agents</span>
         {/* What works now, and nothing when nothing does: never a total of what ended or failed. */}
-        <span className="rail-bar-meta num truncate">{head}</span>
+        <span className="rail-bar-meta agx-head-meta num truncate" title={head || undefined}>
+          {head}
+        </span>
       </div>
       <div className="rail-scroll scroll agx-scroll">
         <TimelineCtx.Provider value={ctx}>
@@ -661,7 +663,10 @@ const DoneRow = memo(function DoneRow({ sessionId, id, fresh, newest, seenAt, ne
   // ("Report pending", "With your next message"; "Checking delivery" or "Delivery unknown" for one
   // that went out); how it ended is the row's mark.
   const report = delegateWord(item);
-  const word = report || (outcome === 'done' ? '' : OUTCOME_WORD[outcome]);
+  // A report that waits is said by the hourglass (and in words in the opened row's facts): the row
+  // keeps its time, so a narrow panel still has room for the task.
+  const waits = outcome !== 'failed' && reportWaits(item);
+  const word = waits ? '' : report || (outcome === 'done' ? '' : OUTCOME_WORD[outcome]);
   const launched = !!item.result?.agent?.background || !!item.detail.background;
   const endedAt = noted || (launched ? 0 : (item.endedAt ?? 0));
   const news = outcome === 'failed' && failureIsNews(item, newest, seenAt);
@@ -669,13 +674,13 @@ const DoneRow = memo(function DoneRow({ sessionId, id, fresh, newest, seenAt, ne
     <div role="listitem" data-flip={id} className="agx-row" data-outcome={outcome} data-news={news || undefined} data-open={open || undefined} data-new={fresh || undefined} data-nested={nested || undefined}>
       <button type="button" className="agx-row-btn" aria-expanded={open} onClick={() => setOpen(!open)}>
         {/* A failure says so by its mark; a task whose report waits for the chat's agent, the hourglass. */}
-        <StateMark state={outcome !== 'failed' && reportWaits(item) ? 'pending' : agentState(outcome)} />
+        <StateMark state={waits ? 'pending' : agentState(outcome)} />
         <span className="agx-title truncate">{agentTask(item)}</span>
         <Model name={model} />
         {provider && <Who provider={provider} />}
         <span className="agx-meta num">
           {report && outcome !== 'done' && <span className="sr-only">{OUTCOME_WORD[outcome]}. </span>}
-          {word ? <span className="agx-outcome" data-report={report ? '' : undefined}>{word}</span> : <span className="sr-only">Done</span>}
+          {word ? <span className="agx-outcome" data-report={report ? '' : undefined}>{word}</span> : <span className="sr-only">{waits ? `${report}. ` : 'Done'}</span>}
           {!word && f.ms >= 1000 && <span className="agx-dur">{shortDuration(f.ms)}</span>}
         </span>
       </button>
