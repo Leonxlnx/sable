@@ -244,6 +244,10 @@ export class ConversationCopies {
 
   private async saved() {
     this.running();
+    // A state write under way (with the copies it writes after it) changes the folders on state.json's way:
+    // the contained read wants them still, so it waits for the store's own writes first.
+    await this.app.store.copiesWritten();
+    this.running();
     const read = savedRefs(this.app.store.dir);
     this.reading.add(read);
     try { return await read; } finally { this.reading.delete(read); }

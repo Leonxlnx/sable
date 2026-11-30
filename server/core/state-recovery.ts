@@ -1,5 +1,5 @@
 import * as fs from 'node:fs';
-import { link, rename, stat, unlink } from 'node:fs/promises';
+import { mkdir, rename, stat, unlink, utimes } from 'node:fs/promises';
 import path from 'node:path';
 import type { FolderGroup, Project, SessionMeta } from '../../shared/protocol';
 import { parseJsonObject, writeDurable } from '../util/durable';
@@ -8,10 +8,13 @@ import { parseJsonObject, writeDurable } from '../util/durable';
  * What lets Sable come back by itself when its registry (`state.json`) is damaged (a power cut left it
  * full of zeros on 30 Nov, and with it every chat's name, the projects and the account labels):
  *
- * - the last good copies of state.json (`StateBackups`): `.bak` the version before the last write,
- *   `.bak1` to `.bak3` one generation an hour, `.day-<date>` one a day for a week;
- * - `registry.json` beside it: projects, groups, account labels and each chat's record, written durably
- *   only when one of them changed (so seldom, and at other moments than state.json);
+ * - the last good copies of state.json (`StateBackups`, in `<home>/backup/`): `state.json.bak` the version
+ *   before the last write, `.bak1` to `.bak3` one generation an hour, `.day-<date>` one a day for a week;
+ * - `<home>/backup/registry.json`: projects, groups, account labels and each chat's record, written durably
+ *   only when one of them changed (so seldom, and at other moments than state.json).
+ *   Both live in a folder of their own: written right after each state write, in Sable's own folder they
+ *   would keep that folder changing, and a contained read of state.json (the account folders' sweep) waits
+ *   for its folder to be still;
  * - each chat's own files: the record of the chat rides in its tail and in the footer of a base small
  *   enough for any reader (`chatRecord`, written by `session-file.ts`).
  *
@@ -185,15 +188,16 @@ const HOUR = 3_600_000;
 const DAY_KEEP = 7;
 
 /**
- * The last good copies of state.json. Each is a hard link to a version that parsed (written by this
- * process and read back, or read whole at start), so keeping one costs no write; where links are not
- * possible (FAT, a network drive) the version's text is written durably instead. Bounded: `.bak`,
- * `.bak1` to `.bak3` and at most eight day files.
+ * The last good copies of state.json: the text of a version that parsed (written by this process and
+ * read back, or read whole at start), each written durably as a file of its own. Never a hard link to
+ * state.json: a second name on it would make it a linked file, which the account folders' sweep refuses
+ * to read. Bounded: `.bak`, `.bak1` to `.bak3` and at most eight day files.
  */
 export class StateBackups {
   /** When `.bak1` last received a generation in this run (or, at start, the time its version was written). */
   private hourlyAt?: number;
 
+  /** `file`: the name the copies are named after, in the folder they are kept in (`<home>/backup/state.json`). */
   constructor(readonly file: string) {}
 
   /** Newest first: what recovery tries, in this order. */
@@ -210,10 +214,12 @@ export class StateBackups {
   }
 
   /**
-   * Keeps `previous` (the text of the version state.json holds right now, known to parse) before it is
-   * replaced. Called after the new version is complete and on disk, before its rename.
+   * Keeps `previous` (the text of the version state.json held before the write that just became durable,
+   * known to parse). `writtenAt`: when that version was written, which each copy carries as its time, so
+   * recovery knows which records are newer than a copy (`mergeRecords`).
    */
-  async keep(previous: string, now = Date.now()) {
+  async keep(previous: string, now = Date.now(), writtenAt?: number) {
+    this.writtenAt = writtenAt;
     await this.put(`${this.file}.bak`, previous);
     if (this.hourlyAt === undefined) {
       try { this.hourlyAt = (await stat(`${this.file}.bak1`)).mtimeMs; }
@@ -239,21 +245,12 @@ export class StateBackups {
     }
   }
 
-  /** `target` becomes the version state.json holds: a link to it when it still holds that text, else that text written durably. */
+  private writtenAt?: number;
+
   private async put(target: string, previous: string) {
-    const staged = `${target}.${process.pid}.link`;
-    const clear = async () => { if (fs.existsSync(staged)) await unlink(staged).catch(() => {}); };
-    try {
-      await clear();
-      await link(this.file, staged);
-      // Linked to the file as it is now: only kept when that is the version known to be good.
-      if (fs.readFileSync(staged, 'utf8') === previous) {
-        await rename(staged, target);
-        return;
-      }
-    } catch { /* No links here, or the file is gone: written below. */ }
-    await clear();
+    await mkdir(path.dirname(target), { recursive: true });
     await writeDurable(target, previous);
+    if (this.writtenAt !== undefined) await utimes(target, new Date(this.writtenAt), new Date(this.writtenAt)).catch(() => {});
   }
 }
 

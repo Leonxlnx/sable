@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -50,14 +50,15 @@ describe('a damaged state.json', () => {
   it('comes back from the copy kept before the last write, brought up to date by registry.json', async () => {
     const dir = folder();
     const store = await profile(dir);
+    await new Promise(resolve => setTimeout(resolve, 20));
     store.state.accounts[0].label = 'Home';
     store.saveState();
     await store.flush();
-    const file = path.join(dir, 'state.json');
-    expect(JSON.parse(readFileSync(file + '.bak', 'utf8')).accounts[0].label).toBe('Work');
+    const file = path.join(dir, 'state.json'), bak = path.join(dir, 'backup', 'state.json.bak');
+    expect(JSON.parse(readFileSync(bak, 'utf8')).accounts[0].label).toBe('Work');
     // Sable stopped here (no quit of its own: the power went).
-    // The registry sidecar was written after the copy: its label is the newer one.
-    utimesSync(file + '.bak', new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
+    // The copy carries the time its version was written; the registry sidecar is newer, and its label wins.
+    expect(statSync(bak).mtimeMs).toBeLessThan(JSON.parse(readFileSync(path.join(dir, 'backup', 'registry.json'), 'utf8')).savedAt);
     zeros(file);
     const size = statSync(file).size;
     const again = new Store(dir);
@@ -92,7 +93,7 @@ describe('a damaged state.json', () => {
     store.saveSession('c', () => ({ items: [text('hello')], todos: [], dirty: 'all' }));
     await store.flush();
     await store.seal();
-    rmSync(path.join(dir, 'registry.json'));
+    rmSync(path.join(dir, 'backup', 'registry.json'));
     zeros(path.join(dir, 'state.json'));
     const again = new Store(dir);
     expect(again.state.sessions.map(s => s.id).sort()).toEqual(['a', 'b', 'c']);
@@ -109,7 +110,7 @@ describe('a damaged state.json', () => {
     store.saveState();
     await store.flush();
     await store.seal();
-    for (const name of readdirSync(dir)) if (name.startsWith('state.json.') || name === 'registry.json') unlinkSync(path.join(dir, name));
+    rmSync(path.join(dir, 'backup'), { recursive: true });
     zeros(path.join(dir, 'state.json'));
     const again = new Store(dir);
     expect(again.registryUnavailable).toBe(false);
@@ -127,7 +128,7 @@ describe('a damaged state.json', () => {
     const dir = folder();
     const store = await profile(dir);
     await store.seal();
-    for (const name of readdirSync(dir)) if (name.startsWith('state.json.')) unlinkSync(path.join(dir, name));
+    for (const name of readdirSync(path.join(dir, 'backup'))) if (name.startsWith('state.json.')) unlinkSync(path.join(dir, 'backup', name));
     zeros(path.join(dir, 'state.json'));
     const again = new Store(dir);
     expect(again.state.projects.map(p => p.name)).toEqual(['Garden planner']);
@@ -141,7 +142,8 @@ describe('a damaged state.json', () => {
     const file = path.join(dir, 'state.json');
     const whole = JSON.stringify({ projects: [], sessions: [meta('t', { title: 'From the temp' })], accounts: [] });
     writeFileSync(file, whole.slice(0, whole.length / 2)); // cut
-    writeFileSync(file + '.bak', Buffer.alloc(200)); // a copy that is no better
+    mkdirSync(path.join(dir, 'backup'));
+    writeFileSync(path.join(dir, 'backup', 'state.json.bak'), Buffer.alloc(200)); // a copy that is no better
     writeFileSync(file + '.4242.0a1b2c3d.tmp', whole);
     const store = new Store(dir);
     expect(store.state.sessions.map(s => s.title)).toEqual(['From the temp']);
@@ -179,9 +181,9 @@ describe('a damaged state.json', () => {
       store.saveState();
       await store.flush();
     }
-    expect(JSON.parse(readFileSync(file + '.bak', 'utf8')).projects[0].name).toBe('Save 1');
+    expect(JSON.parse(readFileSync(path.join(dir, 'backup', 'state.json.bak'), 'utf8')).projects[0].name).toBe('Save 1');
     await store.seal();
-    const copies = new StateBackups(file).candidates().filter(existsSync);
+    const copies = new StateBackups(path.join(dir, 'backup', 'state.json')).candidates().filter(existsSync);
     expect(copies.length).toBeGreaterThan(1);
     for (const copy of copies) expect(() => JSON.parse(readFileSync(copy, 'utf8'))).not.toThrow();
   });
@@ -189,7 +191,7 @@ describe('a damaged state.json', () => {
   it('writes registry.json only when what it holds changed, not for a chat\'s time alone', async () => {
     const dir = folder();
     const store = await profile(dir);
-    const registry = path.join(dir, 'registry.json');
+    const registry = path.join(dir, 'backup', 'registry.json');
     const first = readFileSync(registry, 'utf8');
     store.state.sessions[0].updatedAt = 99;
     store.saveState();
@@ -372,7 +374,7 @@ describe('in the app', () => {
       await app.call('session.snapshot', { sessionId: 'a' });
       await app.call('session.rename', { sessionId: 'a', title: 'Given at rest' });
     } finally { await app.dispose(); }
-    for (const name of readdirSync(dir)) if (name.startsWith('state.json') || name === 'registry.json') rmSync(path.join(dir, name));
+    for (const name of readdirSync(dir)) if (name.startsWith('state.json') || name === 'backup') rmSync(path.join(dir, name), { recursive: true });
     const store = new Store(dir);
     expect(store.state.sessions.map(s => [s.id, s.title, s.titleSource])).toEqual([['a', 'Given at rest', 'user']]);
     await store.seal();
@@ -380,7 +382,8 @@ describe('in the app', () => {
 
   it('a damaged state.json is said once, to the first window, a moment after it answers', async () => {
     const dir = home([text('kept')]);
-    writeFileSync(path.join(dir, 'state.json.bak'), readFileSync(path.join(dir, 'state.json')));
+    mkdirSync(path.join(dir, 'backup'));
+    writeFileSync(path.join(dir, 'backup', 'state.json.bak'), readFileSync(path.join(dir, 'state.json')));
     zeros(path.join(dir, 'state.json'));
     const app = new App({ home: dir, providers: [ctx => new DemoProvider(ctx)], quiet: true });
     const toasts: string[] = [];

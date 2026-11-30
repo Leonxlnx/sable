@@ -120,7 +120,7 @@ export class Store {
   private sealed?: Promise<void>;
   private unreadableState = false;
   private writingState: Promise<void> = Promise.resolve();
-  /** The registry sidecar's write, after a state write: a message's commit (`persistInput`) does not wait for it, a flush and a quit do. */
+  /** The copies of state.json and the registry sidecar, written after a state write: a message's commit (`persistInput`) does not wait for them, a flush and a quit do. */
   private writingRegistry: Promise<void> = Promise.resolve();
   /** Frozen item versions shared by concurrent saves until the runtime marks the item dirty. */
   private savedItems = new WeakMap<TimelineItem, TimelineItem>();
@@ -144,6 +144,8 @@ export class Store {
   private startupBusy = false;
   /** The text state.json holds now, known to parse (read whole at start, or written by this store and read back): what its backup keeps. */
   private lastGood?: string;
+  /** When that version was written (its file's time at start). */
+  private lastGoodAt?: number;
   private backups?: StateBackups;
   /** What registry.json last received, without its time: it is written again only when this changes. */
   private registryKey?: string;
@@ -340,8 +342,13 @@ export class Store {
     return path.join(this.dir, 'sessions', `${id}.json`);
   }
 
+  /** Where the last good copies of state.json and registry.json are kept (`state-recovery.ts`). */
+  private get backupDir() {
+    return path.join(this.dir, 'backup');
+  }
+
   private get registryPath() {
-    return path.join(this.dir, 'registry.json');
+    return path.join(this.backupDir, 'registry.json');
   }
 
   /**
@@ -362,6 +369,7 @@ export class Store {
     const state = parseJsonObject(bytes);
     if (!state) return this.recoverState(bytes);
     this.lastGood = bytes.toString('utf8');
+    try { this.lastGoodAt = statSync(this.statePath).mtimeMs; } catch { /* Its copies then carry the time they were made. */ }
     this.sweepStateTemps();
     return state as unknown as StateFile;
   }
@@ -375,7 +383,7 @@ export class Store {
    * at their defaults. A missing state.json with nothing kept is a new profile (null).
    */
   private recoverState(damaged?: Buffer): StateFile | null {
-    const backups = this.backups ??= new StateBackups(this.statePath);
+    const backups = this.backups ??= new StateBackups(path.join(this.backupDir, 'state.json'));
     let found: { state: StateFile; file: string; time: number } | undefined;
     const temps = () => {
       try {
@@ -431,17 +439,17 @@ export class Store {
     return state;
   }
 
-  /** Temporary files of state writes a crash left more than a week ago, once state.json reads whole. */
+  /** Temporary files of state writes and of its copies a crash left more than a week ago, once state.json reads whole. */
   private sweepStateTemps() {
-    try {
-      const names = [path.basename(this.statePath), path.basename(this.registryPath)];
-      for (const name of readdirSync(this.dir)) {
-        // A temp of a write, or a link a copy was staged under (`StateBackups`), that a crash left behind.
-        if (!(name.endsWith('.tmp') || name.endsWith('.link')) || !names.some(n => name.startsWith(n + '.'))) continue;
-        const file = path.join(this.dir, name);
-        if (Date.now() - statSync(file).mtimeMs > 7 * 86_400_000) rmSync(file, { force: true });
-      }
-    } catch { /* Left for another start. */ }
+    for (const dir of [this.dir, this.backupDir]) {
+      try {
+        for (const name of readdirSync(dir)) {
+          if (!name.endsWith('.tmp') || !(dir === this.backupDir || name.startsWith(path.basename(this.statePath) + '.'))) continue;
+          const file = path.join(dir, name);
+          if (Date.now() - statSync(file).mtimeMs > 7 * 86_400_000) rmSync(file, { force: true });
+        }
+      } catch { /* Not there, or left for another start. */ }
+    }
   }
 
   private schedule(file: string, data: () => unknown, delay: number) {
@@ -467,19 +475,21 @@ export class Store {
     const state = file === this.statePath;
     this.writingState = this.writingState.catch(() => {}).then(async () => {
       await writeDurable(file, contents, {
-        beforeRename: state ? async tmp => {
-          // Only a version that reads back whole replaces the last good one.
-          if (readFileSync(tmp, 'utf8') !== contents) throw new Error('The registry did not read back as written');
-          if (this.lastGood !== undefined) {
-            try { await (this.backups ??= new StateBackups(this.statePath)).keep(this.lastGood); }
-            catch (err) { console.warn('Could not keep a copy of state.json', (err as Error).message); }
-          }
-        } : undefined,
+        // Only a version that reads back whole replaces the last good one.
+        beforeRename: state ? tmp => { if (readFileSync(tmp, 'utf8') !== contents) throw new Error('The registry did not read back as written'); } : undefined,
       });
       if (!state) return;
+      // The new version is on disk: the one it replaced (known to parse) becomes the last good copy.
+      const previous = this.lastGood, previousAt = this.lastGoodAt;
       this.lastGood = contents;
-      this.writingRegistry = this.writingRegistry.then(() => this.writeRegistry())
-        .catch(err => console.warn('Could not write registry.json', (err as Error).message));
+      this.lastGoodAt = Date.now();
+      this.writingRegistry = this.writingRegistry.then(async () => {
+        if (previous !== undefined && previous !== contents) {
+          try { await (this.backups ??= new StateBackups(path.join(this.backupDir, 'state.json'))).keep(previous, Date.now(), previousAt); }
+          catch (err) { console.warn('Could not keep a copy of state.json', (err as Error).message); }
+        }
+        await this.writeRegistry().catch(err => console.warn('Could not write registry.json', (err as Error).message));
+      });
     });
     if (this.sealed) await this.writingState;
     else await this.writingState.catch(() => {});
@@ -497,8 +507,14 @@ export class Store {
     const key = JSON.stringify({ projects, groups, chatsOrder, accounts, sessions: records.map(({ savedAt: _s, updatedAt: _u, ...r }) => r) });
     if (key === this.registryKey) return;
     const file: RegistryFile = { v: 1, savedAt: now, projects, ...(groups ? { groups } : {}), ...(chatsOrder !== undefined ? { chatsOrder } : {}), accounts, sessions: records };
+    mkdirSync(this.backupDir, { recursive: true });
     await writeDurable(this.registryPath, JSON.stringify(file));
     this.registryKey = key;
+  }
+
+  /** The state writes under way, with the copies and the registry sidecar each one writes after it, are done. */
+  copiesWritten(): Promise<void> {
+    return this.writingState.catch(() => {}).then(() => this.writingRegistry);
   }
 
   saveState() {
