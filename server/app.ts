@@ -54,6 +54,7 @@ import { gitDraftInput, gitWorktrees } from './services/git';
 import { cleanCommit, commitPrompt } from './core/commit-draft';
 import { SessionRuntime, autoTitle, lostLine, pendingPrompts, type BackgroundLimit, type LossTrigger } from './core/runtime';
 import { Store, type StoredAccount } from './core/store';
+import { chatRecord } from './core/state-recovery';
 import { DiskCache } from './core/cache';
 import { isLight, recentStart, RECENT_TURNS, sessionPatchForJson, SNAPSHOT_THRESHOLD, snapshotEnd, snapshotPage } from './core/trim';
 import { BACKGROUND_LIMIT_SETTLE_MS, backgroundLimitDue, capReached, capReason, creditsKey, decideAtLimit, dueResets, hasCap, limitStoppedAgents, nextResetAlert, readingShowsRoom, RETURN_AT_START_MS, RETURN_RECHECK_MS, returnRetryMs, returnsAtStart, returnTarget, runningOnCredits } from './core/limit-policy';
@@ -1706,6 +1707,7 @@ export class App {
       else if (what === 'meta') {
         this.pinCwd(rt);
         this.store.saveState();
+        this.recordChanged(rt);
       } else if (lazy && !this.installed.has(rt)) {
         this.log('Refused a timeline save before successful hydration', rt.id);
         this.lazy.add(rt.id);
@@ -1804,6 +1806,22 @@ export class App {
   /** The first open of each chat since start (`diag.opens`). */
   private opens = new Opens();
   private installed = new WeakSet<SessionRuntime>();
+  /** What each read chat's own files last carried of its record (`chatRecord`, without its times). */
+  private records = new WeakMap<SessionRuntime, string>();
+
+  /**
+   * A chat's record (its name, agent, account, folder…) rides in its own files, so a lost registry can be
+   * rebuilt from them: when it changes (a name given at rest), the chat is saved, which writes it. Only a
+   * chat that was read (never a file not read yet), and not for its times alone.
+   */
+  private recordChanged(rt: SessionRuntime, seen = false) {
+    if (this.lazy.has(rt.id) || this.unreadable.has(rt.id)) return;
+    const { savedAt: _s, updatedAt: _u, ...record } = chatRecord(rt.meta, 0);
+    const key = JSON.stringify(record);
+    const was = this.records.get(rt);
+    this.records.set(rt, key);
+    if (!seen && was !== undefined && was !== key) this.saveTimeline(rt);
+  }
   private installingTimeline = new WeakMap<SessionRuntime, { meta: boolean; items: boolean }>();
 
   private saveTimeline(rt: SessionRuntime) {
@@ -1845,6 +1863,7 @@ export class App {
         this.installed.add(rt);
         this.lazy.delete(rt.id);
         this.unreadable.delete(rt.id);
+        this.recordChanged(rt, true);
         try { this.phoneReceipts.remember(rt.id, file.receiptRepair, file.queue); }
         catch (err) { this.log('Could not stage phone receipt repairs', rt.id, String(err)); }
         if (changes.meta) this.store.saveState();

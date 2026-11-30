@@ -120,6 +120,8 @@ export class Store {
   private sealed?: Promise<void>;
   private unreadableState = false;
   private writingState: Promise<void> = Promise.resolve();
+  /** The registry sidecar's write, after a state write: a message's commit (`persistInput`) does not wait for it, a flush and a quit do. */
+  private writingRegistry: Promise<void> = Promise.resolve();
   /** Frozen item versions shared by concurrent saves until the runtime marks the item dirty. */
   private savedItems = new WeakMap<TimelineItem, TimelineItem>();
   private savedRows = new Map<string, SavedRows>();
@@ -434,7 +436,8 @@ export class Store {
     try {
       const names = [path.basename(this.statePath), path.basename(this.registryPath)];
       for (const name of readdirSync(this.dir)) {
-        if (!name.endsWith('.tmp') || !names.some(n => name.startsWith(n + '.'))) continue;
+        // A temp of a write, or a link a copy was staged under (`StateBackups`), that a crash left behind.
+        if (!(name.endsWith('.tmp') || name.endsWith('.link')) || !names.some(n => name.startsWith(n + '.'))) continue;
         const file = path.join(this.dir, name);
         if (Date.now() - statSync(file).mtimeMs > 7 * 86_400_000) rmSync(file, { force: true });
       }
@@ -475,7 +478,8 @@ export class Store {
       });
       if (!state) return;
       this.lastGood = contents;
-      await this.writeRegistry().catch(err => console.warn('Could not write registry.json', (err as Error).message));
+      this.writingRegistry = this.writingRegistry.then(() => this.writeRegistry())
+        .catch(err => console.warn('Could not write registry.json', (err as Error).message));
     });
     if (this.sealed) await this.writingState;
     else await this.writingState.catch(() => {});
@@ -872,6 +876,7 @@ export class Store {
       ...[...this.pending.keys()].map(f => this.flushFile(f)),
       ...[...this.sessionPending.keys()].map(id => this.flushSession(id)),
       this.sealed ? this.writingState : this.writingState.catch(() => {}),
+      this.writingState.catch(() => {}).then(() => this.writingRegistry),
       this.sessionFiles.idle(),
     ];
     const failed = (await Promise.allSettled(writes)).find(r => r.status === 'rejected');

@@ -457,8 +457,8 @@ describe('until green in the app (Demo agent, real check)', () => {
     expect(rt.turnActive).toBe(true);
     const armed = await a.call('until.set', { sessionId: id, text: 'node check.mjs' });
     expect(armed).toMatchObject({ ok: true, until: { phase: 'working', round: 1, rounds: 5 } });
-    await a.call('session.send', { sessionId: id, text: 'hi there' });
-    expect(rt.queue).toHaveLength(1);
+    // Queued behind the turn (the answer says so; by the time the message is on disk the turn may have ended and taken it).
+    expect(await a.call('session.send', { sessionId: id, text: 'hi there' })).toMatchObject({ ok: true, queued: true });
 
     await until(() => rt.items.some((i) => i.type === 'notice' && i.until?.end), 'the loop to end', 30_000);
     const users = rt.items.filter((i): i is UserItem => i.type === 'user');

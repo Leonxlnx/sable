@@ -9,7 +9,7 @@
  * agent still works (C5); a chat Sable closed under says "Ended early" where its turn stopped.
  * The Demo agent and fakes built on it; temporary folders only.
  */
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -384,7 +384,9 @@ describe('move and quit races', { timeout: 20000 }, () => {
     const rt = await chat(h, DEFAULT_ACCOUNT);
     await h.app.dispose(); apps.splice(apps.indexOf(h.app), 1);
     const file = path.join(h.home, 'state.json'), saved = readFileSync(file, 'utf8');
-    writeFileSync(file, '{unreadable');
+    // Locked: it exists and every read of it fails (a folder in its place). A file that reads but is damaged is not this (below).
+    rmSync(file);
+    mkdirSync(file);
     const again = start({}, { home: h.home });
     const messages: string[] = [];
     again.app.subscribe(e => { if (e.type === 'toast') messages.push(e.text); });
@@ -396,12 +398,26 @@ describe('move and quit races', { timeout: 20000 }, () => {
         () => again.app.call('app.setSettings', { patch: { autoLanes: true } }),
       ]) await expect(change()).rejects.toThrow(/read.*(chat|saved)/i);
       expect(messages.join(' ')).toMatch(/read.*(chat|saved)/i);
-      expect(readFileSync(file, 'utf8')).toBe('{unreadable');
-    } finally { writeFileSync(file, saved); }
+      expect(statSync(file).isDirectory()).toBe(true);
+    } finally { rmdirSync(file); writeFileSync(file, saved); }
     expect((await hello).sessions.map(s => s.id)).toContain(rt.id);
     const added = await again.app.call('session.create', { provider: 'demo', cwd: h.home });
     await again.app.dispose(); apps.splice(apps.indexOf(again.app), 1);
     expect(JSON.parse(readFileSync(file, 'utf8')).sessions.map((s: SessionMeta) => s.id).sort()).toEqual([rt.id, added.session.id].sort());
+  });
+
+  it('D3 never pauses on a registry that reads but is damaged: the chats are back from the kept copy at once', async () => {
+    const h = start();
+    const rt = await chat(h, DEFAULT_ACCOUNT);
+    await h.app.dispose(); apps.splice(apps.indexOf(h.app), 1);
+    const file = path.join(h.home, 'state.json');
+    writeFileSync(file, '{unreadable');
+    const again = start({}, { home: h.home });
+    expect((await again.app.call('app.hello', {})).sessions.map(s => s.id)).toContain(rt.id);
+    const added = await again.app.call('session.create', { provider: 'demo', cwd: h.home });
+    await again.app.dispose(); apps.splice(apps.indexOf(again.app), 1);
+    expect(JSON.parse(readFileSync(file, 'utf8')).sessions.map((s: SessionMeta) => s.id).sort()).toEqual([rt.id, added.session.id].sort());
+    expect(readdirSync(h.home).filter(n => n.startsWith('state.json.corrupt-')).map(n => readFileSync(path.join(h.home, n), 'utf8'))).toEqual(['{unreadable']);
   });
 
   it.each(['exit', 'withdrawal', 'receipt', 'uncertain'])('D6 waits for the outcome of the first Claude handoff (%s)', async outcome => {

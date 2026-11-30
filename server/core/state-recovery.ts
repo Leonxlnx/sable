@@ -129,9 +129,8 @@ export function readRegistry(file: string): RegistryFile | undefined {
   };
 }
 
-/** Bytes read of a base's end for its footer, and the largest base or tail read whole for its record. */
-const FOOTER_BYTES = 256 << 10;
-const WHOLE_MAX = 32 << 20;
+/** Bytes read of a chat file's end for its footer line (a base's or a tail's last line holds the record). */
+const FOOTER_BYTES = 1 << 20;
 
 function readRange(fd: number, offset: number, length: number) {
   const bytes = Buffer.allocUnsafe(length);
@@ -144,17 +143,16 @@ function readRange(fd: number, offset: number, length: number) {
   return bytes.subarray(0, at);
 }
 
-/** The chat record a session file carries (a tail whole, a base by its footer), or undefined. Reads a bounded amount. */
+/**
+ * The chat record a session file carries, or undefined. The writer puts every footer field on the file's
+ * last line (`\n],"todos":…,"chat":{…}}` for a base, `\n],"baseCount":…,"chat":{…}}` for a tail), so only
+ * that line is read, however big the chat: a rebuild reads a bounded amount of every chat.
+ */
 export function recordInFile(file: string): ChatRecord | undefined {
   let fd: number | undefined;
   try {
     fd = fs.openSync(file, 'r');
     const size = fs.fstatSync(fd).size;
-    if (size <= WHOLE_MAX) {
-      const doc = parseJsonObject(readRange(fd, 0, size));
-      const chat = doc?.chat as ChatRecord | undefined;
-      return chat && typeof chat === 'object' && typeof chat.id === 'string' ? chat : undefined;
-    }
     const length = Math.min(size, FOOTER_BYTES);
     const end = readRange(fd, size - length, length);
     const nl = end.lastIndexOf(10);

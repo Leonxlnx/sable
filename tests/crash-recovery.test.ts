@@ -365,6 +365,19 @@ describe('in the app', () => {
     expect(aside(path.join(dir, 'sessions'), 'a.json')).toHaveLength(1);
   });
 
+  it('a name given at rest reaches the chat\'s own files, so a rebuild finds it', async () => {
+    const dir = home([text('kept')]);
+    const app = new App({ home: dir, providers: [ctx => new DemoProvider(ctx)], quiet: true });
+    try {
+      await app.call('session.snapshot', { sessionId: 'a' });
+      await app.call('session.rename', { sessionId: 'a', title: 'Given at rest' });
+    } finally { await app.dispose(); }
+    for (const name of readdirSync(dir)) if (name.startsWith('state.json') || name === 'registry.json') rmSync(path.join(dir, name));
+    const store = new Store(dir);
+    expect(store.state.sessions.map(s => [s.id, s.title, s.titleSource])).toEqual([['a', 'Given at rest', 'user']]);
+    await store.seal();
+  });
+
   it('a damaged state.json is said once, to the first window, a moment after it answers', async () => {
     const dir = home([text('kept')]);
     writeFileSync(path.join(dir, 'state.json.bak'), readFileSync(path.join(dir, 'state.json')));
