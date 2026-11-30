@@ -151,6 +151,8 @@ export interface ToolSpec {
   detail?: ToolDetail;
   input?: unknown;
   parentId?: string;
+  /** A sub-agent's model (`ToolItem.model`), as the bridge puts it on the step. */
+  model?: string;
   /** Stream the JSON input through `inputText` before the call starts. */
   streamInput?: boolean;
 }
@@ -427,6 +429,7 @@ export class Script {
       detail: spec.detail ?? {},
       input: spec.streamInput ? undefined : spec.input,
       parentId: spec.parentId,
+      ...(spec.model ? { model: spec.model } : {}),
     });
     if (spec.streamInput && spec.input !== undefined) {
       const json = JSON.stringify(spec.input);

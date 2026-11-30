@@ -1146,6 +1146,13 @@ export interface ToolItem extends BaseItem {
   /** A completed report held for the next personal input. Null clears the hold in a patch. */
   delegateWait?: 'budget' | 'stop' | 'provider' | 'retry' | null;
   delegateReport?: 'working' | 'stopping' | 'pending' | 'delivered' | 'stopped';
+  /**
+   * A sub-agent step (`kind: 'agent'`): the model it runs on as its agent named it (an id or an alias,
+   * at most 80 characters), set by the bridge: the model the sub-agent's own replies carry (Claude
+   * Code), else the call's `model` (the Agent tool's alias, a delegate call's), a delegated child's
+   * own model, Codex's spawned agent's. Never shown raw: `src/lib/models.ts` names it.
+   */
+  model?: string;
   type: 'tool';
   /** Raw provider tool name, e.g. "Bash", "mcp__github__create_issue". */
   name: string;

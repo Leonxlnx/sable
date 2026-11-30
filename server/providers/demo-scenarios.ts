@@ -526,8 +526,9 @@ const agents: Scenario = async ({ s }) => {
       'Review tests/ for coverage of authentication failures: which error codes and status codes are asserted, and which auth code paths in src/auth and src/server have no test. Report the gaps concretely.',
   };
   s.activity('Running 2 agents');
-  const a = await s.tool({ name: 'Task', kind: 'agent', title: specA.description, detail: specA, input: { subagent_type: specA.subagent, description: specA.description, prompt: specA.prompt } });
-  const b = await s.tool({ name: 'Task', kind: 'agent', title: specB.description, detail: specB, input: { subagent_type: specB.subagent, description: specB.description, prompt: specB.prompt } });
+  // Explore runs on the small model its definition names (the catalog's `agents`), as Claude Code's own does.
+  const a = await s.tool({ name: 'Task', kind: 'agent', title: specA.description, detail: specA, input: { subagent_type: specA.subagent, description: specA.description, prompt: specA.prompt }, model: 'demo-fast' });
+  const b = await s.tool({ name: 'Task', kind: 'agent', title: specB.description, detail: specB, input: { subagent_type: specB.subagent, description: specB.description, prompt: specB.prompt }, model: 'demo-fast' });
   s.start(a);
   s.start(b);
 
@@ -595,6 +596,8 @@ const crew: Scenario = async ({ s }) => {
   ];
   s.activity('Running 4 agents');
   const ids: string[] = [];
+  // Each on its own model: the small one for Explore, the large one, Codex's own, the deep one for the plan.
+  const models = ['demo-fast', 'gpt-6.2-astra', 'demo-large', 'demo-deep'];
   for (const [i, sp] of specs.entries()) {
     const delegate = i === 1;
     ids.push(
@@ -604,6 +607,7 @@ const crew: Scenario = async ({ s }) => {
         title: sp.description,
         detail: sp,
         input: delegate ? { description: sp.description, prompt: sp.prompt } : { subagent_type: sp.subagent, description: sp.description, prompt: sp.prompt, ...(i === 3 ? { run_in_background: true } : {}) },
+        model: models[i],
       }),
     );
   }
@@ -851,12 +855,14 @@ const fleet: Scenario = async ({ s }) => {
     const codex = i % 7 === 3;
     const subagent = codex ? 'Codex' : kinds[i % kinds.length];
     const prompt = `${description} across src/ and tests/. Report concrete findings with file:line and say which ones are safe to fix now.`;
+    const model = codex ? 'gpt-6.2-astra' : (['demo-fast', 'demo-large', 'demo-deep'] as const)[i % kinds.length];
     return s.tool({
       name: codex ? 'mcp__sable__delegate_to_codex' : 'Agent',
       kind: 'agent',
       title: description,
       detail: { subagent, description, prompt, ...extra },
       input: { subagent_type: subagent, description, prompt, ...extra },
+      model,
     });
   };
 
@@ -878,6 +884,8 @@ const fleet: Scenario = async ({ s }) => {
     else if (i === 12) s.complete(id, { text: report, agent: { steps, tokens, durationMs, background: 'stopped' } });
     else if (i === 17) s.complete(id, { text: "You've hit your Demo Deep limit", agent: { steps, tokens, limit: { window: 'Weekly · Demo Deep' } } });
     else s.complete(id, { text: report, agent: { tokens, steps, durationMs } });
+    // A task handed to Codex whose report waits for the person's next message (`delegateWait`).
+    if (i === 24) s.patchTool(id, { delegateReport: 'pending', delegateWait: 'budget' });
   }
 
   // Two that keep working in the background, and a workflow.
@@ -894,7 +902,7 @@ const fleet: Scenario = async ({ s }) => {
   const wf = await s.tool({ name: 'Workflow', kind: 'agent', title: 'Fix what the audit found', detail: { subagent: 'Workflow', description: 'Fix what the audit found', background: true }, input: {} });
   s.start(wf);
   s.complete(wf, { text: 'Workflow launched in the background.', agent: { background: 'running' } });
-  type Row = { index: number; label: string; phase: number; state: 'queued' | 'running' | 'done' | 'error'; startedAt?: number; tokens?: number; steps?: number; durationMs?: number; activity?: string; error?: string };
+  type Row = { index: number; label: string; phase: number; state: 'queued' | 'running' | 'done' | 'error'; startedAt?: number; tokens?: number; steps?: number; durationMs?: number; activity?: string; error?: string; model?: string };
   const rows: Row[] = [];
   let phase = 0;
   const t0 = Date.now();
@@ -905,6 +913,7 @@ const fleet: Scenario = async ({ s }) => {
     });
   const work = async (r: Row, acts: string[], tokens: number) => {
     r.state = 'running';
+    r.model = 'demo-fast';
     r.startedAt = Date.now();
     push();
     for (const [i, a] of acts.entries()) {

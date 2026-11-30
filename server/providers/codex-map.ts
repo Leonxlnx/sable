@@ -26,7 +26,7 @@ import { makeFileDiff, parseUnifiedDiff } from '../../shared/diff';
 import { WIDGET_TOOL, describeWidget, isWidgetTool } from './widget-tool';
 import { browserOp, cleanToolInput, describeBrowser, SABLE_BROWSER_NAMESPACE } from './browser-tool';
 import { describeDevice, deviceOp } from './device-tool';
-import { agentOfTool, describeAgentCall } from './agent-tool';
+import { agentOfTool, callModel, describeAgentCall } from './agent-tool';
 import { describeProfileCall, isProfileTool } from './profile-tool';
 import { describeTrackCall, isTrackTool } from './track-tool';
 import { describeLimitsCall, isLimitsTool } from './limits-tool';
@@ -764,6 +764,7 @@ export function draftItem(item: ThreadItem, opts: { streaming?: boolean } = {}):
         title: verb[item.tool] ?? item.tool,
         status,
         detail: { prompt: item.prompt ?? undefined, subagent: item.model ?? undefined },
+        ...(item.tool === 'spawnAgent' && callModel(item.model) ? { model: callModel(item.model) } : {}),
         input: { prompt: item.prompt, receivers: item.receiverThreadIds },
         ...(status !== 'running' ? { result: { text: text || undefined }, endedAt: done(status) } : {}),
       });
@@ -775,6 +776,7 @@ export function draftItem(item: ThreadItem, opts: { streaming?: boolean } = {}):
         title: `Sub-agent ${item.kind}`,
         status: 'done',
         detail: { subagent: item.agentPath || item.model || undefined },
+        ...(callModel(item.model) ? { model: callModel(item.model) } : {}),
         endedAt: done('done'),
       });
     case 'webSearch': {
