@@ -541,7 +541,7 @@ it('paces actual starts when different folders unblock together after wake', asy
   expect(times[1] - times[0]).toBeGreaterThanOrEqual(1000);
 });
 
-it('asks the CLI once for JSON status, preserves unknown and omits all CLI output from the journal', async () => {
+it('asks the CLI once for JSON status (and once for the plan name behind a family word), preserves unknown and omits all CLI output from the journal', async () => {
   vi.stubEnv('SABLE_CLAUDE_BIN', process.execPath);
   const p = new ClaudeProvider({ account: { id: 'bada55', dir: home }, log() {}, emit() {}, journal });
   const first = p.info();
@@ -551,11 +551,16 @@ it('asks the CLI once for JSON status, preserves unknown and omits all CLI outpu
   await vi.waitFor(() => expect(children).toHaveLength(2));
   children[1].stdout.write(JSON.stringify({ loggedIn: true, email: 'private@example.org', subscriptionType: 'max' }));
   children[1].exit();
-  expect((await first).auth.plan).toBe('Max');
-  const check = p.info(true);
+  // "max" is the family's word (Max and Ultra share it): the status text is asked once for the plan's own name.
   await vi.waitFor(() => expect(children).toHaveLength(3));
-  children[2].stdout.write('temporary failure with private output');
+  children[2].stdout.write('Login method: Claude Ultra account\nEmail: private@example.org');
   children[2].exit();
+  expect((await first).auth).toMatchObject({ plan: 'Ultra', planId: 'max' });
+  expect((await first).auth.planFamily).toBeUndefined();
+  const check = p.info(true);
+  await vi.waitFor(() => expect(children).toHaveLength(4));
+  children[3].stdout.write('temporary failure with private output');
+  children[3].exit();
   expect((await check).auth).toEqual((await first).auth);
   const lines = await journal.lines();
   expect(lines.join('')).not.toMatch(/private|example|9\.9\.9/);
