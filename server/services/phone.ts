@@ -1,4 +1,5 @@
 import { webEvent, webItem, webQueue, webSession, webTail } from './web-view';
+import { DESK_REFUSED, deskAllows, deskCall, deskEvent } from './web-desk';
 import { registerWeb, type WebChannel, type WebOptions } from './web-remote';
 import { requireWebMessage, webSteerRefusal } from './web-policy';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
@@ -54,7 +55,7 @@ import { canonicalName, isPackageName } from '../../shared/file-name';
 import { partOfTurn, syntheticOf } from '../../shared/synthetic';
 import type { App } from '../app';
 import { fileLine, saveLines, scopeLines } from '../core/permission-scope';
-import { cap, isLight, LIGHT, isSnapshot, lines, sessionPatchForJson } from '../core/trim';
+import { cap, eventForWindow, isLight, LIGHT, isSnapshot, lines, sessionPatchForJson } from '../core/trim';
 import { VERSION } from '../version';
 import { PhoneChangesReader, relTo, stepIds } from './phone-changes';
 import { phoneRefusal } from './custom';
@@ -2114,7 +2115,18 @@ export class PhoneService {
     const remember = (p: PhonePermission) => {
       if (!p.incomplete && p.revision) displayed.set(p.id, p.revision);
     };
+    // A web link that asked for the desktop's own interface (its first call, `app.hello` with `ui: 'desk'`):
+    // served by the desk table and its projection (web-desk.ts), never by the phone's methods.
+    let desk = false;
+    let spoke = false;
+    const typeOf = (sessionId: string, id: string) => this.app.sessions.get(sessionId)?.get(id)?.type;
     const unsubscribe = this.app.subscribe((event) => {
+      if (this.web && desk) {
+        if (!this.enabled) return;
+        const projected = deskEvent(eventForWindow(event, this.app.store.wholeItem.bind(this.app.store)), watching, typeOf);
+        if (projected) this.sendFrame(link, { event: projected });
+        return;
+      }
       if (!PHONE_EVENTS.has(event.type) || this.web && !this.enabled) return;
       if (this.web) {
         if (event.type === 'permission.removed') displayed.delete(event.id);
@@ -2155,8 +2167,10 @@ export class PhoneService {
         return;
       }
       if (typeof req?.id !== 'number' || typeof req.method !== 'string') return;
-      if (this.web ? !WEB_ALLOWED.has(req.method) : !ALLOWED.has(req.method) && !OWN.has(req.method)) {
-        this.sendFrame(link, { id: req.id, ok: false, error: `Not available from the ${this.web ? 'browser' : 'phone'}: ${req.method}` });
+      if (this.web && !spoke && req.method === 'app.hello' && (req.params as { ui?: unknown } | undefined)?.ui === 'desk') desk = true;
+      spoke = true;
+      if (desk ? !deskAllows(req.method) : this.web ? !WEB_ALLOWED.has(req.method) : !ALLOWED.has(req.method) && !OWN.has(req.method)) {
+        this.sendFrame(link, { id: req.id, ok: false, error: desk ? DESK_REFUSED : `Not available from the ${this.web ? 'browser' : 'phone'}: ${req.method}` });
         return;
       }
       try {
@@ -2176,7 +2190,10 @@ export class PhoneService {
         if (refused) throw new Error(refused);
         if (this.web && own === 'session.send') requireWebMessage(raw.text);
         let result: unknown;
-        if (own === 'phone.fileLink') {
+        if (desk) {
+          result = await deskCall(this.app, own, raw, { allowed, watching, watch });
+          act();
+        } else if (own === 'phone.fileLink') {
           // Plain HTTP downloads only for a phone paired before the secure channel; a secure one gets its files over this connection.
           if (link.secure) throw new Error('Update Sable on this phone to download files.');
           result = await this.fileLink(device.id, String(raw.sessionId ?? ''), String(raw.itemId ?? ''), Number(raw.index ?? 0));
@@ -2357,7 +2374,7 @@ export class PhoneService {
             result = phoneTail(result);
           }
         }
-        if (this.web && (own === 'session.snapshot' || own === 'phone.tail')) result = webTail(result as PhoneTail);
+        if (this.web && !desk && (own === 'session.snapshot' || own === 'phone.tail')) result = webTail(result as PhoneTail);
         if (!connected()) return;
         const page = result as { permissions?: PhonePermission[]; prompts?: { permissions?: PhonePermission[] } } | undefined;
         const prompts = page?.permissions ?? page?.prompts?.permissions;

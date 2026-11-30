@@ -1,0 +1,535 @@
+import { createHash } from 'node:crypto';
+import path from 'node:path';
+import {
+  DEFAULT_SETTINGS,
+  type AppSettings,
+  type AppState,
+  type BridgeEvent,
+  type Capabilities,
+  type NoticeItem,
+  type ProviderInfo,
+  type QueuedMessage,
+  type RpcMethods,
+  type RpcName,
+  type SessionMeta,
+  type SessionSnapshot,
+  type TimelineItem,
+  type ToolItem,
+  type UserItem,
+} from '../../shared/protocol';
+import type { App } from '../app';
+import { resultForWindow } from '../core/trim';
+import { webSession } from './web-view';
+
+/**
+ * The desktop's own interface in a paired browser (brief F, scratch/day9/PLAN-web-desk.md): the DESK dialect
+ * of the sealed web channel. A web link chooses it with its first `app.hello` (`{ ui: 'desk' }`); a link that
+ * does not keeps `WEB_METHODS` and `web-view.ts` unchanged. Nothing here is reachable without web access in
+ * the run (`webOn()`): the channel itself is not there.
+ *
+ * Two rules hold for everything in this file.
+ * 1. The table decides. `WEB_DESK` has one entry for EVERY method of the desktop protocol (`RpcName`): a method
+ *    added to `RpcMethods` without a decision fails the type check here and `tests/web-desk.test.ts`. Only an
+ *    entry with `allow: true` is dispatched, and only through the phone handler's guarded path (phone.ts).
+ * 2. Positive projection. What a browser receives is rebuilt field by field (sessions, items, patches,
+ *    settings, providers, folders); a field not named here never travels, so a field added to the protocol
+ *    later starts withheld.
+ */
+
+export type DeskDecision = { allow: true; why: string } | { allow: false; why: string };
+
+const yes = (why: string): DeskDecision => ({ allow: true, why });
+const no = (why: string): DeskDecision => ({ allow: false, why });
+/** Allowed by the plan, not wired yet: refused until its stage lands with its guard and test. */
+const later = (stage: string, why: string): DeskDecision => ({ allow: false, why: `Planned for stage ${stage}: ${why}` });
+
+const SETTINGS = 'Settings, profile and Sable itself stay on the desktop.';
+const SIGN_IN = 'Sign-in and accounts stay on the desktop.';
+const MACHINE = 'The machine (files, terminal, devices, the Browser tab) stays on the desktop.';
+const STRUCTURE = 'Folders and projects are arranged on the desktop.';
+const SPENDS = 'Work that forks, rewinds, races or spends is started on the desktop.';
+const SHELL = 'The desktop shell, updates, pairing and diagnostics stay on the desktop.';
+
+export const WEB_DESK: Record<RpcName, DeskDecision> = {
+  'app.hello': yes('Rebuilt by deskHello: chats through deskSession, folders by name and an opaque id, display settings only, providers without account data, the remote capabilities.'),
+  'app.setSettings': no(SETTINGS),
+  'auth.journal': no(SHELL),
+  'diag.stalls': no(SHELL),
+  'diag.opens': no(SHELL),
+  'auth.refresh': no(SIGN_IN),
+  'auth.login': no(SIGN_IN),
+  'auth.code': no(SIGN_IN),
+  'auth.cancel': no(SIGN_IN),
+  'auth.logout': no(SIGN_IN),
+  'account.add': no(SIGN_IN),
+  'account.rename': no(SIGN_IN),
+  'account.reorder': no(SIGN_IN),
+  'account.remove': no(SIGN_IN),
+  'account.addExisting': no(SIGN_IN),
+  'account.folders': no(SIGN_IN),
+  'session.switchAccount': no(SIGN_IN),
+  'provider.caps': yes('Models, efforts, modes and speeds of an agent: no account data; the result goes through deskCaps.'),
+  'provider.limits': later('d', 'limits read-only, quiet, without emails, labels or folders.'),
+  'provider.useReset': no(SIGN_IN),
+  'limit.resetInAgent': no(SIGN_IN),
+  'limit.resetCancel': no(SIGN_IN),
+  'provider.prewarm': no(SHELL),
+  'project.add': no(STRUCTURE),
+  'project.remove': no(STRUCTURE),
+  'project.pin': no(STRUCTURE),
+  'project.rename': no(STRUCTURE),
+  'project.reorder': no(STRUCTURE),
+  'project.arrange': no(STRUCTURE),
+  'group.create': no(STRUCTURE),
+  'group.rename': no(STRUCTURE),
+  'group.remove': no(STRUCTURE),
+  'chats.prepare': no(STRUCTURE),
+  'session.create': later('c', 'a new chat in a folder the desktop knows (an id from the filtered hello), phoneRefusal.'),
+  'session.snapshot': yes('A page of a chat (page required) as the window reads it, every item through deskItem; the chat becomes watched on this link.'),
+  'session.item': yes('One step whole, of a chat this link opened, through deskItem (transcript content, already granted by phone.item and phone.diff).'),
+  'track.stop': no(SPENDS),
+  'session.itemPart': no('Oversized rows are read in parts on the desktop.'),
+  'session.submission': later('c', 'this device\'s own submission, its id prefixed per device as on the phone path.'),
+  'session.send': later('c', 'webSteerRefusal, requireWebMessage, phoneAttachments, a per-device submission id.'),
+  'session.switchAgent': no(SPENDS),
+  'session.interrupt': later('c', 'webSteerRefusal, as the web client today.'),
+  'session.steerNow': later('c', 'webSteerRefusal; only a card this browser sent.'),
+  'session.setModel': later('c', 'a model of the chat\'s caps, applied before the next message.'),
+  'session.setEffort': later('c', 'a level of the chat\'s caps.'),
+  'session.setMode': later('c', 'webSteerRefusal; never a mode that never asks without webSteerDanger; answers only permissions this link was shown.'),
+  'session.setFast': no(SPENDS),
+  'session.setSpeed': later('c', 'a speed of the chat\'s caps.'),
+  'session.setUltracode': no(SPENDS),
+  'session.rename': later('c', 'cosmetic, not the Customize chat.'),
+  'session.update': later('c', 'pinned, archived, unread and title only.'),
+  'session.close': no(SPENDS),
+  'session.rewind': no(SPENDS),
+  'session.fork': no(SPENDS),
+  'session.context': later('d', 'token counts by kind of a watched chat.'),
+  'session.mcp': no(MACHINE),
+  'session.setOptions': no('Capabilities of a chat (browser control, computer use, remote control) are set on the desktop.'),
+  'until.set': no(SPENDS),
+  'until.stop': no(SPENDS),
+  'until.check': no(SPENDS),
+  'turn.check': later('d', 'the other agent reviews read-only, as on the phone; webSteerRefusal.'),
+  'turn.checkStop': later('d', 'as turn.check.'),
+  'lane.forecast': no(SPENDS),
+  'lane.land': no(SPENDS),
+  'lane.discard': no(SPENDS),
+  'lane.create': no(SPENDS),
+  'lane.open': no(SPENDS),
+  'lane.diff': no(SPENDS),
+  'race.start': no(SPENDS),
+  'race.keep': no(SPENDS),
+  'race.discard': no(SPENDS),
+  'spare.send': no(SPENDS),
+  'spare.atReset': no(SPENDS),
+  'spare.cancel': no(SPENDS),
+  'spare.startNow': no(SPENDS),
+  'demo.limitResetIn': no(SHELL),
+  'queue.update': later('c', 'rows of that chat\'s queue, words through requireWebMessage, the row\'s own attachments.'),
+  'queue.remove': later('c', 'rows of that chat\'s queue.'),
+  'queue.take': later('c', 'the phone\'s two-phase take (payload staged before the row leaves).'),
+  'queue.reorder': later('c', 'rows of that chat\'s queue.'),
+  'queue.sendNow': later('c', 'webSteerRefusal, as a send.'),
+  'queue.resume': no(SPENDS),
+  'permission.respond': later('c', 'webPromptRefusal (the revision this link was shown), webPermissionOption (one-time choices only).'),
+  'question.respond': later('c', 'asked of this link, phoneWordAnswers.'),
+  'browser.respond': no(MACHINE),
+  'browser.page': no(MACHINE),
+  'signIn.list': no(SIGN_IN),
+  'signIn.remove': no(SIGN_IN),
+  'capture.list': no(MACHINE),
+  'capture.image': no(MACHINE),
+  'device.list': no(MACHINE),
+  'device.use': no(MACHINE),
+  'device.start': no(MACHINE),
+  'device.stop': no(MACHINE),
+  'device.screenshot': no(MACHINE),
+  'device.tap': no(MACHINE),
+  'device.swipe': no(MACHINE),
+  'device.type': no(MACHINE),
+  'device.key': no(MACHINE),
+  'device.install': no(MACHINE),
+  'device.launch': no(MACHINE),
+  'device.packages': no(MACHINE),
+  'device.logs': no(MACHINE),
+  'device.open': no(MACHINE),
+  'history.list': no('Native transcripts outside Sable stay on the desktop.'),
+  'fs.list': no(MACHINE),
+  'fs.read': no(MACHINE),
+  'fs.search': no(MACHINE),
+  'fs.resolve': no(MACHINE),
+  'fs.share': no(MACHINE),
+  'fs.open': no(MACHINE),
+  'fs.roots': no(MACHINE),
+  'file.thumb': no(MACHINE),
+  'git.status': later('d', 'the watched chat\'s own folder only (never a path from the browser), files git lists.'),
+  'git.diff': later('d', 'as git.status, one listed file.'),
+  'git.branches': no(STRUCTURE),
+  'git.worktrees': no(STRUCTURE),
+  'git.commit': no(SPENDS),
+  'git.draft': no(SPENDS),
+  'seen.state': later('d', 'the watched chat\'s own seen marks.'),
+  'seen.mark': no('Marking changes seen is done on the desktop.'),
+  'pulls.context': no(SPENDS),
+  'pulls.create': no(SPENDS),
+  'pulls.status': no('Pull requests run gh on the desktop.'),
+  'pulls.failures': no('Pull requests run gh on the desktop.'),
+  'config.read': no(MACHINE),
+  'web.state': no(SHELL),
+  'web.offer': no(SHELL),
+  'web.approve': no(SHELL),
+  'web.revoke': no(SHELL),
+  'web.saveCa': no(SHELL),
+  'phone.status': no(SHELL),
+  'phone.setEnabled': no(SHELL),
+  'phone.pair': no(SHELL),
+  'phone.approve': no(SHELL),
+  'phone.revoke': no(SHELL),
+  'term.run': no(MACHINE),
+  'term.kill': no(MACHINE),
+  'project.scripts': no(MACHINE),
+  'memory.list': no(SETTINGS),
+  'profile.read': no(SETTINGS),
+  'profile.write': no(SETTINGS),
+  'profile.forget': no(SETTINGS),
+  'update.check': no(SHELL),
+  'update.install': no(SHELL),
+  'memory.write': no(SETTINGS),
+  'backdrop.add': no(SETTINGS),
+  'backdrop.get': no(SETTINGS),
+  'backdrop.remove': no(SETTINGS),
+  'usage.limits': later('d', 'limits read-only, without emails, labels or folders.'),
+  'usage.report': no(SHELL),
+  'search.messages': later('c', 'the same bounded reader as phone.search, a scope per device.'),
+  'session.markdown': no('A whole chat is exported on the desktop.'),
+  'session.export': no('A whole chat is exported on the desktop.'),
+  'prompts.list': no(SETTINGS),
+  'prompts.save': no(SETTINGS),
+  'prompts.update': no(SETTINGS),
+  'prompts.remove': no(SETTINGS),
+  'prompts.reorder': no(SETTINGS),
+  'custom.state': no(SETTINGS),
+  'custom.open': no(SETTINGS),
+  'custom.original': no(SETTINGS),
+  'custom.ready': no(SETTINGS),
+  'custom.setup': no(SETTINGS),
+  'custom.build': no(SETTINGS),
+  'custom.use': no(SETTINGS),
+  'custom.bring': no(SETTINGS),
+};
+
+/** The answer a refused method gets (the window shows it as is). */
+export const DESK_REFUSED = 'Not available in the browser.';
+
+export function deskAllows(method: string): boolean {
+  return Object.prototype.hasOwnProperty.call(WEB_DESK, method) && WEB_DESK[method as RpcName].allow;
+}
+
+/** What the browser's desktop interface may do: one object, read in one place per feature (src/lib/remote.ts). */
+export interface RemoteCaps {
+  newChat: boolean;
+  send: boolean;
+  steer: boolean;
+  queue: boolean;
+  answer: boolean;
+  model: boolean;
+  mode: boolean;
+  search: boolean;
+  changes: boolean;
+  agents: boolean;
+  context: boolean;
+  limits: boolean;
+  /** The Files tab: only a chat's shared files. */
+  files: 'shared' | false;
+}
+
+/** The capabilities follow the table: a feature is offered only once every method it needs is allowed. */
+export function remoteCaps(): RemoteCaps {
+  const all = (...m: RpcName[]) => m.every(x => WEB_DESK[x].allow);
+  return {
+    newChat: all('session.create'),
+    send: all('session.send', 'session.submission'),
+    steer: all('session.send', 'session.steerNow'),
+    queue: all('queue.update', 'queue.remove', 'queue.take'),
+    answer: all('permission.respond', 'question.respond'),
+    model: all('session.setModel', 'session.setEffort'),
+    mode: all('session.setMode'),
+    search: all('search.messages'),
+    changes: all('git.status', 'git.diff'),
+    agents: true, // read from the chat's own items
+    context: all('session.context'),
+    limits: all('provider.limits'),
+    files: false,
+  };
+}
+
+// ── folders: a name and an opaque id, never a path ──
+
+/** A folder as the browser knows it: an id the bridge maps back, and its last segment for a label. */
+export function deskFolder(real: string): { path: string; name: string } {
+  const name = path.basename(real.replace(/[\\/]+$/, '')) || 'Folder';
+  const id = createHash('sha256').update('sable-web-folder\0' + real.toLowerCase()).digest('hex').slice(0, 12);
+  return { path: `web:${id}/${name}`, name };
+}
+
+// ── sessions ──
+
+export function deskSession(s: SessionMeta): SessionMeta {
+  const base = webSession(s);
+  return {
+    ...base,
+    cwd: s.cwd ? deskFolder(s.cwd).path : '',
+    effort: s.effort, speed: s.speed, fast: s.fast, ultracode: s.ultracode,
+    queuePaused: s.queuePaused, muted: s.muted, review: s.review, reviewMany: s.reviewMany,
+    serving: s.serving, servingSince: s.servingSince, chat: s.chat,
+    usage: { inputTokens: s.usage.inputTokens, outputTokens: s.usage.outputTokens, turns: s.usage.turns,
+      ...(typeof s.usage.contextTokens === 'number' ? { contextTokens: s.usage.contextTokens } : {}),
+      ...(typeof s.usage.contextWindow === 'number' ? { contextWindow: s.usage.contextWindow } : {}) },
+  };
+}
+
+/** A session patch: only fields deskSession sends; a cleared one as null (JSON drops undefined). */
+export function deskSessionPatch(patch: Partial<SessionMeta>): Record<string, unknown> {
+  const full = deskSession({ ...patch, usage: patch.usage ?? { inputTokens: 0, outputTokens: 0, turns: 0 } } as SessionMeta) as unknown as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const k of Object.keys(patch)) {
+    if (!(k in full)) continue;
+    const v = (patch as Record<string, unknown>)[k];
+    out[k] = v === undefined ? null : full[k] ?? null;
+  }
+  if (typeof patch.cwd === 'string') out.cwd = patch.cwd ? deskFolder(patch.cwd).path : '';
+  return out;
+}
+
+// ── items ──
+
+const pick = <T extends object>(o: T, keys: readonly (keyof T)[]) => {
+  const out: Partial<T> = {};
+  for (const k of keys) if (o[k] !== undefined) out[k] = o[k];
+  return out;
+};
+
+const BASE = ['id', 'ts', 'parentId', 'type', 'more'] as const;
+const USER = [...BASE, 'text', 'attachments', 'state', 'steered', 'steerWait', 'remote', 'until', 'authored'] as const;
+const TEXT = [...BASE, 'text', 'streaming', 'endedAt'] as const;
+const TOOL = [...BASE, 'name', 'kind', 'title', 'status', 'detail', 'input', 'inputText', 'output', 'result', 'endedAt',
+  'waitedMs', 'workflow', 'check', 'delegateReport', 'delegateWait'] as const;
+const NOTICE = [...BASE, 'variant', 'text', 'detail', 'level', 'until', 'agentSwitch', 'early'] as const;
+const TURN = [...BASE, 'durationMs', 'costUsd', 'inputTokens', 'outputTokens', 'stopReason', 'error'] as const;
+
+/** A background command's mark without its process id or log path. */
+function deskTask(t: NonNullable<ToolItem['task']>) {
+  return pick(t, ['id', 'kind', 'serving', 'state', 'since', 'endedAt', 'why'] as (keyof typeof t)[]);
+}
+/** A tracked job without its process id or log path (its last line as the phone gets it). */
+function deskTracked(t: NonNullable<ToolItem['tracked']>) {
+  return pick(t, ['by', 'line', 'state', 'since', 'endedAt'] as (keyof typeof t)[]);
+}
+
+export function deskItem(i: TimelineItem): TimelineItem {
+  switch (i.type) {
+    case 'user': return pick(i as UserItem, USER as unknown as (keyof UserItem)[]) as TimelineItem;
+    case 'text': case 'thinking': return pick(i, TEXT as unknown as (keyof typeof i)[]) as TimelineItem;
+    case 'tool': {
+      const t = pick(i, TOOL as unknown as (keyof ToolItem)[]) as ToolItem;
+      if (i.task) t.task = deskTask(i.task) as ToolItem['task'];
+      if (i.tracked) t.tracked = deskTracked(i.tracked) as ToolItem['tracked'];
+      return t;
+    }
+    case 'notice': {
+      const n = pick(i, NOTICE as unknown as (keyof NoticeItem)[]) as NoticeItem;
+      // A limit card and a sign-in card without the account they name (provider, window and reset stay).
+      if (i.limit) n.limit = pick(i.limit, ['provider', 'resetsAt', 'window', 'origin'] as (keyof typeof i.limit)[]) as NoticeItem['limit'];
+      if (i.auth) n.auth = pick(i.auth, ['state', 'provider'] as (keyof typeof i.auth)[]) as NoticeItem['auth'];
+      return n;
+    }
+    case 'turn': return pick(i, TURN as unknown as (keyof typeof i)[]) as TimelineItem;
+  }
+}
+
+/** An item patch: only keys deskItem would send for that item's type. */
+export function deskPatch(type: TimelineItem['type'] | undefined, patch: Record<string, unknown>): Record<string, unknown> | null {
+  if (!type) return null;
+  const keys: readonly string[] = type === 'user' ? USER : type === 'text' || type === 'thinking' ? TEXT : type === 'tool' ? [...TOOL, 'task', 'tracked'] : type === 'notice' ? [...NOTICE, 'limit', 'auth'] : TURN;
+  const shaped = deskItem({ ...patch, id: 'x', ts: 0, type } as TimelineItem) as unknown as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const k of Object.keys(patch)) if (keys.includes(k) && !['id', 'ts', 'type'].includes(k)) out[k] = patch[k] === undefined ? null : shaped[k] ?? null;
+  return Object.keys(out).length ? out : null;
+}
+
+export function deskQueue(rows: readonly QueuedMessage[]) {
+  return rows.map(q => ({ id: q.id, text: q.text, createdAt: q.createdAt, attachments: q.attachments, ...(q.steerWait ? { steerWait: q.steerWait } : {}) }));
+}
+
+// ── settings and providers ──
+
+/** The settings a browser's window reads: the defaults, with the person's display choices only. */
+export function deskSettings(s: AppSettings): AppSettings {
+  return {
+    ...DEFAULT_SETTINGS,
+    onboarded: true,
+    sendWithEnter: s.sendWithEnter,
+    steerAfterMs: s.steerAfterMs,
+    defaultProvider: s.defaultProvider,
+    defaultModels: { ...s.defaultModels },
+    defaultEfforts: { ...s.defaultEfforts },
+    defaultModes: { ...s.defaultModes },
+    chatTitles: s.chatTitles,
+    // never: folders, accounts' order, phone and web settings, the person's stylesheet, uploaded backdrops
+    customStyles: false,
+    webRemote: false,
+  } as AppSettings;
+}
+
+/** An agent without its accounts' emails, labels, folders and sign-in detail. */
+export function deskProvider(p: ProviderInfo): ProviderInfo {
+  return {
+    id: p.id, name: p.name, installed: p.installed,
+    auth: { loggedIn: !!p.auth?.loggedIn, ...(p.auth?.checking ? { checking: true } : {}), ...(p.auth?.plan ? { plan: p.auth.plan } : {}) },
+  } as ProviderInfo;
+}
+
+/**
+ * An agent's capabilities: models, modes and what the agent can do. Never the person's commands, skills,
+ * sub-agents, MCP servers or tools (names that describe the machine; slash commands are refused anyway).
+ */
+export function deskCaps(c: Capabilities): Capabilities {
+  return { models: c.models, modes: c.modes, commands: [], skills: [], agents: [], mcpServers: [], tools: [], skillTrigger: c.skillTrigger,
+    features: { images: c.features.images, thinking: c.features.thinking, rewind: false, steer: c.features.steer, compact: false, fast: c.features.fast } };
+}
+
+// ── hello and snapshot ──
+
+export interface DeskHello extends AppState { remote: RemoteCaps }
+
+export function deskHello(state: AppState): DeskHello {
+  const used = new Set(state.sessions.map(s => s.cwd).filter(Boolean));
+  for (const p of state.projects) if (!p.hidden) used.add(p.path);
+  const projects = [...used].map(real => {
+    const own = state.projects.find(p => p.path === real);
+    const f = deskFolder(real);
+    return { path: f.path, name: f.name, lastOpened: own?.lastOpened ?? 0, ...(own?.pinned ? { pinned: true } : {}) };
+  });
+  return {
+    version: state.version,
+    platform: 'web',
+    home: '',
+    providers: state.providers.map(deskProvider),
+    projects,
+    sessions: state.sessions.map(deskSession),
+    settings: deskSettings(state.settings),
+    // Nothing that waits across chats: a card reaches the link with its chat's own page, through the filter
+    // that remembers what this link was shown (stage c). The row's waiting mark comes from the chat's status.
+    prompts: { permissions: [], questions: [] },
+    ...(typeof state.snapshotThreshold === 'number' ? { snapshotThreshold: state.snapshotThreshold } : {}),
+    remote: remoteCaps(),
+  };
+}
+
+/** A page of a chat as the window reads it. Prompts are added by the caller after the link's own filter. */
+export function deskSnapshot(s: SessionSnapshot): SessionSnapshot {
+  return {
+    ...(s.seq !== undefined ? { seq: s.seq } : {}),
+    ...(s.page ? { page: s.page } : {}),
+    session: deskSession(s.session),
+    items: s.items.map(deskItem),
+    ...(s.caps ? { caps: deskCaps(s.caps) } : {}),
+    permissions: [],
+    questions: [],
+    todos: s.todos.map(t => ({ id: t.id, content: t.content, status: t.status, activeForm: t.activeForm })),
+    ...(s.suggestion ? { suggestion: s.suggestion } : {}),
+    queue: deskQueue(s.queue) as QueuedMessage[],
+  };
+}
+
+// ── events ──
+
+/**
+ * A bridge event for a desk link, or null. `watched`: the chats this link opened; `kinds`: an item's type
+ * by id for those chats (a patch carries no type), kept by the caller from what it sent.
+ */
+export function deskEvent(e: BridgeEvent, watched: readonly string[], typeOf: (sessionId: string, id: string) => TimelineItem['type'] | undefined): BridgeEvent | null {
+  switch (e.type) {
+    case 'session.added': return { type: e.type, session: deskSession(e.session) };
+    case 'session.updated': return { type: e.type, id: e.id, patch: deskSessionPatch(e.patch) as Partial<SessionMeta> };
+    case 'session.removed': return { type: e.type, id: e.id };
+    case 'item.added': return watched.includes(e.sessionId) ? { ...e, item: deskItem(e.item) } : null;
+    case 'item.delta': return watched.includes(e.sessionId) && (e.field === 'text' || e.field === 'output')
+      ? { type: e.type, sessionId: e.sessionId, id: e.id, seq: e.seq, field: e.field, delta: e.delta } as BridgeEvent : null;
+    case 'item.patch': {
+      if (!watched.includes(e.sessionId)) return null;
+      const patch = deskPatch(typeOf(e.sessionId, e.id), e.patch as Record<string, unknown>);
+      return patch ? { ...e, patch } as BridgeEvent : null;
+    }
+    case 'item.removed': return watched.includes(e.sessionId) ? { type: e.type, sessionId: e.sessionId, id: e.id, ...(e.moving ? { moving: e.moving } : {}) } as BridgeEvent : null;
+    case 'timeline.reset': return watched.includes(e.sessionId) ? { type: e.type, sessionId: e.sessionId, items: e.items.map(deskItem) } as BridgeEvent : null;
+    case 'todos.updated': return watched.includes(e.sessionId) ? { type: e.type, sessionId: e.sessionId, todos: e.todos.map(t => ({ id: t.id, content: t.content, status: t.status, activeForm: t.activeForm })) } : null;
+    case 'queue.updated': return watched.includes(e.sessionId) ? { type: e.type, sessionId: e.sessionId, queue: deskQueue(e.queue) as QueuedMessage[] } as BridgeEvent : null;
+    case 'session.caps': return watched.includes(e.id) ? { type: e.type, id: e.id, caps: deskCaps(e.caps) } : null;
+    // A permission or a question reaches the link by its chat's page (stage c: projected and remembered there).
+    default: return null;
+  }
+}
+
+// ── dispatch (the allowed methods only; phone.ts has already asked the table, the link and phoneRefusal) ──
+
+export interface DeskContext {
+  /** Asked again by any handler that waits before it acts (the phone handler's `allowed`). */
+  allowed: () => boolean;
+  /** The chats this link opened: their events reach it. */
+  watching: readonly string[];
+  watch: (sessionId: string) => void;
+}
+
+const sessionIdOf = (raw: Record<string, unknown>) => {
+  if (typeof raw.sessionId !== 'string' || !raw.sessionId) throw new Error('Choose a chat.');
+  return raw.sessionId;
+};
+
+/** A cursor as the window sends it, rebuilt from its fields; anything else is the end page. */
+function pageOf(v: unknown): RpcMethods['session.snapshot']['params']['page'] {
+  if (v === 'end' || v === 'real') return v;
+  const c = v as { at?: unknown; id?: unknown; roots?: unknown } | null;
+  if (c && typeof c === 'object' && Number.isInteger(c.at) && typeof c.id === 'string' && c.id.length <= 200 && Number.isInteger(c.roots))
+    return { at: c.at as number, id: c.id, roots: c.roots as number };
+  return 'end';
+}
+
+export async function deskCall(app: App, method: string, raw: Record<string, unknown>, ctx: DeskContext): Promise<unknown> {
+  if (!deskAllows(method)) throw new Error(DESK_REFUSED);
+  const whole = app.store.wholeItem.bind(app.store);
+  switch (method as RpcName) {
+    case 'app.hello':
+      return deskHello(await app.call('app.hello', {}, { allowed: ctx.allowed, settled: true }));
+    case 'session.snapshot': {
+      const sessionId = sessionIdOf(raw);
+      if (!app.sessions.has(sessionId)) throw new Error('That chat is not on this computer.');
+      const params: RpcMethods['session.snapshot']['params'] = { sessionId, page: pageOf(raw.page),
+        ...(raw.peek === true ? { peek: true } : {}), ...(typeof raw.keepFrom === 'string' && raw.keepFrom.length <= 200 ? { keepFrom: raw.keepFrom } : {}) };
+      const result = await app.call('session.snapshot', params, { allowed: ctx.allowed });
+      let view = resultForWindow(result, whole, true) as SessionSnapshot;
+      // As the window's socket: a byte cut never drops an unresolved decision from a provisional end.
+      if (result.page?.kind === 'provisional' && view.items.length !== result.items.length)
+        view = resultForWindow(await app.call('session.snapshot', { ...params, page: 'real', keepFrom: result.items[0]?.id }, { allowed: ctx.allowed }), whole, true) as SessionSnapshot;
+      if (!ctx.allowed()) throw new Error('This browser was removed on the desktop.');
+      if (raw.peek !== true) ctx.watch(sessionId);
+      return deskSnapshot(view);
+    }
+    case 'session.item': {
+      const sessionId = sessionIdOf(raw);
+      if (!ctx.watching.includes(sessionId)) throw new Error('Open the chat first.');
+      if (typeof raw.itemId !== 'string' || !raw.itemId) throw new Error('Choose a step.');
+      const result = await app.call('session.item', { sessionId, itemId: raw.itemId }, { allowed: ctx.allowed });
+      return { item: deskItem((resultForWindow(result, whole, false) as typeof result).item) };
+    }
+    case 'provider.caps': {
+      const p = typeof raw.provider === 'string' ? raw.provider : '';
+      if (!app.store.state.settings || !/^[a-z][a-z0-9-]{0,30}$/.test(p)) throw new Error('Choose an agent.');
+      return deskCaps(await app.call('provider.caps', { provider: p } as never, { allowed: ctx.allowed }));
+    }
+    default:
+      throw new Error(DESK_REFUSED);
+  }
+}
