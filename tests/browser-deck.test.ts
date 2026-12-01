@@ -67,6 +67,16 @@ describe('a hidden page is slowed only when busy', () => {
   });
 });
 
+describe('a page an agent’s tool works is never slowed', () => {
+  it('counts as in use for the look, and runs at full speed from the moment the tool begins', () => {
+    const main = readFileSync('electron/main.ts', 'utf8');
+    expect(main).toContain('hidden: hidden.has(w.id) && !agentAt(w.id)');
+    expect(main).toContain('if (on === true && hidden.has(guest.id)) throttle(guest, 1);');
+    // What the look then sees: the busy page a tool works is not hidden, so it (and its process) stays fast.
+    expect(toSlow([{ id: 1, pid: 10, hidden: false }, { id: 2, pid: 10, hidden: true }], new Set([10]))).toEqual([]);
+  });
+});
+
 describe('the panel never makes a page of its own', () => {
   it('the Browser pane is a slot; the tab lives on in the deck and is only placed', () => {
     const rail = readFileSync('src/features/rail/Rail.tsx', 'utf8');
