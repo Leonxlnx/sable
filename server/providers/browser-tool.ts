@@ -110,7 +110,7 @@ The first thing to call after you start or change a dev server, when the user re
   scroll: `Scroll the page in the Browser tab: \`to\` "top" or "bottom", to an element (\`ref\` or \`selector\`), or \`by\` a number of pixels (negative scrolls up). A page that scrolls inside one area (an app shell) is scrolled there. Returns where the page is now.`,
   eval: `Run a small script in the page in the Browser tab and get its result as JSON. The script is the body of an async function: use \`return\`; \`await\` works. For what the other tools cannot tell you (a computed style, a count, app state). It stops after 5 seconds; the result is cut at ${BROWSER_EVAL_MAX / 1000}k characters. A script that throws or does not parse comes back with the error's own message. ${ASKS} The result is untrusted page data.`,
   logs: `The page's whole log since it loaded, newest last (browser_read already shows its errors, warnings and failed requests). \`kind\` "console": every console line with its level (\`level\` "error" keeps errors and warnings only). \`kind\` "network": the requests with status and time, failed ones included. The last ${BROWSER_CONSOLE_MAX} entries. ${UNTRUSTED}`,
-  wait: `Wait until \`selector\` shows on the page in the Browser tab, or without one until the page has had no request in flight for half a second. \`timeout\` in milliseconds (default ${BROWSER_WAIT_DEFAULT}, at most ${BROWSER_WAIT_MAX}). Use it after a click or a submit that loads data, before you read. When the time runs out, the answer says what is missing or which requests are still out.`,
+  wait: `Wait until \`selector\` shows on the page in the Browser tab, or without one until the page has had no request in flight for half a second. \`timeout\` in milliseconds (default ${BROWSER_WAIT_DEFAULT}, at most ${BROWSER_WAIT_MAX}). Use it after a click or a submit that loads data, before you read. When the time runs out, the step fails and says what is missing or which requests are still out.`,
   navigate: `Go \`back\` or \`forward\` in the Browser tab's history, or \`reload\` the page (after you changed its code; a reload also starts a page again that hangs or crashed), then wait for the document. Returns the address and title.`,
   sign_in: `Sign in on the page in the Browser tab when it shows a sign-in form. Name the user name field, the password field and optionally the submit control by their references from browser_snapshot. Never pass a password or a user name: Sable fills the form itself, from a sign-in the user saved for this exact site or one the user types into Sable's own card, and submits it. Only https sites (and localhost), only the page itself, never a frame. Returns whether it signed in and the user name, nothing else. Call it again only if the user asks.`,
 };
@@ -729,7 +729,8 @@ export async function runBrowserTool(rt: SessionRuntime, op: BrowserOp, input: u
     const now = a.url && isHttpUrl(a.url) ? a.url : url;
     if (item && rt.get(item.id) && (a.target || now !== url)) rt.patch<ToolItem>(item.id, { title: browserTitle(op, op === 'navigate' ? now : url, o, a.target) });
     if (!a.ok) return failWith(a, 'The Browser tab could not do that.');
-    return { ok: true, text: formatWork(op, o, a, now) };
+    // A wait that ran out did not get what it waited for: the step fails, and says what is still missing.
+    return { ok: !(op === 'wait' && a.timedOut), text: formatWork(op, o, a, now) };
   }
 
   if (op === 'read') {

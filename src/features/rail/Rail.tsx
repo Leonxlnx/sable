@@ -6,7 +6,7 @@ import { play, reducedMotion, spring, uiZoom } from '@/lib/motion';
 import { useStore, type RailTab } from '@/state/store';
 import { IconButton, Menu, MenuContent, MenuItem, MenuTrigger, Tip } from '@/ui';
 import { AgentsTab, useLiveAgentCount } from './AgentsTab';
-import { BrowserTab } from './BrowserTab';
+import { BrowserSlot } from './BrowserSlot';
 import { ChangesTab, useChangeCount } from './ChangesTab';
 import { ContextTab } from './ContextTab';
 import { DeviceTab } from './DeviceTab';
@@ -136,7 +136,7 @@ const Pane = memo(function Pane({ id, sessionId, cwd, active }: { id: RailTab; s
     case 'files':
       return <FilesTab sessionId={sessionId} cwd={cwd} />;
     case 'browser':
-      return <BrowserTab sessionId={sessionId} active={active} />;
+      return <BrowserSlot sessionId={sessionId} active={active} />;
     case 'device':
       return <DeviceTab active={active} />;
     case 'terminal':

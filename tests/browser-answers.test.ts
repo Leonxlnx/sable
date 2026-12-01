@@ -200,3 +200,18 @@ describe('the manual', () => {
     for (const op of BROWSER_OPS) expect(BROWSER_DESCRIPTIONS[op], op).not.toMatch(/[—!]/);
   });
 });
+
+describe('a wait that runs out', () => {
+  it('is a failed step that still says what is missing; a wait that got its answer is done', async () => {
+    const { rt, serve } = makeRt();
+    serve(page({ wait: { ok: true, url: URL_A, title: 'App', count: 2004, timedOut: true, text: 'Nothing on the page matches it.' } }));
+    const out = await runBrowserTool(rt, 'wait', { selector: '.item', timeout: 2000 });
+    expect(out.ok).toBe(false);
+    expect(out.text).toContain('waited 2004 ms and gave up: the time ran out.');
+    expect(out.text).toContain('Still waiting for: .item');
+    serve(page({ wait: { ok: true, url: URL_A, title: 'App', count: 300 } }));
+    const got = await runBrowserTool(rt, 'wait', { selector: '.item' });
+    expect(got.ok).toBe(true);
+    expect(got.text).toContain('Now there: .item');
+  });
+});
