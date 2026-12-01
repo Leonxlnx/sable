@@ -239,7 +239,7 @@ describe('moving a chat to another account', () => {
     // The compaction's own line, and the switch line with the context before and after.
     expect(notices(rt.items).some((n) => n.variant === 'compact')).toBe(true);
     const line = infoLines(rt.items).pop()!;
-    expect(line.text).toMatch(/^Continued with Work · context 740k → \d+k$/);
+    expect(line.text).toMatch(/^Moved to Work · context 740k → \d+k$/);
     expect(line.detail).toBeUndefined();
     // The "Compacting before the move" line went with the compaction; the opener stays hidden.
     expect(infoLines(rt.items).some((n) => n.text.startsWith('Compacting before the move'))).toBe(false);
@@ -271,13 +271,15 @@ describe('moving a chat to another account', () => {
     const res = await app.call('session.switchAccount', { sessionId: rt.id, accountId: work.id });
     expect(res).toEqual({ ok: true, carried: 'conversation' });
     expect(log.sent).toEqual([]);
-    expect(infoLines(rt.items).pop()).toMatchObject({ text: 'Continued with Work' });
+    expect(infoLines(rt.items).pop()).toMatchObject({ text: 'Moved to Work' });
     expect(infoLines(rt.items).pop()!.detail).toBeUndefined();
     expect(rt.meta.usage.contextTokens).toBe(60_000);
   });
 
   it('a chat at its limit moves as it is, and says the next message reads it all again', async () => {
     const { app, home, log } = start();
+    // The whole conversation, as asked for (the default goes on from a summary: tests/limit-options.test.ts).
+    await app.call('app.setSettings', { patch: { moveContext: 'whole' } });
     const capped = await demoAccount(app, 'Studio', 'cap');
     const work = await demoAccount(app, 'Work', 'light');
     const snap = await app.call('session.create', { provider: 'demo', cwd: path.join(home, 'p'), accountId: capped.id });
@@ -293,13 +295,13 @@ describe('moving a chat to another account', () => {
     expect(log.sent[0].home).toBe(work.dir);
     expect(log.sent[0].text).toContain('<system-reminder>\nThis conversation moved to another account');
     const line = infoLines(rt.items).pop()!;
-    expect(line).toMatchObject({ text: 'Carried as it is', detail: 'Carrying on reads all 740k tokens again' });
+    expect(line).toMatchObject({ text: 'Moved to Work', detail: 'Carrying on reads all 740k tokens again' });
     expect(notices(rt.items).find((n) => n.limit)!.limit!.continuedWith).toBe(work.id);
   });
 
   it('moves on its own at a limit as it is (Continue at a limit on)', async () => {
     const { app, home, log } = start();
-    await app.call('app.setSettings', { patch: { continueAtLimit: true } });
+    await app.call('app.setSettings', { patch: { continueAtLimit: true, moveContext: 'whole' } });
     const capped = await demoAccount(app, 'Studio', 'cap');
     const work = await demoAccount(app, 'Work', 'light');
     const snap = await app.call('session.create', { provider: 'demo', cwd: path.join(home, 'p'), accountId: capped.id });
@@ -319,7 +321,7 @@ describe('moving a chat to another account', () => {
     await app.call('session.switchAccount', { sessionId: rt.id, accountId: work.id });
     await until(() => rt.meta.accountId === work.id, 'the move');
     expect(log.sent.some((s) => s.text === '/compact' && s.home === studio.dir)).toBe(true);
-    expect(infoLines(rt.items).pop()).toMatchObject({ text: 'Continued with Work', detail: 'Could not compact first, so the next message reads all 740k tokens again' });
+    expect(infoLines(rt.items).pop()).toMatchObject({ text: 'Moved to Work', detail: 'Could not compact first, so the next message reads all 740k tokens again' });
     // Nothing of the attempt is left: no opener, no status line, no running turn; the ring keeps its count.
     expect(rt.items.some((i) => i.type === 'user' && i.text === COMPACT_OPENER)).toBe(false);
     expect(rt.turnActive).toBe(false);
@@ -335,7 +337,7 @@ describe('moving a chat to another account', () => {
     await until(() => rt.meta.accountId === work.id, 'the move');
     expect(rt.turnActive).toBe(false);
     expect(rt.meta.status).toBe('idle');
-    expect(infoLines(rt.items).pop()).toMatchObject({ text: 'Continued with Work', detail: 'Could not compact first, so the next message reads all 740k tokens again' });
+    expect(infoLines(rt.items).pop()).toMatchObject({ text: 'Moved to Work', detail: 'Could not compact first, so the next message reads all 740k tokens again' });
   });
 
   it('a message sent while it compacts waits, then goes to the new account; no second move meanwhile', async () => {
@@ -346,7 +348,7 @@ describe('moving a chat to another account', () => {
     log.sent.length = 0;
     await app.call('session.switchAccount', { sessionId: rt.id, accountId: work.id });
     await until(() => !!log.release, 'compaction running');
-    expect(infoLines(rt.items).pop()!.text).toBe('Compacting before the move to Work');
+    expect(infoLines(rt.items).pop()!.text).toBe('Compacting on Studio');
     expect(rt.meta.status).toBe('running');
     // Sent while it compacts (as a steer too): it waits in the queue, never reaching the old account.
     const r1 = await app.call('session.send', { sessionId: rt.id, text: 'and the docs?', steer: true });
@@ -358,7 +360,7 @@ describe('moving a chat to another account', () => {
     await until(() => log.sent.length === 2, 'the queued message');
     expect(log.sent[1].home).toBe(work.dir);
     expect(log.sent[1].text.startsWith('and the docs?\n\n<system-reminder>')).toBe(true);
-    expect(infoLines(rt.items).filter((n) => n.text.startsWith('Continued with Work')).pop()!.text).toBe('Continued with Work · context 740k → 40k');
+    expect(infoLines(rt.items).filter((n) => n.text.startsWith('Moved to Work')).pop()!.text).toBe('Moved to Work · context 740k → 40k');
     expect(rt.meta.usage.contextTokens).toBeLessThan(740_000);
   });
 

@@ -1388,3 +1388,208 @@
 .ul-resets[data-compact] .ul-resets-ask {
   flex-basis: 100%;
 }
+
+/* ── the table: every account by agent in one set of columns (LimitsTable.tsx) ── */
+
+.ulx {
+  --ulx-cell: clamp(64px, 13%, 104px);
+  --ulx-gap: 10px;
+  padding: 6px;
+  overflow: hidden;
+}
+
+.ulx-row {
+  display: grid;
+  grid-template-columns: var(--ulx-cols);
+  align-items: center;
+  column-gap: var(--ulx-gap);
+  width: 100%;
+  min-height: 34px;
+  padding: 0 10px;
+  text-align: left;
+}
+
+.ulx-cols {
+  min-height: 24px;
+  font-size: var(--t-micro);
+  color: var(--text-3);
+}
+
+.ulx-col {
+  min-width: 0;
+}
+
+.ulx-col-end {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.ulx-group + .ulx-group {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+
+/* An agent with several accounts heads its group: what is used across them, in the same columns. */
+.ulx-agent {
+  min-height: 36px;
+}
+
+.ulx-account {
+  grid-template-rows: 34px;
+  border-radius: calc(var(--r-lg) - 7px);
+  color: var(--text-2);
+  transition: background-color var(--d-1) var(--ease);
+}
+
+.ulx-account:hover {
+  background-color: var(--fill-1);
+}
+
+.ulx-account:focus-visible {
+  outline-offset: -1.5px;
+}
+
+.ulx-item {
+  border-radius: calc(var(--r-lg) - 7px);
+  transition: background-color var(--d-2) var(--ease);
+}
+
+.ulx-item[data-open] {
+  background-color: var(--fill-1);
+}
+
+.ulx-item[data-open] > .ulx-account:hover {
+  background-color: transparent;
+}
+
+.ulx-mark {
+  justify-self: center;
+}
+
+.ulx-who {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ulx-name {
+  flex-shrink: 0;
+  max-width: 100%;
+  min-width: 0;
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+
+.ulx-item[data-off] .ulx-name {
+  color: var(--text-2);
+}
+
+.ulx-plan,
+.ulx-age {
+  flex-shrink: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  font-size: var(--t-small);
+  white-space: nowrap;
+  color: var(--text-3);
+}
+
+.ulx-age {
+  flex-shrink: 0;
+}
+
+.ulx-cell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 34px;
+  align-items: center;
+  column-gap: 7px;
+  min-width: 0;
+}
+
+.ulx-meter {
+  height: 3px;
+}
+
+.ulx-pct {
+  font-size: var(--t-small);
+  text-align: right;
+  color: var(--text-2);
+}
+
+/* A window never read: a dash where its figure stands, never 0%. */
+.ulx-dash {
+  grid-column: 2;
+  font-size: var(--t-small);
+  text-align: right;
+  color: var(--text-4);
+}
+
+.ulx-word {
+  grid-column: span 2;
+  white-space: nowrap;
+  font-size: var(--t-small);
+  text-align: right;
+  color: var(--text-3);
+}
+
+.ulx-reset {
+  font-size: var(--t-small);
+  text-align: right;
+  white-space: nowrap;
+  color: var(--text-3);
+}
+
+.ulx-caret {
+  color: var(--text-3);
+  opacity: 0;
+  transition:
+    opacity var(--d-1) var(--ease),
+    rotate var(--d-2) var(--ease-out);
+}
+
+.ulx-account:hover .ulx-caret,
+.ulx-account:focus-visible .ulx-caret,
+.ulx-item[data-open] .ulx-caret {
+  opacity: 1;
+}
+
+.ulx-item[data-open] .ulx-caret {
+  rotate: 180deg;
+}
+
+/* A window on course to run out before its reset: one quiet line under the row's name. */
+.ulx-pace {
+  grid-column: 2 / -1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: -6px 0 8px;
+  font-size: var(--t-small);
+  color: var(--text-3);
+}
+
+.ulx-detail {
+  overflow: hidden;
+}
+
+/* What Sable does at a limit with the settings as they are: one line under the table. */
+.ulx-policy {
+  margin: 8px 10px 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  font-size: var(--t-small);
+  line-height: 1.5;
+  color: var(--text-3);
+}
+
+/* An agent head with nothing across its accounts lets its name run over the empty cells. */
+.ulx-agent > .ulx-who:has(+ span:empty) {
+  grid-column: 2 / -3;
+}
+.ulx-agent > .ulx-who:has(+ span:empty) ~ span:empty {
+  display: none;
+}

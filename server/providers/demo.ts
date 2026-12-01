@@ -42,6 +42,7 @@ import {
   rateLimits,
   demoResetCredits,
   freshLimits,
+  DEMO_HELD_MODEL,
   type DemoLimitProfile,
 } from './demo-catalog';
 import { pickScenario, SCENARIOS, deniedReply } from './demo-scenarios';
@@ -71,6 +72,8 @@ const DEMO_PEOPLE: { email: string; plan: string; method?: string; limits: DemoL
   { email: 'grace@hopper.dev', plan: 'Pro', limits: 'cap' },
   { email: 'alan@turing.dev', plan: 'API key', method: 'apiKey', limits: 'none' },
   { email: 'linus@kernel.dev', plan: 'Pro', limits: 'calm' },
+  { email: 'katherine@johnson.dev', plan: 'Max', limits: 'modelcap' },
+  { email: 'barbara@liskov.dev', plan: 'Pro', limits: 'fresh' },
 ];
 
 export class DemoProvider implements Provider {
@@ -382,7 +385,8 @@ class DemoSession implements ProviderSession {
   }
 
   private async play(item: UserItem, ctrl: AbortController) {
-    const model = this.rt.meta.model || this.model || DEFAULT_MODEL;
+    // The process's own model (the bridge hands it every change, `setModel`), as a real agent's turn runs on it.
+    const model = this.model || this.rt.meta.model || DEFAULT_MODEL;
     const effort = this.rt.meta.effort ?? this.effort;
     const s = new Script({
       rt: this.rt,
@@ -404,9 +408,11 @@ class DemoSession implements ProviderSession {
     if (rotated) this.rotation++;
     let error: string | undefined;
     // An account at its cap refuses the turn the way a real agent does: the limit is reported, nothing runs.
-    if (this.limitProfile() === 'cap') {
+    const profile = this.limitProfile();
+    // One model's own week used up (`modelcap`): only a turn on that model is refused.
+    if (profile === 'cap' || (profile === 'modelcap' && model === DEMO_HELD_MODEL)) {
       await s.sleep(300).catch(() => {});
-      const limits = this.windows('cap');
+      const limits = this.windows(profile);
       this.ctx.emit({ type: 'limits.updated', provider: 'demo', limits, meta: { planLimits: true } });
       const full = limits.find((l) => l.percent >= 100);
       this.rt.add<NoticeItem>({ type: 'notice', variant: 'error', text: 'You have reached your usage limit.', limit: { resetsAt: full?.resetsAt, window: full?.label } });

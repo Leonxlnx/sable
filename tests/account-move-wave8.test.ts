@@ -178,7 +178,7 @@ describe('the compaction deadline bounds the whole move (review wave 8, #11)', (
     await until(() => rt.meta.accountId === work.id, 'the move', 3000);
     expect(Date.now() - t0).toBeLessThan(2000);
     expect(ctl.adopted).toBe(0);
-    expect(notices(rt.items).pop()).toMatchObject({ text: 'New conversation with Work', detail: 'With a summary of the conversation so far' });
+    expect(notices(rt.items).pop()).toMatchObject({ text: 'Moved to Work', detail: 'With a summary of the conversation so far' });
     expect(rt.turnActive).toBe(false);
     // The next message carries the summary.
     ctl.sent.length = 0;
@@ -198,7 +198,7 @@ describe('the compaction deadline bounds the whole move (review wave 8, #11)', (
     await app.call('session.switchAccount', { sessionId: rt.id, accountId: work.id });
     await until(() => rt.meta.accountId === work.id, 'the move', 3000);
     expect(ctl.adopted).toBe(1);
-    expect(notices(rt.items).pop()).toMatchObject({ text: 'Continued with Work' });
+    expect(notices(rt.items).pop()).toMatchObject({ text: 'Moved to Work' });
   });
 });
 

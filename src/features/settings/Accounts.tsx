@@ -19,6 +19,7 @@ export function Accounts() {
   const notifyReset = useStore((s) => !!s.settings.notifyLimitReset);
   const backHome = useStore((s) => !!s.settings.returnToPreferred);
   const useFirst = useStore((s) => s.settings.accountsBy !== 'manual');
+  const fromSummary = useStore((s) => s.settings.moveContext !== 'whole');
   const order = connectableAgents(providers);
 
   // Fresh limits for every signed-in account, once per visit (and when one signs in).
@@ -64,6 +65,14 @@ export function Accounts() {
           </span>
           <span className="set-row-control">
             <Switch checked={useFirst} onChange={(v) => void setSettings({ accountsBy: v ? 'useFirst' : 'manual' })} label="Use the account whose week ends soonest first" />
+          </span>
+        </label>
+        <label className="set-row">
+          <span className="set-row-text">
+            <span className="set-row-label">Move a big chat from a summary when its account can run nothing</span>
+          </span>
+          <span className="set-row-control">
+            <Switch checked={fromSummary} onChange={(v) => void setSettings({ moveContext: v ? 'summary' : 'whole' })} label="Move a big chat from a summary when its account can run nothing" />
           </span>
         </label>
         <label className="set-row">

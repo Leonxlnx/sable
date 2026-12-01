@@ -599,10 +599,16 @@ it('serves a dormant account from cache until the desktop asks for it', async ()
   const info = vi.spyOn(p, 'info').mockResolvedValue(stored);
   const limits = vi.spyOn(p, 'limits').mockResolvedValue([]);
   try {
+    // Never read and nothing saved: its sign-in is asked once (else it would say "Checking sign-in" for ever)...
     const found = await app.providerInfo('codex');
     expect(found.auth.loggedIn).toBe(true);
-    expect(found.accounts?.find(a => a.id === 'older')?.auth.checking).toBe(true);
-    expect(extraInfo).not.toHaveBeenCalled();
+    expect(found.accounts?.find(a => a.id === 'older')?.auth).toEqual({ loggedIn: true });
+    expect(extraInfo).toHaveBeenCalledOnce();
+    // ...and once its answer is saved, the dormant account is served from it without asking again.
+    app.cache.set('info:codex', found);
+    (app as unknown as { infoCache: Map<string, unknown> }).infoCache.clear();
+    expect((await app.providerInfo('codex')).accounts?.find(a => a.id === 'older')?.auth).toEqual({ loggedIn: true });
+    expect(extraInfo).toHaveBeenCalledOnce();
     await app.call('provider.limits', { provider: 'codex' });
     expect(info).not.toHaveBeenCalled();
     expect(limits).not.toHaveBeenCalled();

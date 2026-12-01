@@ -167,6 +167,13 @@ function AccountRow({
   const [dismissed, setDismissed] = useState<AuthFlow | undefined>(undefined);
   const seenFlow = useRef(flow);
 
+  // A sign-in under way (started here, or from the account menu, which opens this page on it) is
+  // brought into view, so its progress (the link, a code to paste) and its answer can be seen.
+  const signingIn = flow?.state === 'started' || flow?.state === 'url';
+  useEffect(() => {
+    if (signingIn && !compact) row.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [signingIn, compact]);
+
   // React to flow transitions while the row is on screen; a flow that ended before it mounted is history.
   useEffect(() => {
     if (flow === seenFlow.current) return;

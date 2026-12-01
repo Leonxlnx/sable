@@ -7,6 +7,7 @@
    and the name stand on the sidebar's two columns (a row's mark 6 in from its pill, its words 32
    in), which are also the columns of the menu that opens above it. */
 .acs-trigger {
+  position: relative;
   flex: 1;
   min-width: 0;
   display: flex;
@@ -16,9 +17,23 @@
   padding: 0 9px 0 5px;
   border-radius: var(--r-sm);
   text-align: left;
+  /* The whole row is one button: mark, name, meter and figure alike take the pointer's hand. */
+  cursor: pointer;
   transition:
     background-color var(--d-1) var(--ease),
     scale var(--d-spring-soft) var(--spring-soft);
+}
+
+.acs-trigger * {
+  cursor: inherit;
+}
+
+/* Its hit area runs on to the footer's edges (the sidebar's inset left and below, the footer's top
+   padding, half the gap to Settings), so a press in the row's padding opens the menu too. */
+.acs-trigger::after {
+  content: '';
+  position: absolute;
+  inset: -4px -1px -6px -6px;
 }
 
 .acs-trigger:hover,
@@ -160,18 +175,18 @@
 }
 
 /* A signed-out account: its name steps back, and the row ends in what picking it does. */
-.acs-signin {
-  flex-shrink: 0;
-  font-size: var(--t-small);
-  color: var(--text-3);
-}
 
 .acs-row[data-out]:not([data-highlighted]) .acs-name {
   color: var(--text-3);
 }
 
+/* Not signed in: the pointed-at row says what a pick does, "Sign in", in the figures' place. */
 .acs-row[data-out][data-highlighted] .acs-signin {
-  color: var(--text-2);
+  display: flex;
+}
+
+.acs-row[data-out][data-highlighted] .acs-out {
+  visibility: hidden;
 }
 
 /* One column for the check, so the figures line up whichever row has it. */
@@ -727,14 +742,95 @@
   color: var(--text-4);
 }
 
-/* How full an account is, as the Usage page draws a window: a thin meter and the percent used. */
+/* How full a window is, as the Usage page draws one: a thin meter and the percent used. */
 .acs-used {
   display: inline-grid;
-  grid-template-columns: 28px 36px;
+  grid-template-columns: 24px 30px;
   align-items: center;
-  column-gap: 5px;
+  column-gap: 4px;
   flex-shrink: 0;
-  width: 69px;
+  width: 58px;
+}
+
+/* A row's figures in fixed columns, named once in the menu's head: the 5-hour window, the
+   tightest week for the model in use, then when the tighter one resets. */
+.acs-tail {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.acs-figs {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.acs-reset {
+  flex-shrink: 0;
+  width: 46px;
+  font-size: var(--t-small);
+  text-align: right;
+  white-space: nowrap;
+  color: var(--text-3);
+}
+
+/* A window never read: a dash where the figure stands, never 0%. */
+.acs-dash {
+  grid-column: 2;
+  font-size: var(--t-small);
+  text-align: right;
+  color: var(--text-4);
+}
+
+/* What a pick does to the open chat ("Move this chat", "After this turn"), on the pointed-at row's
+   end in the second tone: it takes the figures' place in the frame the row lights (the pane beside
+   the menu shows that account's windows in full). The account a chat waits to move to keeps it. */
+.acs-act {
+  position: absolute;
+  inset: 0 0 0 auto;
+  display: none;
+  align-items: center;
+  justify-content: flex-end;
+  white-space: nowrap;
+  font-size: var(--t-small);
+  color: var(--text-2);
+}
+
+.acs-row[data-act][data-highlighted] .acs-act,
+.acs-row[data-pending] .acs-act {
+  display: flex;
+}
+
+.acs-row[data-act][data-highlighted] .acs-figs,
+.acs-row[data-pending] .acs-figs {
+  visibility: hidden;
+}
+
+/* The menu's head: the columns' names, once, over the figures they name. */
+.acs-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 24px;
+  padding: 0 8px;
+  font-size: var(--t-small);
+  color: var(--text-3);
+  user-select: none;
+}
+
+.acs-head-name {
+  flex: 1;
+}
+
+.acs-col {
+  display: block;
+}
+
+.acs-reset.acs-col {
+  text-align: right;
 }
 
 /* Too short for the dithered edge the wider meters carry: a plain fill. */
@@ -943,4 +1039,36 @@
 .auth-notice .notice-error-head {
   align-items: center;
   gap: 12px;
+}
+
+/* The limit card's main act and, beside it, the menu of the other ways on: two keys as one. */
+.lim-split {
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: 2px;
+}
+
+.lim-split > .lim-go:not(:only-child) {
+  border-top-right-radius: calc(var(--r-sm) - 4px);
+  border-bottom-right-radius: calc(var(--r-sm) - 4px);
+}
+
+.lim-more {
+  width: 26px;
+  padding: 0;
+  justify-content: center;
+  border-top-left-radius: calc(var(--r-sm) - 4px);
+  border-bottom-left-radius: calc(var(--r-sm) - 4px);
+}
+
+.lim-menu {
+  min-width: 200px;
+}
+
+/* An account billed per token: one word where the windows stand, ending on the reset column's edge. */
+.acs-figs.acs-none {
+  justify-content: flex-end;
+  width: calc(58px * 2 + 46px + 20px);
+  font-size: var(--t-small);
+  color: var(--text-3);
 }

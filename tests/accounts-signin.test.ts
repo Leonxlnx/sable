@@ -124,11 +124,11 @@ it('retries an unknown account, coalesces retries, keeps its known row and accep
   const answer = (auth: AuthState): ProviderInfo => ({ id: p.id, name: p.name, installed: true, auth });
   const read = vi.spyOn(p, 'info').mockResolvedValue(answer({ loggedIn: false, checking: true }));
   const row = async (force = false) => (await app.providerInfo('claude', force ? account.id : undefined)).accounts!.find(a => a.id === account.id)!.auth;
-  expect((await row(true)).checking).toBe(true);
+  expect(await row(true)).toEqual({ loggedIn: false, unknown: true });
   vi.useFakeTimers();
   const retry = Promise.all([row(), row()]);
   await vi.advanceTimersByTimeAsync(1000);
-  expect((await retry)[0].checking).toBe(true);
+  expect((await retry)[0]).toEqual({ loggedIn: false, unknown: true });
   expect(read).toHaveBeenCalledTimes(2);
   read.mockResolvedValue(answer({ loggedIn: true, plan: 'Max' }));
   const next = row();

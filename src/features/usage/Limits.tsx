@@ -7,7 +7,7 @@ import { accountName, useLimitsReport } from '@/state/hooks';
 import { accountKey, useStore } from '@/state/store';
 import { cx, IconButton, Switch, Tip } from '@/ui';
 import { clock, duration, exactTime, isApiKey, NUMBER_LOCALE, orderWindows, STALE_MS, windowLevel, windowNote } from './format';
-import { LimitsOverview, LimitsTotals } from './Overview';
+import { LimitsTable } from './LimitsTable';
 import { planShort } from './plans';
 import { planBeside } from '@/features/connect/plan';
 import { resetsText, usedPercent, usedText } from './words';
@@ -16,8 +16,6 @@ import { useResetInAgent } from './ResetInAgent';
 import { useLimitsTicker } from './ticker';
 import './usage.css';
 
-/** From this many accounts on, the Usage page lists them as an overview instead of one block each. */
-const OVERVIEW_FROM = 3;
 
 /** Figures older than this are read for real while the Usage view stays open. */
 const AGED_MS = 10 * 60_000;
@@ -493,20 +491,9 @@ export function LimitsSection() {
           )}
         </div>
       </header>
-      <LimitsTotals refs={refs} />
-      {refs.length >= OVERVIEW_FROM ? (
-        // Many accounts: one line each, the windows in full on demand.
-        <>
-          <LimitsOverview refs={refs} pending={pending} />
-          <CreditsList refs={refs} />
-        </>
-      ) : (
-        <div className="ul-accounts">
-          {refs.map((r) => (
-            <AccountLimits key={`${r.provider}:${r.account.id}`} refs={r} pending={pending.has(accountKey(r.provider, r.account.id))} />
-          ))}
-        </div>
-      )}
+      {/* One table of every account by agent, the windows in full on demand; the credits under it. */}
+      <LimitsTable refs={refs} pending={pending} />
+      <CreditsList refs={refs} />
     </section>
   );
 }

@@ -34,7 +34,7 @@ describe('a sign-in not read yet', () => {
     expect(src('features/sidebar/SidebarFooter.tsx')).toMatch(/if \(anyChecking\(providers, connectableAgents\(providers\)\)\) return <div className="account" aria-hidden \/>;/);
     // The account menu sends nobody to Settings for it, and the chat's own menu does not call it signed out.
     const menu = src('features/accounts/Switcher.tsx');
-    expect((menu.match(/if \(signedOut\(a\.auth\)\) return openSettings\('accounts'\);/g) ?? []).length).toBe(2);
+    expect((menu.match(/if \(signedOut\(a\.auth\)\) return signInFrom\(id, a\);/g) ?? []).length).toBe(2);
     expect(menu).not.toContain("if (!a.auth.loggedIn) return openSettings('accounts');");
     // (The plan is left out where it only repeats the name: `planBeside`.)
     expect(src('features/accounts/SessionAccount.tsx')).toContain("a.auth.loggedIn ? planBeside(accountName(a), planOf(a)) : a.auth.checking ? '' : 'Signed out'");

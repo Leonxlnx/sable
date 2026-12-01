@@ -17,6 +17,8 @@ import {
   type Capabilities,
   type FolderGroup,
   type NoticeItem,
+  type MoveMark,
+  type ModelInfo,
   type Project,
   type ProviderId,
   type ProviderInfo,
@@ -65,7 +67,7 @@ import { resultDigest, type WantedReceipts } from './core/delegate-result';
 import { DelegateJournal, type DelegateRecord } from './core/delegate-journal';
 import type { DelegateReceipts, Provider, ProviderContext, ProviderSession } from './providers/types';
 import { atCap, findAccountFolders, folderLabel, labelFromAuth, pickNextAccount } from './accounts/folders';
-import { bigContext, changedFiles, COMPACT_OPENER, COMPACT_TIMEOUT_MS, contextClause, isSlashCommand, lostClause, moveNote, type MoveOutcome } from './core/move-context';
+import { bigContext, changedFiles, COMPACT_OPENER, COMPACT_TIMEOUT_MS, contextClause, isSlashCommand, lostClause, moveContextWords, moveNote, shortTokens, type MoveOutcome } from './core/move-context';
 import { handoverText } from './accounts/handover';
 import { ConversationCopies } from './accounts/dedupe';
 import { itemsSince, lastSwitch, legOf, rootBefore, undoableSwitch, withLeg, workedIn } from './core/agent-switch';
@@ -169,7 +171,19 @@ interface MoveAttempt {
   remote: boolean;
   sourceClosed: boolean;
   lostSteps: string[];
+  /** When the move began: its line says how long it took when over two seconds. */
+  startedAt?: number;
+  /** The line with the living mark while the move runs ("Moving to X"), and the timer that writes it. */
+  liveLine?: string;
+  liveTimer?: NodeJS.Timeout;
+  /** No living line any more (a compaction says it in its own, or the move is over). */
+  liveDone?: boolean;
 }
+
+/** A move quicker than this writes no "Moving to" line: the result line alone. */
+const MOVE_LINE_MS = 400;
+/** A move that took longer than this says how long on its line. */
+const MOVE_TOOK_MS = 2_000;
 
 interface MoveOptions {
   retry?: boolean;
@@ -181,6 +195,8 @@ interface MoveOptions {
   automatic?: boolean;
   /** The window that caused the move. A manual switch uses its selected refusal, if any. */
   limitReturn?: { at?: number; models?: (string | undefined)[] } | 'selectedNotice';
+  /** A big chat whose old account can run nothing: carry the whole conversation, or go on from a summary (absent: `AppSettings.moveContext`). */
+  context?: 'summary' | 'whole';
 }
 
 /** A message's words and pictures as a send or a queue edit takes them: words a string, pictures a list or nothing. */
@@ -197,7 +213,7 @@ export interface AppOptions {
   providers: ((ctx: ProviderContext) => Provider)[];
   quiet?: boolean;
   /** How long after serving a cached answer the fresh one is fetched (tests shorten these). */
-  refreshDelays?: { info?: number; caps?: number; signIn?: number; firstInfo?: number; settledInfo?: number };
+  refreshDelays?: { info?: number; caps?: number; signIn?: number; firstInfo?: number; settledInfo?: number; authWait?: number };
   /** The user's home folder, where "Use an existing folder" looks for agent config folders (tests point it elsewhere). */
   userHome?: string;
   /** How long a sign-in may wait for the browser before it is given up (tests shorten it). */
@@ -1243,11 +1259,39 @@ export class App {
     return info;
   }
 
+  /**
+   * One account's sign-in, as `accountAuth` reads it, within `AUTH_WAIT_MS`: undefined when the CLI
+   * has not answered by then (a status that hangs, a gate held by a long dialog). Its answer, when it
+   * comes later and is one (in or out), is told as `provider.updated`; an inconclusive late answer is
+   * not, so a CLI that keeps hanging is not asked in a loop.
+   */
+  private async authWithin(provider: ProviderId, accountId: string, force: boolean): Promise<ProviderInfo | undefined> {
+    const asked = this.accountAuth(provider, accountId, force);
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<undefined>((resolve) => {
+      timer = setTimeout(() => resolve(undefined), this.delays.authWait ?? AUTH_WAIT_MS);
+      timer.unref?.();
+    });
+    const got = await Promise.race([asked, late]);
+    clearTimeout(timer);
+    if (got) return got;
+    void asked.then(
+      (answer) => {
+        if (!this.disposed && definiteAuth(answer.auth) && !answer.problem) void this.emitProvider(provider).catch(() => {});
+      },
+      () => {},
+    );
+    return undefined;
+  }
+
   /** The provider as the UI sees it: the default account's CLI state plus every account. `force` re-reads one account. */
   async providerInfo(provider: ProviderId, force?: string, nameFromLogin = false): Promise<ProviderInfo> {
     const previous = this.cache.get<ProviderInfo>(`info:${provider}`);
-    const coldBase = force !== DEFAULT_ACCOUNT && previous?.installed && this.dormant(provider, DEFAULT_ACCOUNT);
-    const status = coldBase ? previous : await this.accountAuth(provider, DEFAULT_ACCOUNT, force === DEFAULT_ACCOUNT);
+    // A dormant account keeps its last answer only when that answer was one (in or out): a row saved
+    // while its read was under way, or one that read as unknown, is asked again, or it would say
+    // "Checking sign-in" for ever (an account untouched for two hours is never read otherwise).
+    const coldBase = force !== DEFAULT_ACCOUNT && previous?.installed && definiteAuth(previous.auth) && this.dormant(provider, DEFAULT_ACCOUNT);
+    const status = coldBase ? previous : ((await this.authWithin(provider, DEFAULT_ACCOUNT, force === DEFAULT_ACCOUNT)) ?? stalledInfo(this.provider(provider), previous));
     const base = status.auth.checking && previous?.installed ? { ...status, installed: true, version: status.version ?? previous.version } : status;
     const defaultId = this.defaultAccountId(provider);
     const signIns = await Promise.all(
@@ -1255,12 +1299,15 @@ export class App {
         const own = a.id === DEFAULT_ACCOUNT;
         // A missing CLI has no accounts to ask about.
         const cached = previous?.accounts?.find(row => row.id === a.id);
-        const cold = own ? coldBase : force !== a.id && this.dormant(provider, a.id);
-        const info = own ? base : cold ? cached : base.installed ? await this.accountAuth(provider, a.id, force === a.id) : undefined;
-        const read = info?.auth ?? { loggedIn: false, ...(cold && { checking: true }) };
+        const cold = own ? coldBase : force !== a.id && !!cached && definiteAuth(cached.auth) && this.dormant(provider, a.id);
+        const info = own ? base : cold ? cached : base.installed ? ((await this.authWithin(provider, a.id, force === a.id)) ?? stalledInfo(this.provider(provider, a.id))) : undefined;
+        const read = info?.auth ?? { loggedIn: false };
         const known = cached?.auth ?? (own ? previous?.auth : undefined);
         // A plan read as its family only ("Max" for an Ultra account) keeps the name known for the sign-in.
-        const auth = read.checking && known?.loggedIn ? known : keepPlanName(read, known);
+        const kept = read.checking && known?.loggedIn && !known.unknown ? known : keepPlanName(read, known);
+        // The CLI was asked and said nothing that reads as in or out within the bounded wait, and nothing
+        // says it is signed in: "Not signed in" with Sign in, never "Checking sign-in" for ever.
+        const auth: AuthState = kept.checking ? { loggedIn: false, unknown: true } : kept;
         return { a, own, info, cold, auth };
       }),
     );
@@ -1420,9 +1467,13 @@ export class App {
     if (!cached?.installed) return this.providerInfoNoWait(provider, cached);
     if (!this.refreshing.has(provider)) {
       // Not right away: start-up stays quiet (starting a CLI can make it sync plugins over the
-      // network), and anything that needs the agent sooner asks it then.
+      // network), and anything that needs the agent sooner asks it then. A sign-in the cache does not
+      // know (an account added since, a row saved as unknown or mid-read) is asked soon: the window
+      // would show it as "Checking sign-in" meanwhile.
+      const unread = !definiteAuth(cached.auth) || this.accountList(provider).some((a) => a.id !== DEFAULT_ACCOUNT && !definiteAuth(cached.accounts?.find((x) => x.id === a.id)?.auth));
+      const delay = this.delays.info ?? INFO_REFRESH_DELAY_MS;
       const run = new Promise<void>((resolve) => {
-        const t = setTimeout(resolve, this.delays.info ?? INFO_REFRESH_DELAY_MS);
+        const t = setTimeout(resolve, unread ? Math.min(delay, UNREAD_REFRESH_DELAY_MS) : delay);
         t.unref?.();
         this.onDispose(() => (clearTimeout(t), resolve()));
       })
@@ -3101,6 +3152,22 @@ export class App {
    * is the model it names, as the Spare planner reads it), and an account whose known models leave out
    * the chat's own is not taken. `except`: accounts that already refused this message.
    */
+  /**
+   * Every account `nextAccount` would take, in its order, `nextAccount`'s own answer first: the limit
+   * card's "Continue with" and its menu. Bounded.
+   */
+  async nextAccounts(provider: ProviderId, current: string, opts: Parameters<App['nextAccount']>[2] = {}, max = 8): Promise<string[]> {
+    const out: string[] = [];
+    const except = new Set(opts.except ?? []);
+    while (out.length < max) {
+      const id = await this.nextAccount(provider, current, { ...opts, except });
+      if (!id || except.has(id)) break;
+      out.push(id);
+      except.add(id);
+    }
+    return out;
+  }
+
   async nextAccount(provider: ProviderId, current: string, opts: { model?: string; refusedModel?: string; wakeModel?: string; cwd?: string; rt?: SessionRuntime; byCap?: boolean; except?: Iterable<string> } = {}): Promise<string | undefined> {
     // The sign-ins first: one that changed forgets its old limits before they are read.
     const info = await this.providerInfo(provider);
@@ -3332,7 +3399,10 @@ export class App {
     if (!open()) return;
     // An unavailable reading still permits a reset wait. Only a completed selection can report no room.
     const next = selection ?? undefined;
-    const limit = { ...notice.limit, provider: selection === null ? undefined : provider, accountId, resetsAt: notice.limit?.resetsAt ?? full?.resetsAt, window: window ?? full?.label, next };
+    // The other accounts that take the refused model now, in the same order: the card's menu.
+    const others = next ? await this.nextAccounts(provider, accountId, { rt, refusedModel: refusedModel ?? wakeModel, wakeModel, except: new Set([...tried, next]) }).catch(() => []) : [];
+    if (!open()) return;
+    const limit = { ...notice.limit, provider: selection === null ? undefined : provider, accountId, resetsAt: notice.limit?.resetsAt ?? full?.resetsAt, window: window ?? full?.label, next, others: others.length ? others : undefined };
     // A refused turn was not carried by credits, so only the next account or the notice remain.
     const settings = this.store.state.settings;
     const moves = decideAtLimit({ creditsAllowed: false, creditsAvailable: false, continueAtLimit: !!settings.continueAtLimit, next }) === 'next' && !!next;
@@ -4309,7 +4379,10 @@ export class App {
         const next = await this.nextAccount(rt.meta.provider, current, models);
         live();
         const card = this.openLimit(rt, requested);
-        if (card?.limit?.next === accountId) rt.patch<NoticeItem>(card.id, { limit: { ...card.limit, next } });
+        if (card?.limit && (card.limit.next === accountId || card.limit.others?.includes(accountId))) {
+          const others = card.limit.others?.filter((id) => id !== accountId && id !== next);
+          rt.patch<NoticeItem>(card.id, { limit: { ...card.limit, next, others: others?.length ? others : undefined } });
+        }
         throw new NotNow('That account no longer has room for this continuation.');
       }
       live();
@@ -4363,6 +4436,14 @@ export class App {
       // The header's account menu shows the move for as long as it runs (D8).
       rt.update({ moving: true });
       moving = true;
+      // And the conversation, once it takes a moment: one line with the living mark until it is over.
+      attempt.startedAt = Date.now();
+      const toLabel = this.accountLabel(rt.meta.provider, accountId);
+      attempt.liveTimer = setTimeout(() => {
+        if (attempt.liveDone || this.sessions.get(rt.id) !== rt || !this.moving.has(rt.id)) return;
+        attempt.liveLine = rt.add<NoticeItem>({ type: 'notice', variant: 'info', text: `Moving to ${toLabel}`, move: { to: toLabel, live: true } }).id;
+      }, MOVE_LINE_MS);
+      attempt.liveTimer.unref?.();
       const run = this.moveAccount(rt, accountId, target, opts, attempt);
       this.accountMoves.set(rt.id, run);
       return await run;
@@ -4391,11 +4472,20 @@ export class App {
         else this.movingTo.delete(key);
       }
       if (moving) {
+        this.endLiveLine(rt, attempt);
         this.accountMoves.delete(rt.id);
         this.moved(rt, stops, attempt.compacted);
         if (attempt.remote && (rt.meta.accountId ?? DEFAULT_ACCOUNT) === accountId) this.reopenRemote(rt, { stops, closes, accountId });
       }
     }
+  }
+
+  /** The move's living line goes (the move is over, or a compaction says it in a line of its own), and no later one comes. */
+  private endLiveLine(rt: SessionRuntime, attempt: MoveAttempt) {
+    attempt.liveDone = true;
+    clearTimeout(attempt.liveTimer);
+    if (attempt.liveLine && rt.get(attempt.liveLine)) rt.remove(attempt.liveLine);
+    attempt.liveLine = undefined;
   }
 
   /**
@@ -4582,16 +4672,93 @@ export class App {
   }
 
   /**
+   * The model that compacts a big chat before a move when the chat's own model is held on the account
+   * it leaves (its own week used up) and that account's windows of every model still have room: the
+   * smallest model no full window holds. The agents list their largest models first, so it is the last
+   * such one in the list. Undefined when there is none, or the account runs on credits.
+   */
+  private async compactionModel(rt: SessionRuntime, accountId: string, models: readonly ModelInfo[] | undefined): Promise<string | undefined> {
+    const provider = rt.meta.provider;
+    if (!models?.length) return undefined;
+    try {
+      this.provider(provider, accountId);
+    } catch {
+      return undefined;
+    }
+    if (runningOnCredits(this.limitsMeta.get(accountKey(provider, accountId)))) return undefined;
+    const known = await this.knownLimits(provider).catch(() => new Map<string, { limits?: RateLimit[] }>());
+    const limits = known.get(accountId)?.limits;
+    const now = Date.now();
+    if (!limits?.length) return undefined;
+    // A full window of every model (the 5-hour one, the week of all models) leaves nothing to run.
+    if (limits.some((l) => !(l.resetsAt && l.resetsAt <= now) && !windowModel(l) && l.percent >= 100)) return undefined;
+    // Only when the reading shows the chat's own model held by a week of its own: nothing else is this saving's case.
+    const chat = effectiveModel(rt.meta.model || undefined, rt.caps?.models ?? [...models], this.store.state.settings.defaultModels[provider]);
+    if (!chat || !limits.some((l) => !(l.resetsAt && l.resetsAt <= now) && !!windowModel(l) && l.percent >= 100 && windowForModel(l, chat))) return undefined;
+    const free = models.filter((m) => m.id !== 'default' && !atCap(limits, now, m.id));
+    return free[free.length - 1]?.id;
+  }
+
+  /**
+   * "Bring the whole conversation" on the line of a move that went on from a summary: the account it
+   * left still holds the whole conversation, which is carried now, while the chat has not gone on
+   * from the summary (no message took it yet). The same rules as a move: one transition at a time,
+   * nothing under work, the old agent's process was closed by the move, so its transcript is whole.
+   */
+  private async bringWhole(rt: SessionRuntime): Promise<RpcMethods['session.switchAccount']['result']> {
+    if (this.lazy.has(rt.id)) await this.hydrateAsync(rt);
+    this.refuseBusy(rt, false, true);
+    const lineId = rt.meta.moveNote?.summary;
+    const line = lineId ? rt.get<NoticeItem>(lineId) : undefined;
+    const whole = line?.type === 'notice' ? line.move?.whole : undefined;
+    if (!line || !whole) throw new NotNow('The chat went on from the summary already.');
+    const provider = rt.meta.provider;
+    const accountId = rt.meta.accountId ?? DEFAULT_ACCOUNT;
+    const target = this.provider(provider, accountId);
+    let fromHome: string | undefined;
+    try {
+      fromHome = this.provider(provider, whole.from).configHome?.();
+    } catch {
+      /* removed meanwhile */
+    }
+    if (!fromHome || !target.adoptConversation) throw new Error('The account the chat left is gone, so its whole conversation cannot be brought.');
+    const closes = this.closesOf(rt);
+    const stops = this.stopsOf(rt);
+    this.moving.add(rt.id);
+    rt.update({ moving: true });
+    try {
+      // A process the new account opened meanwhile started a conversation of its own: it goes first.
+      const old = rt.handle;
+      rt.handle = undefined;
+      if (old) await this.closeWriter(rt, accountId, old, provider, 'move');
+      const adopted = await target.adoptConversation(fromHome, whole.conversation);
+      if (this.disposed || this.sessions.get(rt.id) !== rt || this.closesOf(rt) !== closes) throw new NotNow('The chat was closed meanwhile.');
+      if (!adopted) throw new Error('Could not copy the conversation to this account.');
+      const tokens = whole.tokens;
+      rt.patch<NoticeItem>(line.id, { move: { ...line.move!, context: `the whole conversation${tokens ? ` (${shortTokens(tokens)})` : ''}, read again with your next message`, whole: undefined }, detail: undefined });
+      rt.update({ providerSessionId: whole.conversation, moveNote: { line: line.id }, ...(tokens ? { usage: { ...rt.meta.usage, contextTokens: tokens } } : {}) });
+      this.persistSessions();
+      if (this.stopsOf(rt) === stops) await this.conversationCopies.moved(rt.meta, whole.conversation, accountId, whole.from);
+      return { ok: true, carried: 'conversation' };
+    } finally {
+      this.moving.delete(rt.id);
+      if (rt.meta.moving) rt.update({ moving: false });
+    }
+  }
+
+  /**
    * Compacts the chat on the account it is on (the agent's own compaction: Claude Code's `/compact`,
    * Codex's thread compaction, the Demo's), as a turn of its own that opens with a hidden line, so
    * the chat shows it working. Never longer than `compactTimeoutMs`: then it is stopped. Says how it
    * went; the context ring is right after it (the agent's own count, or unknown until the next turn).
    */
-  private async compactBeforeMove(rt: SessionRuntime, label: string, check: () => void, automatic: boolean): Promise<MoveOutcome & { stable: boolean }> {
+  private async compactBeforeMove(rt: SessionRuntime, label: string, check: () => void, automatic: boolean, model?: string): Promise<MoveOutcome & { stable: boolean }> {
     const before = rt.meta.usage.contextTokens ?? 0;
     const stops = this.stopsOf(rt);
     const opener = rt.add<UserItem>({ type: 'user', text: COMPACT_OPENER, state: 'sent' });
-    const status = rt.notice('info', `Compacting before the move to ${label}`);
+    // The move's one living line, while the compaction is what takes the time.
+    const fromLabel = this.accountLabel(rt.meta.provider, rt.meta.accountId ?? DEFAULT_ACCOUNT);
+    const status = rt.add<NoticeItem>({ type: 'notice', variant: 'info', text: `Compacting on ${fromLabel}`, move: { to: label, live: true } });
     let ended!: (error: string | undefined) => void;
     const done = new Promise<{ error?: string }>((resolve) => (ended = (error) => resolve({ error })));
     // One deadline for all of it, from before the agent is opened (review wave 8, #11): a start, a
@@ -4614,6 +4781,13 @@ export class App {
       if (opened === TIMEOUT) throw new Error('the agent did not start in time');
       check();
       handle = opened;
+      // A model no full window holds does the compaction when the chat's own is held (its own week
+      // used up): only the agent's process on the account it leaves takes it, the chat keeps its model.
+      if (model && model !== rt.meta.model) {
+        const set = await within(handle.setModel(model).then(() => 'set' as const));
+        if (set === TIMEOUT) throw new Error('the agent did not take the model in time');
+        check();
+      }
       this.compacting.set(rt.id, (error) => ended(error));
       const sent = await within(this.sendWithHandover(rt, handle, { ...opener, text: '/compact' }).then(() => 'sent' as const));
       const r = sent === TIMEOUT ? TIMEOUT : await within(done);
@@ -4648,8 +4822,13 @@ export class App {
       }
       this.compacting.delete(rt.id);
       rt.remove(status.id);
+      // Should the chat stay on this process after all (the move backed out), its own model goes with its next message.
+      if (model && model !== rt.meta.model && rt.meta.model) this.modelDue.set(rt.id, { speed: !!this.modelDue.get(rt.id)?.speed });
     }
-    const from = rt.items.findIndex((i) => i.id === opener.id);
+    let from = rt.items.findIndex((i) => i.id === opener.id);
+    // The process's switch to the compaction's model is not the chat's: its line goes.
+    if (model && from >= 0) for (const i of rt.items.slice(from + 1)) if (i.type === 'notice' && !i.parentId && i.variant === 'model') rt.remove(i.id);
+    from = rt.items.findIndex((i) => i.id === opener.id);
     const after = from >= 0 ? rt.items.slice(from + 1) : [];
     if (cancelled) {
       rt.remove(opener.id);
@@ -4759,22 +4938,35 @@ export class App {
     // A big chat compacts first where it is, when that account can still run a turn (never to carry on a refused one).
     const tokens = rt.meta.usage.contextTokens;
     let outcome: MoveOutcome = { kind: 'plain' };
+    // A big chat whose old account can run nothing goes on from Sable's own summary when that is the
+    // choice (the card's, else `moveContext`, absent: the summary): no tokens spent reading it again.
+    let fromSummary = false;
+    let compactModel: string | undefined;
     if (rt.meta.providerSessionId && target.adoptConversation && bigContext(tokens, rt.meta.usage.contextWindow)) {
       const caps = rt.caps ?? this.cachedCaps(provider, fromId, rt.meta.cwd) ?? this.cachedCaps(provider, fromId);
-      const can = opts.compact !== false && !opts.retry && caps?.features.compact !== false && (await this.canRunTurn(rt, fromId));
+      const compactable = opts.compact !== false && caps?.features.compact !== false;
+      const runs = await this.canRunTurn(rt, fromId);
+      const can = compactable && !opts.retry && runs;
+      // The chat's own model is held there (its own week used up) while another model still runs:
+      // that model compacts, on the account it leaves, as a turn of its own.
+      if (!can && compactable) compactModel = await this.compactionModel(rt, fromId, caps?.models);
       await ready();
-      if (can) {
+      if (!can && !compactModel && (opts.retry || !runs)) fromSummary = (opts.context ?? this.store.state.settings.moveContext ?? 'summary') === 'summary';
+      if (can || compactModel) {
         opts.onCompacting?.();
         attempt.compacted = true;
+        this.endLiveLine(rt, attempt);
         const compacted = await this.compactBeforeMove(rt, label, () => {
           check();
           if (this.stopsOf(rt) !== stops) throw new NotNow('The chat was stopped before compaction.');
-        }, !!auto);
+        }, !!auto && !compactModel, compactModel);
         stable = compacted.stable;
         const { stable: _s, ...rest } = compacted;
         outcome = rest as MoveOutcome;
         await ready();
-        if (auto && outcome.kind === 'notCompacted') throw new Error('Could not compact the conversation on the original account.');
+        // A compaction by another model that did not finish: the chat goes on as the choice says (never a failed move for it).
+        if (compactModel && outcome.kind === 'notCompacted') fromSummary = (opts.context ?? this.store.state.settings.moveContext ?? 'summary') === 'summary';
+        else if (auto && outcome.kind === 'notCompacted') throw new Error('Could not compact the conversation on the original account.');
       } else outcome = { kind: 'asIs', tokens: tokens! };
     }
 
@@ -4811,13 +5003,15 @@ export class App {
     }
     // A caller removed while the agent closed (a phone, review wave 6, #3): no conversation is copied, nothing moves.
     live();
-    if (auto && !stable) throw new Error('The old process did not confirm its exit, so the conversation could not be copied.');
+    if (auto && !stable && !fromSummary) throw new Error('The old process did not confirm its exit, so the conversation could not be copied.');
     const ended = working.filter((wid) => !worksInBackground(rt.get(wid)));
     this.markLimitStops(rt, ended, atLimit);
     if (auto) this.recordStoppedAgents(rt, ended, 'move');
 
     let carried: 'conversation' | 'summary' | 'none' = 'none';
     let summaryAt = false;
+    /** Went on from a summary by choice: the whole conversation stays on the account it left, to bring once. */
+    let whole: MoveMark['whole'];
     const id = rt.meta.providerSessionId;
     if (id) {
       let fromHome: string | undefined;
@@ -4826,8 +5020,10 @@ export class App {
       } catch {
         /* the old account was removed: nothing to copy from */
       }
+      // Nothing to tell a summary from (only the refused message): the conversation itself goes.
+      if (fromSummary && !handoverText(withoutChecks(rt.items), { skip: refused?.id })) fromSummary = false;
       let adopted = false;
-      if (stable && fromHome && target.adoptConversation) {
+      if (stable && fromHome && target.adoptConversation && !fromSummary) {
         try {
           adopted = await target.adoptConversation(fromHome, id);
         } catch (err) {
@@ -4846,6 +5042,7 @@ export class App {
         if (handoverText(withoutChecks(rt.items), { skip: refused?.id })) {
           summaryAt = true;
           carried = 'summary';
+          if (fromSummary && fromHome) whole = { from: fromId, conversation: id, ...(tokens ? { tokens } : {}) };
         }
       }
     }
@@ -4921,16 +5118,14 @@ export class App {
       if (failed) await this.closeWriter(rt, accountId, failed).catch(() => {});
     };
     const publish = () => {
-      if (opts.line) line = rt.notice('info', `${opts.line}${clause.suffix ?? ''}${gone.suffix ?? ''}`, detailOf(carried === 'summary' ? summaryLine : clause.detail));
-      else if (!open || carried === 'summary') {
-        line = rt.notice('info', carried === 'summary' ? `New conversation with ${label}${gone.suffix ?? ''}` : `Continued with ${label}${clause.suffix ?? ''}${gone.suffix ?? ''}`, detailOf(carried === 'summary' ? summaryLine : clause.detail));
-      } else if (clause.suffix || clause.detail) {
-        // The limit's notice says where it went; one quiet line says what that did to the context.
-        line = rt.notice('info', `${clause.suffix ? `Context${clause.suffix.replace(/^ · context/, '')}` : 'Carried as it is'}${gone.suffix ?? ''}`, detailOf(clause.detail));
-      } else if (lost.length || wakeLost) {
-        // The limit's notice says where it went; one quiet line says what the move lost.
-        line = rt.notice('info', lost.length ? lostLine(lost.length, 'move') : 'Scheduled wake-up cancelled', [gone.names, wakeLost ? WAKE_LOST : undefined].filter(Boolean).join('\n\n') || undefined);
-      }
+      // The move's own line, also beside a limit's card: "Moved to X" (or the reason a move Sable
+      // decided gives), what it did to the context in the second tone, how long it took when long.
+      this.endLiveLine(rt, attempt);
+      const took = attempt.startedAt ? Date.now() - attempt.startedAt : 0;
+      const context = moveContextWords(outcome, carried, !!refused);
+      const move: MoveMark = { to: label, ...(context ? { context } : {}), ...(took > MOVE_TOOK_MS ? { tookMs: took } : {}), ...(whole ? { whole } : {}) };
+      const text = `${opts.line ?? `Moved to ${label}`}${carried === 'summary' ? '' : (clause.suffix ?? '')}${gone.suffix ?? ''}`;
+      line = rt.add<NoticeItem>({ type: 'notice', variant: 'info', text, detail: detailOf(carried === 'summary' ? summaryLine : clause.detail), move });
 
       // The first message after the move tells the agent (moveNote): anchored at the line, so what the
       // person waits on is read from before it, also after a restart.
@@ -6130,6 +6325,9 @@ export class App {
         })
         .catch((err: Error) => {
           if (waiting) this.emit({ type: 'auth.progress', provider, accountId, state: 'error', message: err.message ?? String(err) });
+          // However the dialog ended (failed, cancelled, timed out, its window closed), the status is
+          // read again: the person may have signed in there all the same, and the row says what is so.
+          if (!this.disposed) void this.emitProvider(provider, accountId).catch(() => {});
         })
         .finally(() => {
           clearTimeout(timer);
@@ -7038,8 +7236,23 @@ export class App {
       }
       return this.call('session.snapshot', { sessionId: rt.id });
     });
-    this.register('session.switchAccount', async ({ sessionId, accountId, retry, refusalId, adoptPhoneMessage }, ctx) => {
+    this.register('session.switchAccount', async ({ sessionId, accountId, retry, refusalId, adoptPhoneMessage, model, context }, ctx) => {
       const rt = this.runtime(sessionId);
+      if (model !== undefined) {
+        // Another model on the same account, for a refusal of one model's own week: no move.
+        if (this.lazy.has(rt.id)) await this.hydrateAsync(rt);
+        const card = retry ? this.openLimit(rt, refusalId) : undefined;
+        if (!card || (rt.meta.accountId ?? DEFAULT_ACCOUNT) !== accountId) throw new NotNow('Another model goes on only from the limit card, on the same account.');
+        if (!this.modelInfo(rt, model)) throw new Error('This agent does not offer that model.');
+        this.refuseBusy(rt);
+        this.setSessionModel(rt, model);
+        await this.switchAccount(rt, accountId, { retry, refusalId }, ctx);
+        const done = rt.get<NoticeItem>(card.id);
+        if (done?.limit?.continuedWith) rt.patch<NoticeItem>(card.id, { limit: { ...done.limit, continuedModel: model } });
+        return { ok: true, carried: 'none' };
+      }
+      // "Bring the whole conversation" on the line of a move that went on from a summary.
+      if (context === 'whole' && !retry && (rt.meta.accountId ?? DEFAULT_ACCOUNT) === accountId) return this.bringWhole(rt);
       if (adoptPhoneMessage) {
         const refused = refusalId && this.refusedMessage(rt, this.openLimit(rt, refusalId));
         if (ctx.allowed || ctx.phoneSender || !retry || !refused || refused.id !== adoptPhoneMessage || !refused.phoneSender || this.openLimit(rt, refusalId)?.id !== refusalId)
@@ -7052,7 +7265,7 @@ export class App {
       // chat shows the compaction and then the switch line (a failure later is said there too).
       let started!: () => void;
       const compacting = new Promise<'compacting'>((resolve) => (started = () => resolve('compacting')));
-      const run = this.switchAccount(rt, accountId, { retry, refusalId, onCompacting: () => started(), limitReturn: 'selectedNotice' }, ctx).then((result) => {
+      const run = this.switchAccount(rt, accountId, { retry, refusalId, onCompacting: () => started(), limitReturn: 'selectedNotice', ...(context ? { context } : {}) }, ctx).then((result) => {
         // Moved by hand: a wait for the old account's reset is over.
         if ((rt.meta.accountId ?? DEFAULT_ACCOUNT) !== from) this.spare.movedByHand(rt);
         return result;
@@ -7254,6 +7467,8 @@ const LOGIN_TIMEOUT_MS = 10 * 60_000;
 
 /** How long after start-up cached provider info is checked against the CLI. */
 const INFO_REFRESH_DELAY_MS = 15_000;
+/** The same when a sign-in in the cache is not known (`definiteAuth`): soon, so "Checking sign-in" stays short. */
+const UNREAD_REFRESH_DELAY_MS = 1_500;
 /** How long app.hello waits for an agent that has nothing cached before it answers without it. */
 const FIRST_INFO_WAIT_MS = 50;
 /**
@@ -7272,6 +7487,17 @@ const EFFORT_WAIT_MS = 6_000;
 /** Cached capabilities are per agent, account and folder (plan models, project skills and MCP servers differ). */
 function capsCacheKey(provider: ProviderId, accountId: string, cwd?: string) {
   return `caps:${provider}:${accountId}:${cwd ? path.resolve(cwd).toLowerCase() : ''}`;
+}
+
+/** How long a look at an account's sign-in waits for its CLI before the row reads as not signed in (`AuthState.unknown`). */
+const AUTH_WAIT_MS = 15_000;
+
+/** An answer that says in or out: not a read under way (`checking`), not one that came back unknown. */
+const definiteAuth = (auth: AuthState | undefined): boolean => !!auth && !auth.checking && !auth.unknown;
+
+/** An account whose CLI did not answer within `AUTH_WAIT_MS`: installed as far as is known, its sign-in not read. */
+function stalledInfo(p: Provider, previous?: ProviderInfo): ProviderInfo {
+  return { id: p.id, name: p.name, installed: previous?.installed ?? true, ...(previous?.version ? { version: previous.version } : {}), auth: { loggedIn: false, checking: true } };
 }
 
 function fallbackInfo(p: Provider): ProviderInfo {

@@ -36,3 +36,17 @@
 .as-back[aria-disabled='true']:active {
   scale: 1;
 }
+
+/* Where the chat moved to another account (MoveLine.tsx): the account in the line's ink, what the
+   move did to the context and how long it took in the second tone. While it runs, the living mark. */
+.mv-head {
+  color: var(--text-2);
+}
+
+.mv-quiet {
+  color: var(--text-3);
+}
+
+.mv-line[data-live] .notice-label {
+  color: var(--text-2);
+}

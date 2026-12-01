@@ -4,17 +4,18 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { DEFAULT_ACCOUNT, type AccountInfo, type ProviderId, type ProviderInfo, type RateLimit } from '@shared/protocol';
 import { ProviderMark, PROVIDER_NAME } from '@/art/Logo';
 import { LimitsGlance } from '@/features/usage';
-import { orderWindows, windowLevel } from '@/features/usage/format';
+import { isApiKey, orderWindows, windowLevel } from '@/features/usage/format';
 import { useAccountWindows } from '@/features/usage/Limits';
 import { useNow } from '@/lib/useNow';
 import { Tip } from '@/ui';
 import { Icon } from '@/icons';
-import { openSettings, readStaleFullLimits, refreshLimits, setDefaultAccount } from '@/state/actions';
+import { login, openSettings, readStaleFullLimits, refreshLimits, setDefaultAccount } from '@/state/actions';
 import { accountName, useFocusAccount } from '@/state/hooks';
 import { accountKey, useStore } from '@/state/store';
-import { AccountUsed, EndsCell, ManyAccounts, MANY_ACCOUNTS, MarkCell, planOf, AccountStatus, usePool } from './ManyAccounts';
+import { ManyAccounts, MANY_ACCOUNTS, MarkCell, planOf, AccountStatus, usePool } from './ManyAccounts';
 import { useAccountOrder } from './order';
-import type { UseFirstRank } from '@shared/use-first';
+import { Figures, FiguresHead, figuresWords, useModelInUse, useWindows } from './Figures';
+import { chatBusy, pickForChat, rowAct, usePendingMoves, type ChatPick } from './move-pick';
 import { poolUsedPercent } from '@/features/usage/plans';
 import { planBeside } from '@/features/connect/plan';
 import { accountUsed, resetsText, usedPercent, usedText } from '@/features/usage/words';
@@ -94,6 +95,14 @@ export function AccountSwitcher() {
   // menu's edge when the unfold is done (at once when the menu is already open).
   const peekDelay = reduce ? 0 : Math.max(0, OPEN_MS - (performance.now() - openedAt.current)) / 1000;
 
+  // In a chat, a pick of another account of its agent moves the chat (now, or after its turn).
+  const chatId = useStore((s) => s.ui.activeSessionId);
+  const chatProvider = useStore((s) => (chatId ? s.sessions[chatId]?.provider : undefined));
+  const chatAccount = useStore((s) => (chatId ? (s.sessions[chatId]?.accountId ?? DEFAULT_ACCOUNT) : undefined));
+  const chatIsBusy = useStore((s) => (chatId ? chatBusy(s.sessions[chatId]) : false));
+  const pending = usePendingMoves((s) => (chatId ? s.moves[chatId] : undefined));
+  const chat: ChatPick | undefined = chatId && chatProvider && chatAccount ? { id: chatId, provider: chatProvider, accountId: chatAccount, busy: chatIsBusy, pending } : undefined;
+
   const pool = usePool(focus, providers[focus]);
   const on = !!current?.auth.loggedIn;
   const name = triggerName(focus, current, several);
@@ -147,21 +156,22 @@ export function AccountSwitcher() {
           align="start"
           sideOffset={8}
           collisionPadding={10}
-          style={{ width: many || ends ? 292 : 268 }}
+          style={{ width: 336 }}
           loop
           {...FOCUS_IN_USE}
         >
+          <FiguresHead />
           {many && (
             <ManyAccounts
               agents={agents}
               providers={providers}
               inUse={{ provider: focus, accountId: current?.id }}
+              chat={chat}
               onPeek={setPeek}
               onPick={(id, a) => {
-                if (signedOut(a.auth)) return openSettings('accounts');
+                if (signedOut(a.auth)) return signInFrom(id, a);
                 if (!a.auth.loggedIn) return;
-                void setDefaultAccount(id, a.id);
-                useStore.getState().setUi({ homeProvider: id });
+                pick(id, a, chat);
                 setOpen(false);
               }}
             />
@@ -174,13 +184,13 @@ export function AccountSwitcher() {
                 info={providers[id]}
                 inUse={id === focus ? current?.id : undefined}
                 ends={ends}
+                chat={chat}
                 onPeek={(accountId) => setPeek({ provider: id, accountId })}
                 onSelect={(a) => {
-                  if (signedOut(a.auth)) return openSettings('accounts');
+                  if (signedOut(a.auth)) return signInFrom(id, a);
                   // Its sign-in is not known yet: nothing to choose, and nothing to sign in to.
                   if (!a.auth.loggedIn) return;
-                  void setDefaultAccount(id, a.id);
-                  useStore.getState().setUi({ homeProvider: id });
+                  pick(id, a, chat);
                 }}
               />
             </RM.Group>
@@ -219,51 +229,79 @@ export function AccountSwitcher() {
   );
 }
 
+/**
+ * A pick: in a chat, another account of the chat's agent moves the chat (at once, or after its
+ * turn); on home, or another agent's account, it is where new chats start.
+ */
+/**
+ * "Sign in" on a row that is not signed in: the account's own sign-in starts at once, and Settings ›
+ * Accounts opens on it, where the row shows its progress (the link, a code to paste) and the answer.
+ */
+function signInFrom(provider: ProviderId, a: AccountInfo) {
+  void login(provider, a.id);
+  openSettings('accounts');
+}
+
+function pick(provider: ProviderId, a: AccountInfo, chat: ChatPick | undefined) {
+  if (chat && chat.provider === provider) {
+    pickForChat(chat.id, a.id, chat.accountId);
+    return;
+  }
+  void setDefaultAccount(provider, a.id);
+  useStore.getState().setUi({ homeProvider: provider });
+}
+
 /** One agent's accounts in the short list, in the order every list uses (`useAccountOrder`). */
-function Rows({ provider, info, inUse, ends, onPeek, onSelect }: { provider: ProviderId; info: ProviderInfo | undefined; inUse: string | undefined; ends: boolean; onPeek: (accountId: string) => void; onSelect: (a: AccountInfo) => void }) {
+function Rows({ provider, info, inUse, chat, onPeek, onSelect }: { provider: ProviderId; info: ProviderInfo | undefined; inUse: string | undefined; ends?: boolean; chat: ChatPick | undefined; onPeek: (accountId: string) => void; onSelect: (a: AccountInfo) => void }) {
   const accounts = useMemo(() => accountsOf(info), [info]);
-  const { list, rank } = useAccountOrder(provider, accounts);
+  const { list } = useAccountOrder(provider, accounts);
   const now = useNow();
+  const model = useModelInUse(provider);
   return (
     <>
       {list.map((a) => (
-        <Row key={a.id} provider={provider} account={a} single={list.length === 1} inUse={a.id === inUse} ends={ends} rank={list.length > 1 ? rank.get(a.id) : undefined} now={now} onPeek={() => onPeek(a.id)} onSelect={() => onSelect(a)} />
+        <Row key={a.id} provider={provider} account={a} single={list.length === 1} inUse={a.id === inUse} act={a.auth.loggedIn ? rowAct(chat, provider, a.id) : undefined} model={model} now={now} onPeek={() => onPeek(a.id)} onSelect={() => onSelect(a)} />
       ))}
     </>
   );
 }
 
-function Row({ provider, account, single, inUse, ends, rank, now, onPeek, onSelect }: { provider: ProviderId; account: AccountInfo; single: boolean; inUse: boolean; ends: boolean; rank?: UseFirstRank; now: number; onPeek: () => void; onSelect: () => void }) {
+function Row({ provider, account, single, inUse, act, model, now, onPeek, onSelect }: { provider: ProviderId; account: AccountInfo; single: boolean; inUse: boolean; act?: { words: string; pending: boolean }; model: { id?: string; name?: string } | undefined; now: number; onPeek: () => void; onSelect: () => void }) {
   // An agent's only account goes by the agent's name, and there is no choice to check.
   const label = single ? PROVIDER_NAME[provider] : accountName(account);
   const plan = planBeside(label, planOf(account));
   const mark = accountMark(account, inUse ? account.id : undefined);
+  const limits = useWindows(provider, account.id);
+  const unmetered = useStore((s) => s.limitReports[accountKey(provider, account.id)]?.planLimits === false) || isApiKey(account.auth);
+  const figures = account.auth.loggedIn ? `, ${unmetered ? 'no plan limits' : figuresWords(limits, model, now)}` : '';
   return (
     <RM.Item
       className="menu-item acs-row"
       data-current={mark === 'here' || undefined}
       data-in-use={inUse || undefined}
       data-out={signedOut(account.auth) || undefined}
+      data-act={act ? '' : undefined}
+      data-pending={act?.pending || undefined}
       onFocus={onPeek}
       onSelect={onSelect}
-      aria-label={`${PROVIDER_NAME[provider]}, ${label}${plan ? `, ${plan}` : ''}${signedOut(account.auth) ? ', not signed in' : ''}${markWords(mark)}`}
+      aria-label={`${PROVIDER_NAME[provider]}, ${label}${plan ? `, ${plan}` : ''}${signedOut(account.auth) ? ', not signed in' : figures}${markWords(mark)}${act ? `, ${act.words.toLowerCase()}` : ''}`}
     >
       <ProviderMark provider={provider} size={14} className="acs-mark" />
       <span className="acs-name truncate">{label}</span>
       {account.auth.loggedIn ? (
-        <>
-          <span className="acs-plan">{plan}</span>
-          <AccountUsed provider={provider} accountId={account.id} />
-          {ends && <EndsCell rank={rank} now={now} />}
-        </>
+        <span className="acs-tail">
+          <Figures provider={provider} accountId={account.id} model={model} now={now} unmetered={unmetered} />
+          {act && <span className="acs-act">{act.words}</span>}
+        </span>
       ) : (
         <AccountStatus checking={account.auth.checking} />
       )}
-      {/* The check's column exists only where there is a choice to check (some agent has several accounts). */}
-      {ends && <span className="acs-end">{!single && <MarkCell mark={mark} />}</span>}
+      {/* The check's column, so the figures line up whichever row has it. */}
+      <span className="acs-end">{!single && <MarkCell mark={mark} />}</span>
     </RM.Item>
   );
 }
+
 
 /** The pointed-at account's limits, beside the menu. Kept mounted per account so it reads once. */
 function Peek({ provider, accountId, onOpenUsage }: { provider: ProviderId; accountId: string; onOpenUsage: () => void }) {
