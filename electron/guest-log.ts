@@ -16,9 +16,10 @@
 
 import type { OnBeforeRequestListenerDetails, WebRequest } from 'electron';
 
-/** Electron gives the panel session one before-request listener. */
-export function watchGuestRequests(web: Pick<WebRequest, 'onBeforeRequest'>, log: GuestLog, blocked: (d: OnBeforeRequestListenerDetails) => boolean) {
+/** Electron gives the panel session one before-request listener: `began` hears every request that starts, beside the log. */
+export function watchGuestRequests(web: Pick<WebRequest, 'onBeforeRequest'>, log: GuestLog, blocked: (d: OnBeforeRequestListenerDetails) => boolean, began?: (d: OnBeforeRequestListenerDetails) => void) {
   web.onBeforeRequest((d, cb) => {
+    began?.(d);
     if (typeof d.webContentsId === 'number') log.begin(d.webContentsId, d.id, d.resourceType === 'mainFrame');
     cb({ cancel: blocked(d) });
   });

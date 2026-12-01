@@ -25,6 +25,10 @@ interface BrowserEvent {
   doc?: number;
   /** 'signin-released': which hold ended. */
   hold?: string;
+  /** 'dialog': which kind the page raised ('alert', 'confirm', 'prompt', 'leave'), how it was answered, and its message. */
+  kind?: string;
+  answer?: string;
+  text?: string;
 }
 
 interface WindowState {
@@ -96,8 +100,14 @@ contextBridge.exposeInMainWorld('sableDesktop', {
     },
     /** Which page is in front: the others are muted and slowed down by the shell. */
     setShown: (webContentsId: number, shown: boolean) => ipcRenderer.send('sable:browser-shown', Number(webContentsId), !!shown),
+    /** An agent's tool starts (`on`) or ends its work on a page: a dialog the page raises meanwhile is answered at once and reported ('dialog'). */
+    agent: (webContentsId: number, on: boolean) => ipcRenderer.send('sable:browser-agent', Number(webContentsId), !!on),
+    /** Runs one of Sable's page scripts in the page's document, also while the page still loads (`gesture`: as a person's own input). */
+    run: (webContentsId: number, code: string, gesture?: boolean): Promise<unknown> => ipcRenderer.invoke('sable:browser-run', Number(webContentsId), String(code), !!gesture),
+    /** The page's requests that have not ended: how many, a few of their addresses, and how long its network has been still. */
+    pending: (webContentsId: number): Promise<{ count: number; quietMs: number; urls: string[] }> => ipcRenderer.invoke('sable:browser-pending', Number(webContentsId)),
     /**
-     * Blocked downloads, keys typed in a page that the tab answers ('key': f, t, w, l, shift+t), failed requests of a page ('net': url without query, method, status or error;
+     * Blocked downloads (with their page), a page's dialogs answered for an agent ('dialog') and windows it asked for ('popup'), keys typed in a page that the tab answers ('key': f, t, w, l, shift+t), failed requests of a page ('net': url without query, method, status or error;
      * 'net-dropped': how many more), its console in batches ('console': lines and how many were
      * dropped) and whether it stopped answering ('hang'). The shell sends them in batches.
      */
@@ -123,6 +133,9 @@ contextBridge.exposeInMainWorld('sableDesktop', {
           lines: lines(msg?.lines),
           doc: typeof msg?.doc === 'number' ? msg.doc : undefined,
           hold: str(msg?.hold),
+          kind: str(msg?.kind)?.slice(0, 20),
+          answer: str(msg?.answer)?.slice(0, 20),
+          text: str(msg?.text)?.slice(0, 500),
         });
       const listener = (_e: unknown, msg: unknown) => {
         if (Array.isArray(msg)) for (const m of msg) one(m);

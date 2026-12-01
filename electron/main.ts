@@ -354,7 +354,10 @@ function guestKey(input: Electron.Input): string | undefined {
 /** Pages inside the panel browser (<webview> guests): web navigation only, popups stay in the view. */
 function guardGuest(contents: WebContents) {
   const guard = (e: { url: string; preventDefault(): void }) => {
-    if (!isViewable(e.url)) e.preventDefault();
+    if (isViewable(e.url)) return;
+    e.preventDefault();
+    // Said to the tab (only the kind of address, "mailto:"): an agent whose click went nowhere hears why.
+    if (ours()) toApp({ type: 'blocked', id: contents.id, url: (/^[a-z][a-z0-9+.-]*:/i.exec(e.url)?.[0] ?? '').slice(0, 30).toLowerCase() });
   };
   contents.on('will-navigate', guard);
   contents.on('will-redirect', guard);
@@ -406,11 +409,127 @@ function guardGuest(contents: WebContents) {
   contents.once('destroyed', () => {
     guestLog.forget(contents.id);
     hidden.delete(contents.id);
+    agentHands.delete(contents.id);
+    lastNet.delete(contents.id);
+    for (const [r, f] of flying) if (f.wc === contents.id) flying.delete(r);
   });
   contents.setWindowOpenHandler(({ url }) => {
-    if (isViewable(url) && url !== 'about:blank') void contents.loadURL(url).catch(() => {});
+    const opens = isViewable(url) && url !== 'about:blank';
+    if (opens) void contents.loadURL(url).catch(() => {});
+    // The agent's tools say so: a new window never opens, its page loads in the same view.
+    if (ours()) toApp({ type: 'popup', id: contents.id, url: opens ? url.slice(0, 300) : '' });
     return { action: 'deny' };
   });
+  // A page may ask before it is left (beforeunload). The panel has no such question to show, and
+  // unanswered it held the tab on that page for ever: a link, the address bar and the agent's
+  // browser_open all did nothing. The page is left.
+  contents.on('will-prevent-unload', (e) => {
+    e.preventDefault();
+    if (ours()) toApp({ type: 'dialog', id: contents.id, kind: 'leave', answer: 'accepted', text: '' });
+  });
+  guestDialogs(contents);
+  // Again once the view is attached and before its first page runs: by then the engine's own listener is certainly there.
+  contents.once('did-start-navigation', () => guestDialogs(contents));
+}
+
+/**
+ * Guests an agent's tool is working right now, each until a time (browser-agent.ts says when a call
+ * starts and ends; a little after its end still counts, for what the page does on a timer).
+ */
+const agentHands = new Map<number, number>();
+const agentAt = (id: number) => (agentHands.get(id) ?? 0) > Date.now();
+
+/**
+ * A page's alert, confirm or prompt stops its scripts until it is answered, and the answer is a system
+ * dialog over the window. While an agent's tool works the page nobody may be there to answer it, and
+ * the tool would wait out its time limit: such a dialog is accepted at once and the agent is told
+ * what it said (`dialog` event). A dialog the person raises is theirs, as before.
+ */
+type DialogInfo = { dialogType?: string; messageText?: string; defaultPromptText?: string };
+type DialogDone = (ok: boolean, text: string) => void;
+type DialogListener = (info: DialogInfo, done: DialogDone) => void;
+const dialogTakers = new WeakMap<WebContents, { own: DialogListener[]; mine: DialogListener }>();
+
+/**
+ * Puts Sable's answer before the engine's own for this guest's dialogs. Safe to call again: whatever
+ * other listener is there by then (the engine adds its own when the contents are made, which may be
+ * after this first ran) is moved behind ours, so the system dialog only ever shows when ours asks for it.
+ */
+function guestDialogs(contents: WebContents) {
+  if (contents.isDestroyed()) return;
+  const em = contents as unknown as NodeJS.EventEmitter;
+  let t = dialogTakers.get(contents);
+  if (!t) {
+    const own: DialogListener[] = [];
+    const mine: DialogListener = (info, done) => {
+      const kind = info?.dialogType === 'confirm' ? 'confirm' : info?.dialogType === 'prompt' ? 'prompt' : 'alert';
+      // A verification run (--screenshot) never shows a system dialog either.
+      if (agentAt(contents.id) || screenshotFile) {
+        done(true, kind === 'prompt' ? String(info?.defaultPromptText ?? '') : '');
+        toApp({ type: 'dialog', id: contents.id, kind, answer: 'accepted', text: String(info?.messageText ?? '').slice(0, 500) });
+        if (outboxTimer) clearTimeout(outboxTimer);
+        flushBrowserEvents();
+        return;
+      }
+      if (own.length) {
+        for (const l of own) l.call(contents, info, done);
+        return;
+      }
+      const owner = win && !win.isDestroyed() ? win : undefined;
+      const options = { message: String(info?.messageText ?? ''), buttons: kind === 'alert' ? ['OK'] : ['OK', 'Cancel'], defaultId: 0, cancelId: kind === 'alert' ? 0 : 1 };
+      void (owner ? dialog.showMessageBox(owner, options) : dialog.showMessageBox(options)).then(
+        (r) => done(r.response === 0, ''),
+        () => done(false, ''),
+      );
+    };
+    t = { own, mine };
+    dialogTakers.set(contents, t);
+  }
+  for (const l of em.listeners('-run-dialog') as DialogListener[]) if (l !== t.mine && !t.own.includes(l)) t.own.push(l);
+  em.removeAllListeners('-run-dialog');
+  em.on('-run-dialog', t.mine);
+}
+
+/**
+ * Requests of panel pages that have not ended yet, for browser_wait: "the network is quiet" is not
+ * known from the page's own timing entries, which list a request only once it ended. Sockets are left
+ * out, and a request older than `STREAM_MS` counts as a stream that stays open (server-sent events,
+ * long polling).
+ */
+const flying = new Map<number, { wc: number; url: string; at: number }>();
+const lastNet = new Map<number, number>();
+const STREAM_MS = 10_000;
+
+function netBegan(d: { id: number; webContentsId?: number; url: string; resourceType?: string }) {
+  if (typeof d.webContentsId !== 'number' || d.resourceType === 'webSocket') return;
+  let url = d.url;
+  try {
+    const u = new URL(d.url);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return;
+    url = u.origin + u.pathname;
+  } catch {
+    return;
+  }
+  flying.delete(d.id);
+  flying.set(d.id, { wc: d.webContentsId, url: url.slice(0, 300), at: Date.now() });
+  while (flying.size > 4_000) flying.delete(flying.keys().next().value as number);
+  lastNet.set(d.webContentsId, Date.now());
+}
+
+function netEnded(id: number, wc?: number) {
+  if (flying.delete(id) && typeof wc === 'number') lastNet.set(wc, Date.now());
+}
+
+function pendingOf(wc: number): { count: number; quietMs: number; urls: string[] } {
+  const now = Date.now();
+  const urls: string[] = [];
+  let count = 0;
+  for (const f of flying.values()) {
+    if (f.wc !== wc || now - f.at > STREAM_MS) continue;
+    count++;
+    if (urls.length < 5) urls.push(f.url);
+  }
+  return { count, quietMs: now - (lastNet.get(wc) ?? 0), urls };
 }
 
 /**
@@ -571,9 +690,10 @@ function hardenBrowser() {
   ses.setDevicePermissionHandler(() => false);
   // Local files never load in the panel browser, whoever asks.
   ses.protocol.handle('file', () => new Response('Files do not open in the panel browser.', { status: 403, headers: { 'content-type': 'text/plain' } }));
-  ses.on('will-download', (e, item) => {
+  ses.on('will-download', (e, item, wc) => {
     e.preventDefault();
-    if (win && !win.isDestroyed()) win.webContents.send('sable:browser-event', { type: 'download-blocked', name: item.getFilename() });
+    // With the page it came from, so its own tab says so (and tells the agent whose click or address started it).
+    if (win && !win.isDestroyed()) win.webContents.send('sable:browser-event', { type: 'download-blocked', name: item.getFilename(), id: wc && !wc.isDestroyed() ? wc.id : undefined });
   });
 
   // Saved sign-ins: decrypted and filled only here, in main (electron/sign-in.ts). The same folder the bridge's store uses.
@@ -615,12 +735,14 @@ function hardenBrowser() {
     }
     queueNet(d.webContentsId, doc, { url: url.slice(0, 300), method: d.method, status: d.statusCode, error: d.error?.slice(0, 80) });
   };
-  watchGuestRequests(ses.webRequest, guestLog, cancelSignInRequest);
+  watchGuestRequests(ses.webRequest, guestLog, cancelSignInRequest, netBegan);
   ses.webRequest.onCompleted((d) => {
+    netEnded(d.id, d.webContentsId);
     countRequest(d.webContentsId);
     reportNet({ id: d.id, webContentsId: d.webContentsId, url: d.url, method: d.method, statusCode: d.statusCode });
   });
   ses.webRequest.onErrorOccurred((d) => {
+    netEnded(d.id, d.webContentsId);
     countRequest(d.webContentsId);
     // An aborted request (a navigation away, a cancelled fetch) is not a failure worth reporting (reportNet forgets it).
     reportNet({ id: d.id, webContentsId: d.webContentsId, url: d.url, method: d.method, error: d.error });
@@ -631,6 +753,32 @@ function hardenBrowser() {
     const guest = webContents.fromId(Number(id));
     if (!guest || guest.isDestroyed() || guest.getType() !== 'webview' || guest.hostWebContents !== e.sender) return;
     setGuestShown(guest, shown === true);
+  });
+  // An agent's tool starts or ends its work on a page (browser-agent.ts): dialogs the page raises meanwhile are answered at once.
+  ipcMain.on('sable:browser-agent', (e, id: unknown, on: unknown) => {
+    if (!fromApp(e)) return;
+    const guest = webContents.fromId(Number(id));
+    if (!guest || guest.isDestroyed() || guest.getType() !== 'webview' || guest.hostWebContents !== e.sender) return;
+    // Never open-ended: a call that did not say it ended (the window reloaded) stops counting by itself.
+    agentHands.set(guest.id, Date.now() + (on === true ? 60_000 : 1_500));
+  });
+  // One of Sable's page scripts, run in the page's own document (browser-scripts.ts; the window could
+  // run it through its <webview> as well, but that call waits until the page has finished loading:
+  // a page with one slow picture or a stream answered nothing for as long as that took).
+  ipcMain.handle('sable:browser-run', async (e, id: unknown, code: unknown, gesture: unknown) => {
+    if (!fromApp(e)) throw new Error('Not allowed');
+    const guest = webContents.fromId(Number(id));
+    if (!guest || guest.isDestroyed() || guest.getType() !== 'webview' || guest.hostWebContents !== e.sender) throw new Error('That page is gone');
+    if (typeof code !== 'string' || code.length > 200_000) throw new Error('Not a script');
+    if (signInHeld(guest.id)) throw new Error('A sign-in holds this page');
+    return guest.mainFrame.executeJavaScript(code, gesture === true);
+  });
+  // What a page still waits for, for browser_wait (counts and addresses without their query, nothing else).
+  ipcMain.handle('sable:browser-pending', (e, id: unknown) => {
+    if (!fromApp(e)) throw new Error('Not allowed');
+    const guest = webContents.fromId(Number(id));
+    if (!guest || guest.isDestroyed() || guest.getType() !== 'webview' || guest.hostWebContents !== e.sender) throw new Error('That page is gone');
+    return pendingOf(guest.id);
   });
   ipcMain.handle('sable:browser-clear', async (e) => {
     if (!fromApp(e)) throw new Error('Not allowed');
@@ -677,6 +825,7 @@ function harden() {
     });
     contents.on('did-attach-webview', (_e, guest) => {
       if (contents === win?.webContents) batchConsole(guest);
+      guestDialogs(guest);
     });
     contents.setWindowOpenHandler(({ url }) => {
       openOutside(url);
