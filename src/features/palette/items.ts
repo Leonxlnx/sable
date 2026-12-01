@@ -1,5 +1,6 @@
 import type { Capabilities, MessageHit, ProviderId, SavedPrompt, SessionMeta } from '@shared/protocol';
-import { copyChatMarkdown, exportChat } from '@/features/export/export';
+import { copyChatMarkdown, downloadChat, exportChat } from '@/features/export/export';
+import { isRemote, mayCall } from '@/lib/remote';
 import { insertPrompt } from '@/features/saved/prompts-store';
 import { PROVIDER_NAME } from '@/art/Logo';
 import type { IconName } from '@/icons';
@@ -143,7 +144,9 @@ export function buildItems(opts: {
 
   if (opts.active) {
     const id = opts.active.id;
-    act('export', 'Export chat', 'export', () => void exportChat(id), { keywords: 'export save markdown file download conversation chat md' });
+    // In a paired browser the file is a download made in the page (the desktop's save dialog is not its to open).
+    if (mayCall('session.export')) act('export', 'Export chat', 'export', () => void exportChat(id), { keywords: 'export save markdown file download conversation chat md' });
+    else act('download', 'Download as Markdown', 'export', () => void downloadChat(id), { keywords: 'export save markdown file download conversation chat md' });
     act('copy-markdown', 'Copy as Markdown', 'copy', () => void copyChatMarkdown(id), { keywords: 'copy markdown clipboard export conversation chat md' });
     act('toggle-panel', ui().railOpen ? 'Hide panel' : 'Show panel', 'sidebar', () => setUi({ railOpen: !ui().railOpen }), { keys: 'mod+j', keywords: 'toggle panel rail' });
     for (const t of RAIL_TABS) {
@@ -221,8 +224,29 @@ export function buildItems(opts: {
     }
   }
 
-  return items;
+  return isRemote() ? items.filter(offeredRemotely) : items;
 }
+
+/**
+ * In a paired browser (src/lib/remote.ts): the bridge method an item needs, by its id. An item whose method
+ * the browser may not call is not offered: it could only fail, or open a dialog of the desktop's.
+ */
+const NEEDS: [RegExp, string][] = [
+  [/^action:open-folder$/, 'fs.list'],
+  [/^action:(history|import)$/, 'history.list'],
+  [/^action:save-prompt$/, 'prompts.save'],
+  [/^prompt:/, 'prompts.list'],
+  [/^action:(settings:|shortcuts$)/, 'app.setSettings'],
+  [/^action:customize/, 'custom.open'],
+  [/^action:(copy-markdown|download)$/, 'session.markdown'],
+  [/^action:switch:/, 'session.switchAgent'],
+  [/^action:lane:create$/, 'lane.create'],
+  [/^action:lane:changes$/, 'lane.land'],
+  [/^action:race/, 'race.start'],
+  [/^action:update$/, 'update.check'],
+  [/^action:script:/, 'term.run'],
+];
+export const offeredRemotely = (item: Pick<PaletteItem, 'id'>) => NEEDS.every(([id, method]) => !id.test(item.id) || mayCall(method));
 
 // ── recently used ──
 

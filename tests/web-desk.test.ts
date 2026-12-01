@@ -48,17 +48,18 @@ describe('the desk table', () => {
 
   it('allows only what the plan names, and never the machine, sign-in or settings', () => {
     const allowed = Object.entries(WEB_DESK).filter(([, d]) => d.allow).map(([m]) => m).sort();
-    expect(allowed).toEqual(['app.hello', 'git.diff', 'git.status', 'permission.respond', 'provider.caps', 'provider.limits', 'question.respond', 'queue.remove', 'queue.reorder', 'queue.sendNow', 'queue.take', 'queue.update',
-      'search.messages', 'seen.state', 'session.context', 'session.create', 'session.interrupt', 'session.item', 'session.rename', 'session.send', 'session.setEffort', 'session.setMode', 'session.setModel',
-      'session.setSpeed', 'session.snapshot', 'session.steerNow', 'session.submission', 'session.update', 'usage.limits']);
+    expect(allowed).toEqual(['app.hello', 'git.diff', 'git.status', 'permission.respond', 'provider.caps', 'provider.limits', 'question.respond', 'queue.remove', 'queue.reorder', 'queue.resume', 'queue.sendNow', 'queue.take', 'queue.update',
+      'search.messages', 'seen.mark', 'seen.state', 'session.context', 'session.create', 'session.fork', 'session.interrupt', 'session.item', 'session.markdown', 'session.rename', 'session.send', 'session.setEffort', 'session.setMode', 'session.setModel',
+      'session.setSpeed', 'session.setUltracode', 'session.snapshot', 'session.steerNow', 'session.stopAgent', 'session.stopAgents', 'session.submission', 'session.update', 'turn.check', 'turn.checkStop', 'usage.limits']);
     // Besides the table: the phone's own file methods for the Files tab (web-desk.ts DESK_PHONE), and nothing else.
     expect(remoteCaps().methods).toEqual([...allowed, 'phone.fileChunk', 'phone.fileEnd', 'phone.fileStart'].sort());
-    for (const m of ['app.setSettings', 'term.run', 'fs.read', 'auth.login', 'account.add', 'web.offer', 'phone.pair', 'update.install', 'custom.open', 'session.switchAccount', 'git.commit', 'pulls.create', 'device.tap', 'browser.respond'])
+    for (const m of ['app.setSettings', 'term.run', 'fs.read', 'auth.login', 'account.add', 'web.offer', 'phone.pair', 'update.install', 'custom.open', 'session.switchAccount', 'git.commit', 'pulls.create', 'device.tap', 'browser.respond',
+      'session.rewind', 'session.close', 'session.export', 'history.list', 'session.setOptions', 'until.set', 'race.start', 'spare.send', 'lane.land'])
       expect(WEB_DESK[m as keyof typeof WEB_DESK].allow, m).toBe(false);
   });
 
   it('offers a feature only once every method it needs is allowed', () => {
-    expect(remoteCaps()).toMatchObject({ send: true, newChat: true, mode: true, model: true, answer: true, stop: true, queue: true, takeBack: true, changes: true, review: false, commit: false, pulls: false, context: true, limits: true, agents: true, files: 'shared' });
+    expect(remoteCaps()).toMatchObject({ send: true, newChat: true, mode: true, model: true, answer: true, stop: true, queue: true, takeBack: true, changes: true, review: true, commit: false, pulls: false, context: true, limits: true, agents: true, files: 'shared' });
   });
 });
 
@@ -252,7 +253,9 @@ it('a desk link sends, answers what it was shown, stops, edits its queue and sta
   expect(status.error).toBeUndefined();
   expect(await c.call('git.status', { cwd: work })).toMatchObject({ ok: false, error: 'Open a chat in that folder first.' });
   expect(await c.call('git.diff', { cwd: folder.path, path: '../../secret.txt' })).toMatchObject({ ok: false });
-  expect(await c.call('seen.mark', { sessionId: chat.id, cwd: folder.path, files: [] })).toMatchObject({ ok: false, error: DESK_REFUSED });
+  // Review marks: only for that chat in its own folder, by the folder's opaque name.
+  expect((await c.call('seen.mark', { sessionId: chat.id, cwd: folder.path, files: [] })).error).toBeUndefined();
+  expect(await c.call('seen.mark', { sessionId: chat.id, cwd: work, files: [] })).toMatchObject({ ok: false, error: 'Open a chat in that folder first.' });
   const context = await c.call('session.context', { sessionId: chat.id });
   expect(context.error).toBeUndefined();
   const found = await c.call('search.messages', { query: 'hi', limit: 10000 });
@@ -321,5 +324,82 @@ it('a desk link sends, answers what it was shown, stops, edits its queue and sta
   expect(await c.call('session.interrupt', { sessionId: chat.id })).toMatchObject({ ok: true });
   for (let i = 0; i < 100 && /running|starting/.test(app.runtime(chat.id).meta.status); i++) await new Promise(r => setTimeout(r, 50));
   expect(app.runtime(chat.id).meta.status).not.toMatch(/running|starting/);
+  c.ws.close();
+});
+
+// Brief N3 (the tablet used for an evening): what a browser may also do in a chat it opened. Each acts only on
+// such a chat, takes nothing from the browser but ids, and is refused where the browser may not steer.
+it('a desk link forks, resumes a held queue, stops work, copies the chat as Markdown: only in a chat it opened, never where it may not steer', async () => {
+  const { app, home, work, unopened, pair } = await deskRig();
+  const c = await pair();
+  const h = (await c.call('app.hello', { ui: 'desk' })).result as ReturnType<typeof deskHello>;
+  const folder = h.projects.find(p => p.name === 'relay-api')!;
+  const chat = ((await c.call('session.create', { provider: 'demo', cwd: folder.path, mode: 'default' })).result as { session: SessionMeta }).session;
+  const idle = async (id: string) => { for (let i = 0; i < 200 && /running|starting/.test(app.runtime(id).meta.status); i++) await new Promise(r => setTimeout(r, 50)); };
+  expect((await c.call('session.send', { sessionId: chat.id, text: 'hi' })).ok).toBe(true);
+  await idle(chat.id);
+
+  // A chat this link never opened: nothing of it, whatever the method.
+  for (const [m, p] of [['session.fork', { itemId: 'x' }], ['session.markdown', {}], ['queue.resume', {}], ['session.stopAgents', {}], ['session.stopAgent', { itemId: 'x' }],
+    ['session.setUltracode', { on: true }], ['turn.check', { turnId: 'x' }], ['turn.checkStop', { itemId: 'x' }], ['seen.mark', { cwd: folder.path }]] as const)
+    expect(await c.call(m, { sessionId: unopened.id, ...p }), m).toMatchObject({ ok: false, error: 'Open the chat first.' });
+
+  // The chat as Markdown: its words, the folder by its name, no path of the computer.
+  const md = await c.call('session.markdown', { sessionId: chat.id });
+  expect(md.error).toBeUndefined();
+  const text = (md.result as { markdown: string; fileName: string }).markdown;
+  expect(text).toContain('hi');
+  expect(text).toContain('relay-api');
+  expect(text).not.toContain(home.replace(/\\/g, '/').split('/').pop()!);
+  expect(text.replace(/\\/g, '/')).not.toContain(work.replace(/\\/g, '/'));
+  expect((md.result as { fileName: string }).fileName).toMatch(/\.md$/);
+
+  // A fork: a new chat in the same folder, which the browser knows by the same opaque name and follows from its start.
+  const user = app.runtime(chat.id).snapshot().items.find(i => i.type === 'user')!;
+  expect(await c.call('session.fork', { sessionId: chat.id, itemId: 'not-there' })).toMatchObject({ ok: false });
+  const before = new Set(app.sessions.keys());
+  const forked = await c.call('session.fork', { sessionId: chat.id, itemId: user.id, cwd: 'C:/Windows', accountId: 'someone-else', mode: 'bypassPermissions' });
+  expect(forked.error).toBeUndefined();
+  const made = (forked.result as { session: SessionMeta }).session;
+  expect(before.has(made.id)).toBe(false);
+  expect(made.cwd).toBe(folder.path);
+  expect(app.runtime(made.id).meta).toMatchObject({ cwd: work, mode: 'default' });
+  expect(JSON.stringify(forked.result)).not.toMatch(/phoneSender|issuedUuid|accountId/);
+  expect((await c.call('session.item', { sessionId: made.id, itemId: 'x' })).error).not.toBe('Open the chat first.');
+
+  // A queue a failed turn left behind waits for the person: Resume from the browser lets it go on.
+  const asked = c.next(f => (f.event as BridgeEvent | undefined)?.type === 'permission.added', 20_000);
+  await c.call('session.send', { sessionId: chat.id, text: 'refactor the session module' });
+  await asked;
+  expect(await c.call('session.send', { sessionId: chat.id, text: 'and then say hi', steer: false })).toMatchObject({ ok: true, result: { queued: true } });
+  // Stop everything that works there (nothing but the turn itself does): answered, not refused.
+  expect((await c.call('session.stopAgents', { sessionId: chat.id })).error).toBeUndefined();
+  const rt = app.runtime(chat.id);
+  // (Held as after a failure: a turn the person stops lets its queue go on by itself.)
+  (rt as unknown as { update: (p: Partial<SessionMeta>) => void }).update({ queuePaused: 'failed' });
+  expect(await c.call('session.interrupt', { sessionId: chat.id })).toMatchObject({ ok: true });
+  await idle(chat.id);
+  expect(rt.queue.map(q => q.text)).toEqual(['and then say hi']);
+  expect(rt.meta.queuePaused).toBeTruthy();
+  expect(await c.call('queue.resume', { sessionId: chat.id })).toMatchObject({ ok: true });
+  // (What the queue then does is the bridge's own rule, as for the desktop's Resume: tests/queue-*.test.ts.)
+  expect(rt.meta.queuePaused).toBeFalsy();
+
+  // Ultracode is a boolean, whatever is sent.
+  expect((await c.call('session.setUltracode', { sessionId: chat.id, on: 'yes' })).error).toBeUndefined();
+  expect(rt.meta.ultracode).toBeFalsy();
+
+  // A chat that never asks is read-only from a browser: none of these acts on it.
+  const wild = (await app.call('session.create', { provider: 'demo', cwd: work, mode: 'bypassPermissions' } as never) as { session: { id: string } }).session;
+  await app.call('session.send', { sessionId: wild.id, text: 'hi' } as never);
+  await idle(wild.id);
+  expect((await c.call('session.snapshot', { sessionId: wild.id, page: 'end' })).ok).toBe(true);
+  const first = app.runtime(wild.id).snapshot().items.find(i => i.type === 'user')!;
+  const count = app.sessions.size;
+  for (const [m, p] of [['session.fork', { itemId: first.id }], ['queue.resume', {}], ['session.stopAgents', {}], ['session.setUltracode', { on: true }], ['turn.check', { turnId: first.id }]] as const)
+    expect(await c.call(m, { sessionId: wild.id, ...p }), m).toMatchObject({ ok: false, error: expect.stringMatching(/runs without asking/) });
+  expect(app.sessions.size).toBe(count);
+  // Reading it stays: the Markdown is what the link already reads.
+  expect((await c.call('session.markdown', { sessionId: wild.id })).error).toBeUndefined();
   c.ws.close();
 });

@@ -32,11 +32,49 @@ export async function exportChat(sessionId: string): Promise<void> {
   }
 }
 
+/** The chat as a Markdown file, downloaded by the page (a paired browser, where the desktop's save dialog is not its to open). */
+export async function downloadChat(sessionId: string): Promise<void> {
+  if (exporting) return;
+  exporting = true;
+  try {
+    const { markdown, fileName } = await bridge.call('session.markdown', { sessionId });
+    download(markdown, fileName);
+    toast(`Downloaded ${fileName}`, 'success');
+  } catch (err) {
+    fail(err);
+  } finally {
+    exporting = false;
+  }
+}
+
+/**
+ * Text that is fetched first and copied then. Safari lets a page write the clipboard only in the task of
+ * the tap itself: the write is asked for at once with the text as a promise (`ClipboardItem`), which every
+ * current browser takes; where that is missing the text is written once it is here.
+ */
+export async function copyLater(text: Promise<string>): Promise<void> {
+  const Item = typeof ClipboardItem === 'function' ? ClipboardItem : undefined;
+  if (Item && navigator.clipboard?.write) {
+    try {
+      await navigator.clipboard.write([new Item({ 'text/plain': text.then((t) => new Blob([t], { type: 'text/plain' })) })]);
+      return;
+    } catch (err) {
+      // The text itself could not be had: that is the error to show. Anything else: the plain write below.
+      const own = await text.then(() => null, (e: unknown) => e);
+      if (own) throw own;
+      if (!(err instanceof TypeError)) throw err;
+    }
+  }
+  await navigator.clipboard.writeText(await text);
+}
+
 export async function copyChatMarkdown(sessionId: string): Promise<void> {
   try {
-    if (useStore.getState().data[sessionId]?.incomplete) await completeSession(sessionId);
-    const { markdown } = await bridge.call('session.markdown', { sessionId });
-    await navigator.clipboard.writeText(markdown);
+    const text = (async () => {
+      if (useStore.getState().data[sessionId]?.incomplete) await completeSession(sessionId);
+      return (await bridge.call('session.markdown', { sessionId })).markdown;
+    })();
+    await copyLater(text);
     toast('Copied the chat as Markdown', 'success');
   } catch (err) {
     fail(err instanceof Error && /clipboard|denied|document is not focused/i.test(err.message) ? new Error('Could not reach the clipboard') : err);

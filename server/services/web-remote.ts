@@ -704,7 +704,14 @@ export function registerWeb(app: App, makeChannel: (channel: WebChannel) => Phon
     if (until) expiry = setTimeout(() => channel?.pair(true), Math.max(0, until - Date.now())).unref();
     return state();
   });
-  app.register('web.approve', params => { ready().approve(params?.requestId, params?.allow === true); return state(); });
+  app.register('web.approve', params => {
+    const asked = channel?.status().request?.id;
+    ready().approve(params?.requestId, params?.allow === true);
+    // Allowed by the person's own click: the browser's next connection (the page it goes on in) gets its
+    // look at once. The look itself is not skipped, only the gap that paces devices nobody allowed.
+    if (params?.allow === true && asked !== undefined && asked === params?.requestId) batchAt = -Infinity;
+    return state();
+  });
   app.register('web.revoke', params => { manage().revoke(params?.deviceId); return state(); });
   // The public root only (what `/ca.cer` serves), checked to be a CA certificate before it is written.
   app.register('web.saveCa', async () => {

@@ -1096,6 +1096,8 @@ export function phoneCreate(p: Record<string, unknown>): Record<string, unknown>
   }
   // Answer at once, the chat `starting` (phone 2.23: a first send shows its chat and "Starting" from the press).
   if (p.early === true) out.early = true;
+  // The level of thinking chosen on home (a paired browser's composer; the bridge keeps it only where the agent offers it).
+  if (p.ultracode === true) out.ultracode = true;
   if (p.chat !== undefined && p.chat !== null) {
     const chat = plainObject(p.chat);
     if (!chat || (chat.text !== undefined && typeof chat.text !== 'string')) throw new Error('That chat cannot be started.');
@@ -1207,7 +1209,8 @@ const DESK_VIA_PHONE = new Set(['search.messages', 'session.send', 'session.subm
   'queue.update', 'queue.remove', 'queue.reorder', 'queue.sendNow', 'queue.take', 'phone.fileStart', 'phone.fileChunk', 'phone.fileEnd']);
 /** What a desk link may change in a chat: each asked webSteerRefusal before dispatch and at the provider write. */
 const DESK_INPUT = new Set(['session.interrupt', 'session.send', 'permission.respond', 'question.respond', 'phone.steerNow', 'session.setMode',
-  'queue.update', 'queue.remove', 'queue.reorder', 'queue.sendNow', 'queue.take']);
+  'queue.update', 'queue.remove', 'queue.reorder', 'queue.sendNow', 'queue.take',
+  'queue.resume', 'session.stopAgent', 'session.stopAgents', 'session.setUltracode', 'session.fork', 'turn.check', 'turn.checkStop']);
 
 export class PhoneService {
   private server?: Server;

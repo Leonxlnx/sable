@@ -59,11 +59,17 @@ html[data-web][data-drawer] .app[data-sidebar='false'] .app-side > .side {
 
 /* ── touch: the desktop's look, a finger's targets ── */
 
-html[data-web][data-touch] .srow {
+html[data-web][data-touch] :is(.srow, .srow-in) {
+  /* (the row's inner line too: at its own 30 px the name stood 5 px above the taller row's middle) */
   height: 40px;
 }
 html[data-web][data-touch] :is(.menu-item, .cm-row, .mm-row) {
   min-height: 40px;
+}
+/* The model panel counts its list in rows (composer.css `--mx-rows`): the taller rows are counted too, or
+   the last model stood cut off under the speeds. */
+html[data-web][data-touch] .mx-list {
+  max-height: calc(var(--mx-rows, 5) * 40px);
 }
 /* Small controls keep their size and look; what answers a finger is 40 px round them. */
 html[data-web][data-touch] :is(.icon-btn, .srow-act, .sgroup-tool, .cq-act, .rail-tab, .chip, .tb-chip, .cmp-attach, .side-tool) {
@@ -77,6 +83,83 @@ html[data-web][data-touch] :is(.icon-btn, .srow-act, .sgroup-tool, .cq-act, .rai
   width: max(100%, 40px);
   height: max(100%, 40px);
   translate: -50% -50%;
+}
+
+/* ── touch: what the desktop shows under the pointer ──
+   A finger has no hover. What is few and always wanted stands there (a queued message's acts); what would
+   crowd the page (a message's own acts, a turn's figures, a row's tools in the side panel) shows for the
+   piece last touched (`data-touched`, web/touch.ts) and goes when another is touched. */
+
+html[data-web][data-touch] .cq-row {
+  height: 36px;
+  /* A drag up or down moves the row (the browser would take it for a scroll and cancel the drag). */
+  touch-action: pan-x;
+}
+html[data-web][data-touch] .cq-list {
+  max-height: 188px;
+}
+html[data-web][data-touch] .cq-row:not([data-lifted]) .cq-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+html[data-web][data-touch] .cq-actions {
+  gap: 8px;
+  padding: 0 4px 0 6px;
+}
+html[data-web][data-touch] .cq-act {
+  width: 28px;
+  height: 28px;
+}
+html[data-web][data-touch] .cq-resume {
+  min-height: 28px;
+}
+
+html[data-web][data-touch] .tl-item[data-touched] .user-actions,
+html[data-web][data-touch] .tg[data-touched] .turn-hover,
+html[data-web][data-touch] .rail-row-host[data-touched] > .rail-row-acts,
+html[data-web][data-touch] .tool[data-server][data-touched] > .tool-server {
+  opacity: 1;
+  pointer-events: auto;
+  transition: none;
+}
+html[data-web][data-touch] :is(.agx-row:not(.agx-cmd), .agx-card, .agx-cmd[data-stop])[data-touched]:not([data-open]) > .agx-tools {
+  visibility: visible;
+  transition: none;
+}
+/* What the tools replace on the desktop steps back for them here too. */
+html[data-web][data-touch] .rail-row-host[data-touched] .rail-row-deco {
+  opacity: 0;
+}
+html[data-web][data-touch] :is(.agx-row:not(.agx-cmd), .agx-card)[data-touched]:not([data-open]) > :is(.agx-row-btn, .agx-card-btn) :is(.agx-meta, .agx-time),
+html[data-web][data-touch] .agx-cmd[data-stop][data-touched] > .agx-row-btn .agx-dur {
+  visibility: hidden;
+  transition: none;
+}
+/* A shared file's row says what a tap does without waiting for a pointer. */
+html[data-web][data-touch] .fl-shared .fl-row:not([aria-busy]) .fl-shared-go {
+  opacity: 1;
+}
+
+/* A segmented control's choices (the speeds in the model panel) are 22 px tall: a finger gets 34, taken
+   evenly from the rows above and below. */
+html[data-web][data-touch] .seg-item {
+  position: relative;
+}
+html[data-web][data-touch] .seg-item::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: max(100%, 34px);
+  translate: 0 -50%;
+}
+
+/* Rows and cards answer a long press with their menu, never with the browser's own callout or a selection. */
+html[data-web][data-touch] :is(.srow, .sgroup-head, .cq-row, .rail-tab, .btn, .chip, .icon-btn) {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 /* ── the browser's own settings sheet ── */

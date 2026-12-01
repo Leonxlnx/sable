@@ -36,6 +36,12 @@ const noteRefused = (method: string) => {
   refused.push(method);
 };
 
+/** What a paired browser may do before its first hello answered: nothing. */
+const NOTHING_YET: RemoteCaps = {
+  newChat: false, send: false, steer: false, stop: false, queue: false, takeBack: false, answer: false, model: false, mode: false, mute: false, arrange: false,
+  search: false, changes: false, review: false, commit: false, pulls: false, agents: false, context: false, limits: false, files: false, dangerModes: false, methods: [],
+};
+
 export class Bridge {
   status: ConnStatus = 'connecting';
   beforeAnswer?: () => void;
@@ -54,9 +60,17 @@ export class Bridge {
   start() {
     if (this.started) return;
     this.started = true;
+    // Until the first hello says what this browser may do, it may do nothing: no control of the desktop's
+    // (History, a folder's menu) shows for the moment the page waits for its connection.
+    setRemote(NOTHING_YET);
     conn.on((e) => {
+      this.heard = Date.now();
       for (const l of this.listeners) l(e);
     });
+    // A wire that has said nothing for a while with the page in front is asked a small question: a socket
+    // that died without a word (the tablet changed networks, the computer slept) says nothing either, and
+    // nothing else would find it while the person only reads. Silent while events come.
+    setInterval(() => this.listen(), Bridge.BUSY_QUIET_MS / 2);
     conn.onOpen(() => this.opened());
     conn.onState(() => this.stateChanged());
     void conn.init().then(() => this.stateChanged());
@@ -69,6 +83,23 @@ export class Bridge {
         else c.wake?.();
       });
     }
+  }
+
+  /** How long a wire in use may say nothing, with the page in front, before it is asked whether it lives. */
+  static QUIET_MS = 8_000;
+  /** The same while a call waits for its answer (a message just sent stands as a card until the bridge has it). */
+  static BUSY_QUIET_MS = 4_000;
+  /** How long that question (or the one after a call nobody answered) may take. */
+  static CHECK_MS = 3_000;
+  private heard = 0;
+  /** Calls sent on the wire and not answered yet. */
+  private inFlight = 0;
+
+  private listen() {
+    if (this.status !== 'open' || (typeof document !== 'undefined' && document.hidden)) return;
+    if (Date.now() - this.heard < (this.inFlight > 0 ? Bridge.BUSY_QUIET_MS : Bridge.QUIET_MS)) return;
+    this.heard = Date.now();
+    (conn as { check?: (ms?: number) => void }).check?.(Bridge.CHECK_MS);
   }
 
   private opened() {
@@ -97,6 +128,7 @@ export class Bridge {
         const caps = ((h as { remote?: RemoteCaps }).remote ?? null) as RemoteCaps | null;
         this.allowed = Array.isArray(caps?.methods) ? new Set(caps.methods) : undefined;
         setRemote(caps);
+        this.heard = Date.now();
         this.ready = true;
         this.setStatus('open');
         for (const w of this.waiting.splice(0)) w.run();
@@ -147,12 +179,15 @@ export class Bridge {
         done = true;
         const at = this.waiting.indexOf(entry);
         if (at >= 0) this.waiting.splice(at, 1);
+        // Nobody answered: the wire may be dead (a live one is left alone by the check).
+        if (at < 0) (conn as { check?: (ms?: number) => void }).check?.(Bridge.CHECK_MS);
         reject(new Error(`${method} timed out`));
       }, timeoutMs);
       const settle = (ok: boolean, v: unknown) => {
         if (done) return;
         done = true;
         clearTimeout(timer);
+        if (ok) this.heard = Date.now();
         // Events that came before this answer are applied before it is handed back.
         try {
           this.beforeAnswer?.();
@@ -171,6 +206,11 @@ export class Bridge {
         }
         // The window's first hello on this wire is the one already asked (it made the link a desk link).
         const p = method === 'app.hello' && this.hello && !this.helloTaken ? ((this.helloTaken = true), this.hello) : (conn.call(method as never, params as never, timeoutMs) as Promise<unknown>);
+        if (p !== this.hello) {
+          this.inFlight++;
+          const landed = () => void (this.inFlight = Math.max(0, this.inFlight - 1));
+          p.then(landed, landed);
+        }
         p.then(
           (v) => settle(true, v),
           (err) => {
