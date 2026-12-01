@@ -55,3 +55,22 @@ it('a flight to a stand-in can land only on that submission', async () => {
   expect(claimable(flight, 'timeline', 'go', { session: 'c', submitId: 'old' })).toBe(false);
   expect(claimable(flight, 'timeline', 'expanded command', { session: 'c', submitId: 'new' })).toBe(true);
 });
+
+describe('the line under a stand-in goes at once when its row already has its outcome', () => {
+  it('a row with something after it (the turn ended in the same update, a limit card) or a row in the queue is settled', async () => {
+    const { standInSettled } = await import('../src/features/timeline/stand-in');
+    // The row is the conversation's end: its turn is still to come, the line stays for the handover.
+    expect(standInSettled('u', ['a', 'u'])).toBe(false);
+    // A limit card and the turn's end came with it: nothing works, "Thinking" must not stand under them.
+    expect(standInSettled('u', ['a', 'u', 'limit', 'turn'])).toBe(true);
+    // The message waits in the queue (a move runs, a hold): the tray has it.
+    expect(standInSettled('q1', ['a'], [{ id: 'q1', text: 'go on', createdAt: 1 }])).toBe(true);
+    expect(standInSettled('gone', ['a'])).toBe(false);
+  });
+  it('is what the cards read at rest', async () => {
+    const { readFileSync } = await import('node:fs');
+    const src = readFileSync('src/features/timeline/StandIn.tsx', 'utf8');
+    expect(src).toContain('if (busy || settled) {');
+    expect(src).toContain('const lineShown = !(taken?.has(last.id) && (busy || settled));');
+  });
+});

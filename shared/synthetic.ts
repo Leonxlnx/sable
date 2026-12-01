@@ -595,7 +595,22 @@ export const lostAgentsNote = (names: string[]) => (names.length ? `${LOST_AGENT
 const PERSON_STOPPED_HEAD = '\n\nThe user stopped these background tasks in Sable: ';
 const PERSON_STOPPED_TAIL = '. They ended on purpose. Do not start them again unless the user asks.';
 const PERSON_STOPPED = /(?:^|\n\n)The user stopped these background tasks in Sable: [^\n]{1,4000}\. They ended on purpose\. Do not start them again unless the user asks\.\s*(?=$|\n\n(?:@\S|\[Attached file: |<attachment[\s>]|<system-reminder>))/;
-export const personStoppedNote = (names: string[]) => (names.length ? `${PERSON_STOPPED_HEAD}${names.join('; ')}${PERSON_STOPPED_TAIL}` : '');
+export const personStoppedNote = (names: string[]) => (names.length ? `${PERSON_STOPPED_HEAD}${boundedNames(names)}${PERSON_STOPPED_TAIL}` : '');
+
+/**
+ * Names in one line of at most `max` characters, the rest counted ("3 more"): the note is known when read
+ * back only while its names fit the pattern above (4,000), and two dozen long ones did not.
+ */
+function boundedNames(names: string[], max = 3_800): string {
+  const flat = names.map((n) => n.replace(/\s+/g, ' '));
+  let out = '';
+  for (let i = 0; i < flat.length; i++) {
+    const next = out ? `${out}; ${flat[i]}` : flat[i];
+    if (next.length > max) return out ? `${out}; ${flat.length - i} more` : flat[i].slice(0, max);
+    out = next;
+  }
+  return out;
+}
 
 const SABLE_OPENERS = [DELEGATE_REPORT, 'This continues a conversation ', 'Since your last reply here, the user went on with ', 'The last turn was cut off by a usage limit', 'The last turn was cut off because the sign-in failed', RESUME_LIMIT_RESET, RESUME_LOST, 'The check `'];
 const HANDOVER_HEAD = /^(?:This continues a conversation (?:that started under another account|the user had with [^\n]{1,200} in this folder)|Since your last reply here, the user went on with [^\n]{1,200} in this conversation)\. Here is what happened (?:so far|since), oldest first:\n/;

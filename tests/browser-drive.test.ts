@@ -90,6 +90,20 @@ describe('what the person sees while the agent drives', () => {
     expect(ui).toContain("`${name} is using ${where || 'this page'}`");
   });
 
+  it('a tool that worked the page between turns does not make the next turn say the agent drives', async () => {
+    const { handsBack, lineFor } = await import('../src/features/rail/BrowserAgentUi');
+    // The turn ends: handed back. A turn begins: handed back too (what a sub-agent left after the last one).
+    expect(handsBack(true, false)).toBe(true);
+    expect(handsBack(false, true)).toBe(true);
+    expect(handsBack(false, false)).toBe(true);
+    // Within a turn (and a tab mounted into one) the agent's own mark stays.
+    expect(handsBack(true, true)).toBe(false);
+    // What it prevents: a mark left at rest locks the bar for the whole next turn.
+    expect(lineFor({ driving: true }, true)).toEqual({ kind: 'driving', yielding: undefined });
+    const tab = readFileSync(path.join(__dirname, '../src/features/rail/BrowserTab.tsx'), 'utf8');
+    expect(tab).toMatch(/const back = handsBack\(wasRunning\.current, running\);\s+wasRunning\.current = running;\s+if \(!back\) return;\s+for \(const id of getTabs\(sessionId\)\.ids\) if \(getPage\(id\)\.driving\) setPage\(id, \{ driving: undefined, yielding: undefined \}\);/);
+  });
+
   it('in a narrow panel the step\'s word takes the path\'s room, never the host\'s', () => {
     expect(rule('.bw-addr')).toBeTruthy();
     expect(css).toMatch(/\.bw-addr \{\n {2}container-type: inline-size;\n\}\n\n@container \(max-width: 330px\) \{\n {2}\.bw-addr\[data-agent\] \.bw-addr-path \{\n {4}display: none;/);

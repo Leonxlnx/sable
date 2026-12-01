@@ -18,7 +18,7 @@ import { pairSecure } from './phone-wire';
 
 vi.mock('@desk/features/composer/queue-rows', async () => await import('../src/features/composer/queue-rows'));
 
-const { twoStates, queueHead } = await import('../mobile/src/lib/queue-rules');
+const { twoStates, queueHead, resumable, stopsOne } = await import('../mobile/src/lib/queue-rules');
 const { trayActs, keptByHand } = await import('../src/features/composer/queue-rows');
 const { steeredLine, waitingOn } = await import('../src/features/timeline/steer-wait');
 
@@ -29,12 +29,34 @@ describe('which desktop the phone talks to', () => {
   });
 });
 
+describe('what an older desktop would only refuse', () => {
+  it('offers Resume from 0.2.48 on (queue.resume joined the phone’s allowlist then): before, the head says why with no Resume', () => {
+    for (const v of ['0.2.48', '0.2.49', '0.3.0']) expect(resumable(v), v).toBe(true);
+    for (const v of ['0.2.45', '0.2.46', '0.2.47', undefined, 'dev']) expect(resumable(v), String(v)).toBe(false);
+    expect(queueHead({ queuePaused: 'failed' }, 2, resumable('0.2.47'))).toEqual({ words: 'Paused: the last turn failed', resume: false, paused: true });
+    expect(queueHead({ queuePaused: 'failed' }, 2, resumable('0.2.48'))).toEqual({ words: 'Paused: the last turn failed', resume: true, paused: true });
+    expect(queueHead({}, 2, false)).toEqual({ words: 'Queued', resume: false });
+  });
+  it('shows the Stop of one row only to a desktop that has phone.stopAgent (0.2.49)', () => {
+    for (const v of ['0.2.49', '0.2.50', '1.0.0']) expect(stopsOne(v), v).toBe(true);
+    for (const v of ['0.2.48', '0.2.45', undefined, '']) expect(stopsOne(v), String(v)).toBe(false);
+  });
+  it('keeps a paused row’s arrow and the Stop behind those versions in the screens', async () => {
+    const { readFileSync } = await import('node:fs');
+    const composer = readFileSync(path.join(__dirname, '../mobile/src/screens/Composer.tsx'), 'utf8');
+    expect(composer).toContain('queueHead({ queuePaused: paused }, queue.length, canResume)');
+    expect(composer).toMatch(/const arrow = mayAct && \(!tray \|\| tray\.includes\('steer'\) \|\| tray\.includes\('send'\) \|\| push\)/);
+    const sheet = readFileSync(path.join(__dirname, '../mobile/src/screens/WorkSheet.tsx'), 'utf8');
+    expect(sheet).toMatch(/const can = useStore\(\(st\) => stopsOne\(st\.version\)\);\s+if \(custom \|\| !can \|\|/);
+  });
+});
+
 describe('the tray on the phone', () => {
   it('says Queued once, or why it is paused with one Resume; nothing with no rows', () => {
     expect(queueHead({}, 2)).toEqual({ words: 'Queued', resume: false });
-    expect(queueHead({ queuePaused: 'failed' }, 1)).toEqual({ words: 'Paused: the last turn failed', resume: true });
-    expect(queueHead({ queuePaused: 'ended' }, 1)).toEqual({ words: 'Paused: the last turn ended early', resume: true });
-    expect(queueHead({ queuePaused: 'restart' }, 3)).toEqual({ words: 'Paused: Sable restarted mid-turn', resume: true });
+    expect(queueHead({ queuePaused: 'failed' }, 1)).toEqual({ words: 'Paused: the last turn failed', resume: true, paused: true });
+    expect(queueHead({ queuePaused: 'ended' }, 1)).toEqual({ words: 'Paused: the last turn ended early', resume: true, paused: true });
+    expect(queueHead({ queuePaused: 'restart' }, 3)).toEqual({ words: 'Paused: Sable restarted mid-turn', resume: true, paused: true });
     expect(queueHead({ queuePaused: 'failed' }, 0)).toBeNull();
     expect(queueHead(undefined, 0)).toBeNull();
   });

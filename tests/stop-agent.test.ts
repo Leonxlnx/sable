@@ -141,6 +141,18 @@ describe('stop one agent', () => {
     expect(personStoppedNote([])).toBe('');
   });
 
+  it('two dozen long names still read back as Sable’s: the note keeps to what its pattern takes', () => {
+    // As long as a name gets: a task of 90 characters, a kind of 40, a call id of 90 (24 of them: 5,700 characters).
+    const long = Array.from({ length: 24 }, (_, i) => `"${String(i).padStart(2, '0')} ${'survey the importer and its parsers '.repeat(3).slice(0, 87)}" (${'k'.repeat(40)}, call ${'t'.repeat(90)})`);
+    expect(long.join('; ').length).toBeGreaterThan(4000);
+    const note = personStoppedNote(long);
+    expect(note.length).toBeLessThan(4100);
+    expect(note).toMatch(/; \d+ more\. They ended on purpose\./);
+    expect(stripWrappers(`fix the test${note}`)).toBe('fix the test');
+    expect(importedSteerText(`fix the test${note}`)).toBe('fix the test');
+    expect(userItemText({ type: 'user', text: `fix the test${note}` })).toBe('fix the test');
+  });
+
   it('stop all ends what works and leaves the servers running', async () => {
     const h = await outlive();
     expect(await h.app.call('session.stopAgents', { sessionId: h.id })).toEqual({ ok: true, stopped: 2, failed: 0 });

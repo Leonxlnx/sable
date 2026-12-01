@@ -28,6 +28,14 @@ export type LineKind = { kind: 'review'; user: string } | { kind: 'driving'; yie
 export const SIGN_IN_RISK = 'The page can read what is filled into it, and the agent then works in the signed-in page.';
 export const SIGN_IN_SAVED_RISK = 'Saved like your browser’s passwords: safe from other people on this computer, not from programs or agents that run as you.';
 
+/**
+ * The page is handed back (no "is using this page") when the chat's turn ends and when one begins: a
+ * tool that worked the page between turns (a sub-agent still working after its turn) left its mark, and
+ * the next turn would say the agent drives, and lock the bar, from its first frame to its last though
+ * it never touched the page. Not on a mount into a running turn: its tool may be at work.
+ */
+export const handsBack = (wasRunning: boolean, running: boolean) => !running || !wasRunning;
+
 /** What the line would say for a tab's page right now, if anything: a signed-in page waiting for the person first. */
 export function lineFor(page: { filled?: boolean; hold?: string; signing?: boolean; signedInAs?: string; driving?: boolean; yielding?: boolean }, running: boolean): LineKind | null {
   return page.filled && page.hold && !page.signing && page.signedInAs !== undefined ? { kind: 'review', user: page.signedInAs } : page.driving && running ? { kind: 'driving', yielding: page.yielding } : null;

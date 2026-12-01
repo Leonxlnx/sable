@@ -10,8 +10,8 @@ import { focusComposer } from '@/state/hooks';
 import { useStore } from '@/state/store';
 import { IconButton, Menu, MenuContent, MenuItem, MenuSep, MenuTrigger, Spinner, Tip } from '@/ui';
 import { createPointer, type AgentPointer } from './agent-pointer';
-import { AgentLine, lineFor, SignInCard } from './BrowserAgentUi';
-import { finishSignIn, pageHappened, readScript, registerPage, type PageController } from './browser-agent';
+import { AgentLine, handsBack, lineFor, SignInCard } from './BrowserAgentUi';
+import { finishSignIn, pageAttached, pageHappened, readScript, registerPage, type PageController } from './browser-agent';
 import { connectDevFrame } from './dev-frame';
 import { cancelSignIn } from './sign-in';
 import { parseKey, pickCancelScript, pickScript, type Picked } from './browser-scripts';
@@ -265,10 +265,13 @@ export function BrowserTab({ sessionId, active }: { sessionId: string; active: b
     const st = s.sessions[sessionId]?.status;
     return st === 'running' || st === 'awaiting' || st === 'starting';
   });
+  const wasRunning = useRef(running);
   useEffect(() => {
-    if (running) return;
+    const back = handsBack(wasRunning.current, running);
+    wasRunning.current = running;
+    if (!back) return;
     for (const id of getTabs(sessionId).ids) if (getPage(id).driving) setPage(id, { driving: undefined, yielding: undefined });
-    pointer.current?.hide();
+    if (!running) pointer.current?.hide();
   }, [running, sessionId]);
   const stopAgent = () => {
     void actions.interrupt(sessionId);
@@ -358,6 +361,7 @@ export function BrowserTab({ sessionId, active }: { sessionId: string; active: b
           for (const e of attachingLog.current) if (e.id === v.wcId) receivePageLog(tid, e);
           attachingLog.current = attachingLog.current.filter((e) => e.id !== v.wcId);
           syncShown();
+          pageAttached(tid);
         }
         // A new page view starts with no sign-in hold of its own: one an earlier view had (whose release may have been missed) is not inherited.
         if (v.wcId) setPage(tid, { filled: undefined, hold: undefined, signing: undefined, signedInAs: undefined });

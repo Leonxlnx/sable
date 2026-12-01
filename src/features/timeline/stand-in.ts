@@ -91,6 +91,18 @@ export function standInRows(stand: readonly StandIn[], session: string, _roots: 
   return out;
 }
 
+/**
+ * The row that took a stand-in over already has its outcome, so no turn's line is coming for it: it
+ * waits in the queue, or something stands after it in the conversation (the turn that ended in the same
+ * update, a limit card, an error). At rest the stand-in's line then goes at once: kept for its
+ * `LINE_HANDOVER_MS`, it said "Thinking" under a limit card with nothing working.
+ */
+export function standInSettled(rowId: string, roots: readonly string[], queue: readonly QueuedMessage[] = []): boolean {
+  if (queue.some(q => q.id === rowId)) return true;
+  const at = roots.lastIndexOf(rowId);
+  return at >= 0 && at < roots.length - 1;
+}
+
 export function takesStandIn(session: string, item: TimelineItem | undefined): boolean {
   return item?.type === 'user' && list.some(s => s.session === session && s.submitId === item.id);
 }

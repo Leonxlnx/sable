@@ -4818,8 +4818,8 @@ export class App {
       if (this.stopsOf(rt) === stops) await this.conversationCopies.moved(rt.meta, whole.conversation, accountId, whole.from);
       return { ok: true, carried: 'conversation' };
     } finally {
-      this.moving.delete(rt.id);
-      if (rt.meta.moving) rt.update({ moving: false });
+      // As a move's end: what was sent meanwhile waits in the queue and goes on now (left there, nothing sent it).
+      this.moved(rt, stops, false);
     }
   }
 
@@ -7324,8 +7324,22 @@ export class App {
         if (!card || (rt.meta.accountId ?? DEFAULT_ACCOUNT) !== accountId) throw new NotNow('Another model goes on only from the limit card, on the same account.');
         if (!this.modelInfo(rt, model)) throw new Error('This agent does not offer that model.');
         this.refuseBusy(rt);
+        const was = { model: rt.meta.model, speed: rt.meta.speed, fast: rt.meta.fast };
+        const due = this.modelDue.get(rt.id);
         this.setSessionModel(rt, model);
-        await this.switchAccount(rt, accountId, { retry, refusalId }, ctx);
+        try {
+          await this.switchAccount(rt, accountId, { retry, refusalId }, ctx);
+        } catch (err) {
+          // Refused after all (background work still runs, the refusal was handled meanwhile): nothing
+          // went on, so the chat keeps the model it had. Its process is told again before the next message.
+          if (this.sessions.get(rt.id) === rt && rt.meta.model === model && was.model !== model && !rt.get<NoticeItem>(card.id)?.limit?.continuedWith) {
+            rt.update(was);
+            if (due) this.modelDue.set(rt.id, due);
+            else if (rt.handle || this.opening.has(rt.id)) this.modelDue.set(rt.id, { speed: was.speed !== undefined && was.speed !== STANDARD_SPEED });
+            else this.modelDue.delete(rt.id);
+          }
+          throw err;
+        }
         const done = rt.get<NoticeItem>(card.id);
         if (done?.limit?.continuedWith) rt.patch<NoticeItem>(card.id, { limit: { ...done.limit, continuedModel: model } });
         return { ok: true, carried: 'none' };

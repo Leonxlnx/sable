@@ -695,7 +695,8 @@ function lookForBusy() {
     if (!guest || guest.isDestroyed()) hidden.delete(id);
   }
   const guests = webContents.getAllWebContents().filter((w) => w.getType() === 'webview' && !w.isDestroyed() && w.hostWebContents === win?.webContents);
-  const slow = new Set(toSlow(guests.map((w) => ({ id: w.id, pid: safePid(w), hidden: hidden.has(w.id) })), busy));
+  // A page an agent's tool works right now is in use, shown or not: a slowed page fails the tool's own time limits.
+  const slow = new Set(toSlow(guests.map((w) => ({ id: w.id, pid: safePid(w), hidden: hidden.has(w.id) && !agentAt(w.id) })), busy));
   for (const w of guests) if (slow.has(w.id)) throttle(w, HIDDEN_CPU_RATE);
 }
 
@@ -802,6 +803,8 @@ function hardenBrowser() {
     if (!guest || guest.isDestroyed() || guest.getType() !== 'webview' || guest.hostWebContents !== e.sender) return;
     // Never open-ended: a call that did not say it ended (the window reloaded) stops counting by itself.
     agentHands.set(guest.id, Date.now() + (on === true ? 60_000 : 1_500));
+    // A hidden page slowed for being busy runs at full speed while the tool works it (`lookForBusy` leaves it so).
+    if (on === true && hidden.has(guest.id)) throttle(guest, 1);
   });
   // One of Sable's page scripts, run in the page's own document (browser-scripts.ts; the window could
   // run it through its <webview> as well, but that call waits until the page has finished loading:
