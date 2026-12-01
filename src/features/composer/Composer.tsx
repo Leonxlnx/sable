@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, type ChangeEvent, type KeyboardEvent, type RefObject } from 'react';
-import { mayCall } from '@/lib/remote';
+import { isRemote, mayCall } from '@/lib/remote';
 import { createPortal } from 'react-dom';
 import { DropdownMenu as RM } from 'radix-ui';
 import type { Attachment, QueuedMessage } from '@shared/protocol';
@@ -849,6 +849,12 @@ export const Composer = memo(function Composer({ sessionId, variant, autoFocus }
       const d = useStore.getState().drafts[key];
       if (d?.recovery?.queueId || d?.recovery?.rewind) return;
       const before = { text: d?.text ?? '', attachments: d?.attachments ?? EMPTY };
+      // A paired browser takes a message back only into an empty field: the swap would hand the queued
+      // words over in a reply the bridge does not hold for it (its take is reserved until kept, a swap is not).
+      if ((before.text.trim() || before.attachments.length) && isRemote()) {
+        useStore.getState().toast('Clear the field first to edit a queued message.', 'info');
+        return;
+      }
       if (before.text.trim() || before.attachments.length) {
         const recovery = { ...queueDraft(q).recovery!, swap: parcel(before.text.trim(), before.attachments),
           preview: { text: before.text, files: before.attachments.map(a => a.id) } };

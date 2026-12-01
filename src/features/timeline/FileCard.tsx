@@ -6,6 +6,8 @@ import { Sweep } from '@/components/Sweep';
 import { fileIcon } from '@/features/composer/file-icon';
 import { Icon } from '@/icons';
 import { bridge } from '@/lib/bridge';
+import { mayCall } from '@/lib/remote';
+import { downloadShared } from '@/features/rail/shared-download';
 import { formatBytes, relPath } from '@/lib/format';
 import { reducedMotion } from '@/lib/motion';
 import { useStore } from '@/state/store';
@@ -455,16 +457,19 @@ const FileCard = memo(function FileCard({
   index: number;
   sheet: string;
 }) {
-  const { cwd, home } = useTimeline();
+  const { cwd, home, sessionId } = useTimeline();
+  // In a paired browser the computer's file is not opened, read or shown in its folder: the card downloads
+  // the very file the share handed over, over the sealed channel (rail/shared-download.ts).
+  const local = mayCall('fs.open');
   // Where it is on the computer: a name relative to the chat's folder lies in it.
   const at = sharedPath(file.path, cwd);
   const where = folderOf(at, cwd, home);
   // The folder by its own name (the whole path is the card's tooltip, and Show in folder goes there).
   const folder = where.slice(where.replace(/\/+$/, '').lastIndexOf('/') + 1);
   const size = formatBytes(file.size);
-  const { sheet, pending } = useSheet(file, at, key, failed || !readable, active && !failed);
+  const { sheet, pending } = useSheet(file, at, key, failed || !readable || !mayCall('fs.read'), active && !failed);
   const page = sheet && sheet.kind !== 'cover' ? sheet : null;
-  const pic = usePicture(file, itemId, index, key, failed || !readable);
+  const pic = usePicture(file, itemId, index, key, failed || !readable || !mayCall('file.thumb'));
   const picKind = pictureKind(file.name);
   // A picture stands on the same sheet as the cover it takes over from (one element: it never arrives twice).
   const fit = pic && picKind ? pictureFit(picKind, pic.w, pic.h, SHEET_W) : null;
@@ -499,10 +504,11 @@ const FileCard = memo(function FileCard({
           data-ai-scope=".fcard"
           onClick={(e) => {
             beat(e.currentTarget.closest<HTMLElement>('.fcard'));
-            openFile(at);
+            if (local) openFile(at);
+            else if (sessionId && readable && !failed) void downloadShared(sessionId, itemId, index).then((error) => error && useStore.getState().toast(error, 'error'));
           }}
-          aria-label={`Open ${file.name}`}
-          title={at}
+          aria-label={local ? `Open ${file.name}` : `Download ${file.name}`}
+          title={local ? at : file.name}
         >
           <Icon name={fileIcon(file.name)} size={15} className="fcard-kind" />
           <span className="fcard-name truncate">{file.name}</span>
@@ -513,10 +519,12 @@ const FileCard = memo(function FileCard({
           {failed && <span className="fcard-fail">Not shared</span>}
         </span>
       </span>
-      <span className="fcard-acts">
-        <IconButton icon="folder-open" label="Show in folder" size={14} tipSide="top" className="fcard-act" onClick={() => openFile(at, true)} />
-        <CopyButton text={at} label="Copy path" size={14} className="fcard-act" />
-      </span>
+      {local && (
+        <span className="fcard-acts">
+          <IconButton icon="folder-open" label="Show in folder" size={14} tipSide="top" className="fcard-act" onClick={() => openFile(at, true)} />
+          <CopyButton text={at} label="Copy path" size={14} className="fcard-act" />
+        </span>
+      )}
     </div>
   );
 });

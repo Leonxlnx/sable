@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
-import { may } from '@/lib/remote';
+import { isRemote, may } from '@/lib/remote';
 import { AnimatePresence, motion, Reorder, useDragControls, useReducedMotion } from 'motion/react';
 import type { QueuedMessage } from '@shared/protocol';
 import { Icon } from '@/icons';
@@ -89,6 +89,9 @@ export function expectQueued(sessionId: string, text: string, submitId: string):
 const taking = new Map<string, ReadonlySet<string>>();
 
 /** The row `id` of `sessionId` is being taken back into the field; the returned function lets it show again (if still queued). */
+/** Edit (take back into the field): a paired browser takes back only words (its take refuses attachments, as the phone's). */
+const mayTakeBack = (q: QueuedMessage) => may('takeBack') && !(isRemote() && q.attachments?.length);
+
 export function takeBackRow(sessionId: string, id: string): () => void {
   gone.add(id);
   const next = new Set(taking.get(sessionId) ?? NOBODY);
@@ -464,7 +467,7 @@ function TrayBody({ sessionId, queue, held, lives, running, steerable, paused, o
                 } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
                   e.preventDefault();
                   els[((at < 0 ? i : at) + (e.key === 'ArrowDown' ? 1 : els.length - 1)) % els.length]?.focus();
-                } else if ((e.key === 'Enter' || e.key === 'F2') && may('takeBack')) {
+                } else if ((e.key === 'Enter' || e.key === 'F2') && mayTakeBack(q)) {
                   e.preventDefault();
                   gone.add(q.id);
                   onEdit(q);
@@ -510,7 +513,7 @@ function Row({ q, i, count, running, steerable, reduced, onDragStart, onDragEnd,
   // Steer (a turn runs and the agent takes a message mid-turn), Edit, Remove; Send only for a row
   // kept by hand at rest (queue-rows.ts `trayActs`). Nothing sends again what was sent.
   const hand = keptByHand(q);
-  const acts = trayActs(q, running, steerable, may('takeBack'));
+  const acts = trayActs(q, running, steerable, mayTakeBack(q));
   const provisional = isProvisional(q.id);
 
   const grab = (e: ReactPointerEvent) => {

@@ -48,16 +48,17 @@ describe('the desk table', () => {
 
   it('allows only what the plan names, and never the machine, sign-in or settings', () => {
     const allowed = Object.entries(WEB_DESK).filter(([, d]) => d.allow).map(([m]) => m).sort();
-    expect(allowed).toEqual(['app.hello', 'git.diff', 'git.status', 'permission.respond', 'provider.caps', 'provider.limits', 'question.respond', 'queue.remove', 'queue.reorder', 'queue.sendNow', 'queue.update',
+    expect(allowed).toEqual(['app.hello', 'git.diff', 'git.status', 'permission.respond', 'provider.caps', 'provider.limits', 'question.respond', 'queue.remove', 'queue.reorder', 'queue.sendNow', 'queue.take', 'queue.update',
       'search.messages', 'seen.state', 'session.context', 'session.create', 'session.interrupt', 'session.item', 'session.rename', 'session.send', 'session.setEffort', 'session.setMode', 'session.setModel',
       'session.setSpeed', 'session.snapshot', 'session.steerNow', 'session.submission', 'session.update', 'usage.limits']);
-    expect(remoteCaps().methods).toEqual(allowed);
+    // Besides the table: the phone's own file methods for the Files tab (web-desk.ts DESK_PHONE), and nothing else.
+    expect(remoteCaps().methods).toEqual([...allowed, 'phone.fileChunk', 'phone.fileEnd', 'phone.fileStart'].sort());
     for (const m of ['app.setSettings', 'term.run', 'fs.read', 'auth.login', 'account.add', 'web.offer', 'phone.pair', 'update.install', 'custom.open', 'session.switchAccount', 'git.commit', 'pulls.create', 'device.tap', 'browser.respond'])
       expect(WEB_DESK[m as keyof typeof WEB_DESK].allow, m).toBe(false);
   });
 
   it('offers a feature only once every method it needs is allowed', () => {
-    expect(remoteCaps()).toMatchObject({ send: true, newChat: true, mode: true, model: true, answer: true, stop: true, queue: true, takeBack: false, changes: true, review: false, commit: false, pulls: false, context: true, limits: true, agents: true, files: false });
+    expect(remoteCaps()).toMatchObject({ send: true, newChat: true, mode: true, model: true, answer: true, stop: true, queue: true, takeBack: true, changes: true, review: false, commit: false, pulls: false, context: true, limits: true, agents: true, files: 'shared' });
   });
 });
 
@@ -86,7 +87,7 @@ describe('what a browser receives', () => {
     expect(hello.sessions[0].cwd).toBe(hello.projects[0].path);
     expect(hello.settings.sendWithEnter).toBe(true);
     expect(hello.settings.webSteerDanger).toBeFalsy();
-    expect(hello.remote.files).toBe(false);
+    expect(hello.remote.files).toBe('shared');
   });
 
   it('an item without sender, account, native delivery or process fields', () => {
@@ -194,7 +195,7 @@ it('a web link that asks for the desk is served by the desk table, and a phone-s
   expect(JSON.stringify(h)).not.toContain(work.replace(/\\/g, '\\\\'));
   expect(h.sessions.find(x => x.id === session.id)?.cwd).toMatch(/^web:[0-9a-f]{12}\/relay-api$/);
   // Refused with one answer the window understands, also methods the phone's list has.
-  for (const m of ['term.run', 'app.setSettings', 'phone.tail', 'queue.take', 'fs.list', 'web.state', 'nope.nope'])
+  for (const m of ['term.run', 'app.setSettings', 'phone.tail', 'phone.fileLink', 'phone.takeDone', 'phone.image', 'fs.list', 'web.state', 'nope.nope'])
     expect(await c.call(m, {}), m).toMatchObject({ ok: false, error: DESK_REFUSED });
   const page = await c.call('session.snapshot', { sessionId: session.id, page: 'end' });
   expect(page.ok).toBe(true);

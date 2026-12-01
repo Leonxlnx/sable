@@ -22,8 +22,8 @@ const ALL: readonly { id: RailTab; label: string; icon: IconName; key: number }[
 
 /**
  * Whether a tab is offered here: every tab in the desktop window; in a paired browser (src/lib/remote.ts)
- * only what it may read: Changes, Agents, Tasks and Context as its capabilities say, never the machine's
- * own (Files, Browser, Terminal, Device).
+ * only what it may read: Changes, Agents, Tasks and Context as its capabilities say, Files as the chat's
+ * shared files only (`files: 'shared'`), never the machine's own (Browser, Terminal, Device).
  */
 export function tabOffered(id: RailTab): boolean {
   const r = remote();

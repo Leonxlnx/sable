@@ -1,4 +1,5 @@
 import { checkSubmission, rewindTo, releaseQueueReceipt, takeQueued, updateQueued } from '@/state/actions';
+import { isRemote } from '@/lib/remote';
 import { useStore } from '@/state/store';
 import { keepRecovery } from './drafts';
 import { settleTake, swapIn } from './restore';
@@ -34,7 +35,11 @@ export async function recoverTake(sessionId: string, begin = false): Promise<boo
     : take ? settleTake(now, preview, take) : now;
   st.setDraft(sessionId, { ...next, recovery: next.text || next.attachments.length ? { operationId: op } : undefined });
   if (!await keepRecovery()) return false;
-  void releaseQueueReceipt(sessionId, id, op);
+  // In a paired browser this release is what takes the message out of the queue (its take was only
+  // reserved until the words were kept): when it changed or went out meanwhile, say so.
+  void releaseQueueReceipt(sessionId, id, op).then((r) => {
+    if (isRemote() && (r as { taken?: boolean } | void)?.taken === false) useStore.getState().toast('That queued message was not taken back: it changed or went out meanwhile.', 'info');
+  });
   return !!got || take?.kind === 'message';
 }
 

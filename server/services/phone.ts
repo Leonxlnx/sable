@@ -1,5 +1,5 @@
 import { webEvent, webItem, webQueue, webSession, webTail } from './web-view';
-import { DESK_REFUSED, deskAllows, deskCall, deskEvent, deskFolder, deskSnapshot } from './web-desk';
+import { DESK_REFUSED, deskAllows, deskCall, deskEvent, deskFolder, deskQueue, deskSnapshot } from './web-desk';
 import { registerWeb, type WebChannel, type WebOptions } from './web-remote';
 import { requireWebMessage, webSteerRefusal } from './web-policy';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
@@ -1204,10 +1204,10 @@ export function deskQuestion(q: QuestionRequest): QuestionRequest | null {
 /** Desktop methods a desk link reaches through the phone handler's own guarded paths (the rest: web-desk.ts `deskCall`). */
 const DESK_VIA_PHONE = new Set(['search.messages', 'session.send', 'session.submission', 'session.interrupt', 'permission.respond', 'question.respond', 'session.steerNow',
   'session.setMode', 'session.setModel', 'session.setEffort', 'session.setSpeed', 'session.rename', 'session.update', 'session.create',
-  'queue.update', 'queue.remove', 'queue.reorder', 'queue.sendNow']);
+  'queue.update', 'queue.remove', 'queue.reorder', 'queue.sendNow', 'queue.take', 'phone.fileStart', 'phone.fileChunk', 'phone.fileEnd']);
 /** What a desk link may change in a chat: each asked webSteerRefusal before dispatch and at the provider write. */
 const DESK_INPUT = new Set(['session.interrupt', 'session.send', 'permission.respond', 'question.respond', 'phone.steerNow', 'session.setMode',
-  'queue.update', 'queue.remove', 'queue.reorder', 'queue.sendNow']);
+  'queue.update', 'queue.remove', 'queue.reorder', 'queue.sendNow', 'queue.take']);
 
 export class PhoneService {
   private server?: Server;
@@ -1604,7 +1604,7 @@ export class PhoneService {
    * while that is still being read, it is waited for; a share without one (from a stored transcript,
    * from before Sable kept one, or one too big or changed while it was read) is not downloaded.
    */
-  private async sharedFile(deviceId: string, sessionId: string, itemId: string, index: number): Promise<FileGrant & { sha256: string }> {
+  private async sharedFile(deviceId: string, sessionId: string, itemId: string, index: number, to = 'the phone'): Promise<FileGrant & { sha256: string }> {
     let snap = await this.app.call('session.snapshot', { sessionId });
     let grant = grantFor(snap, itemId, index, deviceId);
     if (!grant.sha256 && !grant.unhashed) {
@@ -1615,7 +1615,7 @@ export class PhoneService {
         grant = grantFor(snap, itemId, index, deviceId);
       }
     }
-    if (grant.unhashed === 'big') throw new Error('That file is too big to send to the phone.');
+    if (grant.unhashed === 'big') throw new Error(`That file is too big to send to ${to}.`);
     if (grant.unhashed === 'changed') throw new Error('That file changed while it was shared. Ask the agent to share it again.');
     if (!grant.sha256) throw new Error('Ask the agent to share that file again.');
     return grant as FileGrant & { sha256: string };
@@ -1938,16 +1938,62 @@ export class PhoneService {
   }
 
   /**
+   * `queue.take` from a desk link (the desktop's own interface in a browser): the desktop window's take
+   * (an operation id it keeps in its recovery draft before it asks, `queue-edit.ts`) with the phone's
+   * guarantees. The row is reserved, never removed, while the reply goes (`takeQueued` with a receipt);
+   * the window's `releaseReceipt` for that operation, sent once it has kept the words, is the phone's
+   * `phone.takeDone` (kept): only then does the message leave the queue. No word within `takeHoldMs`:
+   * it goes back as it was, and a release after that still takes it while it is unchanged. Asked again
+   * for the same operation (a lost reply, a reload's recovery), the same message answers while it is held
+   * or taken. A row changed since the window showed it answers `current`, as the desktop's take.
+   */
+  private async deskTake(link: Link, id: number, raw: Record<string, unknown>, allowed: () => boolean, deviceId: string) {
+    const sessionId = String(raw.sessionId ?? '');
+    const qid = String(raw.id ?? '');
+    const op = typeof raw.operationId === 'string' && raw.operationId.length > 0 && raw.operationId.length <= 128 ? raw.operationId : '';
+    if (!op) throw new Error('Reload this page to take messages back.');
+    const key = 'desk-' + sha256(JSON.stringify([deviceId, sessionId, qid, op]));
+    const t = this.takes.get(key);
+    if (raw.releaseReceipt === true) return this.sendFrame(link, { id, ok: true, result: t ? await this.takeDone(deviceId, { take: key }) : {} });
+    if (t) return this.sendFrame(link, { id, ok: true, result: t.state !== 'released' && t.message ? { message: t.message } : {} });
+    if (raw.receiptOnly === true) return this.sendFrame(link, { id, ok: true, result: {} });
+    await this.app.call('session.snapshot', { sessionId });
+    const rt = this.app.sessions.get(sessionId);
+    if (!rt || !allowed()) return this.sendFrame(link, { id, ok: true, result: {} });
+    const row = rt.queue.find((q) => q.id === qid);
+    const expected = raw.expected && typeof raw.expected === 'object' ? (raw.expected as { text?: unknown; attachments?: unknown }) : undefined;
+    if (row && expected && (row.text !== expected.text || (row.attachments?.length ?? 0) !== (Array.isArray(expected.attachments) ? expected.attachments.length : 0)))
+      return this.sendFrame(link, { id, ok: true, result: { current: deskQueue([row])[0] } });
+    const held = rt.reserveQueued(qid);
+    if (!held) return this.sendFrame(link, { id, ok: true, result: {} });
+    if (held.message.attachments?.length) {
+      rt.rollbackReserved(qid);
+      throw new Error('This message has attachments. Take it back on the desktop.');
+    }
+    const message = deskQueue([held.message])[0] as QueuedMessage;
+    const json = this.deliverable(link, { id, ok: true, result: { message } });
+    if (!json) {
+      rt.rollbackReserved(qid);
+      throw new Error('That message is too big to take back to this browser. Edit it on the desktop.');
+    }
+    this.holdTake(key, { deviceId, sessionId, id: qid, rev: held.rev, message });
+    // Not gone out (or the browser removed meanwhile): back as it was, this operation forgotten.
+    link.send(json, (err) => {
+      if (err || !allowed()) this.releaseTake(key, true);
+    });
+  }
+
+  /**
    * Takes a phone holds a receipt for (`queue.take` with `ack`), by receipt: `held` while the message
    * waits reserved for the phone's word, `taken` once it left the queue for it, `released` when it
    * went back as it was (the phone did not answer within `TAKE_HOLD_MS`, or said it could not keep
    * the words). Kept a while after, so a confirmation that comes again, or late, answers the same.
    */
-  private takes = new Map<string, { deviceId: string; sessionId: string; id: string; rev: number; state: 'held' | 'taken' | 'released'; at: number; timer?: NodeJS.Timeout }>();
+  private takes = new Map<string, { deviceId: string; sessionId: string; id: string; rev: number; state: 'held' | 'taken' | 'released'; at: number; timer?: NodeJS.Timeout; message?: QueuedMessage }>();
   /** How long a take waits for the phone's word (tests shorten it). */
   takeHoldMs = TAKE_HOLD_MS;
 
-  private holdTake(take: string, t: { deviceId: string; sessionId: string; id: string; rev: number }) {
+  private holdTake(take: string, t: { deviceId: string; sessionId: string; id: string; rev: number; message?: QueuedMessage }) {
     const now = Date.now();
     for (const [k, v] of this.takes) if (v.state !== 'held' && now - v.at > TAKE_KEEP_MS) this.takes.delete(k);
     const timer = setTimeout(() => this.releaseTake(take), this.takeHoldMs);
@@ -2343,7 +2389,7 @@ export class PhoneService {
           if (!link.secure) throw new Error('Pair again for a secure connection to get this file.');
           try {
             if (own === 'phone.fileStart') {
-              const grant = await this.sharedFile(device.id, String(raw.sessionId ?? ''), String(raw.itemId ?? ''), Number(raw.index ?? 0));
+              const grant = await this.sharedFile(device.id, String(raw.sessionId ?? ''), String(raw.itemId ?? ''), Number(raw.index ?? 0), this.web ? 'this browser' : 'the phone');
               act();
               result = await this.sending.start(device.id, grant, grant.sha256, allowed);
             } else if (own === 'phone.fileChunk') result = await this.sending.chunk(device.id, raw.transfer, raw.offset, raw.length);
@@ -2473,6 +2519,7 @@ export class PhoneService {
           act();
           result = await this.app.call('question.respond', { sessionId, requestId, answers }, { allowed, ...(guarded && { refusal: reason }) });
         } else if (own === 'queue.take') {
+          if (desk) return void (await this.deskTake(link, req.id, raw, allowed, device.id));
           return void (await this.takeQueued(link, req.id, raw, allowed, device.id));
         } else if (own === 'phone.takeDone') {
           act();

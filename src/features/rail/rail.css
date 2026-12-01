@@ -1916,3 +1916,59 @@ textarea.field.ch-commit-field {
     display: none;
   }
 }
+
+/* The Files tab in a paired browser: the chat's shared files, one row each, a row downloads its file. */
+.fl-shared .fl-row {
+  --depth: 0;
+  width: 100%;
+  border: 0;
+  background-color: transparent;
+  font: inherit;
+  font-size: var(--t-ui);
+  text-align: left;
+  cursor: pointer;
+}
+
+.fl-shared .fl-row:hover {
+  background-color: var(--fill-2);
+}
+
+.fl-shared .fl-row:active {
+  background-color: var(--fill-3);
+}
+
+.fl-shared-meta {
+  display: inline-flex;
+  align-items: center;
+  margin-left: auto;
+  padding-left: 8px;
+  flex-shrink: 0;
+  font-size: var(--t-small);
+  color: var(--text-3);
+}
+
+/* Download takes the size's place while the pointer rests on the row or it has the focus. */
+.fl-shared-go {
+  position: absolute;
+  right: 10px;
+  color: var(--text-2);
+  opacity: 0;
+}
+
+.fl-shared .fl-row:is(:hover, :focus-visible):not([aria-busy]) .fl-shared-go {
+  opacity: 1;
+  transition: opacity var(--d-1) var(--ease) 50ms;
+}
+
+.fl-shared .fl-row:is(:hover, :focus-visible):not([aria-busy]) .fl-shared-meta {
+  opacity: 0;
+  transition: opacity 1ms linear 50ms;
+}
+
+.fl-shared-error {
+  margin: 0;
+  padding: 0 8px 6px 28px;
+  font-size: var(--t-small);
+  line-height: 1.45;
+  color: var(--text-2);
+}
