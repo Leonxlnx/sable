@@ -1,4 +1,5 @@
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties, type DragEvent, type FocusEvent, type HTMLAttributes, type KeyboardEvent, type ReactNode, type Ref } from 'react';
+import { useMayCall } from '@/lib/remote';
 import { MotionConfig } from 'motion/react';
 import { ContextMenu as RC, DropdownMenu as RM } from 'radix-ui';
 import type { SessionMeta } from '@shared/protocol';
@@ -96,6 +97,7 @@ function useFolderDrop() {
 
 /** The brand, then one row: a new session, search and history. Nothing here depends on sessions. */
 const SidebarTop = memo(function SidebarTop() {
+  const history = useMayCall('history.list');
   const setUi = useStore((s) => s.setUi);
   return (
     <div className="side-top">
@@ -115,7 +117,7 @@ const SidebarTop = memo(function SidebarTop() {
           </button>
         </Tip>
         <IconButton icon="search" label="Search and commands" keys="mod+k" className="side-tool" onClick={() => setUi({ paletteOpen: true })} />
-        <IconButton icon="history" label="History" className="side-tool" onClick={() => setUi({ historyOpen: true })} />
+        {history && <IconButton icon="history" label="History" className="side-tool" onClick={() => setUi({ historyOpen: true })} />}
       </div>
     </div>
   );
@@ -511,6 +513,7 @@ const sameGroup = (a: ProjectGroup, b: ProjectGroup) =>
 const sameSection = (a: SectionProps, b: SectionProps) => a.collapsed === b.collapsed && a.onToggle === b.onToggle && a.current === b.current && a.inSet === b.inSet && sameGroup(a.group, b.group);
 
 const ProjectSection = memo(function ProjectSection({ group, collapsed, onToggle, current, inSet }: SectionProps) {
+  const arrange = useMayCall('project.rename');
   const [menuOpen, setMenuOpen] = useState(false);
   const [renaming, setRenamingFolder] = useState(false);
   // Here by a move (into a project, out of one): it slides from where it stood and plays no entrance (move.ts).
@@ -588,7 +591,8 @@ const ProjectSection = memo(function ProjectSection({ group, collapsed, onToggle
               </button>
             )}
             <span className="sgroup-tools">
-              <RM.Root modal={false} open={menuOpen} onOpenChange={setMenuOpen}>
+              {/* Folders and projects are arranged on the desktop (src/lib/remote.ts). */}
+              {arrange && <RM.Root modal={false} open={menuOpen} onOpenChange={setMenuOpen}>
                 <RM.Trigger className="sgroup-tool" tabIndex={-1} aria-label={`Actions for ${group.name}`}>
                   <Icon name="dots" size={15} />
                 </RM.Trigger>
@@ -597,7 +601,7 @@ const ProjectSection = memo(function ProjectSection({ group, collapsed, onToggle
                     <ProjectItems group={group} inSet={inSet} onRename={rename} M={RM as unknown as MenuParts} />
                   </RM.Content>
                 </RM.Portal>
-              </RM.Root>
+              </RM.Root>}
               <Tip label={`New session in ${group.name}`}>
                 <button type="button" className="sgroup-tool" tabIndex={-1} aria-label={`New session in ${group.name}`} onClick={() => goHome(group.path)}>
                   <Icon name="plus" size={14} />
@@ -747,6 +751,7 @@ interface SetProps {
 }
 
 const SetSection = memo(function SetSection({ set, collapsed, onToggle, activeKey }: SetProps) {
+  const arrange = useMayCall('project.rename');
   const [menuOpen, setMenuOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [renaming, setRenamingSet] = useState(() => {
@@ -841,7 +846,8 @@ const SetSection = memo(function SetSection({ set, collapsed, onToggle, activeKe
               </button>
             )}
             <span className="sgroup-tools">
-              <RM.Root modal={false} open={menuOpen} onOpenChange={setMenuOpen}>
+              {/* Folders and projects are arranged on the desktop (src/lib/remote.ts). */}
+              {arrange && <RM.Root modal={false} open={menuOpen} onOpenChange={setMenuOpen}>
                 <RM.Trigger className="sgroup-tool" tabIndex={-1} aria-label={`Actions for ${set.name}`}>
                   <Icon name="dots" size={15} />
                 </RM.Trigger>
@@ -850,7 +856,7 @@ const SetSection = memo(function SetSection({ set, collapsed, onToggle, activeKe
                     <SetItems set={set} onRename={rename} M={RM as unknown as MenuParts} />
                   </RM.Content>
                 </RM.Portal>
-              </RM.Root>
+              </RM.Root>}
               {one ? (
                 <Tip label={`New session in ${one.name}`}>
                   <button type="button" className="sgroup-tool" tabIndex={-1} aria-label={`New session in ${one.name}`} onClick={() => goHome(one.path)}>

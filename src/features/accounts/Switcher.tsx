@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { mayCall } from '@/lib/remote';
 import { DropdownMenu as RM } from 'radix-ui';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { DEFAULT_ACCOUNT, type AccountInfo, type ProviderId, type ProviderInfo, type RateLimit } from '@shared/protocol';
@@ -160,7 +161,7 @@ export function AccountSwitcher() {
               onPick={(id, a) => {
                 if (signedOut(a.auth)) return openSettings('accounts');
                 if (!a.auth.loggedIn) return;
-                void setDefaultAccount(id, a.id);
+                if (mayCall('app.setSettings')) void setDefaultAccount(id, a.id);
                 useStore.getState().setUi({ homeProvider: id });
                 setOpen(false);
               }}
@@ -179,25 +180,26 @@ export function AccountSwitcher() {
                   if (signedOut(a.auth)) return openSettings('accounts');
                   // Its sign-in is not known yet: nothing to choose, and nothing to sign in to.
                   if (!a.auth.loggedIn) return;
-                  void setDefaultAccount(id, a.id);
+                  if (mayCall('app.setSettings')) void setDefaultAccount(id, a.id);
                   useStore.getState().setUi({ homeProvider: id });
                 }}
               />
             </RM.Group>
           ))}
-          <RM.Separator className="menu-sep" />
-          <RM.Item className="menu-item" onFocus={() => setPeek(null)} onSelect={() => openAddAccount(agents.length > 1 ? undefined : focus)}>
+          {/* Accounts are added and managed on the desktop (src/lib/remote.ts). */}
+          {mayCall('account.add') && <RM.Separator className="menu-sep" />}
+          {mayCall('account.add') && <RM.Item className="menu-item" onFocus={() => setPeek(null)} onSelect={() => openAddAccount(agents.length > 1 ? undefined : focus)}>
             <span className="acs-check-col" aria-hidden>
               <Icon name="plus" size={15} />
             </span>
             <span className="grow">Add account</span>
-          </RM.Item>
-          <RM.Item className="menu-item" onFocus={() => setPeek(null)} onSelect={() => openSettings('accounts')}>
+          </RM.Item>}
+          {mayCall('account.add') && <RM.Item className="menu-item" onFocus={() => setPeek(null)} onSelect={() => openSettings('accounts')}>
             <span className="acs-check-col" aria-hidden>
               <Icon name="settings" size={15} />
             </span>
             <span className="grow">Manage accounts</span>
-          </RM.Item>
+          </RM.Item>}
 
           <AnimatePresence>
             {peek && (

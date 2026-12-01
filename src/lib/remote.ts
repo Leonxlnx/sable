@@ -30,6 +30,18 @@ export const may = (key: keyof RemoteCaps): boolean => caps === null || !!caps[k
 /** Called whenever a hello brings capabilities (or they go); returns the unsubscribe. */
 export const onRemote = (l: () => void) => subscribe(l);
 
+/**
+ * Whether a control that calls `method` is offered: always in the desktop window; in a paired browser only
+ * what the bridge's table allows (`RemoteCaps.methods`), so no control is offered that could only fail.
+ */
+export const mayCall = (method: string): boolean => caps === null || caps.methods.includes(method);
+
+/** Whether modes that never ask are offered: always in the desktop window; in a browser as the desktop allows. */
+export const useDangerModes = (): boolean => useSyncExternalStore(subscribe, () => caps === null || caps.dangerModes);
+
+/** `mayCall` for a component. */
+export const useMayCall = (method: string): boolean => useSyncExternalStore(subscribe, () => mayCall(method));
+
 const subscribe = (l: () => void) => {
   listeners.add(l);
   return () => void listeners.delete(l);

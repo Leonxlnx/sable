@@ -1087,7 +1087,8 @@ export function Toasts() {
 export function PathLabel({ path, className, title, fit }: { path: string; className?: string; title?: string; fit?: boolean }) {
   const norm = path.replace(/\\/g, '/').replace(/\/+$/, '');
   const i = norm.lastIndexOf('/');
-  const dir = i >= 0 ? norm.slice(0, i + 1) : '';
+  // A folder a paired browser knows by name only (`web:<id>/<name>`, server/services/web-desk.ts) shows its name.
+  const dir = i >= 0 && !/^web:[0-9a-f]{12}\/$/.test(norm.slice(0, i + 1)) ? norm.slice(0, i + 1) : '';
   const name = i >= 0 ? norm.slice(i + 1) : norm;
   const dirBox = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {

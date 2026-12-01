@@ -1,4 +1,5 @@
 import type { Capabilities, CommandKind, SavedPrompt } from '@shared/protocol';
+import { isRemote } from '@/lib/remote';
 import type { IconName } from '@/icons';
 import { baseName, dirName } from '@/lib/format';
 import { fuzzy } from '@/lib/fuzzy';
@@ -170,7 +171,12 @@ const syncPrompts = () => APP_COMMANDS.splice(BUILT_IN.length, Infinity, ...getP
 syncPrompts();
 subscribePrompts(syncPrompts);
 
-export const appCommandsFor = (sessionId: string | null) => APP_COMMANDS.filter((c) => !c.session || sessionId);
+/** Sable's own commands a paired browser runs (the rest open what stays on the desktop: settings, history, the terminal, lanes). */
+const IN_BROWSER = new Set(['new', 'model', 'effort', 'fast', 'mode', 'context', 'diff', 'rename', 'stop', 'copy', 'help']);
+/** Whether a command is offered here: all in the desktop window (src/lib/remote.ts). */
+const offered = (c: AppCommand) => !isRemote() || (!c.prompt && IN_BROWSER.has(c.name));
+
+export const appCommandsFor = (sessionId: string | null) => APP_COMMANDS.filter((c) => (!c.session || sessionId) && offered(c));
 
 export type RowKind = CommandKind | 'file' | 'dir' | 'skill' | 'agent';
 

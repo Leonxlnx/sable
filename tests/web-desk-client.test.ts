@@ -148,10 +148,18 @@ describe('what the browser\'s window offers', () => {
     setRemote(null);
     expect(isRemote()).toBe(false);
     expect(may('takeBack')).toBe(true);
-    setRemote({ takeBack: false, send: true } as never);
+    setRemote({ takeBack: false, send: true, methods: ['session.send'] } as never);
     expect(may('takeBack')).toBe(false);
     expect(may('send')).toBe(true);
+    const { mayCall } = await import('../src/lib/remote');
+    expect(mayCall('session.send')).toBe(true);
+    expect(mayCall('history.list')).toBe(false);
+    // Sable's own slash commands: only those a browser can run.
+    const { appCommandsFor } = await import('../src/features/composer/commands');
+    expect(appCommandsFor('s1').map((c) => c.name).sort()).toEqual(['context', 'copy', 'diff', 'effort', 'fast', 'help', 'mode', 'model', 'new', 'rename', 'stop']);
     setRemote(null);
+    expect(mayCall('history.list')).toBe(true);
+    expect(appCommandsFor('s1').some((c) => c.name === 'terminal')).toBe(true);
   });
 });
 

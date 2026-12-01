@@ -230,7 +230,7 @@ export function deskAllows(method: string): boolean {
 }
 
 /** The capabilities follow the table: a feature is offered only once every method it needs is allowed. */
-export function remoteCaps(): RemoteCaps {
+export function remoteCaps(settings?: Pick<AppSettings, 'webSteerDanger'>): RemoteCaps {
   const all = (...m: RpcName[]) => m.every(x => WEB_DESK[x].allow);
   return {
     newChat: all('session.create'),
@@ -243,6 +243,7 @@ export function remoteCaps(): RemoteCaps {
     model: all('session.setModel', 'session.setEffort'),
     mode: all('session.setMode'),
     arrange: all('session.rename', 'session.update'),
+    mute: false, // session.update keeps no `muted` from a browser: the desktop's notifications are its own
     search: all('search.messages'),
     changes: all('git.status', 'git.diff', 'seen.state'),
     review: all('seen.mark'),
@@ -252,6 +253,7 @@ export function remoteCaps(): RemoteCaps {
     context: all('session.context'),
     limits: all('provider.limits'),
     files: false,
+    dangerModes: settings?.webSteerDanger === true,
     methods: Object.keys(WEB_DESK).filter((m) => WEB_DESK[m as RpcName].allow).sort(),
   };
 }
@@ -415,7 +417,7 @@ export function deskHello(state: AppState): DeskHello {
     // that remembers what this link was shown (stage c). The row's waiting mark comes from the chat's status.
     prompts: { permissions: [], questions: [] },
     ...(typeof state.snapshotThreshold === 'number' ? { snapshotThreshold: state.snapshotThreshold } : {}),
-    remote: remoteCaps(),
+    remote: remoteCaps(state.settings),
   };
 }
 

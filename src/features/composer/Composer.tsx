@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, type ChangeEvent, type KeyboardEvent, type RefObject } from 'react';
+import { mayCall } from '@/lib/remote';
 import { createPortal } from 'react-dom';
 import { DropdownMenu as RM } from 'radix-ui';
 import type { Attachment, QueuedMessage } from '@shared/protocol';
@@ -174,7 +175,7 @@ const StageDrop = memo(function StageDrop({ host, images }: { host: HTMLElement 
 const AttachMenu = memo(function AttachMenu({ images, side, onAdd, onMention }: { images: boolean; side: 'top' | 'bottom'; onAdd: () => void; onMention: () => void }) {
   const [open, setOpen] = useState(false);
   const disc = useRef<HTMLButtonElement>(null);
-  const place = useMenuPlace(disc, open, side, 2 * 28 + 8);
+  const place = useMenuPlace(disc, open, side, (mayCall('fs.search') ? 2 : 1) * 28 + 8);
   return (
     <RM.Root open={open} onOpenChange={setOpen} modal={false}>
       <Tip label={images ? 'Attach files or images' : 'Attach files'} side="top">
@@ -190,10 +191,12 @@ const AttachMenu = memo(function AttachMenu({ images, side, onAdd, onMention }: 
             <Icon name={images ? 'image' : 'file-plus'} size={15} />
             <span className="grow">{images ? 'Add files or images' : 'Add files'}</span>
           </RM.Item>
-          <RM.Item className="menu-item" onSelect={onMention}>
-            <Icon name="at" size={15} />
-            <span className="grow">Mention a file</span>
-          </RM.Item>
+          {mayCall('fs.search') && (
+            <RM.Item className="menu-item" onSelect={onMention}>
+              <Icon name="at" size={15} />
+              <span className="grow">Mention a file</span>
+            </RM.Item>
+          )}
         </RM.Content>
       </RM.Portal>
     </RM.Root>

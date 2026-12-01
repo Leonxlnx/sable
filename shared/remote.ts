@@ -17,6 +17,8 @@ export interface RemoteCaps {
   answer: boolean;
   model: boolean;
   mode: boolean;
+  /** Mute a chat's notifications on the desktop. */
+  mute: boolean;
   /** Rename, pin, archive, mark read. */
   arrange: boolean;
   search: boolean;
@@ -32,6 +34,8 @@ export interface RemoteCaps {
   limits: boolean;
   /** The Files tab: only a chat's shared files. */
   files: 'shared' | false;
+  /** Modes that never ask may be chosen (the desktop lets web devices steer those chats, `webSteerDanger`). */
+  dangerModes: boolean;
   /** Every desktop method the bridge's table allows this browser: the window refuses the rest itself, with no round trip. */
   methods: string[];
 }
