@@ -205,7 +205,7 @@ export const WEB_DESK: Record<RpcName, DeskDecision> = {
   'backdrop.remove': no(SETTINGS),
   'usage.limits': yes("Limits read-only: per agent and account id, the windows' figures, resets, history and pace; no email, label or folder (deskLimits)."),
   'usage.report': no(SHELL),
-  'search.messages': later('c', 'the same bounded reader as phone.search, a scope per device.'),
+  'search.messages': yes("The phone's bounded reader (phone.search), its own scope per device; hits are a chat id, an item id, a role, the words round the match and a time."),
   'session.markdown': no('A whole chat is exported on the desktop.'),
   'session.export': no('A whole chat is exported on the desktop.'),
   'prompts.list': no(SETTINGS),

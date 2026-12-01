@@ -49,7 +49,7 @@ describe('the desk table', () => {
   it('allows only what the plan names, and never the machine, sign-in or settings', () => {
     const allowed = Object.entries(WEB_DESK).filter(([, d]) => d.allow).map(([m]) => m).sort();
     expect(allowed).toEqual(['app.hello', 'git.diff', 'git.status', 'permission.respond', 'provider.caps', 'provider.limits', 'question.respond', 'queue.remove', 'queue.reorder', 'queue.sendNow', 'queue.update',
-      'seen.state', 'session.context', 'session.create', 'session.interrupt', 'session.item', 'session.rename', 'session.send', 'session.setEffort', 'session.setMode', 'session.setModel',
+      'search.messages', 'seen.state', 'session.context', 'session.create', 'session.interrupt', 'session.item', 'session.rename', 'session.send', 'session.setEffort', 'session.setMode', 'session.setModel',
       'session.setSpeed', 'session.snapshot', 'session.steerNow', 'session.submission', 'session.update', 'usage.limits']);
     expect(remoteCaps().methods).toEqual(allowed);
     for (const m of ['app.setSettings', 'term.run', 'fs.read', 'auth.login', 'account.add', 'web.offer', 'phone.pair', 'update.install', 'custom.open', 'session.switchAccount', 'git.commit', 'pulls.create', 'device.tap', 'browser.respond'])
@@ -254,6 +254,8 @@ it('a desk link sends, answers what it was shown, stops, edits its queue and sta
   expect(await c.call('seen.mark', { sessionId: chat.id, cwd: folder.path, files: [] })).toMatchObject({ ok: false, error: DESK_REFUSED });
   const context = await c.call('session.context', { sessionId: chat.id });
   expect(context.error).toBeUndefined();
+  const found = await c.call('search.messages', { query: 'hi', limit: 10000 });
+  expect(found.error).toBeUndefined();
   const limits = await c.call('usage.limits', {});
   expect(limits.error).toBeUndefined();
 

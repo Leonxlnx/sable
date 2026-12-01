@@ -1199,7 +1199,7 @@ export function deskQuestion(q: QuestionRequest): QuestionRequest | null {
 }
 
 /** Desktop methods a desk link reaches through the phone handler's own guarded paths (the rest: web-desk.ts `deskCall`). */
-const DESK_VIA_PHONE = new Set(['session.send', 'session.submission', 'session.interrupt', 'permission.respond', 'question.respond', 'session.steerNow',
+const DESK_VIA_PHONE = new Set(['search.messages', 'session.send', 'session.submission', 'session.interrupt', 'permission.respond', 'question.respond', 'session.steerNow',
   'session.setMode', 'session.setModel', 'session.setEffort', 'session.setSpeed', 'session.rename', 'session.update', 'session.create',
   'queue.update', 'queue.remove', 'queue.reorder', 'queue.sendNow']);
 /** What a desk link may change in a chat: each asked webSteerRefusal before dispatch and at the provider write. */
@@ -2409,6 +2409,10 @@ export class PhoneService {
             return { ...snap, items };
           });
           result = await reader.diff(String(raw.sessionId ?? ''), file, stepIds(raw.items));
+        } else if (desk && own === 'search.messages') {
+          // The palette's messages, by the phone's own reader: hits are words and ids only, the search is this device's.
+          const n = (v: unknown, max: number) => (Number.isInteger(v) && (v as number) > 0 ? Math.min(v as number, max) : undefined);
+          result = await this.finder.search(typeof raw.query === 'string' ? raw.query.slice(0, 200) : '', { scope: `phone:${device.id}`, cursor: typeof raw.cursor === 'string' ? raw.cursor : undefined, limit: n(raw.limit, 200), perChat: n(raw.perChat, 20) });
         } else if (own === 'phone.search') {
           // Each phone its own search: one phone's query never goes on with, or stops, another's.
           result = await this.finder.search(typeof raw.query === 'string' ? raw.query : '', { scope: `phone:${device.id}`, cursor: typeof raw.cursor === 'string' ? raw.cursor : undefined });
