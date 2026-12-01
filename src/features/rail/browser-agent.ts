@@ -139,16 +139,30 @@ const originOf = (url: string) => {
   }
 };
 
-/** Shows the agent's work in the bar for its moment (at least long enough to be seen). */
+/** How long the bar names the agent's work at least, so a quick step can be seen. */
+export const MARK_MS = 700;
+const marks = new Map<string, number>();
+
+/**
+ * Shows the agent's work in the bar for its moment (at least long enough to be seen). The answer never
+ * waits for that: the mark outlives a quick step by itself, and the next step's mark takes its place.
+ */
 async function marked<T>(tabId: string, op: AgentWork, fn: () => Promise<T>): Promise<T> {
   const started = Date.now();
+  const mine = (marks.get(tabId) ?? 0) + 1;
+  marks.set(tabId, mine);
   setPage(tabId, { agent: op, ...(DRIVES.has(op) ? { driving: true } : {}) });
   try {
     return await fn();
   } finally {
-    const left = 700 - (Date.now() - started);
-    if (left > 0) await sleep(left);
-    if (getPage(tabId).agent === op) setPage(tabId, { agent: undefined });
+    const clear = () => {
+      if (marks.get(tabId) !== mine) return;
+      marks.delete(tabId);
+      setPage(tabId, { agent: undefined });
+    };
+    const left = MARK_MS - (Date.now() - started);
+    if (left > 0) setTimeout(clear, left);
+    else clear();
   }
 }
 
