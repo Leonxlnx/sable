@@ -11,6 +11,8 @@ import { ChangesTab, useChangeCount } from './ChangesTab';
 import { ContextTab } from './ContextTab';
 import { DeviceTab } from './DeviceTab';
 import { FilesTab } from './FilesTab';
+import { SharedFilesTab } from './SharedFiles';
+import { remote } from '@/lib/remote';
 import { useGitAutoRefresh } from './git-state';
 import { TasksTab, useOpenTaskCount } from './TasksTab';
 import { KEEP, figure, fitRow, guestFigure, rowSeats, sameFit, type RowFit } from './tab-row';
@@ -134,7 +136,8 @@ const Pane = memo(function Pane({ id, sessionId, cwd, active }: { id: RailTab; s
     case 'changes':
       return <ChangesTab sessionId={sessionId} cwd={cwd} />;
     case 'files':
-      return <FilesTab sessionId={sessionId} cwd={cwd} />;
+      // In a paired browser only the chat's shared files, never the computer's folders.
+      return remote()?.files === 'shared' ? <SharedFilesTab sessionId={sessionId} /> : <FilesTab sessionId={sessionId} cwd={cwd} />;
     case 'browser':
       return <BrowserSlot sessionId={sessionId} active={active} />;
     case 'device':

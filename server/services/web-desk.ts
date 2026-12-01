@@ -134,7 +134,7 @@ export const WEB_DESK: Record<RpcName, DeskDecision> = {
   'demo.limitResetIn': no(SHELL),
   'queue.update': yes("The chat's own queued rows: words through requireWebMessage, only the row's own attachments (narrow), webSteerRefusal."),
   'queue.remove': yes("A row of that chat's queue, webSteerRefusal."),
-  'queue.take': no("Taking a message back into the field needs the phone's two-phase take, which the desktop interface does not speak yet: edit in place instead."),
+  'queue.take': yes("The phone's two-phase take (phone.ts deskTake): the row is reserved, never removed, while the reply goes; it leaves the queue only when the window says it kept the words (its releaseReceipt, as phone.takeDone), else it goes back after 45 s. No attachments, webSteerRefusal, this device's own operation ids only."),
   'queue.reorder': yes("The ids of that chat's queue, webSteerRefusal."),
   'queue.sendNow': yes('As a send of that row: webSteerRefusal, phoneSender.'),
   'queue.resume': no(SPENDS),
@@ -227,8 +227,24 @@ export const WEB_DESK: Record<RpcName, DeskDecision> = {
 
 export { DESK_REFUSED };
 
+/**
+ * The phone's own methods a desk link may call besides the desktop protocol: the Files tab's downloads of a
+ * chat's shared files, by the phone's guarded path (phone.ts `sharedFile`, phone-guard.ts `grantFor`,
+ * phone-files.ts). Only the exact file a finished share step handed over, only bytes that still match the
+ * SHA-256 the share recorded, only over the sealed channel (no link, no listener, no address that works
+ * without it). Every other phone method stays refused to a desk link.
+ */
+export const DESK_PHONE = {
+  'phone.fileStart': yes("Opens one file a finished share step of this chat handed over (ToolItem.handed), checked against the share's recorded SHA-256, over the sealed channel only."),
+  'phone.fileChunk': yes('The next bytes of a transfer this device opened, bounded and paced by phone-files.ts.'),
+  'phone.fileEnd': yes('Ends a transfer this device opened.'),
+} as const satisfies Record<string, DeskDecision>;
+export type DeskPhoneName = keyof typeof DESK_PHONE;
+
 export function deskAllows(method: string): boolean {
-  return Object.prototype.hasOwnProperty.call(WEB_DESK, method) && WEB_DESK[method as RpcName].allow;
+  const own = Object.prototype.hasOwnProperty;
+  if (own.call(DESK_PHONE, method)) return DESK_PHONE[method as DeskPhoneName].allow;
+  return own.call(WEB_DESK, method) && WEB_DESK[method as RpcName].allow;
 }
 
 /** The capabilities follow the table: a feature is offered only once every method it needs is allowed. */
@@ -254,9 +270,9 @@ export function remoteCaps(settings?: Pick<AppSettings, 'webSteerDanger'>): Remo
     agents: true, // read from the chat's own items
     context: all('session.context'),
     limits: all('provider.limits'),
-    files: false,
+    files: (Object.keys(DESK_PHONE) as DeskPhoneName[]).every((m) => DESK_PHONE[m].allow) ? 'shared' : false,
     dangerModes: settings?.webSteerDanger === true,
-    methods: Object.keys(WEB_DESK).filter((m) => WEB_DESK[m as RpcName].allow).sort(),
+    methods: [...Object.keys(WEB_DESK).filter((m) => WEB_DESK[m as RpcName].allow), ...(Object.keys(DESK_PHONE) as DeskPhoneName[]).filter((m) => DESK_PHONE[m].allow)].sort(),
   };
 }
 

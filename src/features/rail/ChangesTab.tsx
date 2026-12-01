@@ -1,5 +1,5 @@
 import { emptyIndex } from '@/state/revision';
-import { useMay } from '@/lib/remote';
+import { useMay, useMayCall } from '@/lib/remote';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { FileDiff, GitFileStatus, SeenFile, ToolItem } from '@shared/protocol';
 import { Collapse } from '@/components/Collapse';
@@ -683,7 +683,8 @@ const FileRow = memo(
 function RowActions({ path, deleted, seen, onSeen }: { path: string; deleted?: boolean; seen?: SeenFile; onSeen?: (p: string) => void }) {
   const setUi = useStore((s) => s.setUi);
   const review = useMay('review');
-  const files = useMay('files');
+  // The file itself is read from the computer (fs.read): a browser's Files tab lists only shared files.
+  const files = useMayCall('fs.read');
   return (
     <span className="rail-row-acts ch-acts">
       {seen && onSeen && review && (
