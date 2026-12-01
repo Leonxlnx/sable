@@ -140,7 +140,7 @@ describe('the load log in the first browser_read', () => {
     await vi.advanceTimersByTimeAsync(10);
     deliver(shell.commit(7)); // Same address, new document. Its webview event is still queued.
     await vi.advanceTimersByTimeAsync(700);
-    expect(await first).toMatchObject({ ok: false, text: 'The page changed during the read. Try again.' });
+    expect(await first).toMatchObject({ ok: false, text: 'The page went to another document during the read. Read it again.' });
   });
 
   it('applies the old tail before the single shell reset and drops old failures after it', () => {

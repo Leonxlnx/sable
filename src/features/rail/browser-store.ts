@@ -35,6 +35,8 @@ export interface PageState {
   loadedLog?: number;
   error?: string;
   errorCode?: number;
+  /** Desktop: the HTTP status of the document the view is on, when the server answered with an error (400 and up). */
+  status?: number;
   /** Desktop: the page's renderer went away. */
   crashed?: boolean;
   /** Desktop: the page stopped answering (a busy loop); it may come back by itself. */
