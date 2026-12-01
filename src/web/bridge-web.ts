@@ -60,11 +60,33 @@ export class Bridge {
     conn.onOpen(() => this.opened());
     conn.onState(() => this.stateChanged());
     void conn.init().then(() => this.stateChanged());
+    // Back in front (a tablet woken, a tab chosen again): the socket may look open and be dead. The phone's
+    // own screen does this in its App; this page has only this place.
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', () => {
+        const c = conn as { wake?: () => void; sleep?: () => void };
+        if (document.hidden) c.sleep?.();
+        else c.wake?.();
+      });
+    }
   }
 
   private opened() {
     const wire = ++this.wire;
     this.ready = false;
+    // A wire replaced with no "offline" between (the connection's wake keeps the old socket until the new
+    // one is in): the new link follows no chat yet and events may have been missed, so the window is told
+    // as for any reconnect, and reads its hello and the chat on screen again once this wire's hello is in.
+    if (this.status === 'open') this.setStatus('closed');
+    this.askHello(wire, 0);
+  }
+
+  /** How long after a hello that failed on a wire still in use the next one is asked (doubling, at most `HELLO_RETRY_MAX_MS`). */
+  static HELLO_RETRY_MS = 2_000;
+  static HELLO_RETRY_MAX_MS = 30_000;
+  private helloTimer?: ReturnType<typeof setTimeout>;
+
+  private askHello(wire: number, attempt: number) {
     this.helloTaken = false;
     // The first call on this wire: it makes the link a desk link.
     const hello = conn.call('app.hello', DESK_HELLO as unknown as RpcMethods['app.hello']['params'], 30_000) as Promise<unknown>;
@@ -80,8 +102,17 @@ export class Bridge {
         for (const w of this.waiting.splice(0)) w.run();
       },
       () => {
-        // A hello that failed on a live wire: the connection is no good (it reconnects by itself).
-        if (wire === this.wire) this.hello = undefined;
+        if (wire !== this.wire) return;
+        // A hello that failed on a wire still in use (a slow desktop, a socket that died without a word).
+        // Nothing else would ask again: the connection says open, so the page stayed on "connecting" with
+        // every call waiting until a reload. The wire is checked (a dead one is replaced, and the new one
+        // asks its own hello), and a live one is asked again, at a slowing pace.
+        this.hello = undefined;
+        (conn as { check?: (ms?: number) => void }).check?.(3000);
+        clearTimeout(this.helloTimer);
+        this.helloTimer = setTimeout(() => {
+          if (wire === this.wire && conn.state === 'open') this.askHello(wire, attempt + 1);
+        }, Math.min(Bridge.HELLO_RETRY_MAX_MS, Bridge.HELLO_RETRY_MS * 2 ** attempt));
       },
     );
   }
