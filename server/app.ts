@@ -47,7 +47,7 @@ interface RefusalMark {
   stops: number;
   closes: number;
 }
-import { DELEGATE_REPORT, delegateReport, syntheticOf, lostTasksNote, personStoppedNote, resentNote, RESUME_AFTER_SIGN_IN, RESUME_LOST, signInBackgroundNote } from '../shared/synthetic';
+import { DELEGATE_REPORT, delegateReport, syntheticOf, lostAgentsNote, lostTasksNote, personStoppedNote, resentNote, RESUME_AFTER_SIGN_IN, RESUME_LOST, signInBackgroundNote } from '../shared/synthetic';
 import { normalizeBackdrop } from '../shared/backdrop';
 import { HANDOVER_JOIN, personalOrigin, readableTitle, RESUME_AFTER_RESET, RESUME_LIMIT_RESET, RESUME_SUMMARY_TRAILER, RESUME_UNDER_ANOTHER, resumeBackgroundNote } from '../shared/synthetic';
 import { Races, type Contender } from './core/race';
@@ -2016,7 +2016,8 @@ export class App {
     const queue = file.queue?.filter(q => !users.has(q.id)).map(q => q.issuedUuid || q.byHand && q.steerWait?.reason ? unheld(q) : q);
     const journal = file.items.some(i => i.type === 'tool' && (i.delegateDeliveryId || i.delegateAttempt))
       ? this.delegateJournal.read(rt.id) : [];
-    const lostNames = rt.loadRestored(file.items, file.todos, queue ?? []);
+    const lostAgents: string[] = [];
+    const lostNames = rt.loadRestored(file.items, file.todos, queue ?? [], { agents: lostAgents });
     this.restoreDelegateJournal(rt, file.items, journal);
     this.restorePersonalLimitBoundary(rt);
     if (rt.stopRequested) rt.holdDelegateReports('stop');
@@ -2040,7 +2041,10 @@ export class App {
     }
     // Background commands still running when Sable closed were lost with it (D-lost): said once, where the
     // chat stopped, their names on demand (the agent hears it with its next message, `takeLost`).
-    if (lostNames.length) rt.add<NoticeItem>({ type: 'notice', variant: 'info', text: lostLine(lostNames.length, 'restart'), detail: lostNames.join('\n'), ts: lastAct(rt.items) });
+    // Sub-agents that worked then stopped with that process: the same line says so (the agent hears it too).
+    if (lostNames.length || lostAgents.length) {
+      rt.add<NoticeItem>({ type: 'notice', variant: 'info', text: lostLine(lostNames.length, 'restart', lostAgents.length), detail: [...lostAgents, ...lostNames].join('\n'), ts: lastAct(rt.items) });
+    }
     // A file of the chat was damaged (a power cut) and set aside beside it: said once, where the chat stops.
     if (file.damaged === 'tail') {
       rt.add<NoticeItem>({ type: 'notice', variant: 'error', level: 'warn', text: 'The last minutes before Sable closed could not be read.',
@@ -2376,7 +2380,7 @@ export class App {
     const pending = rt.meta.agentHandover;
     const kept = this.handovers.get(rt.id);
     const moved = rt.meta.moveNote;
-    const { names: lost, count, taken: toldLost, release } = rt.meta.provider === 'demo' ? rt.pendingLost() : rt.reserveLost();
+    const { names: lost, agents: lostAgents, count, taken: toldLost, release } = rt.meta.provider === 'demo' ? rt.pendingLost() : rt.reserveLost();
     const wake = this.pendingLossWake.get(rt);
     const lossNotice = rt.lossNotice;
     // What the person stopped themselves from the Agents tab since the agent was last told.
@@ -2414,7 +2418,7 @@ export class App {
     };
     if (!summary && !note && !lost.length && !stops.names.length) return { item, taken };
     const prefix = summary ? summary + HANDOVER_JOIN : '';
-    return { item: { ...item, text: `${prefix}${item.text}${lostTasksNote(lost)}${personStoppedNote(stops.names)}${note ? `\n\n${note}` : ''}` }, personalOffset: prefix.length, count, taken, release };
+    return { item: { ...item, text: `${prefix}${item.text}${lostTasksNote(lost.filter((name) => !lostAgents.includes(name)))}${lostAgentsNote(lostAgents)}${personStoppedNote(stops.names)}${note ? `\n\n${note}` : ''}` }, personalOffset: prefix.length, count, taken, release };
   }
 
   private pendingLossWake = new WeakMap<SessionRuntime, { id: string; cause: LossTrigger; stops: number; account?: string; notice?: string }>();
@@ -3679,7 +3683,7 @@ export class App {
       const item = rt.get<ToolItem>(id);
       if (item && !item.delegateReport && (item.result?.agent?.background === 'stopped' || item.workflow?.status === 'stopped')) names.push(backgroundAgentName(item));
     }
-    if (names.length) rt.reportLoss(cause, names);
+    if (names.length) rt.reportLoss(cause, names.map((name) => ({ name, agent: true })));
   }
 
   /**

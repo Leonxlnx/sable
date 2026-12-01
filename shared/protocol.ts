@@ -512,8 +512,11 @@ export interface SessionMeta {
    * the queue empties or the person resumes.
    */
   queuePaused?: 'failed' | 'ended' | 'restart';
-  /** Background agents and SDK-list-only tasks lost with a process, awaiting delivery to the agent. */
-  lostReports?: { key: string; name: string }[];
+  /**
+   * Background agents and SDK-list-only tasks lost with a process, awaiting delivery to the agent.
+   * `agent`: a sub-agent or workflow, which surely ended with that process (told as not running).
+   */
+  lostReports?: { key: string; name: string; agent?: true }[];
   /** Work the person stopped from the Agents tab (`session.stopAgent`), by name, until the agent is told with its next message. */
   personStops?: { key: string; name: string }[];
   /** Recent automatic lost-work sends and the permanent hold after a recovery process died promptly. */

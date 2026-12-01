@@ -75,11 +75,17 @@ const CUT_DETAIL: Record<'died' | 'closed' | 'restart', string> = {
  * (`SessionRuntime.tasksLost` gives the names for its detail). Never "ended": a child of the agent's
  * shell can outlive it.
  */
-export function lostLine(count: number, why: LostWhy): string {
+export function lostLine(count: number, why: LostWhy, agents = 0): string {
+  const when = why === 'limit' ? 'at the plan limit' : why === 'move' ? 'when the chat moved' : why === 'restart' ? 'when Sable closed' : "with the agent's process";
+  // Sub-agents surely ended with their process: stopped, never "lost".
+  const stopped = agents ? `${agents === 1 ? '1 sub-agent' : `${agents} sub-agents`} stopped` : '';
+  if (!count) return `${stopped} ${when}`;
   const what = count === 1 ? '1 background command was' : `${count} background commands were`;
-  if (why === 'limit') return `${what} lost at the plan limit`;
-  return why === 'move' ? `${what} lost when the chat moved` : why === 'restart' ? `${what} lost when Sable closed` : `${what} lost with the agent's process`;
+  return stopped ? `${stopped} and ${what} lost ${when}` : `${what} lost ${when}`;
 }
+
+/** A loss named to the agent: a task's words, or a sub-agent's (`agent`: it surely ended, told as not running). */
+export type LostReport = string | { name: string; agent?: boolean };
 
 /** At most this many lost tasks are named to the agent at once, each cut to `TASK_NAME_MAX` characters. */
 const LOST_NAMES_MAX = 12;
@@ -467,13 +473,28 @@ export class SessionRuntime {
    * lost with that process (`lost`, why `restart`): the agent is told with its next message
    * (`takeLost`), and their names as the person knows them are returned, for the line that tells
    * them (`lostLine`, the caller's to write). The steps it changed go with the next save.
+   * A sub-agent or workflow that worked then died with that process too: the agent is told with its
+   * next message that it is not running (`lostReports`, `agent`), and its name goes to `lost.agents`
+   * for the same line. Sable's own delegated children and what runs under them are theirs to say.
    */
-  loadRestored(items: TimelineItem[], todos: Todo[] = [], queue?: QueuedMessage[]): string[] {
+  loadRestored(items: TimelineItem[], todos: Todo[] = [], queue?: QueuedMessage[], lost?: { agents: string[] }): string[] {
     const changed: string[] = [];
     const names: string[] = [];
+    const reports: { key: string; name: string; agent: true }[] = [];
     const ends = savedDelegateEnds(items);
+    const byId = new Map(items.map((i) => [i.id, i]));
+    const delegated = (i: TimelineItem) => {
+      for (let at: TimelineItem | undefined = i, depth = 0; at && depth < 64; at = at.parentId ? byId.get(at.parentId) : undefined, depth++) {
+        if (at.type === 'tool' && (at.delegateReport !== undefined || at.delegateCaller !== undefined || at.delegateDeliveryId !== undefined)) return true;
+      }
+      return false;
+    };
     const out = items.map((i) => {
       if (i.type === 'tool' && (i.delegateReport === 'working' || i.delegateCaller !== undefined) && i.result?.text) this.promote?.(i);
+      if (i.type === 'tool' && worksInBackground(i) && !delegated(i)) {
+        reports.push({ key: randomUUID(), name: backgroundAgentName(i), agent: true });
+        lost?.agents.push(taskName(i));
+      }
       let s = stoppedBackground(i);
       if (s.type === 'tool' && s.delegateReport === 'stopping') s = { ...s, status: 'cancelled', delegateReport: 'stopped' };
       if (s.type === 'tool' && s.delegateCaller !== undefined) {
@@ -499,6 +520,8 @@ export class SessionRuntime {
       afterCompact = !item.parentId && item.type === 'notice' && item.variant === 'compact';
       return true;
     }) : out, todos, queue);
+    // Not announced (as read): it goes with the chat's next save and the agent's next message.
+    if (reports.length) this.meta.lostReports = [...(this.meta.lostReports ?? []), ...reports];
     this.markSaved();
     for (const id of changed) this.markDirty(id);
     return names;
@@ -716,19 +739,20 @@ export class SessionRuntime {
    */
   tasksLost(why: LostWhy, trigger?: LossTrigger): string[] {
     const names: string[] = [];
-    const reports: string[] = [];
+    const reports: LostReport[] = [];
     const independent = this.delegates.size && this.subtree(this.delegates.keys());
     if (trigger) {
       for (const t of this.reportedTasks) {
         if (this.running.has(this.taskSteps.get(t.id) ?? '') || (t.itemId && this.working.has(t.itemId))) continue;
-        reports.push(`"${(t.description || t.id).replace(/\s+/g, ' ').slice(0, TASK_NAME_MAX)}" (${t.agent ? 'agent' : 'task'}, task ${t.id.slice(0, TASK_NAME_MAX)})`);
+        const name = `"${(t.description || t.id).replace(/\s+/g, ' ').slice(0, TASK_NAME_MAX)}" (${t.agent ? 'agent' : 'task'}, task ${t.id.slice(0, TASK_NAME_MAX)})`;
+        reports.push(t.agent ? { name, agent: true } : name);
       }
       // A provider's confirmed process exit ends its agents too. A move may leave an
       // unstoppable remote agent alive, so the move records only confirmed stops.
       if (trigger === 'death' || trigger === 'capability') {
         for (const id of this.working) {
           const step = this.get<ToolItem>(id)!;
-          if (!step.delegateReport && !(independent && independent.has(id))) reports.push(backgroundAgentName(step));
+          if (!step.delegateReport && !(independent && independent.has(id))) reports.push({ name: backgroundAgentName(step), agent: true });
         }
       }
     }
@@ -744,8 +768,9 @@ export class SessionRuntime {
   }
 
   /** Reports without a command mark still share the same delivery reservation and receipt. */
-  reportLoss(trigger: LossTrigger, reports: string[], marked = 0) {
-    if (reports.length) this.update({ lostReports: [...(this.meta.lostReports ?? []), ...reports.map(name => ({ key: randomUUID(), name }))] });
+  reportLoss(trigger: LossTrigger, reports: LostReport[], marked = 0) {
+    const entries = reports.map(r => (typeof r === 'string' ? { key: randomUUID(), name: r } : { key: randomUUID(), name: r.name, ...(r.agent && { agent: true as const }) }));
+    if (reports.length) this.update({ lostReports: [...(this.meta.lostReports ?? []), ...entries] });
     if (reports.length || marked) this.lossNotice = undefined;
     this.onWorkLost?.(this, trigger, reports.length + marked);
   }
@@ -783,9 +808,14 @@ export class SessionRuntime {
     }
     const reports = (this.meta.lostReports ?? []).filter(r => !token || !this.reportReservations.has(r.key));
     const keys = new Set(reports.map(r => r.key));
+    // Sub-agents among them (`agents`, also in `names`): told apart, as surely not running.
+    const agents: string[] = [];
     for (const r of reports) {
       if (token) this.reportReservations.set(r.key, token);
-      if (names.length < LOST_NAMES_MAX) names.push(r.name);
+      if (names.length < LOST_NAMES_MAX) {
+        names.push(r.name);
+        if (r.agent) agents.push(r.name);
+      }
     }
     const count = batch.size + reports.length;
     if (count > names.length) names.push(`${count - names.length} more`);
@@ -808,7 +838,7 @@ export class SessionRuntime {
         }
       }
     };
-    return { names, count, taken, release };
+    return { names, agents, count, taken, release };
   }
 
   /** Takes and acknowledges the current list together, for an already accepted message. */

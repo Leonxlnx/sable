@@ -578,6 +578,16 @@ const LOST_TASKS = /(?:^|\n\n)Sable lost track of these background tasks when th
 export const lostTasksNote = (names: string[]) => (names.length ? `${LOST_TASKS_HEAD}${names.join('; ')}${LOST_TASKS_TAIL}` : '');
 
 /**
+ * After the lost tasks (or the person's words), when sub-agents or workflows died with the agent
+ * process that ran them (a restart of Sable, the process ending): which ones, that they are not
+ * running, and that they must be started again (or resumed) if their work is still needed.
+ */
+const LOST_AGENTS_HEAD = '\n\nThese sub-agents stopped when the agent process that ran them went away and are not running now: ';
+const LOST_AGENTS_TAIL = '. No report will come from them. Start again, or resume, those whose work is still needed, and do not redo what they already finished.';
+const LOST_AGENTS = /(?:^|\n\n)These sub-agents stopped when the agent process that ran them went away and are not running now: [^\n]{1,4000}\. No report will come from them\. Start again, or resume, those whose work is still needed, and do not redo what they already finished\.\s*(?=$|\n\n(?:@\S|\[Attached file: |<attachment[\s>]))/;
+export const lostAgentsNote = (names: string[]) => (names.length ? `${LOST_AGENTS_HEAD}${names.join('; ')}${LOST_AGENTS_TAIL}` : '');
+
+/**
  * After the person's words, when they stopped background work themselves from the Agents tab
  * (`session.stopAgent`; server/core/runtime.ts `personStopped`): which, so the agent does not take the
  * stop for a failure and start it again.
@@ -606,7 +616,7 @@ function sableMessage(lead: string): string {
   if (payload !== lead) return !payload.trim() || sableMessage(payload) ? lead : '';
   let bare = lead;
   for (const tag of STRIP_TAGS) bare = bare.replace(new RegExp(`\\s*<${tag}(?:\\s[^<>]*)?>[\\s\\S]*?</${tag}>`, 'g'), '');
-  const t = bare.replace(BROWSER_LINE, '').trimEnd().replace(PERSON_STOPPED, '').replace(LOST_TASKS, '').replace(RESUME_BACKGROUND, '').replace(SIGN_IN_BACKGROUND, '').trim();
+  const t = bare.replace(BROWSER_LINE, '').trimEnd().replace(PERSON_STOPPED, '').replace(LOST_AGENTS, '').replace(LOST_TASKS, '').replace(RESUME_BACKGROUND, '').replace(SIGN_IN_BACKGROUND, '').trim();
   if (t === RESUME_AFTER_RESET || t === RESUME_UNDER_ANOTHER || t === RESUME_LIMIT_RESET || t === RESUME_AFTER_SIGN_IN || t === RESUME_LOST) return t;
   if (lead.startsWith(DELEGATE_REPORT)) {
     const heading = '\n\n<system-reminder>' + DELEGATE_REPORT + '\n';
@@ -647,7 +657,7 @@ export function stripWrappers(text: string): string {
         source.slice(0, offset).trim() && !/^\s*(?:$|@|\[Attached file: |<attachment[\s>]|<(?:system-reminder|user-prompt-submit-hook)>)/.test(source.slice(offset + match.length)) ? match : '');
     }
   }
-  out = out.replace(BROWSER_LINE, '').replace(PERSON_STOPPED, '').replace(LOST_TASKS, '').replace(RESUME_BACKGROUND, '').replace(RESUME_SUMMARY_TRAILER, '');
+  out = out.replace(BROWSER_LINE, '').replace(PERSON_STOPPED, '').replace(LOST_AGENTS, '').replace(LOST_TASKS, '').replace(RESUME_BACKGROUND, '').replace(RESUME_SUMMARY_TRAILER, '');
   return out === src ? text : out.trim();
 }
 
@@ -719,6 +729,9 @@ export function importedSteerText(text: string): string {
   const told = out.lastIndexOf(PERSON_STOPPED_HEAD);
   if (told >= 0 && out.endsWith(PERSON_STOPPED_TAIL)) out = out.slice(0, told);
   else out = out.replace(PERSON_STOPPED, '');
+  const agents = out.lastIndexOf(LOST_AGENTS_HEAD);
+  if (agents >= 0 && out.endsWith(LOST_AGENTS_TAIL)) out = out.slice(0, agents);
+  else out = out.replace(LOST_AGENTS, '');
   const lost = out.lastIndexOf(LOST_TASKS_HEAD);
   return lost >= 0 && out.endsWith(LOST_TASKS_TAIL) ? out.slice(0, lost) : out.replace(LOST_TASKS, '');
 }

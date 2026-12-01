@@ -496,7 +496,7 @@ export type TaskKind = 'agent' | 'command' | 'monitor' | 'other';
 /** A task's kind, from its own `task_type` when that says it, else from the call that started it. */
 export function taskKindOf(taskType?: unknown, toolName?: string): TaskKind {
   const t = typeof taskType === 'string' ? taskType.toLowerCase() : '';
-  if (/agent|workflow/.test(t)) return 'agent';
+  if (/agent|workflow|teammate/.test(t)) return 'agent';
   if (/monitor/.test(t)) return 'monitor';
   if (/bash|shell/.test(t)) return 'command';
   if (toolName === 'Agent' || toolName === 'Task' || toolName === 'Workflow') return 'agent';
@@ -513,7 +513,9 @@ export function taskKindOf(taskType?: unknown, toolName?: string): TaskKind {
 export function backgroundTaskOf(name: string, structured: unknown): { id: string; kind: 'command' | 'monitor' | 'agent' } | undefined {
   const r = structured && typeof structured === 'object' ? (structured as Obj) : {};
   if ((name === 'Agent' || name === 'Task') && r.status === 'async_launched' && typeof r.agentId === 'string' && r.agentId) return { id: r.agentId, kind: 'agent' };
-  if (name === 'SendMessage' && r.success === true && typeof r.resumedAgentId === 'string' && r.resumedAgentId) return { id: r.resumedAgentId, kind: 'agent' };
+  // `revivedAgentId` alone: revived in the background for an agent that does not own it.
+  const resumed = r.resumedAgentId ?? r.revivedAgentId;
+  if (name === 'SendMessage' && r.success === true && typeof resumed === 'string' && resumed) return { id: resumed, kind: 'agent' };
   if ((name === 'Bash' || name === 'PowerShell') && typeof r.backgroundTaskId === 'string' && r.backgroundTaskId) return { id: r.backgroundTaskId, kind: 'command' };
   if (name === 'Monitor' && typeof r.taskId === 'string' && r.taskId) return { id: r.taskId, kind: 'monitor' };
   return undefined;

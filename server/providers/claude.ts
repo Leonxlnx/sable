@@ -2355,11 +2355,15 @@ class ClaudeSession implements ProviderSession {
     const info = this.taskInfo.get(id);
     if (info?.kind !== 'agent' || this.endedTasks.has(id)) return;
     let item = this.taskItem(m);
-    if (item?.kind !== 'agent') {
-      item = this.rt.items.findLast((i): i is ToolItem => i.type === 'tool' && i.result?.agent?.taskId === id);
+    // The row a level made stands in only until the agent's own row is known.
+    const reported = info.reportedRow;
+    if (item?.kind !== 'agent' || item.id === reported) {
+      item = this.rt.items.findLast((i): i is ToolItem => i.type === 'tool' && i.id !== reported && i.result?.agent?.taskId === id) ??
+        this.addressed(m) ?? (reported ? this.rt.get<ToolItem>(reported) : undefined);
     }
     // A level can precede the start or be the only frame. Replace its row if the actual call arrives.
-    if (!item && m.task_type === 'local_agent') {
+    // Any sub-agent's task (a teammate too: an agent resumed after a restart may come back as one), never a workflow's.
+    if (!item && typeof m.task_type === 'string' && /agent|teammate/i.test(m.task_type) && !/workflow/i.test(m.task_type)) {
       item = this.rt.add<ToolItem>({
         type: 'tool', name: 'local_agent', kind: 'agent', status: 'done', title: m.description || 'Background agent',
         detail: { description: m.description, subagent: m.subagent_type, background: true },
@@ -2373,11 +2377,26 @@ class ClaudeSession implements ProviderSession {
     }
     this.taskItems.set(id, item.id);
     const agent = item.result?.agent;
-    if (agent?.taskId === id && agent.background === 'running') return;
+    if (agent?.taskId && agent.background === 'running') return;
+    // The row keeps the agent id it was launched with (a later SendMessage names it); this run's
+    // task id reaches it through `taskItems`.
     this.rt.patch<ToolItem>(item.id, {
       status: ['cancelled', 'denied', 'error'].includes(item.status) ? 'done' : item.status,
-      result: { ...item.result, agent: { taskId: id, background: 'running' } },
+      result: { ...item.result, agent: { taskId: agent?.taskId ?? id, background: 'running' } },
     });
+  }
+
+  /**
+   * The sub-agent's row a task frame's SendMessage call addresses (its `to`: the agent id the row was
+   * launched with, or the name it was given). After a restart Claude Code may resume that agent under
+   * a task id of its own (as an in-process teammate), which no row knows.
+   */
+  private addressed(m: Obj): ToolItem | undefined {
+    const call = m.tool_use_id ? this.rt.get<ToolItem>(String(m.tool_use_id)) : undefined;
+    const to = call?.name === 'SendMessage' ? (call.input as Obj | undefined)?.to : undefined;
+    if (typeof to !== 'string' || !to) return;
+    return this.rt.items.findLast((i): i is ToolItem => i.type === 'tool' && i.kind === 'agent' && !i.workflow && i.name !== 'SendMessage' &&
+      (i.result?.agent?.taskId === to || (i.input as Obj | undefined)?.name === to));
   }
 
   /** What a task is and when it was first seen, kept from the first word of it that says. */
