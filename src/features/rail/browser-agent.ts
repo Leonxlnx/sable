@@ -226,9 +226,31 @@ async function marked<T>(tabId: string, op: AgentWork, fn: () => Promise<T>): Pr
  * meanwhile is answered at once and reported, and a page that is not on show runs at full speed.
  */
 function hands(tabId: string, on: boolean) {
+  const n = Math.max(0, (handsOn.get(tabId) ?? 0) + (on ? 1 : -1));
+  if (n) handsOn.set(tabId, n);
+  else handsOn.delete(tabId);
+  // Another tool still works this page: its dialogs stay answered.
+  if (!on && n) return;
+  tellHands(tabId, on);
+}
+
+/** Per tab, how many tools work its page right now. */
+const handsOn = new Map<string, number>();
+
+function tellHands(tabId: string, on: boolean) {
   const wc = controllers.get(tabId)?.guestId?.();
   const fn = (desktop as { browser?: { agent?: (id: number, on: boolean) => void } } | undefined)?.browser?.agent;
   if (wc && fn) fn(wc, on);
+}
+
+/**
+ * A tab's page view is known to the shell now (BrowserTab.tsx, when its webview attached): a tool that
+ * already works the tab (the open that made the view, a page brought back behind the window) is said
+ * for this view too. Without it the shell took the first page's alert for the person's and showed the
+ * system dialog, which nobody answers for a chat that is not on screen.
+ */
+export function pageAttached(tabId: string) {
+  if (handsOn.has(tabId)) tellHands(tabId, true);
 }
 
 /** The tools that use the page as a person would: while one runs in a turn, the tab says the agent is driving. */
