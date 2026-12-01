@@ -683,6 +683,30 @@ it('looks at the networks for new connections once per gap at most, and never fo
   expect(elapsed).toBeGreaterThan(1400);
 });
 
+// The tablet pairs on one page and goes on in another (the desktop's interface): that second connection came
+// right after the first and waited out the whole gap (about 9 s of an empty page). The person's Allow lets
+// the next connection have its look at once; the look still runs, and nobody unpaired can ask for the same.
+it('lets the connection after an Allow have its look at once, and paces the one after it again', async () => {
+  let runs = 0;
+  const f = fixture({ connectGapMs: 1500, lookTimes: { fresh: 60_000, idle: 60_000, hold: 120_000 }, networks: () => { runs++; return f.networks; } });
+  const h = await setup(f);
+  await h.pair();
+  const looked = runs;
+  let began = performance.now();
+  expect(await upgrade(h.ws())).toBe('open');
+  expect(performance.now() - began).toBeLessThan(700);
+  expect(runs).toBe(looked + 1);
+  // The credit is one connection's: the next waits for the gap as before.
+  began = performance.now();
+  expect(await upgrade(h.ws())).toBe('open');
+  expect(performance.now() - began).toBeGreaterThan(700);
+  // A refusal, or an answer to a request that is not the one waiting, gives nothing.
+  await f.app.call('web.approve', { requestId: 'nobody', allow: true });
+  began = performance.now();
+  expect(await upgrade(h.ws())).toBe('open');
+  expect(performance.now() - began).toBeGreaterThan(700);
+});
+
 it('ends every connection when the system’s addresses change and admits nothing until a new look has read the networks', async () => {
   const system = { addresses: 'wifi=10.0.0.7' };
   let runs = 0, hang = false;
