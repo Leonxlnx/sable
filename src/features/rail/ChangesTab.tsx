@@ -19,6 +19,7 @@ import { useSessionLane } from '@/features/session/lane';
 import { useJumpOpen } from '@/features/review/jump';
 import { splitPath, useArrivals, useToolIds } from './util';
 import { READ_MS, UNDO_MS, loadSince, markSeen, undoSeen, unmarkSeen, useSeenRefresh, useSeenView, useTurnPaths, type SinceEntry } from './changes-seen';
+import { reviewFigure } from '../session/review-word';
 
 /** How many files the Changes tab lists (working tree, or this session's edits outside a repo). */
 export function useChangeCount(sessionId: string, cwd: string): number {
@@ -303,7 +304,7 @@ function RepoChanges({ sessionId, cwd, foot }: { sessionId: string; cwd: string;
             value={shown}
             onChange={pick}
             options={[
-              { value: 'new' as const, label: <ScopeLabel name="New" n={incomplete ? 'many' : unseen.length} /> },
+              { value: 'new' as const, label: <ScopeLabel name="New" n={incomplete ? reviewFigure(unseen.length, true) : unseen.length} /> },
               ...(inTurn.length ? [{ value: 'turn' as const, label: <ScopeLabel name="This turn" n={inTurn.length} /> }] : []),
               { value: 'all' as const, label: <ScopeLabel name="All" n={status.files.length} /> },
             ]}
@@ -365,11 +366,11 @@ function RepoChanges({ sessionId, cwd, foot }: { sessionId: string; cwd: string;
 }
 
 /** A scope's name and how many files it holds, the figure a step quieter. */
-function ScopeLabel({ name, n }: { name: string; n: number | 'many' }) {
+function ScopeLabel({ name, n }: { name: string; n: number | string }) {
   return (
     <>
       {name}
-      <span className="ch-seg-n num">{n}</span>
+      {n !== '' && <span className="ch-seg-n num">{n}</span>}
     </>
   );
 }

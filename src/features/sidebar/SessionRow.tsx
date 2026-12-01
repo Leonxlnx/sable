@@ -8,7 +8,7 @@ import { fieldBeat } from '@/art/events';
 import { SpareClock, spareLine } from '@/features/composer/SpareStrip';
 import { Icon, type IconName } from '@/icons';
 import { clickIntent, keepsSelection, markClickOpen, takeClickOpen } from '@/lib/click-chain';
-import { plural, timeAgo } from '@/lib/format';
+import { timeAgo } from '@/lib/format';
 import { interrupt, openSession, prefetchSession, renameSession, updateSession } from '@/state/actions';
 import { accountName } from '@/state/hooks';
 import { useStore } from '@/state/store';
@@ -17,6 +17,7 @@ import { cx } from '@/ui';
 import type { Mix } from './groups';
 import { leaveRow, liftRow } from './leave';
 import { NameField } from './NameField';
+import { hasReview, reviewFigure, reviewLabel } from '../session/review-word';
 import { holdFocus, onCloseAutoFocus, ownName } from './rename';
 
 // ── shared row state (rename / delete confirm) ──
@@ -409,8 +410,9 @@ export const SessionRow = memo(function SessionRow({ id, enter, mix }: { id: str
   // Waiting to start by itself (Spare): a small clock where the time or the status mark sits. A chat
   // that stopped at a limit and now waits for its reset shows the wait, not the limit's error.
   const waits = !!session.spare && tone !== 'working' && tone !== 'awaiting';
-  const review = session.reviewMany ? 'many' : session.review;
-  const reviewLabel = review === 'many' ? 'Many files to review' : review ? `${plural(review, 'file')} to review` : '';
+  const review = hasReview(session.review, session.reviewMany);
+  const reviewFig = reviewFigure(session.review, session.reviewMany);
+  const reviewText = reviewLabel(session.review, session.reviewMany);
   const label = waits ? spareLabel(session) : statusLabel(session);
   const who = whoLabel(session, mix);
   const arm = armed ? undefined : () => setArmed(true);
@@ -478,7 +480,7 @@ export const SessionRow = memo(function SessionRow({ id, enter, mix }: { id: str
             tabIndex={-1}
             data-id={session.id}
             aria-current={active ? 'page' : undefined}
-            title={[label, who, reviewLabel].filter(Boolean).join(' · ') || undefined}
+            title={[label, who, reviewText].filter(Boolean).join(' · ') || undefined}
             // The press of a second or third click selects no word of the name on its way to the field.
             onMouseDown={(e) => keepsSelection(e.detail) && e.preventDefault()}
             onClick={(e) => {
@@ -492,7 +494,7 @@ export const SessionRow = memo(function SessionRow({ id, enter, mix }: { id: str
             onKeyDown={onKeyDown}
           >
             <span className="srow-title truncate">{title}</span>
-            <span className="sr-only">{[who ?? PROVIDER_NAME[session.provider], label, reviewLabel].filter(Boolean).join(', ')}</span>
+            <span className="sr-only">{[who ?? PROVIDER_NAME[session.provider], label, reviewText].filter(Boolean).join(', ')}</span>
           </button>
         )}
         {/* Kept while the title is edited, only hidden: the menu Rename came from closes as any menu does. */}
@@ -505,7 +507,7 @@ export const SessionRow = memo(function SessionRow({ id, enter, mix }: { id: str
             // Changed files not looked at since they changed: the Changes tab's mark and their count, where the time stands.
             <span className="srow-time srow-review num">
               <Icon name="diff" size={11} />
-              {review}
+              {reviewFig}
             </span>
           ) : tone === 'idle' ? (
             <RowTime ts={session.updatedAt} />
