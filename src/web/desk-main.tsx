@@ -11,10 +11,13 @@ import { App } from '../app/App';
 import { startBridge } from '../state/store';
 import { startSpot } from '../ui/spot';
 import { startTouch } from './touch';
+import { setRemoteSettings } from '../lib/remote';
+import { DeviceSheet } from './DeviceSheet';
 
 // No shell, no custom stylesheet, no boot socket: the bridge client is the sealed channel (bridge-web.ts).
 // (no data-desktop: that is the Electron shell's, its drag regions and window controls)
 startTouch();
+setRemoteSettings(DeviceSheet);
 startBridge();
 startSpot();
 {

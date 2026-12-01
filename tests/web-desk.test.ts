@@ -5,6 +5,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../server/app';
 import { DemoProvider } from '../server/providers/demo';
 import { registerPhone } from '../server/services/phone';
+import { registerGit } from '../server/services/git';
+import { registerSeen } from '../server/services/seen';
+import { registerUsage } from '../server/services/usage';
 import { DESK_REFUSED, WEB_DESK, deskEvent, deskHello, deskItem, deskSessionPatch, remoteCaps } from '../server/services/web-desk';
 import type { AppState, BridgeEvent, SessionMeta, TimelineItem } from '../shared/protocol';
 import { pskOfKey } from '../mobile/src/lib/secure';
@@ -45,15 +48,16 @@ describe('the desk table', () => {
 
   it('allows only what the plan names, and never the machine, sign-in or settings', () => {
     const allowed = Object.entries(WEB_DESK).filter(([, d]) => d.allow).map(([m]) => m).sort();
-    expect(allowed).toEqual(['app.hello', 'permission.respond', 'provider.caps', 'question.respond', 'queue.remove', 'queue.reorder', 'queue.sendNow', 'queue.update',
-      'session.create', 'session.interrupt', 'session.item', 'session.rename', 'session.send', 'session.setEffort', 'session.setMode', 'session.setModel',
-      'session.setSpeed', 'session.snapshot', 'session.steerNow', 'session.submission', 'session.update']);
+    expect(allowed).toEqual(['app.hello', 'git.diff', 'git.status', 'permission.respond', 'provider.caps', 'provider.limits', 'question.respond', 'queue.remove', 'queue.reorder', 'queue.sendNow', 'queue.update',
+      'seen.state', 'session.context', 'session.create', 'session.interrupt', 'session.item', 'session.rename', 'session.send', 'session.setEffort', 'session.setMode', 'session.setModel',
+      'session.setSpeed', 'session.snapshot', 'session.steerNow', 'session.submission', 'session.update', 'usage.limits']);
+    expect(remoteCaps().methods).toEqual(allowed);
     for (const m of ['app.setSettings', 'term.run', 'fs.read', 'auth.login', 'account.add', 'web.offer', 'phone.pair', 'update.install', 'custom.open', 'session.switchAccount', 'git.commit', 'pulls.create', 'device.tap', 'browser.respond'])
       expect(WEB_DESK[m as keyof typeof WEB_DESK].allow, m).toBe(false);
   });
 
   it('offers a feature only once every method it needs is allowed', () => {
-    expect(remoteCaps()).toMatchObject({ send: true, newChat: true, mode: true, model: true, answer: true, stop: true, queue: true, takeBack: false, changes: false, agents: true, files: false });
+    expect(remoteCaps()).toMatchObject({ send: true, newChat: true, mode: true, model: true, answer: true, stop: true, queue: true, takeBack: false, changes: true, review: false, commit: false, pulls: false, context: true, limits: true, agents: true, files: false });
   });
 });
 
@@ -137,6 +141,9 @@ async function deskRig() {
   writeFileSync(path.join(assets, 'index.html'), 'Sable web fixture');
   const networks = [{ id: 'home/adapter/10.0.0.7', name: 'Home', address: '10.0.0.7' }];
   app.store.state.settings.webNetwork = networks[0].id;
+  registerGit(app);
+  registerSeen(app);
+  registerUsage(app, { home });
   registerPhone(app, { port: 0, host: '127.0.0.1', web: { assets, loopback: true, port: 0, connectGapMs: 0, interfaces: () => 'wifi=10.0.0.7', networks: () => networks } });
   const work = path.join(beside(home, 'x'), 'relay-api');
   mkdirSync(work, { recursive: true });
@@ -232,6 +239,17 @@ it('a desk link sends, answers what it was shown, stops, edits its queue and sta
   expect(chat.cwd).toBe(folder.path);
   expect(app.runtime(chat.id).meta.cwd).toBe(work);
   expect(app.runtime(chat.id).meta.accountId).toBeUndefined();
+
+  // The Changes tab, read-only: only the folder of a chat this link opened, by its opaque name.
+  const status = await c.call('git.status', { cwd: folder.path });
+  expect(status.error).toBeUndefined();
+  expect(await c.call('git.status', { cwd: work })).toMatchObject({ ok: false, error: 'Open a chat in that folder first.' });
+  expect(await c.call('git.diff', { cwd: folder.path, path: '../../secret.txt' })).toMatchObject({ ok: false });
+  expect(await c.call('seen.mark', { sessionId: chat.id, cwd: folder.path, files: [] })).toMatchObject({ ok: false, error: DESK_REFUSED });
+  const context = await c.call('session.context', { sessionId: chat.id });
+  expect(context.error).toBeUndefined();
+  const limits = await c.call('usage.limits', {});
+  expect(limits.error).toBeUndefined();
 
   // A slash command never; words go with this browser as their sender.
   expect(await c.call('session.send', { sessionId: chat.id, text: '/compact' })).toMatchObject({ ok: false, error: 'Run slash commands on the desktop.' });

@@ -154,3 +154,27 @@ describe('what the browser\'s window offers', () => {
     setRemote(null);
   });
 });
+
+describe('the side panel in a paired browser', () => {
+  it('offers only the tabs a browser may read, and shows another tab asked for as the first of those', async () => {
+    const { setRemote } = await import('../src/lib/remote');
+    const tabs = await import('../src/features/rail/tabs');
+    setRemote(null);
+    expect(tabs.RAIL_TABS.map((t) => t.id)).toEqual(['changes', 'files', 'browser', 'terminal', 'agents', 'tasks', 'context', 'device']);
+    setRemote({ changes: true, agents: true, context: true, files: false } as never);
+    expect(tabs.RAIL_TABS.map((t) => t.id)).toEqual(['changes', 'agents', 'tasks', 'context']);
+    expect(tabs.shownTab('terminal')).toBe('changes');
+    expect(tabs.shownTab('context')).toBe('context');
+    expect(tabs.railTabAt(4)).toBeUndefined();
+    setRemote(null);
+    expect(tabs.RAIL_TABS).toHaveLength(8);
+  });
+
+  it('limits travel as figures only', async () => {
+    const { deskLimits } = await import('../server/services/web-desk');
+    const out = deskLimits([{ provider: 'claude', accountId: 'a1', limits: [{ id: 'five_hour', label: '5-hour', percent: 40, resetsAt: 5, email: 'x@example.com' } as never],
+      readAt: 3, history: { five_hour: [[1, 2]] }, pace: { five_hour: { perHour: 2, basis: 'recent' } }, credits: { label: 'Work account' } } as never]);
+    expect(JSON.stringify(out)).not.toMatch(/example\.com|Work account/);
+    expect(out[0].limits[0]).toEqual({ id: 'five_hour', label: '5-hour', percent: 40, resetsAt: 5 });
+  });
+});

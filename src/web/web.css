@@ -6,3 +6,16 @@ html[data-web] body {
   overscroll-behavior: none;
   -webkit-text-size-adjust: 100%;
 }
+
+.web-device {
+  display: grid;
+  gap: 8px;
+  font-size: var(--t-ui);
+  line-height: 1.5;
+}
+.web-device .muted {
+  color: var(--text-3);
+}
+.web-device-error {
+  color: var(--red);
+}

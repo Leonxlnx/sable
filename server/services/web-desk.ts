@@ -9,6 +9,8 @@ import {
   type NoticeItem,
   type ProviderInfo,
   type QueuedMessage,
+  type LimitsReport,
+  type RateLimit,
   type RpcMethods,
   type RpcName,
   type SessionMeta,
@@ -70,7 +72,7 @@ export const WEB_DESK: Record<RpcName, DeskDecision> = {
   'account.folders': no(SIGN_IN),
   'session.switchAccount': no(SIGN_IN),
   'provider.caps': yes('Models, efforts, modes and speeds of an agent: no account data; the result goes through deskCaps.'),
-  'provider.limits': later('d', 'limits read-only, quiet, without emails, labels or folders.'),
+  'provider.limits': yes("Read-only and quiet: an agent's windows for its default account (no account, no forced read), figures and resets only (deskLimits)."),
   'provider.useReset': no(SIGN_IN),
   'limit.resetInAgent': no(SIGN_IN),
   'limit.resetCancel': no(SIGN_IN),
@@ -106,7 +108,7 @@ export const WEB_DESK: Record<RpcName, DeskDecision> = {
   'session.close': no(SPENDS),
   'session.rewind': no(SPENDS),
   'session.fork': no(SPENDS),
-  'session.context': later('d', 'token counts by kind of a watched chat.'),
+  'session.context': yes('Token counts by kind of a chat this link opened; category names cut short.'),
   'session.mcp': no(MACHINE),
   'session.setOptions': no('Capabilities of a chat (browser control, computer use, remote control) are set on the desktop.'),
   'until.set': no(SPENDS),
@@ -165,13 +167,13 @@ export const WEB_DESK: Record<RpcName, DeskDecision> = {
   'fs.open': no(MACHINE),
   'fs.roots': no(MACHINE),
   'file.thumb': no(MACHINE),
-  'git.status': later('d', 'the watched chat\'s own folder only (never a path from the browser), files git lists.'),
-  'git.diff': later('d', 'as git.status, one listed file.'),
+  'git.status': yes('Only the folder of a chat this link opened, named by its opaque id (never a path from the browser); paths relative to it, as git lists them.'),
+  'git.diff': yes('As git.status; one file only when git lists it there (phone-changes.ts rule), else every listed file.'),
   'git.branches': no(STRUCTURE),
   'git.worktrees': no(STRUCTURE),
   'git.commit': no(SPENDS),
   'git.draft': no(SPENDS),
-  'seen.state': later('d', 'the watched chat\'s own seen marks.'),
+  'seen.state': yes('The seen marks of a chat this link opened, in its own folder; one file only when git lists it.'),
   'seen.mark': no('Marking changes seen is done on the desktop.'),
   'pulls.context': no(SPENDS),
   'pulls.create': no(SPENDS),
@@ -201,7 +203,7 @@ export const WEB_DESK: Record<RpcName, DeskDecision> = {
   'backdrop.add': no(SETTINGS),
   'backdrop.get': no(SETTINGS),
   'backdrop.remove': no(SETTINGS),
-  'usage.limits': later('d', 'limits read-only, without emails, labels or folders.'),
+  'usage.limits': yes("Limits read-only: per agent and account id, the windows' figures, resets, history and pace; no email, label or folder (deskLimits)."),
   'usage.report': no(SHELL),
   'search.messages': later('c', 'the same bounded reader as phone.search, a scope per device.'),
   'session.markdown': no('A whole chat is exported on the desktop.'),
@@ -242,11 +244,15 @@ export function remoteCaps(): RemoteCaps {
     mode: all('session.setMode'),
     arrange: all('session.rename', 'session.update'),
     search: all('search.messages'),
-    changes: all('git.status', 'git.diff'),
+    changes: all('git.status', 'git.diff', 'seen.state'),
+    review: all('seen.mark'),
+    commit: all('git.commit'),
+    pulls: all('pulls.status'),
     agents: true, // read from the chat's own items
     context: all('session.context'),
     limits: all('provider.limits'),
     files: false,
+    methods: Object.keys(WEB_DESK).filter((m) => WEB_DESK[m as RpcName].allow).sort(),
   };
 }
 
@@ -515,7 +521,73 @@ export async function deskCall(app: App, method: string, raw: Record<string, unk
       if (!app.store.state.settings || !/^[a-z][a-z0-9-]{0,30}$/.test(p)) throw new Error('Choose an agent.');
       return deskCaps(await app.call('provider.caps', { provider: p } as never, { allowed: ctx.allowed }));
     }
+    case 'git.status': {
+      const cwd = watchedFolder(app, ctx, raw.cwd);
+      return await app.call('git.status', { cwd }, { allowed: ctx.allowed });
+    }
+    case 'git.diff': {
+      const cwd = watchedFolder(app, ctx, raw.cwd);
+      const file = await listedFile(app, ctx, cwd, raw.path);
+      const diffs = await app.call('git.diff', { cwd, ...(file ? { path: file } : {}), ...(raw.staged === true ? { staged: true } : {}) }, { allowed: ctx.allowed });
+      return diffs;
+    }
+    case 'seen.state': {
+      const sessionId = sessionIdOf(raw);
+      if (!ctx.watching.includes(sessionId)) throw new Error('Open the chat first.');
+      const cwd = watchedFolder(app, ctx, raw.cwd);
+      if (app.sessions.get(sessionId)?.meta.cwd !== cwd) throw new Error('That folder is not this chat’s.');
+      const file = await listedFile(app, ctx, cwd, raw.path);
+      return await app.call('seen.state', { sessionId, cwd, ...(file ? { path: file } : {}) }, { allowed: ctx.allowed });
+    }
+    case 'session.context': {
+      const sessionId = sessionIdOf(raw);
+      if (!ctx.watching.includes(sessionId)) throw new Error('Open the chat first.');
+      const c = await app.call('session.context', { sessionId }, { allowed: ctx.allowed });
+      return c && { totalTokens: c.totalTokens, maxTokens: c.maxTokens, percent: c.percent, ...(c.model ? { model: c.model } : {}),
+        categories: c.categories.slice(0, 40).map((x) => ({ name: String(x.name).slice(0, 60), tokens: x.tokens, kind: x.kind })) };
+    }
+    case 'provider.limits': {
+      const p = typeof raw.provider === 'string' ? raw.provider : '';
+      if (!/^[a-z][a-z0-9-]{0,30}$/.test(p)) throw new Error('Choose an agent.');
+      return (await app.call('provider.limits', { provider: p, quiet: true } as never, { allowed: ctx.allowed })).map(deskWindow);
+    }
+    case 'usage.limits':
+      return deskLimits(await app.call('usage.limits', {}, { allowed: ctx.allowed }));
     default:
       throw new Error(DESK_REFUSED);
   }
+}
+
+/** The real folder of a chat this link opened, from the opaque name the browser has for it. */
+function watchedFolder(app: App, ctx: DeskContext, cwd: unknown): string {
+  for (const id of ctx.watching) {
+    const real = app.sessions.get(id)?.meta.cwd;
+    if (real && deskFolder(real).path === cwd) return real;
+  }
+  throw new Error('Open a chat in that folder first.');
+}
+
+/** A file named by the browser, only when git lists it as changed in that folder (else undefined: no file named). */
+async function listedFile(app: App, ctx: DeskContext, cwd: string, file: unknown): Promise<string | undefined> {
+  if (file === undefined || file === null || file === '') return undefined;
+  if (typeof file !== 'string' || file.length > 1000) throw new Error('Choose a changed file.');
+  const status = await app.call('git.status', { cwd }, { allowed: ctx.allowed });
+  if (!status.files.some((f) => f.path === file || f.oldPath === file)) throw new Error('Choose a changed file.');
+  return file;
+}
+
+/** A window of a plan limit: its figures only. */
+const deskWindow = (w: RateLimit): RateLimit => ({ id: String(w.id).slice(0, 80), label: String(w.label).slice(0, 80), percent: w.percent,
+  ...(typeof w.resetsAt === 'number' ? { resetsAt: w.resetsAt } : {}), ...(typeof w.windowMins === 'number' ? { windowMins: w.windowMins } : {}) });
+
+/** Every account's limits, read-only: windows, when read, history and pace; nothing that names a person or a folder. */
+export function deskLimits(reports: readonly LimitsReport[]): LimitsReport[] {
+  return reports.map((r) => ({
+    provider: r.provider, accountId: r.accountId, limits: r.limits.map(deskWindow),
+    ...(typeof r.readAt === 'number' ? { readAt: r.readAt } : {}),
+    ...(typeof r.planLimits === 'boolean' ? { planLimits: r.planLimits } : {}),
+    ...(r.partial ? { partial: true } : {}),
+    history: Object.fromEntries(Object.entries(r.history ?? {}).map(([k, v]) => [k, v.map(([t, p]) => [t, p] as [number, number])])),
+    pace: Object.fromEntries(Object.entries(r.pace ?? {}).map(([k, v]) => [k, { perHour: v.perHour, basis: v.basis, ...(typeof v.fullAt === 'number' ? { fullAt: v.fullAt } : {}), ...(typeof v.atReset === 'number' ? { atReset: v.atReset } : {}) }])),
+  }));
 }

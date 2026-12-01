@@ -48,6 +48,8 @@ export class Bridge {
   private helloTaken = false;
   private wire = 0;
   private ready = false;
+  /** The methods the last hello's table allows (undefined: not said, every call goes to the bridge). */
+  private allowed?: Set<string>;
 
   start() {
     if (this.started) return;
@@ -70,7 +72,9 @@ export class Bridge {
     hello.then(
       (h) => {
         if (wire !== this.wire) return;
-        setRemote(((h as { remote?: RemoteCaps }).remote ?? null) as RemoteCaps | null);
+        const caps = ((h as { remote?: RemoteCaps }).remote ?? null) as RemoteCaps | null;
+        this.allowed = Array.isArray(caps?.methods) ? new Set(caps.methods) : undefined;
+        setRemote(caps);
         this.ready = true;
         this.setStatus('open');
         for (const w of this.waiting.splice(0)) w.run();
@@ -129,6 +133,11 @@ export class Bridge {
       };
       const run = () => {
         if (done) return;
+        // What the bridge's table refuses this browser is refused here, with the bridge's own words and no round trip.
+        if (this.allowed && !this.allowed.has(method)) {
+          noteRefused(method);
+          return settle(false, new Error(DESK_REFUSED));
+        }
         // The window's first hello on this wire is the one already asked (it made the link a desk link).
         const p = method === 'app.hello' && this.hello && !this.helloTaken ? ((this.helloTaken = true), this.hello) : (conn.call(method as never, params as never, timeoutMs) as Promise<unknown>);
         p.then(

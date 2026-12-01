@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { useSyncExternalStore, type ComponentType } from 'react';
 import type { RemoteCaps } from '@shared/remote';
 
 /**
@@ -27,6 +27,9 @@ export const isRemote = () => caps !== null;
 /** Whether a feature is offered: always in the desktop window; in a browser what its capability says. */
 export const may = (key: keyof RemoteCaps): boolean => caps === null || !!caps[key];
 
+/** Called whenever a hello brings capabilities (or they go); returns the unsubscribe. */
+export const onRemote = (l: () => void) => subscribe(l);
+
 const subscribe = (l: () => void) => {
   listeners.add(l);
   return () => void listeners.delete(l);
@@ -37,3 +40,10 @@ export const useMay = (key: keyof RemoteCaps): boolean => useSyncExternalStore(s
 
 /** `isRemote` for a component. */
 export const useRemote = (): boolean => useSyncExternalStore(subscribe, isRemote);
+
+/** What Settings shows in a paired browser instead of the desktop's sections (put here by the browser's entry). */
+export type RemoteSettings = ComponentType<{ open: boolean; onClose: () => void }>;
+let settingsSheet: RemoteSettings | null = null;
+export const setRemoteSettings = (c: RemoteSettings | null) => void (settingsSheet = c);
+/** The browser's own settings sheet, or null: the desktop's Settings. */
+export const remoteSettings = (): RemoteSettings | null => (caps === null ? null : settingsSheet);

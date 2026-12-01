@@ -21,11 +21,19 @@ export interface RemoteCaps {
   arrange: boolean;
   search: boolean;
   changes: boolean;
+  /** Mark changes seen (the Changes tab's review marks). */
+  review: boolean;
+  /** Commit from the Changes tab. */
+  commit: boolean;
+  /** Pull requests in the Changes tab. */
+  pulls: boolean;
   agents: boolean;
   context: boolean;
   limits: boolean;
   /** The Files tab: only a chat's shared files. */
   files: 'shared' | false;
+  /** Every desktop method the bridge's table allows this browser: the window refuses the rest itself, with no round trip. */
+  methods: string[];
 }
 
 /** The answer a browser gets for a desktop method its table refuses (the window shows it as is). */

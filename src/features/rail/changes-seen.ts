@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react';
+import { may } from '@/lib/remote';
 import { create } from 'zustand';
 import type { FileDiff, SeenFile, SeenState, TimelineItem } from '@shared/protocol';
 import { bridge } from '@/lib/bridge';
@@ -101,6 +102,8 @@ export function loadSince(sessionId: string, cwd: string, path: string) {
  * bridge refused. The rows change in the frame of the click: the bridge's answer then confirms.
  */
 export async function markSeen(sessionId: string, cwd: string, files: readonly SeenFile[]): Promise<string | null> {
+  // Marks are the desktop's: a paired browser reads them only (src/lib/remote.ts).
+  if (!may('review')) return null;
   if (!files.length) return null;
   const before = useSeen.getState().chats[sessionId]?.files ?? {};
   put(sessionId, (v) => {
@@ -127,6 +130,8 @@ export async function markSeen(sessionId: string, cwd: string, files: readonly S
 
 /** A seen file new again: its own recent mark taken back when there is one, else its seen state dropped. */
 export async function unmarkSeen(sessionId: string, cwd: string, path: string): Promise<void> {
+  // Marks are the desktop's: a paired browser reads them only (src/lib/remote.ts).
+  if (!may('review')) return;
   const v = useSeen.getState().chats[sessionId];
   const undo = v?.undo[path];
   put(sessionId, (cur) => {
@@ -146,6 +151,8 @@ export async function unmarkSeen(sessionId: string, cwd: string, path: string): 
 
 /** Takes a whole mark back (Mark all seen's undo). */
 export async function undoSeen(sessionId: string, cwd: string, undo: string): Promise<void> {
+  // Marks are the desktop's: a paired browser reads them only (src/lib/remote.ts).
+  if (!may('review')) return;
   put(sessionId, (v) => ({ undo: Object.fromEntries(Object.entries(v.undo).filter(([, id]) => id !== undo)) }));
   try {
     apply(sessionId, await bridge.call('seen.mark', { sessionId, cwd, undo }, 30_000));

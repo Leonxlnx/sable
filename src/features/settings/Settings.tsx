@@ -21,6 +21,7 @@ import { Skills } from './Skills';
 import { Usage } from '@/features/usage/Usage';
 import { Customize } from '@/features/customize/Customize';
 import { takeComposerFocus } from './UseList';
+import { remoteSettings } from '@/lib/remote';
 import './settings.css';
 
 const VIEWS: Record<SettingsSection, ComponentType> = {
@@ -43,8 +44,23 @@ const VIEWS: Record<SettingsSection, ComponentType> = {
   about: About,
 };
 
-/** The settings dialog: a nav column on the left, one section on the right. */
+/**
+ * Settings. In a paired browser only its own small sheet (src/lib/remote.ts `remoteSettings`): the
+ * desktop's settings, accounts and Sable itself stay on the desktop.
+ */
 export function Settings() {
+  const Sheet = remoteSettings();
+  return Sheet ? <RemoteSheet Sheet={Sheet} /> : <DesktopSettings />;
+}
+
+function RemoteSheet({ Sheet }: { Sheet: NonNullable<ReturnType<typeof remoteSettings>> }) {
+  const open = useStore((s) => s.ui.settings !== null);
+  const setUi = useStore((s) => s.setUi);
+  return <Sheet open={open} onClose={() => setUi({ settings: null })} />;
+}
+
+/** The settings dialog: a nav column on the left, one section on the right. */
+function DesktopSettings() {
   const section = useStore((s) => s.ui.settings);
   const setUi = useStore((s) => s.setUi);
   // Keep showing the last section while the dialog animates out.
