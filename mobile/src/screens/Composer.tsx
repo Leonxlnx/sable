@@ -26,7 +26,7 @@ import { reduced, SNAP } from '@m/ui/motion';
 import { ModeChip, ModeSheet, ModelPhrase, ModelSheet, type SetupState } from './Setup';
 import { mayCall, WEB } from '../web/allow';
 import { knownMode } from '../web/modes';
-import { queueHead, twoStates } from '@m/lib/queue-rules';
+import { queueHead, resumable, twoStates } from '@m/lib/queue-rules';
 
 /** Words taken back from the queue: kept on the phone before the desktop lets the message go (lib/take.ts). */
 const takes: TakeDeps = {
@@ -392,7 +392,10 @@ function QueueTray({ sid, queue, running, steerable }: { sid: string; queue: Que
   const two = useStore((st) => twoStates(st.version));
   const paused = useStore((st) => st.sessions[sid]?.queuePaused);
   const online = useStore((st) => st.conn === 'open');
-  const head = two ? queueHead({ queuePaused: paused }, queue.length) : null;
+  const canResume = useStore((st) => resumable(st.version));
+  const head = two ? queueHead({ queuePaused: paused }, queue.length, canResume) : null;
+  // A paused queue on a desktop with no `queue.resume` (0.2.45 to 0.2.47): each row's arrow sends it.
+  const push = !!head?.paused && !head.resume;
   const [resuming, setResuming] = useState(false);
   const resume = () => {
     if (resuming) return;
@@ -407,8 +410,8 @@ function QueueTray({ sid, queue, running, steerable }: { sid: string; queue: Que
   return (
     <div className="queue">
       {head && (
-        <div className="queue-head" data-paused={head.resume || undefined}>
-          <span className="queue-head-words" role={head.resume ? 'status' : undefined}>
+        <div className="queue-head" data-paused={head.paused || undefined}>
+          <span className="queue-head-words" role={head.paused ? 'status' : undefined}>
             {head.words}
           </span>
           {head.resume && mayCall('queue.resume') && (
@@ -421,7 +424,7 @@ function QueueTray({ sid, queue, running, steerable }: { sid: string; queue: Que
       )}
       <AnimatePresence initial={false}>
         {queue.map((q) => (
-          <QueueRow key={q.id} sid={sid} q={q} two={two} running={running} steerable={steerable} />
+          <QueueRow key={q.id} sid={sid} q={q} two={two} running={running} steerable={steerable} push={push} />
         ))}
       </AnimatePresence>
       {total > queue.length && <p className="queue-more num">{total - queue.length} more queued on the desktop</p>}
@@ -441,7 +444,7 @@ function QueueTray({ sid, queue, running, steerable }: { sid: string; queue: Que
  * under its words with "Send again" and "Discard", and every row has its arrow, as before.
  * An entry of this phone's outbox the desktop never took ("Not sent") keeps "Send again" and "Discard".
  */
-function QueueRow(props: { sid: string } & ({ q: QueuedMessage; two: boolean; running: boolean; steerable: boolean } | { entry: Submission; retry(): void; online: boolean })) {
+function QueueRow(props: { sid: string } & ({ q: QueuedMessage; two: boolean; running: boolean; steerable: boolean; push?: boolean } | { entry: Submission; retry(): void; online: boolean })) {
   const { sid } = props;
   const q = 'q' in props ? props.q : undefined;
   const local = 'entry' in props ? props : undefined;
@@ -463,7 +466,8 @@ function QueueRow(props: { sid: string } & ({ q: QueuedMessage; two: boolean; ru
   const delivery = q ? (two ? { reason: '', again: false, hand } : rowDelivery(q)) : { reason: 'Not sent', again: true };
   const acts = tray ? { send: tray.includes('steer') ? 'Steer' : 'Send', remove: 'Remove' } : rowActs(delivery, false);
   // The arrow: always with an older desktop and for an outbox entry; since 0.2.45 only where the tray has Steer or Send.
-  const arrow = mayAct && (!tray || tray.includes('steer') || tray.includes('send'));
+  const push = 'q' in props && !!props.push && !tray?.includes('steer');
+  const arrow = mayAct && (!tray || tray.includes('steer') || tray.includes('send') || push);
   const words = delivery.reason ? (
     <>
       <span>{text}</span>
@@ -532,7 +536,7 @@ function QueueRow(props: { sid: string } & ({ q: QueuedMessage; two: boolean; ru
                 );
               }}
             >
-              <Icon name={tray?.includes('send') ? 'up' : 'steer'} size={18} />
+              <Icon name={tray?.includes('send') || push ? 'up' : 'steer'} size={18} />
             </button>}
             {mayAct && <button
               type="button"

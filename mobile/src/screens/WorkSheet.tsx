@@ -9,6 +9,7 @@ import { haptic } from '@m/lib/native';
 import { applyChildren, fetchItem, sessionData, setState, useStore } from '@m/lib/store';
 import { workHead, workKey, workNow } from '@m/lib/work-now';
 import { useAgentModel } from '@m/lib/agent-model';
+import { stopsOne } from '@m/lib/queue-rules';
 import { PROVIDER_NAME, ProviderMark, Tiles } from '@m/ui/marks';
 import { mayCall } from '../web/allow';
 import { Sheet } from '@m/ui/Sheet';
@@ -157,7 +158,9 @@ function StopKey({ onStop }: { onStop: () => void }) {
 /** The Stop of one sub-agent, workflow, command or server: asked of the desktop, which says why when it does not stop. Nothing where a phone may not (the Customize chat, a browser). */
 function StopOne({ sid, id }: { sid: string; id: string }) {
   const custom = useStore((st) => !!st.sessions[sid]?.custom);
-  if (custom || !mayCall('phone.stopAgent')) return null;
+  // A desktop before 0.2.49 has no `phone.stopAgent`: it would only refuse.
+  const can = useStore((st) => stopsOne(st.version));
+  if (custom || !can || !mayCall('phone.stopAgent')) return null;
   const stop = () =>
     void conn.call('phone.stopAgent', { sessionId: sid, itemId: id }).then(
       (r) => void (r.ok || toast(r.error || 'It did not stop. Try again.')),
