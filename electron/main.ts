@@ -6,6 +6,7 @@ import path from 'node:path';
 import { closeForQuit } from './quit';
 import { startServer, type RunningServer } from '../server/serve';
 import { cancelSignInRequest, installSignIn, signInHeld } from './sign-in';
+import { toSlow } from './guest-busy';
 import { GuestLog, watchGuestRequests } from './guest-log';
 import { bootMark } from '../server/util/boot';
 import { fixPathFromLoginShell } from '../server/util/login-env';
@@ -637,12 +638,29 @@ function countRequest(id: number | undefined) {
 }
 
 /*
- * A page the user is not looking at (another tab, or the panel showing another pane) is muted and
- * its process slowed down, so a busy page in the background costs a fraction of a core instead of
- * a whole one. Never the page in front: it runs at full speed.
+ * A page the user is not looking at (another tab, another pane, another chat's page kept alive) is
+ * muted, and slowed down once it is seen busy, so a busy page in the background costs a fraction of
+ * a core instead of a whole one. Only once busy: the slowing itself (DevTools' CPU throttling)
+ * costs about 6% of a core per page however idle the page is, measured on a quiet form, which with
+ * every chat's page kept alive was the whole idle cost. Never the page in front: it runs at full speed.
  */
 const hidden = new Set<number>();
 const HIDDEN_CPU_RATE = 10;
+/** A hidden page's process above this share of a core (over the last look) is slowed until it shows again. */
+const BUSY_CPU = 15;
+const BUSY_LOOK_MS = 5_000;
+let busyLook: ReturnType<typeof setInterval> | undefined;
+
+/** The guests that share a process with `guest` (two tabs of one site can). */
+function peersOf(guest: WebContents): WebContents[] {
+  let pid = 0;
+  try {
+    pid = guest.getOSProcessId();
+  } catch {
+    return [];
+  }
+  return webContents.getAllWebContents().filter((w) => w.getType() === 'webview' && !w.isDestroyed() && w.hostWebContents === win?.webContents && safePid(w) === pid);
+}
 
 function setGuestShown(guest: WebContents, shown: boolean) {
   if (shown) hidden.delete(guest.id);
@@ -652,16 +670,33 @@ function setGuestShown(guest: WebContents, shown: boolean) {
   } catch {
     /* gone */
   }
-  // Two tabs of one site can share a process: slow it only when no page in it is shown.
-  let pid = 0;
-  try {
-    pid = guest.getOSProcessId();
-  } catch {
+  // A page that shows runs at full speed, and so does every page in its process.
+  if (shown) for (const w of peersOf(guest)) throttle(w, 1);
+  if (hidden.size && !busyLook) {
+    // The first reading only starts the measure (it says each process's use since the last call).
+    app.getAppMetrics();
+    busyLook = setInterval(lookForBusy, BUSY_LOOK_MS);
+  } else if (!hidden.size && busyLook) {
+    clearInterval(busyLook);
+    busyLook = undefined;
+  }
+}
+
+/** Slows the hidden pages whose process kept a core busy, when no page in that process shows. */
+function lookForBusy() {
+  if (!hidden.size) {
+    clearInterval(busyLook);
+    busyLook = undefined;
     return;
   }
-  const peers = webContents.getAllWebContents().filter((w) => w.getType() === 'webview' && !w.isDestroyed() && w.hostWebContents === win?.webContents && safePid(w) === pid);
-  const slow = peers.every((w) => hidden.has(w.id));
-  for (const w of peers) throttle(w, slow && hidden.has(w.id) ? HIDDEN_CPU_RATE : 1);
+  const busy = new Set(app.getAppMetrics().filter((m) => m.type === 'Tab' && m.cpu.percentCPUUsage > BUSY_CPU).map((m) => m.pid));
+  for (const id of [...hidden]) {
+    const guest = webContents.fromId(id);
+    if (!guest || guest.isDestroyed()) hidden.delete(id);
+  }
+  const guests = webContents.getAllWebContents().filter((w) => w.getType() === 'webview' && !w.isDestroyed() && w.hostWebContents === win?.webContents);
+  const slow = new Set(toSlow(guests.map((w) => ({ id: w.id, pid: safePid(w), hidden: hidden.has(w.id) })), busy));
+  for (const w of guests) if (slow.has(w.id)) throttle(w, HIDDEN_CPU_RATE);
 }
 
 const safePid = (w: WebContents) => {
