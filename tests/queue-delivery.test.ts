@@ -71,7 +71,7 @@ describe('the desktop’s tray: queued, or steered, nothing between', () => {
 
   it('never says Send now, Send again or Discard, and shows no reason line', () => {
     for (const words of ['Send now', 'Send again', 'Discard', 'Steer now', 'cq-why', 'delivery.reason', 'rowDelivery']) expect(tray).not.toContain(words);
-    expect(row).toMatch(/const acts = trayActs\(q, running, steerable(, may\('takeBack'\))?\);/);
+    expect(row).toMatch(/const acts = trayActs\(q, running, steerable(, may\('takeBack'\)|, mayTakeBack\(q\))?\);/);
     expect(tray).toMatch(/steer: \{ icon: 'fast-forward', label: 'Steer'/);
     // The same bridge calls as before: Steer is queue.sendNow while a turn runs (the bridge steers it).
     expect(tray).toMatch(/onSend=\{\(\) => void sendQueuedNow\(sessionId, q\.id\)\}/);
