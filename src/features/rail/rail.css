@@ -1967,7 +1967,7 @@ textarea.field.ch-commit-field {
 
 .fl-shared-error {
   margin: 0;
-  padding: 0 8px 6px 28px;
+  padding: 0 8px 6px 26px;
   font-size: var(--t-small);
   line-height: 1.45;
   color: var(--text-2);
