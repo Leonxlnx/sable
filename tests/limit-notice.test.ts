@@ -9,7 +9,7 @@ const state = vi.hoisted(() => ({
   providers: { claude: { accounts: [{ id: 'other', label: 'Studio', auth: { loggedIn: true } }, { id: 'third', label: 'Work', auth: { loggedIn: true } }] } } as Record<string, unknown>,
   limits: {} as Record<string, unknown>, limitReports: {} as Record<string, unknown>, settings: {}, data: {} as Record<string, unknown>,
 }));
-vi.mock('../src/state/store', () => ({ useStore: (select: (s: typeof state) => unknown) => select(state) }));
+vi.mock('../src/state/store', () => ({ useStore: (select: (s: typeof state) => unknown) => select(state), accountKey: (p: string, a?: string) => `${p}:${a ?? 'default'}` }));
 vi.mock('../src/state/hooks', () => ({ accountName: (a: {label: string}) => a.label, useLimitLevel: () => 'cap', useLimitsReport: () => undefined }));
 vi.mock('../src/lib/useNow', () => ({ useNow: Date.now }));
 vi.mock('../src/features/usage/LimitReset', () => ({ useResets: () => undefined, useResetOffers: () => undefined }));
