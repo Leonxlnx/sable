@@ -8,7 +8,7 @@ import { registerPhone } from '../server/services/phone';
 import { DESK_REFUSED, WEB_DESK, deskEvent, deskHello, deskItem, deskSessionPatch, remoteCaps } from '../server/services/web-desk';
 import type { AppState, BridgeEvent, SessionMeta, TimelineItem } from '../shared/protocol';
 import { pskOfKey } from '../mobile/src/lib/secure';
-import { handshake, wireClient } from './phone-wire';
+import { beside, handshake, wireClient } from './phone-wire';
 
 // The desktop's own interface in a paired browser (server/services/web-desk.ts): one decision per desktop
 // method, and positive projections of everything a browser receives.
@@ -45,13 +45,15 @@ describe('the desk table', () => {
 
   it('allows only what the plan names, and never the machine, sign-in or settings', () => {
     const allowed = Object.entries(WEB_DESK).filter(([, d]) => d.allow).map(([m]) => m).sort();
-    expect(allowed).toEqual(['app.hello', 'provider.caps', 'session.item', 'session.snapshot']);
+    expect(allowed).toEqual(['app.hello', 'permission.respond', 'provider.caps', 'question.respond', 'queue.remove', 'queue.reorder', 'queue.sendNow', 'queue.update',
+      'session.create', 'session.interrupt', 'session.item', 'session.rename', 'session.send', 'session.setEffort', 'session.setMode', 'session.setModel',
+      'session.setSpeed', 'session.snapshot', 'session.steerNow', 'session.submission', 'session.update']);
     for (const m of ['app.setSettings', 'term.run', 'fs.read', 'auth.login', 'account.add', 'web.offer', 'phone.pair', 'update.install', 'custom.open', 'session.switchAccount', 'git.commit', 'pulls.create', 'device.tap', 'browser.respond'])
       expect(WEB_DESK[m as keyof typeof WEB_DESK].allow, m).toBe(false);
   });
 
   it('offers a feature only once every method it needs is allowed', () => {
-    expect(remoteCaps()).toMatchObject({ send: false, newChat: false, mode: false, changes: false, agents: true, files: false });
+    expect(remoteCaps()).toMatchObject({ send: true, newChat: true, mode: true, model: true, answer: true, stop: true, queue: true, takeBack: false, changes: false, agents: true, files: false });
   });
 });
 
@@ -124,7 +126,8 @@ afterEach(async () => {
   for (const home of homes.splice(0)) { restoreWebAcl(home); rmSync(home, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 }); }
 });
 
-it('a web link that asks for the desk is served by the desk table, and a phone-style link is not', async () => {
+/** An App with web access on a loopback home network, a Demo chat that ran once, and a pairing helper. */
+async function deskRig() {
   const home = mkdtempSync(path.join(process.env.TEMP!, 'web-desk-'));
   homes.push(home);
   const app = new App({ home, userHome: home, quiet: true, providers: [ctx => new DemoProvider(ctx, { speed: 0 })] });
@@ -135,7 +138,7 @@ it('a web link that asks for the desk is served by the desk table, and a phone-s
   const networks = [{ id: 'home/adapter/10.0.0.7', name: 'Home', address: '10.0.0.7' }];
   app.store.state.settings.webNetwork = networks[0].id;
   registerPhone(app, { port: 0, host: '127.0.0.1', web: { assets, loopback: true, port: 0, connectGapMs: 0, interfaces: () => 'wifi=10.0.0.7', networks: () => networks } });
-  const work = path.join(home, 'work', 'relay-api');
+  const work = path.join(beside(home, 'x'), 'relay-api');
   mkdirSync(work, { recursive: true });
   const { session } = await app.call('session.create', { provider: 'demo', cwd: work, mode: 'default' } as never) as { session: { id: string } };
   await app.call('session.send', { sessionId: session.id, text: 'hi' } as never);
@@ -161,6 +164,13 @@ it('a web link that asks for the desk is served by the desk table, and a phone-s
     await c.next(f => !!f.welcome);
     return c;
   };
+  // A chat that exists before the browser connects and is never opened there.
+  const unopened = (await app.call('session.create', { provider: 'demo', cwd: work, mode: 'default' } as never) as { session: { id: string } }).session;
+  return { app, home, work, session, unopened, pair };
+}
+
+it('a web link that asks for the desk is served by the desk table, and a phone-style link is not', async () => {
+  const { app, home, work, session, unopened, pair } = await deskRig();
   const c = await pair();
 
   const hello = await c.call('app.hello', { ui: 'desk' });
@@ -171,7 +181,7 @@ it('a web link that asks for the desk is served by the desk table, and a phone-s
   expect(JSON.stringify(h)).not.toContain(work.replace(/\\/g, '\\\\'));
   expect(h.sessions.find(x => x.id === session.id)?.cwd).toMatch(/^web:[0-9a-f]{12}\/relay-api$/);
   // Refused with one answer the window understands, also methods the phone's list has.
-  for (const m of ['term.run', 'app.setSettings', 'phone.tail', 'session.send', 'fs.list', 'web.state', 'nope.nope'])
+  for (const m of ['term.run', 'app.setSettings', 'phone.tail', 'queue.take', 'fs.list', 'web.state', 'nope.nope'])
     expect(await c.call(m, {}), m).toMatchObject({ ok: false, error: DESK_REFUSED });
   const page = await c.call('session.snapshot', { sessionId: session.id, page: 'end' });
   expect(page.ok).toBe(true);
@@ -182,8 +192,12 @@ it('a web link that asks for the desk is served by the desk table, and a phone-s
   const step = snap.items.find(i => i.type === 'text')!;
   expect((await c.call('session.item', { sessionId: session.id, itemId: step.id })).ok).toBe(true);
   // A chat this link never opened gives no step.
-  const other = await app.call('session.create', { provider: 'demo', cwd: work, mode: 'default' } as never) as { session: { id: string } };
-  expect(await c.call('session.item', { sessionId: other.session.id, itemId: step.id })).toMatchObject({ ok: false, error: 'Open the chat first.' });
+  expect(await c.call('session.item', { sessionId: unopened.id, itemId: step.id })).toMatchObject({ ok: false, error: 'Open the chat first.' });
+  // A chat made while the link is connected is followed from its start (the window never asks for its page).
+  const made = await app.call('session.create', { provider: 'demo', cwd: work, mode: 'default' } as never) as { session: { id: string } };
+  const first = c.next(f => (f.event as BridgeEvent | undefined)?.type === 'item.added' && (f.event as { sessionId: string }).sessionId === made.session.id, 15_000);
+  await app.call('session.send', { sessionId: made.session.id, text: 'hello there' } as never);
+  expect(((await first).event as { item: TimelineItem }).item.type).toBe('user');
   // Live events of the opened chat reach the link, projected.
   const seen = c.next(f => (f.event as BridgeEvent | undefined)?.type === 'item.added' && (f.event as { sessionId: string }).sessionId === session.id, 15_000);
   await app.call('session.send', { sessionId: session.id, text: 'again' } as never);
@@ -200,4 +214,85 @@ it('a web link that asks for the desk is served by the desk table, and a phone-s
   expect((late.result as { remote?: unknown }).remote).toBeUndefined();
   expect(await c2.call('session.item', { sessionId: session.id, itemId: step.id })).toMatchObject({ ok: false, error: expect.stringMatching(/^Not available from the browser/) });
   c2.ws.close();
+});
+
+it('a desk link sends, answers what it was shown, stops, edits its queue and starts chats in known folders only', async () => {
+  const { app, work, pair } = await deskRig();
+  const c = await pair();
+  const h = (await c.call('app.hello', { ui: 'desk' })).result as ReturnType<typeof deskHello>;
+  const folder = h.projects.find(p => p.name === 'relay-api')!;
+  expect(folder.path).toMatch(/^web:/);
+
+  // A new chat: only in a folder the desktop knows, named by the opaque id; never a path from the browser.
+  for (const cwd of ['web:000000000000/relay-api', work, 'C:/Windows'])
+    expect(await c.call('session.create', { provider: 'demo', cwd, mode: 'default' }), cwd).toMatchObject({ ok: false, error: 'Start a chat in one of the folders this computer shows.' });
+  const made = await c.call('session.create', { provider: 'demo', cwd: folder.path, mode: 'default', accountId: 'someone-else' });
+  expect(made.error).toBeUndefined();
+  const chat = (made.result as { session: SessionMeta }).session;
+  expect(chat.cwd).toBe(folder.path);
+  expect(app.runtime(chat.id).meta.cwd).toBe(work);
+  expect(app.runtime(chat.id).meta.accountId).toBeUndefined();
+
+  // A slash command never; words go with this browser as their sender.
+  expect(await c.call('session.send', { sessionId: chat.id, text: '/compact' })).toMatchObject({ ok: false, error: 'Run slash commands on the desktop.' });
+  const asked = c.next(f => (f.event as BridgeEvent | undefined)?.type === 'permission.added', 20_000);
+  expect((await c.call('session.send', { sessionId: chat.id, text: 'refactor the session module', submitId: 'one' })).ok).toBe(true);
+  const card = app.runtime(chat.id).snapshot().items.find(i => i.type === 'user' && i.text === 'refactor the session module') as TimelineItem & { phoneSender?: { kind?: string } };
+  expect(card?.phoneSender?.kind).toBe('web');
+  // The same submission again is the same message (the id is this device's own).
+  expect((await c.call('session.submission', { sessionId: chat.id, submitId: 'one' })).ok).toBe(true);
+
+  // What waits comes as the desktop's own request, with only one-time answers and nothing that names its revision.
+  const request = ((await asked).event as { request: { id: string; options: { id: string; tone: string }[]; scope?: unknown; revision?: unknown } }).request;
+  expect(request.revision).toBeUndefined();
+  expect(request.options.every(o => o.tone === 'allow' || o.tone === 'deny')).toBe(true);
+  // Opening the chat again brings what waits with its page, in the same bounded view.
+  const reopened = (await c.call('session.snapshot', { sessionId: chat.id, page: 'end' })).result as { permissions: { id: string; revision?: unknown }[] };
+  expect(reopened.permissions.map(p => p.id)).toEqual([request.id]);
+  expect(reopened.permissions[0].revision).toBeUndefined();
+
+  // While it waits: a message queued from the browser, its words edited in place (never a slash command), removed.
+  const rt = app.runtime(chat.id);
+  const queued = await c.call('session.send', { sessionId: chat.id, text: 'later please', steer: false });
+  expect(queued).toMatchObject({ ok: true, result: { queued: true } });
+  const row = rt.queue.find(x => x.text === 'later please')!;
+  expect(row).toBeDefined();
+  expect(await c.call('queue.update', { sessionId: chat.id, id: row.id, text: '/clear' })).toMatchObject({ ok: false, error: 'Run slash commands on the desktop.' });
+  expect(await c.call('queue.update', { sessionId: chat.id, id: row.id, text: 'later, with care', expected: { text: 'later please' } })).toMatchObject({ ok: true });
+  expect(rt.queue.find(x => x.id === row.id)?.text).toBe('later, with care');
+  expect(await c.call('queue.remove', { sessionId: chat.id, id: row.id })).toMatchObject({ ok: true });
+  expect(rt.queue.find(x => x.id === row.id)).toBeUndefined();
+
+  // Never a request it was not sent, never an answer it was not offered.
+  expect(await c.call('permission.respond', { sessionId: chat.id, requestId: 'not-there', optionId: 'allow' })).toMatchObject({ ok: false });
+  const real = app.runtime(chat.id).prompts().permissions.find(p => p.id === request.id)!;
+  const lasting = real.options.find(o => o.tone === 'always');
+  if (lasting) expect(await c.call('permission.respond', { sessionId: chat.id, requestId: request.id, optionId: lasting.id })).toMatchObject({ ok: false });
+  const allow = request.options.find(o => o.tone === 'allow')!;
+  expect(await c.call('permission.respond', { sessionId: chat.id, requestId: request.id, optionId: allow.id })).toMatchObject({ ok: true });
+
+  // Never to a mode that never asks (the desktop's switch is off), and Stop.
+  expect(await c.call('session.setMode', { sessionId: chat.id, mode: 'bypassPermissions' })).toMatchObject({ ok: false, error: 'Switch to a mode that never asks on the desktop.' });
+  expect(await c.call('session.setMode', { sessionId: chat.id, mode: 'nope' })).toMatchObject({ ok: false });
+  expect(await c.call('session.interrupt', { sessionId: chat.id })).toMatchObject({ ok: true });
+  for (let i = 0; i < 100 && /running|starting/.test(app.runtime(chat.id).meta.status); i++) await new Promise(r => setTimeout(r, 50));
+
+  // A model of the chat's own; a name; pin.
+  expect(await c.call('session.setModel', { sessionId: chat.id, model: 'not-a-model' })).toMatchObject({ ok: false, error: 'Choose one of this chat’s models.' });
+  const model = app.runtime(chat.id).caps?.models[0]?.id;
+  if (model) expect((await c.call('session.setModel', { sessionId: chat.id, model })).ok).toBe(true);
+  expect((await c.call('session.rename', { sessionId: chat.id, title: 'From the tablet' })).ok).toBe(true);
+  expect(app.runtime(chat.id).meta.title).toBe('From the tablet');
+  expect((await c.call('session.update', { sessionId: chat.id, patch: { pinned: true, cwd: 'C:/x', accountId: 'a' } })).ok).toBe(true);
+  expect(app.runtime(chat.id).meta.pinned).toBe(true);
+  expect(app.runtime(chat.id).meta.cwd).toBe(work);
+
+  // Stop a long turn from the browser.
+  await c.call('session.send', { sessionId: chat.id, text: 'marathon' });
+  for (let i = 0; i < 50 && !/running/.test(app.runtime(chat.id).meta.status); i++) await new Promise(r => setTimeout(r, 50));
+  expect(app.runtime(chat.id).meta.status).toBe('running');
+  expect(await c.call('session.interrupt', { sessionId: chat.id })).toMatchObject({ ok: true });
+  for (let i = 0; i < 100 && /running|starting/.test(app.runtime(chat.id).meta.status); i++) await new Promise(r => setTimeout(r, 50));
+  expect(app.runtime(chat.id).meta.status).not.toMatch(/running|starting/);
+  c.ws.close();
 });

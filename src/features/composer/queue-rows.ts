@@ -66,10 +66,11 @@ export function rowActs(d: Pick<RowDelivery, 'again'>, steer: boolean): { send: 
  */
 export type TrayAct = 'steer' | 'send' | 'edit' | 'remove';
 
-export function trayActs(q: Pick<QueuedMessage, 'byHand' | 'steerWait'>, running: boolean, steerable: boolean): TrayAct[] {
+export function trayActs(q: Pick<QueuedMessage, 'byHand' | 'steerWait'>, running: boolean, steerable: boolean, takeBack = true): TrayAct[] {
   const hand = !!q.byHand && !waitReason(q.steerWait);
   const first: TrayAct[] = running && steerable ? ['steer'] : hand && !running ? ['send'] : [];
-  return [...first, 'edit', 'remove'];
+  // "Edit" takes the message back into the field; where that is not offered (a paired browser, src/lib/remote.ts) it is left out.
+  return [...first, ...(takeBack ? (['edit'] as const) : []), 'remove'];
 }
 
 /** A row the person kept by hand (a Spare row): it goes out only when they send it. */

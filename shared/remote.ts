@@ -9,8 +9,10 @@ export interface RemoteCaps {
   send: boolean;
   steer: boolean;
   stop: boolean;
-  /** Edit, remove, reorder and take back queued messages. */
+  /** Edit in place, remove, reorder and send now queued messages. */
   queue: boolean;
+  /** Take a queued message back into the field (Edit). */
+  takeBack: boolean;
   /** Answer permissions and questions this browser was shown. */
   answer: boolean;
   model: boolean;

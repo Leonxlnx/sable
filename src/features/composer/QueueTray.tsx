@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { may } from '@/lib/remote';
 import { AnimatePresence, motion, Reorder, useDragControls, useReducedMotion } from 'motion/react';
 import type { QueuedMessage } from '@shared/protocol';
 import { Icon } from '@/icons';
@@ -463,7 +464,7 @@ function TrayBody({ sessionId, queue, held, lives, running, steerable, paused, o
                 } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
                   e.preventDefault();
                   els[((at < 0 ? i : at) + (e.key === 'ArrowDown' ? 1 : els.length - 1)) % els.length]?.focus();
-                } else if (e.key === 'Enter' || e.key === 'F2') {
+                } else if ((e.key === 'Enter' || e.key === 'F2') && may('takeBack')) {
                   e.preventDefault();
                   gone.add(q.id);
                   onEdit(q);
@@ -509,7 +510,7 @@ function Row({ q, i, count, running, steerable, reduced, onDragStart, onDragEnd,
   // Steer (a turn runs and the agent takes a message mid-turn), Edit, Remove; Send only for a row
   // kept by hand at rest (queue-rows.ts `trayActs`). Nothing sends again what was sent.
   const hand = keptByHand(q);
-  const acts = trayActs(q, running, steerable);
+  const acts = trayActs(q, running, steerable, may('takeBack'));
   const provisional = isProvisional(q.id);
 
   const grab = (e: ReactPointerEvent) => {
@@ -549,7 +550,7 @@ function Row({ q, i, count, running, steerable, reduced, onDragStart, onDragEnd,
       }}
       onPointerDown={grab}
       onKeyDown={onKey}
-      onDoubleClick={(e) => !provisional && !(e.target as HTMLElement).closest('button') && onEdit()}
+      onDoubleClick={(e) => !provisional && acts.includes('edit') && !(e.target as HTMLElement).closest('button') && onEdit()}
     >
       {/* No number before the words: the order is the list's own, and the text keeps the field's edge. */}
       <span className="cq-text truncate">{text || ' '}</span>

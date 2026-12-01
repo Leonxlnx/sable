@@ -28,6 +28,9 @@ export const REMOVED_PATH = '/?phone';
 /** The methods the bridge refused this page, newest last (bounded; read by the checks as `__sableRefused`). */
 const refused: string[] = [];
 (globalThis as { __sableRefused?: string[] }).__sableRefused = refused;
+/** The methods this page asked, by name only, newest last (bounded; `__sableCalls` for the checks). */
+const asked: string[] = [];
+(globalThis as { __sableCalls?: string[] }).__sableCalls = asked;
 const noteRefused = (method: string) => {
   if (refused.length >= 50) refused.shift();
   refused.push(method);
@@ -101,6 +104,8 @@ export class Bridge {
   }
 
   call<M extends RpcName>(method: M, params: RpcMethods[M]['params'], timeoutMs = 60_000): Promise<RpcMethods[M]['result']> {
+    if (asked.length >= 200) asked.shift();
+    asked.push(method);
     return new Promise((resolve, reject) => {
       let done = false;
       const timer = setTimeout(() => {

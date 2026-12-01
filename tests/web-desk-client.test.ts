@@ -134,3 +134,23 @@ describe('the desk build', () => {
     }
   }, 240_000);
 });
+
+describe('what the browser\'s window offers', () => {
+  it('leaves Edit out of the queue tray where taking a message back is not offered', async () => {
+    const { trayActs } = await import('../src/features/composer/queue-rows');
+    expect(trayActs({}, true, true)).toEqual(['steer', 'edit', 'remove']);
+    expect(trayActs({}, true, true, false)).toEqual(['steer', 'remove']);
+    expect(trayActs({ byHand: true }, false, true, false)).toEqual(['send', 'remove']);
+  });
+
+  it('asks one capability object, and offers everything in the desktop window', async () => {
+    const { may, setRemote, isRemote } = await import('../src/lib/remote');
+    setRemote(null);
+    expect(isRemote()).toBe(false);
+    expect(may('takeBack')).toBe(true);
+    setRemote({ takeBack: false, send: true } as never);
+    expect(may('takeBack')).toBe(false);
+    expect(may('send')).toBe(true);
+    setRemote(null);
+  });
+});
