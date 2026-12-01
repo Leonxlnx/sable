@@ -356,7 +356,11 @@ describe('the phone', () => {
     const screen = read('mobile/src/screens/Timeline.tsx');
     expect(screen).toMatch(/import \{[^}]*steerWaitLine[^}]*\} from '@desk\/features\/timeline\/steer-wait'/);
     expect(screen).toMatch(/\.call\('phone\.steerNow', \{ sessionId: sid, itemId: it\.id \}\)/);
-    const note = screen.slice(screen.indexOf('function SteerNote('));
+    // 2.23: the desktop of 0.2.45 on gets its own line (`SteeredNote`); the older one keeps its clock and key.
+    expect(screen).toMatch(/return two \? <SteeredNote sid=\{sid\} it=\{it\} \/> : <SteerWaitNote sid=\{sid\} it=\{it\} \/>;/);
+    const steered = screen.slice(screen.indexOf('function SteeredNote('));
+    expect(steered.slice(0, steered.indexOf('\n}\n'))).not.toMatch(/conn\.call|Send now|steerWaitLine/);
+    const note = screen.slice(screen.indexOf('function SteerWaitNote('));
     const body = note.slice(0, note.indexOf('\n}\n'));
     expect(body).not.toMatch(/session\.send|queue\.sendNow/);
     // Its clock is the screen's own second, which waits while nobody looks.
@@ -368,9 +372,11 @@ describe('the phone', () => {
     const chat = read('mobile/src/styles/chat.css');
     const base = read('mobile/src/styles/base.css');
     const drawn = Number(/\n\.steer-now \{[^}]*?height: (\d+)px/.exec(chat)?.[1]);
-    const reach = Number(/\n\.steer-now \{\s*--hit: -(\d+)px 0;/.exec(base)?.[1]);
+    const reach = Number(/\n\.steer-now,\s*\.queue-resume \{\s*--hit: -(\d+)px 0;/.exec(base)?.[1]);
     expect(drawn + 2 * reach).toBe(48);
-    expect(base).toMatch(/\.steer-now::after\s*\{\s*content: '';/);
+    expect(base).toMatch(/\.steer-now::after,\s*\.queue-resume::after\s*\{\s*content: '';/);
+    // The paused queue's Resume (2.23) is drawn as tall and reaches as far.
+    expect(Number(/\n\.queue-resume \{[^}]*?height: (\d+)px/.exec(chat)?.[1]) + 2 * reach).toBe(48);
     // The row's gap under the bubble plus the line's own margin: as far up as the target reaches.
     const gap = Number(/\n\.user-row \{[^}]*?gap: (\d+)px/.exec(chat)?.[1]);
     const lift = Number(/\n\.steer-note \{[^}]*?margin-top: (\d+)px/.exec(chat)?.[1]);

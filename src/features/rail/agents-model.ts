@@ -3,11 +3,10 @@ import type { TaskMark, TimelineItem, ToolItem, WorkflowRun } from '@shared/prot
 import { syntheticOf, type TaskOutcome } from '@shared/synthetic';
 import { workflowGlance } from '@/features/timeline/agent-line';
 import { changedSince } from '@/state/revision';
-import { delegateWord } from '@/features/timeline/delegate-word';
-import { isAgentItem, isAgentLive, isBackgroundCommand, isJob, type RowState } from './now-model';
+import { isAgentItem, isAgentLive, isBackgroundCommand, isJob, outcomeOf, reportWaits, startsWave, type Outcome, type RowState } from './now-model';
 
 // The pure part (what works now, a row's state, jobs), which the phone reads too: now-model.ts.
-export { STATE_MARK, isBackgroundCommand, isJob, jobRan, jobRowState, lastLine, doingNow, nowRows, progressIndex, readProgress, type NowRow, type Progress, type RowState } from './now-model';
+export { STATE_MARK, isBackgroundCommand, isJob, jobRan, jobRowState, lastLine, doingNow, nowRows, progressIndex, readProgress, startsWave, outcomeOf, reportWaits, agentsHeader, type NowRow, type Progress, type RowState, type Outcome } from './now-model';
 
 /**
  * What the Agents tab reads from a session, worked out so that a streamed step costs next to
@@ -88,18 +87,6 @@ export function agentIndex(): (t: Timeline | undefined) => readonly string[] {
     out = ids.length ? ids : NONE;
     return out;
   };
-}
-
-/**
- * Whether a message is one the person sent (their words, or a command they ran): the only kind a
- * wave of agents is named after. What the agent's harness wrote in their place (a notification that
- * a background task finished, a command's output, a reminder) and Sable's own /until message never
- * are: agents started in the turn such a message opened belong to the person's message before it.
- */
-export function startsWave(it: TimelineItem | undefined): boolean {
-  if (it?.type !== 'user' || it.until) return false;
-  const s = syntheticOf(it);
-  return !s || s.role === 'command';
 }
 
 /** The ids of the person's own messages (`startsWave`), in order: the same array until one is added. */
@@ -385,26 +372,6 @@ export function workflowNow(run: WorkflowRun): WorkflowNow {
 
 // ── a finished agent ──
 
-export type Outcome = 'done' | 'failed' | 'stopped' | 'interrupted' | 'denied' | 'unknown';
-
-/** How it ended. "unknown": sent to the background and never heard from again. */
-export function outcomeOf(item: ToolItem): Outcome {
-  const stats = item.result?.agent;
-  if (stats?.limit) return 'stopped';
-  if (item.workflow) {
-    if (item.status === 'error' || item.workflow.status === 'failed') return 'failed';
-    if (item.status === 'cancelled' || item.status === 'denied') return 'interrupted';
-    if (item.workflow.status === 'stopped') return 'stopped';
-    return 'done';
-  }
-  if (item.status === 'error' || stats?.background === 'failed') return 'failed';
-  if (item.status === 'denied') return 'denied';
-  if (item.status === 'cancelled') return 'interrupted';
-  if (stats?.background === 'stopped') return 'stopped';
-  if (!stats?.background && item.detail.background) return 'unknown';
-  return 'done';
-}
-
 export const OUTCOME_WORD: Record<Outcome, string> = {
   done: 'Done',
   failed: 'Failed',
@@ -527,11 +494,6 @@ export interface Overview {
   pending: number;
 }
 
-/** A finished handed-over task whose report waits for the chat's agent ("Report pending", "With your next message"). */
-export function reportWaits(item: ToolItem): boolean {
-  const w = delegateWord(item);
-  return w === 'Report pending' || w === 'With your next message';
-}
 
 /**
  * The tab's list at a glance: who works now, then what finished, by the message that set it going.
@@ -666,24 +628,6 @@ export function commandRowState(state: CommandState): RowState {
   return state === 'starting' ? 'running' : state;
 }
 
-/**
- * The tab's header answers "is anything working" at a glance, in the tail line's units: "3 working ·
- * 1 report pending · 12 done". First everything that works (sub-agents, workflows, commands, jobs;
- * the cards right under it say what each is), or "1 serving" when only servers run; then the reports
- * that wait for the chat's agent (every wave); then how the newest wave ended (`done` and `failed`:
- * the agents the person's latest message set going that have finished), never a total over the
- * chat's whole life (26 Nov: "948 done · 27 failed"). Nothing when there is nothing of it.
- */
-export function agentsHeader(n: { serving?: number; working: number; running: number; jobs?: number; pending?: number; done?: number; failed?: number }): string {
-  const parts: string[] = [];
-  const now = n.working + n.running + (n.jobs ?? 0);
-  if (now > 0) parts.push(`${now} working`);
-  else if (n.serving) parts.push(`${n.serving} serving`);
-  if (n.pending) parts.push(n.pending === 1 ? '1 report pending' : `${n.pending} reports pending`);
-  if (n.failed) parts.push(`${n.failed} failed`);
-  if (n.done) parts.push(`${n.done} done`);
-  return parts.join(' · ');
-}
 
 /**
  * The header's figures of the newest wave (`agentsHeader`): its finished agents that are neither

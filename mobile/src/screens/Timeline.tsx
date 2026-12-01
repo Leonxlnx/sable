@@ -24,6 +24,7 @@ import { putDraft } from '@m/lib/put-draft';
 import { readReview, type PhoneReview } from '@m/lib/review';
 import { applyChildren, applyFull, fetchItem, getState, sessionData, setState, useStore, type State } from '@m/lib/store';
 import { claimFlight } from '@m/lib/flight';
+import { useAgentModel } from '@m/lib/agent-model';
 import { checkOpener, foldTarget, limitAction, limitProvider, showKind, turnChanges } from '@m/lib/chat-rules';
 import { foldKey, keepDetail, keepOpen, keptDetail, stepKey, wasOpen } from '@m/lib/folds';
 import { useChanges } from '@m/lib/changes';
@@ -1380,6 +1381,8 @@ function AgentBlock({ sid, id, it, name, running, background, kids }: { sid: str
   // A task handed to the other agent (the desktop's `delegateWord`): "Stopping" while its child winds
   // down, and once it has ended where its report stands ("Report pending", "With your next message").
   const report = delegateWord(it);
+  // Its model with its version, as the desktop's Agents tab names it ("Demo Deep"; nothing when no model is known).
+  const model = useAgentModel(sid, it);
   const toggle = () => {
     haptic('select');
     // Its steps stay on the desktop until asked for (the last 40).
@@ -1396,7 +1399,7 @@ function AgentBlock({ sid, id, it, name, running, background, kids }: { sid: str
         </span>
         {it.detail?.description && it.detail.description !== name && <span className="block-desc">{it.detail.description}</span>}
         <span className="block-sub num">
-          {[report !== 'Stopping' && report, stats?.steps ? plural(stats.steps, 'step') : kids ? plural(kids, 'step') : '', stats?.tokens && `${formatTokens(stats.tokens)} tokens`, stats?.durationMs && formatDuration(stats.durationMs)].filter(Boolean).join(' · ')}
+          {[report !== 'Stopping' && report, model, stats?.steps ? plural(stats.steps, 'step') : kids ? plural(kids, 'step') : '', stats?.tokens && `${formatTokens(stats.tokens)} tokens`, stats?.durationMs && formatDuration(stats.durationMs)].filter(Boolean).join(' · ')}
           {kids > 0 && <Icon name="caretDown" size={12} weight="bold" className="block-caret" />}
         </span>
       </button>

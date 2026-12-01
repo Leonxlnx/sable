@@ -109,9 +109,11 @@ describe('the phone’s queue row', () => {
   const screen = read('mobile/src/screens/Composer.tsx');
   const row = screen.slice(screen.indexOf('function QueueRow('), screen.indexOf('/** Photos go to the desktop'));
 
-  it('reads the desktop’s model and says the reason under the words', () => {
-    expect(screen).toMatch(/import \{ rowActs, rowDelivery \} from '@desk\/features\/composer\/queue-rows';/);
-    expect(row).toContain('q ? rowDelivery(q)');
+  it('reads the desktop’s model and says the reason under the words (a desktop before 0.2.45)', () => {
+    expect(screen).toMatch(/import \{[^}]*rowActs, rowDelivery, trayActs \} from '@desk\/features\/composer\/queue-rows';/);
+    // 2.23: with a desktop of 0.2.45 or later the row's acts are the tray's (`trayActs`) and no reason shows.
+    expect(row).toContain(': rowDelivery(q)) :');
+    expect(row).toContain('trayActs(props.q, props.running, props.steerable, editable)');
     expect(row).toMatch(/<span className="queued-why">\{delivery\.reason\}<\/span>/);
     const css = read('mobile/src/styles/chat.css');
     expect(css).toMatch(/\n\.queued-text\[data-why\] \{[^}]*flex-direction: column;/);

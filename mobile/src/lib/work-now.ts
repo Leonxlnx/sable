@@ -1,7 +1,7 @@
 import type { SessionMeta, TimelineItem, ToolItem } from '@shared/protocol';
 import { runsTask } from '@shared/background';
 import { hasWork } from '@shared/work-label';
-import { began, commandServes, commandWorks, isAgentItem, isAgentLive, jobWorks, nowRows, type NowRow } from '@desk/features/rail/now-model';
+import { agentsHeader, began, commandServes, commandWorks, isAgentItem, isAgentLive, jobWorks, nowRows, outcomeOf, reportWaits, startsWave, type NowRow } from '@desk/features/rail/now-model';
 
 /**
  * What works in one chat now, read from the items the phone holds by the desktop's own rules
@@ -71,4 +71,33 @@ export function backgroundSince(meta: SessionMeta | undefined, items: Items): nu
   let at = meta.tracked && meta.trackedSince ? meta.trackedSince : Infinity;
   for (const r of workNow(items).rows) at = Math.min(at, began(items[r.id]) || Infinity);
   return Number.isFinite(at) ? at : undefined;
+}
+
+/** How far back the newest wave is looked for: the newest pages only. */
+const WAVE_LOOK = 400;
+
+/**
+ * The head of "Working now", in the desktop Agents tab's words (now-model.ts `agentsHeader`): "3 working ·
+ * 1 report pending · 2 done". Everything that works now (the rows, and work the bridge counts in an
+ * older part of the chat), or "1 serving" when only servers run; then the handed-over tasks whose report
+ * the chat's agent has not read yet; then how the newest wave ended: the sub-agents the person's latest
+ * message set going (`startsWave`) that have finished, failed (`outcomeOf`) or done. Read from what the
+ * phone holds: '' when there is nothing of it.
+ */
+export function workHead(items: Items, roots: readonly string[], w: WorkNow): string {
+  let pending = 0;
+  for (const id of Object.keys(items)) {
+    const it = items[id];
+    if (isAgentItem(it) && !isAgentLive(it) && outcomeOf(it) !== 'failed' && reportWaits(it)) pending++;
+  }
+  let done = 0;
+  let failed = 0;
+  for (let i = roots.length - 1, n = 0; i >= 0 && n < WAVE_LOOK; i--, n++) {
+    const it = items[roots[i]];
+    if (startsWave(it)) break;
+    if (!isAgentItem(it) || isAgentLive(it)) continue;
+    if (outcomeOf(it) === 'failed') failed++;
+    else if (!reportWaits(it)) done++;
+  }
+  return agentsHeader({ working: w.rows.length + w.unseen, running: 0, serving: w.servers.length, pending, done, failed });
 }
