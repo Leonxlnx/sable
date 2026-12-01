@@ -1488,7 +1488,7 @@ html[data-away] .sheet-body::before {
 }
 
 .wn-title {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
   font-size: var(--t-body);
   font-weight: var(--w-medium);
@@ -1507,18 +1507,34 @@ html[data-away] .sheet-body::before {
   text-overflow: ellipsis;
 }
 
-/* "Working now"'s head, the desktop Agents tab's: "3 working · 1 report pending · 2 done" */
-.wn-head {
-  margin: 0 8px 4px;
-  font-size: var(--t-small);
-  color: var(--text-3);
+/* "Working now"'s head, the desktop Agents tab's: "3 working · 1 report pending · 2 done", and "Stop all" at its end */
+.wn-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  margin: -6px 0 0;
+  padding: 0 8px;
 }
 
-/* A sub-agent's model with its version, dim, after its title: the first to give way on a narrow row. */
+.wn-head {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--t-small);
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* A sub-agent's model with its version, dim, at the end of its second line: whole while there is room, cut last. */
 .wn-model {
   flex: 0 1 auto;
   min-width: 0;
-  max-width: 38%;
+  max-width: 50%;
+  margin-left: auto;
+  padding-left: 12px;
   font-size: var(--t-small);
   color: var(--text-3);
   white-space: nowrap;
@@ -1535,18 +1551,23 @@ html[data-away] .sheet-body::before {
 .wn-sub {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 0;
   min-height: 20px;
   font-size: var(--t-small);
   color: var(--text-3);
 }
 
 .wn-now {
-  flex: 1;
+  flex: 0 4 auto;
   min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.wn-steps {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .wn-steps::before {
@@ -1555,11 +1576,31 @@ html[data-away] .sheet-body::before {
   color: var(--text-4);
 }
 
-/* the chat's own Stop: the Now screen's key, in the row's flow */
-.wn-stop {
-  position: static;
+/* A row's act: a column of its own at the row's end, centred on its two lines. */
+.wn-end {
   flex-shrink: 0;
-  margin: 4px 0 -2px;
+  align-self: center;
+  display: flex;
+}
+
+/* The Now screen's key in the row's flow, as wide as "Stop now" in both states (asking moves nothing), its target 48 px tall. */
+.now-stop.wn-stop {
+  position: relative;
+  right: auto;
+  bottom: auto;
+  justify-content: center;
+  min-width: 104px;
+  padding: 0 12px;
+}
+
+.now-stop.wn-stop::after {
+  content: '';
+  position: absolute;
+  inset: -6px -4px;
+}
+
+.now-stop.wn-stop-all {
+  min-width: 112px;
 }
 
 .wn-row[data-quiet] .wn-title {
