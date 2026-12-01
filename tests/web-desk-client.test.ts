@@ -186,3 +186,24 @@ describe('the side panel in a paired browser', () => {
     expect(out[0].limits[0]).toEqual({ id: 'five_hour', label: '5-hour', percent: 40, resetsAt: 5 });
   });
 });
+
+describe('touch, the keyboard and the drawer', () => {
+  it('reads an on-screen keyboard from the visible part of the page, and has the sidebar as a drawer below 900 px', async () => {
+    const { keyboardUp } = await import('../src/web/viewport');
+    expect(keyboardUp(1024, 1024)).toBe(false);
+    expect(keyboardUp(1004, 1024)).toBe(false); // a bar that comes and goes is no keyboard
+    expect(keyboardUp(660, 1024)).toBe(true);
+    const { isDrawer } = await import('../src/web/drawer');
+    expect(isDrawer(820)).toBe(true);
+    expect(isDrawer(899)).toBe(true);
+    expect(isDrawer(1024)).toBe(false);
+  });
+
+  it('counts the home indicator once, under the desktop\'s own gap, and drops it while the keys are up', () => {
+    const css = readFileSync('src/web/web.css', 'utf8');
+    expect(css).toMatch(/calc\(var\(--gap\) \+ var\(--web-sab, 0px\)\)/);
+    expect(css).not.toMatch(/\b\d+vh\b/);
+    const vp = readFileSync('src/web/viewport.ts', 'utf8');
+    expect(vp).toMatch(/keyboardUp\(h, window\.innerHeight\) \? '0px' : 'env\(safe-area-inset-bottom, 0px\)'/);
+  });
+});
