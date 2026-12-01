@@ -1,3 +1,4 @@
+import { isRemote, mayCall } from '@/lib/remote';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode, type RefObject } from 'react';
 import { AnimatePresence, cancelFrame, frame, motion, MotionConfig, useMotionValue, usePresence, type MotionValue, type Variants } from 'motion/react';
 import { Launch, launchPlays } from '@/art/LaunchLayer';
@@ -483,7 +484,8 @@ export function App() {
   useHotkey('mod+j', useCallback((e) => (e.preventDefault(), setUi({ railOpen: !useStore.getState().ui.railOpen })), [setUi]));
   useHotkey('mod+,', useCallback((e) => (e.preventDefault(), openSettings()), []));
   useHotkey('mod+shift+o', useCallback((e) => (e.preventDefault(), goHome()), []));
-  useHotkey('mod+o', useCallback((e) => (e.preventDefault(), setUi({ projectPicker: true })), [setUi]));
+  // (A paired browser opens no folder of the computer: the key is its browser's own there.)
+  useHotkey('mod+o', useCallback((e) => mayCall('fs.list') && (e.preventDefault(), setUi({ projectPicker: true })), [setUi]));
   // Everything waiting on you across chats, as one stack of cards (features/triage).
   useHotkey('mod+i', useCallback((e) => (e.preventDefault(), toggleTriage()), []), { enabled: ready && !onboarding });
   // Alt+1 to Alt+8: the side panel's tabs in their order (features/rail/tabs.ts); opens the panel when it is closed.
@@ -555,7 +557,7 @@ export function App() {
             {ready && conn !== 'open' && (
               <div className="offline glass-rim" role="status">
                 <span className="spinner" />
-                Reconnecting to the bridge
+                {isRemote() ? 'Reconnecting to your computer' : 'Reconnecting to the bridge'}
               </div>
             )}
           </main>

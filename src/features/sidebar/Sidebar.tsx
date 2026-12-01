@@ -38,13 +38,15 @@ export const Sidebar = memo(function Sidebar() {
   const ctx = useMemo<RowCtx>(() => ({ setRenaming, askDelete: setDeleting }), []);
   useStageFreeze();
   const drop = useFolderDrop();
+  // The list's own menu adds folders and projects: the desktop's, not a paired browser's (src/lib/remote.ts).
+  const folders = useMayCall('project.add');
 
   return (
     <nav className="side" aria-label="Sessions" data-drop={drop.over || undefined} {...drop.handlers}>
       <SidebarTop />
       <SidebarRowContext.Provider value={ctx}>
         {/* The shared row menu wraps the list from outside, so list renders do not re-render the menu. */}
-        <RowContextMenu background={<ListItems />}>
+        <RowContextMenu background={folders ? <ListItems /> : undefined}>
           <SidebarList />
         </RowContextMenu>
       </SidebarRowContext.Provider>
