@@ -546,6 +546,13 @@ export const SessionRow = memo(function SessionRow({ id, enter, mix }: { id: str
 /** The context menu's target when it opened on the list's empty space. */
 const LIST = ':list';
 
+/** What a long press at `el` opens the menu for: a chat's id, the list's empty space, or null (nothing of this menu's). */
+export function pressTarget(el: HTMLElement, background: boolean): string | null {
+  const row = el.closest<HTMLElement>('.srow[data-row]');
+  if (row) return row.dataset.row ?? null;
+  return background && !el.closest('.sgroup-head, .sarchived, input') ? LIST : null;
+}
+
 /**
  * One context menu for every row in the list (a context menu per row costs more than the row).
  * The row under the pointer is found from the event; a renaming row keeps the native menu.
@@ -558,10 +565,28 @@ export function RowContextMenu({ children, background }: { children: ReactNode; 
   const mark = (id: string | null, on: boolean) => {
     if (id) document.querySelector(`.srow[data-row="${CSS.escape(id)}"]`)?.toggleAttribute('data-menu', on);
   };
+  // A finger's long press opens the menu with no `contextmenu` event (the trigger's own timer, and iPad
+  // Safari sends none at all): what it was pressed on is read when the finger comes down.
+  const pressed = useRef<string | null>(null);
   return (
-    <RC.Root onOpenChange={(open) => !open && mark(target, false)}>
+    <RC.Root
+      onOpenChange={(open) => {
+        if (open) mark(pressed.current, true);
+        else mark(target, false);
+        pressed.current = null;
+      }}
+    >
       <RC.Trigger
         asChild
+        onPointerDown={(e) => {
+          pressed.current = null;
+          if (e.pointerType === 'mouse') return;
+          const at = pressTarget(e.target as HTMLElement, !!background);
+          // Nothing of the list's to offer there (a folder's header has its own): no long press opens an empty menu.
+          if (at === null) return e.preventDefault();
+          pressed.current = at === LIST ? null : at;
+          setTarget(at);
+        }}
         onContextMenu={(e) => {
           const row = (e.target as HTMLElement).closest<HTMLElement>('.srow[data-row]');
           // A folder header handled it already: no menu from here.

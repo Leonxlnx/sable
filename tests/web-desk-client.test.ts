@@ -199,6 +199,59 @@ describe('touch, the keyboard and the drawer', () => {
     expect(isDrawer(1024)).toBe(false);
   });
 
+  // Turned to portrait with the sidebar open, the drawer lay over the chat that was being read.
+  it('a turn to portrait closes the drawer, and the turn back brings the sidebar back if it stood open', async () => {
+    const { turned } = await import('../src/web/drawer');
+    expect(turned(false, true, true, false)).toEqual({ open: false, kept: true });
+    expect(turned(true, false, false, true)).toEqual({ open: true, kept: false });
+    // Folded by hand before the turn: it stays folded after the turn back.
+    expect(turned(false, true, false, false)).toEqual({ open: false, kept: false });
+    expect(turned(true, false, false, false)).toEqual({ open: false, kept: false });
+    // Opened as a drawer in portrait, then turned: it stays open as the sidebar.
+    expect(turned(true, false, true, false)).toEqual({ open: true, kept: false });
+    // No change of kind (the keyboard, a bar): nothing moves.
+    expect(turned(true, true, true, false)).toEqual({ open: true, kept: false });
+    expect(turned(false, false, false, true)).toEqual({ open: false, kept: true });
+  });
+
+  // A finger has no hover: what the desktop shows under the pointer has a rule for touch, and the queue's acts stand there.
+  it('gives every hover-only tool a touch path', async () => {
+    const css = readFileSync('src/web/web.css', 'utf8');
+    const { TOUCH_HOSTS } = await import('../src/web/touch');
+    for (const host of ['.tl-item', '.tg', '.rail-row-host', '.agx-row', '.agx-card', '.tool[data-server]']) {
+      expect(TOUCH_HOSTS.split(', '), host).toContain(host);
+      expect(css, host).toContain(host.replace('.agx-row', '.agx-row:not(.agx-cmd)').replace('.agx-card', '.agx-card') );
+    }
+    expect(css).toMatch(/\[data-touch\] \.cq-row:not\(\[data-lifted\]\) \.cq-actions \{\s*opacity: 1;\s*pointer-events: auto;/);
+    expect(css).toMatch(/\[data-touch\] \.cq-row \{[^}]*touch-action: pan-x;/);
+    expect(css).toMatch(/\[data-touch\] :is\(\.srow, \.srow-in\) \{[^}]*height: 40px;/);
+  });
+
+  it('marks what a finger touched, and lets go of what it left', async () => {
+    const made: Record<string, { attrs: Set<string>; parent?: unknown }> = {};
+    const el = (name: string, parent?: unknown) => {
+      const attrs = new Set<string>();
+      const me = {
+        name, parentElement: parent as { closest: (s: string) => unknown } | undefined,
+        closest(): unknown { return me; },
+        hasAttribute: (a: string) => attrs.has(a), setAttribute: (a: string) => void attrs.add(a), removeAttribute: (a: string) => void attrs.delete(a),
+      };
+      // A host's parent chain: `parentElement.closest` gives the next host up, or null.
+      made[name] = { attrs, parent };
+      return me;
+    };
+    const { touched } = await import('../src/web/touch');
+    const turn = el('turn', { closest: () => null });
+    const message = el('message', { closest: () => turn });
+    touched(message as unknown as Element);
+    expect([made.message.attrs.has('data-touched'), made.turn.attrs.has('data-touched')]).toEqual([true, true]);
+    const other = el('other', { closest: () => null });
+    touched(other as unknown as Element);
+    expect([made.message.attrs.has('data-touched'), made.turn.attrs.has('data-touched'), made.other.attrs.has('data-touched')]).toEqual([false, false, true]);
+    touched(null);
+    expect(made.other.attrs.has('data-touched')).toBe(false);
+  });
+
   it('counts the home indicator once, under the desktop\'s own gap, and drops it while the keys are up', () => {
     const css = readFileSync('src/web/web.css', 'utf8');
     expect(css).toMatch(/calc\(var\(--gap\) \+ var\(--web-sab, 0px\)\)/);
