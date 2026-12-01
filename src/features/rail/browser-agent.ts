@@ -482,7 +482,7 @@ async function serve(req: BrowserRequest, attest?: string): Promise<BrowserAnswe
   const was = lastTab.get(sessionId);
   lastTab.set(sessionId, tab);
   if (was && was !== tab) notes.push(`${isTabOpen(was) ? 'Another tab is in front than the one you last worked in (the user went to it)' : 'The tab you last worked in was closed by the user'}: this is the tab in front now, on ${url}.`);
-  else if (worked.has(tab) && worked.get(tab) !== view) notes.push('This page was loaded again since your last step (its tab was closed, or its chat moved off or back on the screen): what was typed or opened in it is gone, and references from an earlier outline no longer work.');
+  else if (worked.has(tab) && worked.get(tab) !== view) notes.push('This page was loaded again since your last step (its tab was closed and opened again, it was restarted, or Sable let it go to save memory while other chats used theirs): what was typed or opened in it is gone, and references from an earlier outline no longer work.');
   worked.set(tab, view);
   const done = (a: BrowserAnswer) => withHappened(tab, a, notes);
 

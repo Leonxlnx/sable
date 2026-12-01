@@ -12,7 +12,6 @@ import { IconButton, Menu, MenuContent, MenuItem, MenuSep, MenuTrigger, Spinner,
 import { createPointer, type AgentPointer } from './agent-pointer';
 import { AgentLine, lineFor, SignInCard } from './BrowserAgentUi';
 import { finishSignIn, pageHappened, readScript, registerPage, type PageController } from './browser-agent';
-import { backstageViews, releaseBackstage } from './browser-backstage';
 import { connectDevFrame } from './dev-frame';
 import { cancelSignIn } from './sign-in';
 import { parseKey, pickCancelScript, pickScript, type Picked } from './browser-scripts';
@@ -203,11 +202,11 @@ const isAppOrigin = (url: string) => {
 const dataUrlBytes = (url: string) => Math.round(((url.length - url.indexOf(',') - 1) * 3) / 4);
 
 /**
- * `backstage`: this chat's Browser tab kept behind the window (browser-backstage.ts) while the chat
- * is not on screen or its panel never opened on it, so the agent's tools can work its pages all the
- * same. Nobody looks at it: its pages run at full speed and no pointer is drawn.
+ * One chat's Browser tab. In the desktop app it lives for the chat's whole life (browser-backstage.ts):
+ * `active` while it is laid over the chat's pane and shows; otherwise it waits behind the window,
+ * where the agent's tools still work its pages (at full speed while the agent works) and no pointer is drawn.
  */
-export function BrowserTab({ sessionId, active, backstage = false }: { sessionId: string; active: boolean; backstage?: boolean }) {
+export function BrowserTab({ sessionId, active }: { sessionId: string; active: boolean }) {
   const tabs = useTabs(sessionId);
   const tabId = tabs.active;
   const page = usePage(tabId);
@@ -220,20 +219,6 @@ export function BrowserTab({ sessionId, active, backstage = false }: { sessionId
   const toast = useStore((s) => s.toast);
   const [finding, setFinding] = useState(false);
   const [found, setFound] = useState<{ active: number; total: number } | null>(null);
-
-  // The chat's pages have one home at a time: the panel's tab takes them over from behind the window
-  // before it makes its own views, and the one behind the window hands over what disposes its views.
-  useLayoutEffect(() => {
-    if (!backstage) {
-      releaseBackstage(sessionId);
-      return;
-    }
-    const all = views.current;
-    return backstageViews(sessionId, () => {
-      for (const v of [...all.values()]) dispose(v);
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionId, backstage]);
 
   /* ── the agent's pointer: one layer over the page, placed in the page's own pixels ── */
 
@@ -328,8 +313,8 @@ export function BrowserTab({ sessionId, active, backstage = false }: { sessionId
     for (const v of views.current.values()) {
       const inFront = v.tabId === front;
       v.el.toggleAttribute('data-hidden', !inFront);
-      // Behind the window nobody looks, but the agent works there: the page in front is not slowed.
-      const shown = inFront && (activeRef.current || backstage);
+      // Behind the window nobody looks, but while the agent works the page in front is not slowed.
+      const shown = inFront && (activeRef.current || runningRef.current);
       if (!v.wcId || v.shown === shown) continue;
       v.shown = shown;
       desktop?.browser?.setShown?.(v.wcId, shown);
@@ -337,6 +322,8 @@ export function BrowserTab({ sessionId, active, backstage = false }: { sessionId
   };
   const activeRef = useRef(active);
   activeRef.current = active;
+  const runningRef = useRef(running);
+  runningRef.current = running;
 
   const dispose = (v: View) => {
     clearTimeout(v.navTimer);
@@ -481,8 +468,8 @@ export function BrowserTab({ sessionId, active, backstage = false }: { sessionId
         capture: async () => {
           if (!v.ready || !desktop?.browser) throw new Error('The page is still starting.');
           const shoot = () => within(desktop!.browser!.capture(el.getWebContentsId(), { forAgent: true }));
-          // On show, or behind the window (which is painted, only never seen): as it is.
-          if (backstage || (activeRef.current && !el.hasAttribute('data-hidden'))) return shoot();
+          // The tab in front, on show or behind the window (which is painted, only never seen): as it is.
+          if (!el.hasAttribute('data-hidden')) return shoot();
           // Not on show (the panel closed, another pane in front): a view that is not painted gives
           // no picture, however long one waits. For the moment of the picture it is painted where
           // nobody sees it: inside the window, under everything, at no opacity, at its own size.
@@ -551,7 +538,8 @@ export function BrowserTab({ sessionId, active, backstage = false }: { sessionId
             return false;
           }
         },
-        ...(backstage ? {} : pointerRef.current(() => (v.ready ? el : null))),
+        // Drawn only while the tab shows (the pointer asks at each move).
+        ...pointerRef.current(() => (v.ready ? el : null)),
         guestId: () => v.wcId,
       });
       return true;
@@ -574,9 +562,10 @@ export function BrowserTab({ sessionId, active, backstage = false }: { sessionId
       if (e.type === 'download-blocked') {
         // Said by the tab whose page asked for it (an older shell names no page: then by the one on show).
         const from = byWc(e.id);
-        if (e.id ? !from : backstage) return;
+        const onScreen = useStore.getState().ui.activeSessionId === sessionId;
+        if (e.id ? !from : !onScreen) return;
         if (from) pageHappened(from.tabId, { note: `A download started${e.name ? ` (${e.name.slice(0, 80)})` : ''}: the Browser tab does not save files, so nothing was downloaded.` });
-        if (!backstage) useStore.getState().toast(`Downloads are off in the panel browser${e.name ? ` (${e.name})` : ''}. Open the page in your browser to download.`);
+        if (onScreen) useStore.getState().toast(`Downloads are off in the panel browser${e.name ? ` (${e.name})` : ''}. Open the page in your browser to download.`);
         return;
       }
       const v = byWc(e.id);
@@ -627,7 +616,7 @@ export function BrowserTab({ sessionId, active, backstage = false }: { sessionId
     for (const v of [...views.current.values()]) if (!tabs.ids.includes(v.tabId)) dispose(v);
     syncShown();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tabs.ids, tabId, active]);
+  }, [tabs.ids, tabId, active, running]);
 
   // Another tab came to the front: what belonged to the last one's page closes.
   const shownTab = useRef(tabId);
@@ -782,7 +771,8 @@ export function BrowserTab({ sessionId, active, backstage = false }: { sessionId
 
   // Another part of the app asked for a page (a local link in the conversation, /browser, the palette).
   // Only a page asked for this chat: another chat's waits for that chat's own Browser tab.
-  const wanted = useStore((s) => (wantedHere(s.ui.browserUrl, s.ui.browserFor, sessionId) ? s.ui.browserUrl : undefined));
+  // A page asked for no chat in particular is the chat on screen's: only the tab that shows takes it (every chat's tab lives on).
+  const wanted = useStore((s) => (wantedHere(s.ui.browserUrl, s.ui.browserFor, sessionId) && (s.ui.browserFor != null || active) ? s.ui.browserUrl : undefined));
   useEffect(() => {
     const ui = useStore.getState().ui;
     if (!wanted || ui.browserUrl !== wanted || !wantedHere(ui.browserUrl, ui.browserFor, sessionId)) return;
