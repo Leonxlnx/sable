@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'motion/react';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { SessionMeta, ToolItem } from '@shared/protocol';
+import type { Submission } from '@m/lib/submit';
 import { baseName } from '@desk/lib/format';
 import { useComments } from '@m/lib/comments';
 import { conn } from '@m/lib/conn';
@@ -13,7 +14,9 @@ import { around, growDown, growUp, MOUNT_MAX, rangeOf, SpacerSums, trimTop, type
 import { matchRanges, searchWords } from '@m/lib/find';
 import { canStop, followSent, newestSent, wholeForFind, worksNow } from '@m/lib/chat-rules';
 import { takeSentHere } from '@m/lib/follow';
-import { groupTurns, stabilize } from '@m/lib/turns';
+import { groupTurns, stabilize, startingTurn } from '@m/lib/turns';
+import { onOutgoing, outgoing } from '@m/lib/phone-send';
+import { rowCame, standingEntry } from '@m/lib/stand-in';
 import { useNow } from '@m/lib/useNow';
 import { servingLabel, tailLabel, waited, workCounts } from '@shared/work-label';
 import { backgroundSince, runningMonitors } from '@m/lib/work-now';
@@ -29,7 +32,7 @@ import { clockOf, liveWords, useSecond } from '@m/lib/live-words';
 import { Composer } from './Composer';
 import { Prompts } from './Prompts';
 import { ReviewLine } from './Review';
-import { ItemRow, TurnGuard, TurnView } from './Timeline';
+import { ItemRow, StandIn, TurnGuard, TurnView } from './Timeline';
 import { mayCall } from '../web/allow';
 
 const PAGE = 24;
@@ -278,6 +281,47 @@ function RaceKey({ s }: { s: SessionMeta }) {
   );
 }
 
+/** How long a send the desktop took stands in for its row when the row comes after the answer (ms). */
+const STAND_HOLD_MS = 3000;
+/** How long after the answer a send found in the queue is believed queued, not on its way through it (ms). */
+const QUEUED_AFTER_MS = 500;
+
+/**
+ * The outbox entry that stands in for a message in chat `id` (lib/stand-in.ts `standingEntry`). An entry
+ * the desktop took leaves the outbox with its answer, and the row for it may come a moment later: the
+ * stand-in stays for that moment (at most `STAND_HOLD_MS`), so there is never a frame with neither. A
+ * refused or uncertain entry stays in the outbox in another state, and one the desktop queued has its
+ * row in the tray: its stand-in goes at once.
+ */
+function useStanding(id: string, status: SessionMeta['status'] | undefined): Submission | undefined {
+  const entries = useSyncExternalStore(onOutgoing, outgoing);
+  const live = standingEntry(entries, id, status);
+  const last = useRef<{ entry: Submission; gone: number } | null>(null);
+  const [, wake] = useState(0);
+  // The entry that stands keeps standing while it is on its way, whatever the chat's state meanwhile
+  // (a turn it starts may say `running` before its row is here).
+  const mine = last.current ? entries.find((e) => e.packet.submitId === last.current!.entry.packet.submitId) : undefined;
+  if (mine) last.current = mine.state === 'sending' ? { entry: mine, gone: 0 } : null;
+  else if (last.current) {
+    const was = last.current.entry.packet;
+    if (!last.current.gone) last.current.gone = Date.now();
+    const since = Date.now() - last.current.gone;
+    // Taken into the queue after all (a turn began between the press and the answer): its row is in the
+    // tray. Not at once: the desktop passes every message through its queue on the way to the agent.
+    const queued = since > QUEUED_AFTER_MS && sessionData(getState(), id).queue.some((q) => q.text.trim() === was.text.trim());
+    if (queued || since > STAND_HOLD_MS) last.current = null;
+  }
+  if (!last.current && live) last.current = { entry: live, gone: 0 };
+  const gone = last.current?.gone ?? 0;
+  useEffect(() => {
+    if (!gone) return;
+    const a = window.setTimeout(() => wake((n) => n + 1), QUEUED_AFTER_MS + 20);
+    const b = window.setTimeout(() => wake((n) => n + 1), STAND_HOLD_MS + 20);
+    return () => (window.clearTimeout(a), window.clearTimeout(b));
+  }, [gone]);
+  return last.current?.entry;
+}
+
 function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; find?: string }) {
   const roots = useStore((st) => sessionData(st, id).roots);
   // One character per root (lib/turns.ts), kept by the store per changed id: the grouping is read again
@@ -289,14 +333,26 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
   const gapped = useStore((st) => !!sessionData(st, id).next);
   const epoch = useStore((st) => sessionData(st, id).epoch ?? 0);
   const busy = status === 'running' || status === 'starting' || status === 'awaiting';
+  // A message this phone sends at rest stands in the conversation from the press (lib/stand-in.ts),
+  // until the desktop's row for it is there: no blank while the desktop answers.
+  const entry = useStanding(id, status);
+  const lastAt = useRef(new Map<string, string | null>());
+  if (entry && !lastAt.current.has(entry.packet.submitId)) lastAt.current.set(entry.packet.submitId, roots.at(-1) ?? null);
+  const came = useMemo(
+    () => !!entry && rowCame(entry, roots, sessionData(getState(), id).items, lastAt.current.get(entry.packet.submitId) ?? null),
+    [entry, roots, shape, id],
+  );
+  const standIn = entry && !came ? entry : undefined;
   // Turns and segments that did not change keep their object, so their views do not render again.
   const kept = useRef(new Map<string, unknown>());
   const layout = useMemo(() => {
     // The turn a check belongs to never changes, so reading it once per shape is enough.
     const items = sessionData(getState(), id).items;
     const checkOf = (x: string) => (items[x] as ToolItem | undefined)?.check?.turn;
-    return stabilize(groupTurns(roots, shape, busy, checkOf), kept.current);
-  }, [roots, shape, busy, id]);
+    // A message sent at rest heads the turn it starts as soon as its row is there, also before the
+    // desktop says the chat works: its live line says "Starting" (the desktop's `startingTurn`).
+    return stabilize(startingTurn(groupTurns(roots, shape, busy, checkOf), roots, shape, busy || !!entry), kept.current);
+  }, [roots, shape, busy, id, !!entry]);
   const turns = layout.groups;
   const keys = useMemo(() => turns.map((g) => g.key), [turns]);
   const [older, setOlder] = useState(false);
@@ -666,11 +722,11 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
           </div>
         )}
         {space.top > 0 && <div className="thread-space" style={{ height: space.top }} aria-hidden />}
-        {turns.length === 0 && <p className="empty thread-empty">Send a message to start.</p>}
+        {turns.length === 0 && !standIn && <p className="empty thread-empty">Send a message to start.</p>}
         {shown.map((g) =>
           g.kind === 'turn' ? (
             <TurnGuard key={g.key} id={g.key} turn={g}>
-              <TurnView sid={id} turn={g} newest={g === newestTurn} reveal={reveal && g.ids.includes(reveal) ? reveal : undefined} />
+              <TurnView sid={id} turn={g} newest={g === newestTurn && !standIn} reveal={reveal && g.ids.includes(reveal) ? reveal : undefined} />
             </TurnGuard>
           ) : (
             <TurnGuard key={g.key} id={g.key} turn={g}>
@@ -693,7 +749,8 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
               <ItemRow sid={id} id={q} queued />
             </TurnGuard>
           ))}
-        {!gapped && range.hi >= keys.length && !busy && <BackgroundLine id={id} />}
+        {!gapped && range.hi >= keys.length && standIn && <StandIn key={standIn.packet.submitId} text={standIn.packet.text} images={standIn.packet.attachments ?? []} />}
+        {!gapped && range.hi >= keys.length && !busy && !standIn && <BackgroundLine id={id} />}
         {/* The prompt bar lies over the conversation (2.21): this much room after the last line, so it can scroll out from under the glass. */}
         <div className="thread-foot" aria-hidden />
       </div>

@@ -758,7 +758,12 @@ function liveSelector(sid: string, seg: Segment, run: StepsChunk | null, held: {
       if (it?.type === 'text' && it.streaming) speaking = true;
       else if (!title && it?.type === 'tool' && (it.status === 'pending' || it.status === 'running')) title = it.title;
     }
-    if (!title) title = recent || (meta.status === 'starting' ? 'Starting' : meta.activity || 'Working');
+    // A running turn whose agent has not started, or that shows nothing yet after the person's message:
+    // starting, as the turn's stand-in said (never after a steered message: that turn works already).
+    const starting = meta.status === 'starting' || meta.status === 'idle';
+    const lead = seg.lead ? d.items[seg.lead] : undefined;
+    const fresh = lead?.type === 'user' && !lead.steered && !work.length && !pieces.length;
+    if (!title) title = recent || (!starting && meta.activity) || (starting || fresh ? 'Starting' : 'Working');
     held.title = title;
     return `${waiting ? 1 : 0}|${speaking && !waiting && !stepping ? 1 : 0}|${title}`;
   };
@@ -806,6 +811,52 @@ function LiveLine({ sid, seg, run, from, open, onToggle }: { sid: string; seg: S
         {onToggle && <Icon name="caretDown" size={12} weight="bold" className="work-caret" />}
       </button>
     </div>
+  );
+}
+
+/**
+ * A message this phone sends at rest, from the press until the desktop's row for it is there (phone
+ * 2.23, the desktop's stand-in of 0.2.48): the bubble in its place at the conversation's end, the
+ * words in it, and under it the turn's live line saying "Starting", in the markup a running turn
+ * gives (`TurnView`), so the real turn takes its place in one commit with nothing moving. The send's
+ * liquid lands on it; when the real row replaces it in the same place the liquid goes on into that
+ * row (lib/flight.ts `handOver`). No loader, spinner or blank while the desktop answers.
+ */
+export function StandIn({ text, images }: { text: string; images: { id: string; name: string; dataUrl?: string }[] }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (ref.current) claimFlight(text, ref.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const tiles = useMemo(() => <Tiles size={13} />, []);
+  const pics = images.filter((a) => a.dataUrl);
+  return (
+    <section className="turn" data-live data-standin>
+      <div className="tp" data-k="lead">
+        <div className="user-row">
+          <div ref={ref} className="user-bubble">
+            {pics.length > 0 && (
+              <div className="user-images">
+                {pics.map((a) => (
+                  <img key={a.id} src={a.dataUrl} alt={a.name} />
+                ))}
+              </div>
+            )}
+            {text && <div className="user-text">{text}</div>}
+          </div>
+        </div>
+      </div>
+      <div className="tp" data-k="run">
+        <div className="seg-work">
+          <div className="work" data-live role="status" aria-live="off">
+            <button type="button" className="work-line" disabled>
+              <span className="work-ind">{tiles}</span>
+              <span className="work-title">Starting</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
   );
 }
 

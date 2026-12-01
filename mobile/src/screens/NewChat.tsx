@@ -171,6 +171,8 @@ export async function createChat(c: NewChoice, text: string) {
       ...(c.mode ? { mode: c.mode } : {}),
       ...(c.speed !== STANDARD_SPEED ? { speed: c.speed } : {}),
       ...(c.folder === null ? { chat: { text } } : {}),
+      // The desktop answers at once (0.2.48; an older one ignores it): the chat, its message and "Starting" from the press.
+      early: true,
     },
     90_000,
   );
