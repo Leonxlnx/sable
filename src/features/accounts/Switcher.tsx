@@ -310,7 +310,8 @@ function Peek({ provider, accountId, onOpenUsage }: { provider: ProviderId; acco
   useEffect(() => { void readStaleFullLimits({ provider, accountId }); }, [provider, accountId]);
   return (
     <div className="acs-peek-in">
-      <LimitsGlance provider={provider} accountId={accountId} onOpenUsage={onOpenUsage} />
+      {/* (Settings › Usage is the desktop's: a paired browser has the windows here and no link, src/lib/remote.ts.) */}
+      <LimitsGlance provider={provider} accountId={accountId} onOpenUsage={mayCall('usage.report') ? onOpenUsage : undefined} />
     </div>
   );
 }
