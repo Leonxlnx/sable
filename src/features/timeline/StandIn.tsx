@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useMemo } from 'react';
 import type { UserItem } from '@shared/protocol';
 import { Tiles } from '@/art/Logo';
 import { useStore, type Store } from '@/state/store';
-import { dropStandIn, LINE_HANDOVER_MS, markStandInLine, standInLineTitle, standInRows, useStandIns, type StandIn } from './stand-in';
+import { dropStandIn, LINE_HANDOVER_MS, markStandInLine, standInLineTitle, standInRows, standInSettled, useStandIns, type StandIn } from './stand-in';
 import { UserMessage } from './User';
 import { Sweep } from '@/components/Sweep';
 
@@ -34,6 +34,18 @@ export const StandInCards = memo(function StandInCards({ sessionId }: { sessionI
   );
   const status = useStore((s) => s.sessions[sessionId]?.status);
   const busy = status === 'running' || status === 'starting' || status === 'awaiting';
+  // Every row that took over has its outcome already (queued, or something stands after it): no line is coming.
+  const settled = useStore(
+    useCallback(
+      (s: Store) => {
+        const d = s.data[sessionId];
+        if (!found || !d) return false;
+        const rows = standInRows(mine, sessionId, d.roots, d.items, d.queue);
+        return rows.size > 0 && [...rows.values()].every((row) => standInSettled(row, d.roots, d.queue));
+      },
+      [found, mine, sessionId],
+    ),
+  );
   // Rows that took over: their stand-ins are done once the real turn's line is there too (after the
   // commit that drew both). A row whose turn never shows as busy lets its line go after a moment.
   useEffect(() => {
@@ -41,18 +53,18 @@ export const StandInCards = memo(function StandInCards({ sessionId }: { sessionI
     const ids = new Set(found.split('\n'));
     const done = mine.filter((s) => ids.has(s.id));
     if (!done.length) return;
-    if (busy) {
+    if (busy || settled) {
       for (const s of done) dropStandIn(s);
       return;
     }
     const t = window.setTimeout(() => done.forEach(dropStandIn), LINE_HANDOVER_MS);
     return () => window.clearTimeout(t);
-  }, [found, mine, busy]);
+  }, [found, mine, busy, settled]);
   const taken = found ? new Set(found.split('\n')) : null;
   if (!mine.length) return null;
   // The line stands under the newest stand-in only, and only until the real turn's line is drawn.
   const last = mine[mine.length - 1];
-  const lineShown = !(taken?.has(last.id) && busy);
+  const lineShown = !(taken?.has(last.id) && (busy || settled));
   return (
     <>
       {mine.map((s) =>
