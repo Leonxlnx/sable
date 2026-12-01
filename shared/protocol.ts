@@ -2411,6 +2411,8 @@ export const WEB_METHODS = [
   'permission.respond', 'question.respond',
   'phone.tail', 'phone.item', 'phone.queue', 'phone.changes', 'phone.diff', 'phone.search',
   'phone.image', 'phone.answer', 'phone.steerNow', 'phone.sessions', 'phone.prompts',
+  // A held queue's one Resume (2.24): asked like a send (web-policy.ts webSteerRefusal), never the Customize chat.
+  'queue.resume',
 ] as const satisfies readonly (typeof PHONE_METHODS[number] | keyof PhoneMethods)[];
 
 /**

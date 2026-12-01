@@ -15,6 +15,7 @@ import type { ToolItem, PhoneTail } from '../shared/protocol';
 import { App, type AppOptions } from '../server/app';
 import { DemoProvider } from '../server/providers/demo';
 import { registerPhone } from '../server/services/phone';
+import { PHONE_CUSTOM_REFUSED } from '../server/services/custom';
 import { WEB_METHODS, type WebState } from '../shared/protocol';
 import type { WebOptions } from '../server/services/web-remote';
 import { pskOfKey, pskOfToken, startHandshake } from '../mobile/src/lib/secure';
@@ -366,7 +367,7 @@ it('dispatches exactly the reviewed browser methods over the entire RPC and phon
   const allowed = ['app.hello', 'session.snapshot', 'session.send', 'session.submission', 'session.interrupt',
     'permission.respond', 'question.respond', 'phone.tail', 'phone.item',
     'phone.queue', 'phone.changes', 'phone.diff', 'phone.search', 'phone.image', 'phone.answer', 'phone.steerNow',
-    'phone.sessions', 'phone.prompts'];
+    'phone.sessions', 'phone.prompts', 'queue.resume'];
   expect([...WEB_METHODS].sort()).toEqual(allowed.sort());
   const file = ts.createSourceFile('protocol.ts', readFileSync('shared/protocol.ts', 'utf8'), ts.ScriptTarget.Latest);
   const names = file.statements.filter(ts.isInterfaceDeclaration).filter(i => ['RpcMethods', 'PhoneMethods'].includes(i.name.text))
@@ -417,6 +418,34 @@ it('keeps a receipted browser queue entry bound to its sender and current chat m
   await h.app.call('app.setSettings', { patch: { webSteerDanger: true } });
   await expect(deliver()).rejects.toThrow(/Web access was removed/);
   expect(h.sent).toEqual([]);
+});
+
+it('resumes a held queue from the browser as a send is allowed, never in the Customize chat', async () => {
+  const h = await setup(), p = await h.pair();
+  const held = async (mode: string, cwd = beside(h.home)) => {
+    const { session } = await h.app.call('session.create', { provider: 'demo', cwd, mode });
+    const rt = h.app.runtime(session.id);
+    rt.enqueue('then open a pull request');
+    rt.update({ queuePaused: 'failed' });
+    return rt;
+  };
+  // A chat that asks: Resume lets the queue go as the next turn.
+  const ask = await held('default');
+  expect((await p.c.call('phone.tail', { sessionId: ask.id })).result.session.queuePaused).toBe('failed');
+  expect(await p.c.call('queue.resume', { sessionId: ask.id })).toMatchObject({ ok: true, result: { ok: true } });
+  expect(ask.meta.queuePaused).toBeUndefined();
+  await vi.waitFor(() => expect(h.sent).toEqual(['then open a pull request']));
+  // A chat that runs without asking: refused as its sends are until the desktop permits steering.
+  const bypass = await held('bypassPermissions');
+  expect((await p.c.call('queue.resume', { sessionId: bypass.id })).error).toMatch(/runs without asking/);
+  expect(bypass.meta.queuePaused).toBe('failed');
+  // The Customize chat (any chat in Sable's custom folder): refused whatever the steering switch says.
+  await h.app.call('app.setSettings', { patch: { webSteerDanger: true } });
+  const custom = await held('default', path.join(h.app.store.dir, 'custom'));
+  expect((await p.c.call('queue.resume', { sessionId: custom.id })).error).toBe(PHONE_CUSTOM_REFUSED);
+  expect(custom.meta.queuePaused).toBe('failed');
+  expect(custom.queue).toHaveLength(1);
+  expect(h.sent).toEqual(['then open a pull request']);
 });
 
 it('reads Bypass, refuses messages, steers and prompt answers until the desktop permits steering', async () => {

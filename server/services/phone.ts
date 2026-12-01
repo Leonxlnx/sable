@@ -1144,7 +1144,7 @@ function narrow(method: string, params: Record<string, unknown>, queued?: (sessi
 }
 
 const WEB_ALLOWED = new Set<string>(WEB_METHODS);
-const WEB_INPUT = new Set(['session.interrupt', 'session.send', 'permission.respond', 'question.respond', 'phone.answer', 'phone.steerNow']);
+const WEB_INPUT = new Set(['session.interrupt', 'session.send', 'permission.respond', 'question.respond', 'phone.answer', 'phone.steerNow', 'queue.resume']);
 
 function webPermissionOption(app: App, prompt: PermissionRequest, optionId: unknown) {
   const provider = app.sessions.get(prompt.sessionId)?.meta.provider;
