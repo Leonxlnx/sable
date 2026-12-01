@@ -3,6 +3,7 @@ import type { ToolItem } from '@shared/protocol';
 import { PROVIDER_NAME, ProviderMark } from '@/art/Logo';
 import { Collapse } from '@/components/Collapse';
 import { Markdown } from '@/components/Markdown';
+import { Sweep } from '@/components/Sweep';
 import { Icon } from '@/icons';
 import { FileLinksProvider, useResolvedFiles } from '@/lib/file-links';
 import { plural } from '@/lib/format';
@@ -77,7 +78,7 @@ export const CheckBlock = memo(function CheckBlock({ item, tail = TAIL, scope = 
               ))}
               {now && (
                 <div key={now} className="agent-now">
-                  <span className="shimmer">{now}</span>
+                  <span className="shimmer">{now}<Sweep text={now} /></span>
                 </div>
               )}
             </div>

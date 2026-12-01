@@ -6,6 +6,7 @@ import { shortDuration, useTick } from '@/features/timeline/util';
 import { useStore } from '@/state/store';
 import { checkUntilNow, stopUntil } from './until';
 import './until.css';
+import { Sweep } from '@/components/Sweep';
 
 const rise = {
   initial: { opacity: 0, y: 10, scale: 0.985 },
@@ -111,7 +112,7 @@ export const UntilStrip = memo(function UntilStrip({ sessionId }: { sessionId: s
               </span>
             ) : shown.phase === 'checking' ? (
               <span key="checking" className="us-label truncate">
-                <span className="shimmer">Checking</span> <span className="us-cmd">{shown.check}</span>
+                <span className="shimmer">Checking<Sweep text="Checking" /></span> <span className="us-cmd">{shown.check}</span>
               </span>
             ) : (
               <span key="until" className="us-label truncate">

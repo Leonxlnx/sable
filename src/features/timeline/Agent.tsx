@@ -3,6 +3,7 @@ import type { ToolItem, WorkflowAgent, WorkflowRun } from '@shared/protocol';
 import { ProviderMark } from '@/art/Logo';
 import { Collapse } from '@/components/Collapse';
 import { Markdown } from '@/components/Markdown';
+import { Sweep } from '@/components/Sweep';
 import { clock } from '@/features/usage/format';
 import { useSessionLimits } from '@/features/usage/scope';
 import { Icon } from '@/icons';
@@ -126,7 +127,7 @@ const SubAgentBlock = memo(function SubAgentBlock({ item, tail = TAIL, extra, sc
               ))}
               {doing && (
                 <div key={doing} className="agent-now">
-                  <span className="shimmer">{doing}</span>
+                  <span className="shimmer">{doing}<Sweep text={doing} /></span>
                 </div>
               )}
             </div>
@@ -383,7 +384,7 @@ const WorkflowAgentRow = memo(function WorkflowAgentRow({ agent: a }: { agent: W
         {running ? <Spinner size={10} /> : a.state === 'done' ? <Icon name="check" size={11} /> : a.state === 'error' ? <Icon name="x" size={11} /> : <span className="wf-queued" />}
       </span>
       <AgentLabel label={a.label} />
-      <span className={running ? 'wf-agent-now truncate shimmer' : 'wf-agent-now truncate'}>{a.state === 'error' ? (a.error ?? 'Failed') : a.state === 'queued' ? 'Waiting to start' : (a.activity ?? '')}</span>
+      <span className={running ? 'wf-agent-now truncate shimmer' : 'wf-agent-now truncate'}>{a.state === 'error' ? (a.error ?? 'Failed') : a.state === 'queued' ? 'Waiting to start' : (a.activity ?? '')}{running && <Sweep text={a.activity} />}</span>
       <span className="wf-agent-meta num">
         {figures && <span>{figures}</span>}
         {running && a.startedAt ? <Elapsed since={a.startedAt} /> : a.durationMs && a.durationMs >= 1000 ? <span>{shortDuration(a.durationMs)}</span> : null}

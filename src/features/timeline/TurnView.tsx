@@ -5,6 +5,7 @@ import { hasWork } from '@shared/work-label';
 import { Tiles } from '@/art/Logo';
 import { standInLineRecent } from './stand-in';
 import { Collapse } from '@/components/Collapse';
+import { Sweep, sweepOf } from '@/components/Sweep';
 import { Icon } from '@/icons';
 import { plural } from '@/lib/format';
 import { play, reducedMotion } from '@/lib/motion';
@@ -1221,9 +1222,9 @@ function LiveLine({ seg, run, from, open, onToggle }: { seg: Segment; run: Steps
       g.style.top = `${el.offsetTop}px`;
       g.style.width = `${was}px`;
       g.style.clipPath = wide < was ? `inset(0 ${(was - wide).toFixed(1)}px 0 0)` : '';
-      const sweep = el.getAnimations().find((a) => (a as CSSAnimation).animationName === 'shimmer');
-      const phase = Number(sweep?.currentTime ?? 0);
-      for (const a of g.getAnimations()) if ((a as CSSAnimation).animationName === 'shimmer') a.currentTime = phase;
+      // The old title's light carries on where the new one's stands: one sweep across the swap.
+      const phase = Number(sweepOf(el)[0]?.currentTime ?? 0);
+      for (const a of sweepOf(g)) a.currentTime = phase;
       play(g, [{ opacity: cross.from }, { opacity: 0 }], { duration: SWAP_CROSS_MS, easing: 'linear', fill: 'forwards' });
       play(el, [{ opacity: 1 - cross.from }, { opacity: 1 }], { duration: SWAP_CROSS_MS, easing: 'linear' });
     }
@@ -1248,12 +1249,14 @@ function LiveLine({ seg, run, from, open, onToggle }: { seg: Segment; run: Steps
       ) : (
         <span ref={label} className="work-label work-live-title shimmer truncate">
           {title}
+          <Sweep text={title} />
         </span>
       )}
       {/* The title that was, going out over the new one (`useCross`): the line never stands without a word. */}
       {!waiting && cross.old !== null && (
         <span ref={ghost} key={cross.n} className="work-title-old shimmer truncate" aria-hidden>
           {cross.old}
+          <Sweep text={cross.old} />
         </span>
       )}
       {elapsed >= 1000 && <span className="work-time num">{shortDuration(elapsed)}</span>}

@@ -1541,9 +1541,11 @@ svg[data-icon='dot'] {
 }
 
 :root[data-quality] .shimmer {
-  animation: none;
   color: var(--text-2);
-  background: none;
+}
+
+:root[data-quality] .shim {
+  display: none;
 }
 
 /* ───────────── material: reactive hairlines ─────────────

@@ -6,6 +6,7 @@ import { userItemText } from '@shared/synthetic';
 import { worksInBackground } from '@shared/background';
 import { ProviderMark, Ring } from '@/art/Logo';
 import { Collapse } from '@/components/Collapse';
+import { Sweep } from '@/components/Sweep';
 import { agentProvider, agentTask, delegateRetry, delegateWord, isAgentLive, workflowGlance } from '@/features/timeline/agent-line';
 import { TimelineCtx, type TimelineCtxValue } from '@/features/timeline/ctx';
 import { foldKey, getFold, setFold, useFold } from '@/features/timeline/fold';
@@ -606,6 +607,7 @@ function AgentLive({ item, progress: p, awaiting }: { item: ToolItem; progress: 
         <span className={awaiting ? 'agx-now agx-now-wait' : 'agx-now'}>
           <span className={awaiting ? undefined : 'shimmer'} key={doing}>
             {doing}
+            {!awaiting && <Sweep text={doing} />}
           </span>
         </span>
         {/* How much it has done: the one figure that tells a long runner that works from one that is stuck. */}
@@ -642,6 +644,7 @@ function WorkflowLive({ run }: { run: WorkflowRun }) {
           {w.title && g.phases > 1 && <span className="agx-phase">{w.title}</span>}
           <span className="shimmer" key={now}>
             {now || 'Starting'}
+            <Sweep text={now || 'Starting'} />
           </span>
         </span>
         {w.agents > 0 && (

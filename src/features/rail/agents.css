@@ -376,20 +376,13 @@
   color: var(--text-4);
 }
 
-/* Each new title arrives with a short rise; the old one simply goes. A working one keeps its
-   shimmer (both animations, or the rise would replace it). */
+/* Each new title arrives with a short rise; the old one simply goes. */
 .agx-now > span:last-child {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   animation: agx-now-in var(--d-3) var(--ease-out);
-}
-
-.agx-now > .shimmer:last-child {
-  animation:
-    agx-now-in var(--d-3) var(--ease-out),
-    shimmer 2.4s linear infinite;
 }
 
 @keyframes agx-now-in {
@@ -931,8 +924,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   :is(.agx-row, .agx-card, .agx-wave)[data-new],
-  .agx-now > span:last-child,
-  .agx-now > .shimmer:last-child {
+  .agx-now > span:last-child {
     animation: none;
   }
   .agx-seg-fill,

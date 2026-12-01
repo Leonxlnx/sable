@@ -322,12 +322,23 @@ kbd {
   }
 }
 
+/* The working label's light (`.shimmer`, below): the band travels, the copy in it travels back by
+   the same lengths (`cqw`: hundredths of the label's width), so the two cancel exactly. */
 @keyframes shimmer {
   from {
-    background-position: 130% 0;
+    transform: translateX(-98cqw);
   }
   to {
-    background-position: -130% 0;
+    transform: translateX(266cqw);
+  }
+}
+
+@keyframes shimmer-still {
+  from {
+    transform: translateX(98cqw);
+  }
+  to {
+    transform: translateX(-266cqw);
   }
 }
 
@@ -337,15 +348,60 @@ kbd {
   }
 }
 
-/* Text with a slow light sweep: used for "working" labels. */
+/* Text with a slow light sweep: used for "working" labels. The label stands in its resting tone and
+   `<Sweep>` (`components/Sweep.tsx`) lays the light over it: `.shim` is the label's own box, clips,
+   and is the container the lengths below are measured in; its child is the band, 72% of the label
+   wide, whose mask is still (soft at both ends, never animated) and which crosses the label by
+   transform; the band's `::before` is the label's words again in full ink, exactly as wide as the
+   label and cut as the label is cut, moved back by what the band moved, so they lie on the label's
+   own words. Only transforms animate, so the sweep runs on the compositor and the window renders
+   nothing for it (a moving gradient under `background-clip: text` was painted on the main thread,
+   65 frames a second for one label, and no timing function changes that). The numbers repeat that
+   gradient: the band's centre goes from 0.62 of the label's width before the label to 2.02 after it
+   in 2.4 s, so the light is in view for the first half and away for the second. Never animate the
+   mask, and never put `!important` on these animations' transforms. */
 .shimmer {
-  color: transparent;
-  background: linear-gradient(100deg, var(--text-3) 35%, var(--text) 50%, var(--text-3) 65%) 0 0 / 240% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
+  color: var(--text-3);
+}
+
+:where(.shimmer) {
+  position: relative;
+}
+
+.shim {
+  position: absolute;
+  /* Room above and under the line, for a label whose box is shorter than its letters. */
+  inset: -4px 0;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  pointer-events: none;
+  container-type: inline-size;
+  font: inherit;
+  text-overflow: inherit;
+}
+
+.shim > i {
+  flex: none;
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  width: 72cqw;
+  font: inherit;
+  text-overflow: inherit;
+  -webkit-mask-image: linear-gradient(100deg, transparent, #000 50%, transparent);
+  mask-image: linear-gradient(100deg, transparent, #000 50%, transparent);
   animation: shimmer 2.4s linear infinite;
-  /* Its own small layer: the sweep repaints only the label, not the layer it sits in. */
-  will-change: transform;
+}
+
+.shim > i::before {
+  content: attr(data-t);
+  flex: none;
+  width: 100cqw;
+  overflow: hidden;
+  text-overflow: inherit;
+  color: var(--text);
+  animation: shimmer-still 2.4s linear infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -358,7 +414,9 @@ kbd {
   }
   .shimmer {
     color: var(--text-2);
-    background: none;
+  }
+  .shim {
+    display: none;
   }
 }
 
@@ -368,7 +426,7 @@ kbd {
    or a working session reads as hung. The attribute is set in main.tsx. Only the loops, by name:
    anything that enters with a one-shot animation (dialogs, menus, toasts, timeline items, streamed
    words) starts transparent and must still finish. A new looping animation is added to this list. */
-:root[data-hidden] :is(.ring-active, .work-ring, .tiles-active i, .spinner, .cc-spin svg, .is-spinning svg, .shimmer, .uc-run i),
+:root[data-hidden] :is(.ring-active, .work-ring, .tiles-active i, .spinner, .cc-spin svg, .is-spinning svg, .shim > i, .shim > i::before, .uc-run i),
 :root[data-hidden] .skel::after {
   animation-play-state: paused !important;
 }

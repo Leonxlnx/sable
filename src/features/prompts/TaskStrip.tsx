@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import type { Todo } from '@shared/protocol';
 import { Ring as Spinner } from '@/art/Logo';
 import { Collapse } from '@/components/Collapse';
+import { Sweep } from '@/components/Sweep';
 import { Icon } from '@/icons';
 import { useStore } from '@/state/store';
 
@@ -99,6 +100,7 @@ export function TaskStrip({ sessionId, todos, running }: { sessionId: string; to
         </span>
         <span key={label} className={running && current?.status === 'in_progress' ? 'ts-label truncate shimmer' : 'ts-label truncate'}>
           {label}
+          {running && current?.status === 'in_progress' && <Sweep text={label} />}
         </span>
         <Icon name="caret-up" size={12} className="ts-caret" />
       </button>

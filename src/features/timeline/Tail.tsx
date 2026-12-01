@@ -10,6 +10,7 @@ import { useFresh, useTimeline } from './ctx';
 
 const NO_WORK: WorkSince = { since: 0, monitors: 0 };
 import { shortDuration, useTick } from './util';
+import { Sweep } from '@/components/Sweep';
 
 /** `${turnStart}|${quiet}`: when the running turn began, and whether its last item is streaming prose. */
 function tailInfo(data: SessionData | undefined): string {
@@ -178,12 +179,13 @@ export const Tail = memo(function Tail() {
     );
   }
 
+  const says = check ? workLabel({ until: check }) : status === 'starting' ? 'Starting' : activity || 'Working';
   return (
     <div className="tail" data-status={status} data-enter={fresh || undefined} data-quiet={(!check && quietRaw === '1') || undefined} role="status" aria-live="off">
       <span className="work-ind">
         <Tiles size={12} />
       </span>
-      <span className="tail-label shimmer truncate">{check ? workLabel({ until: check }) : status === 'starting' ? 'Starting' : activity || 'Working'}</span>
+      <span className="tail-label shimmer truncate">{says}<Sweep text={says} /></span>
       {elapsed >= 1000 && (
         <>
           <span className="tail-time" aria-hidden>

@@ -51,6 +51,7 @@ import {
 } from './browser-store';
 import { useRememberedUrl } from './dev-urls';
 import './browser.css';
+import { Sweep } from '@/components/Sweep';
 
 /**
  * The panel's Browser tab: the pages an agent is building, next to the conversation. Several pages
@@ -1759,6 +1760,7 @@ function AddressField({
       {!focused && agent ? (
         <span className="bw-agent shimmer" role="status" aria-label={AGENT_SAYS[agent]}>
           {AGENT_WORD[agent]}
+          <Sweep text={AGENT_WORD[agent]} />
         </span>
       ) : (
         !focused &&

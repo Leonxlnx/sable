@@ -18,6 +18,7 @@ import { openMessage } from './jump';
 import { takeRun } from './once';
 import { leadIn, markIndices, MAX_HITS, MIN_QUERY, useMessageSearch, wordsOf } from './messages';
 import './palette.css';
+import { Sweep } from '@/components/Sweep';
 
 interface Row {
   item: PaletteItem;
@@ -322,7 +323,7 @@ function PaletteBody({ onRun }: { onRun: (item: PaletteItem) => void }) {
         {searching ? (
           <div className="palette-searching" role="status">
             {!messageRows.length && <div className="palette-group">Messages</div>}
-            <span className="palette-searching-text shimmer">Searching…</span>
+            <span className="palette-searching-text shimmer">Searching…<Sweep text="Searching…" /></span>
           </div>
         ) : (
           !!found.skipped &&
@@ -433,7 +434,7 @@ function SessionEnd({ session }: { session: SessionMeta }) {
   if (tone === 'working')
     return (
       <span className="palette-status">
-        <span className="truncate shimmer">{label}</span>
+        <span className="truncate shimmer">{label}<Sweep text={label} /></span>
       </span>
     );
   if (tone === 'awaiting') return <span className="palette-status is-amber">Waiting for you</span>;

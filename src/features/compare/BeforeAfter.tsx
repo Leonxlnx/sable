@@ -1,5 +1,6 @@
 import { lazy, memo, Suspense, useState } from 'react';
 import { LazyTip } from '@/components/LazyTip';
+import { Sweep } from '@/components/Sweep';
 import { Icon } from '@/icons';
 import type { TurnCapture } from '@shared/protocol';
 import { picture, useTurnCapture } from './captures';
@@ -48,7 +49,7 @@ export const BeforeAfter = memo(function BeforeAfter({ sessionId, turnId }: { se
       }}
     >
       <Icon name="compare" size={14} className="preview-icon" />
-      <span className={capturing ? 'preview-name shimmer' : 'preview-name'}>Before / after</span>
+      <span className={capturing ? 'preview-name shimmer' : 'preview-name'}>Before / after{capturing && <Sweep text="Before / after" />}</span>
       {meta && <span className="preview-host">{meta}</span>}
     </button>
   );

@@ -7,6 +7,7 @@ import { cachedHeight, rememberHeight, useNear } from './near';
 import { hasVisibleMarkup, prepareCode } from './partial';
 import { baseCss, fontCss } from './theme';
 import './genui.css';
+import { Sweep } from '@/components/Sweep';
 
 export const FRAME_SRC = `${import.meta.env.BASE_URL ?? '/'}widget-frame.html`;
 
@@ -354,7 +355,7 @@ function Skeleton({ title, len }: { title: string; len: number }) {
   const rows = Math.max(1, Math.min(5, Math.ceil(len / 900)));
   return (
     <div className="gw-skel" aria-hidden>
-      <div className="gw-skel-title shimmer">{title || 'Building'}</div>
+      <div className="gw-skel-title shimmer">{title || 'Building'}<Sweep text={title || 'Building'} /></div>
       <div className="gw-skel-rows">
         {Array.from({ length: rows }, (_, i) => (
           <span key={i} className="skel gw-skel-row" style={{ width: `${[78, 92, 64, 86, 52][i]}%` }} />

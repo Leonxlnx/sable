@@ -7,6 +7,7 @@ import { CopyButton } from '@/components/CopyButton';
 import { DiffView } from '@/components/DiffView';
 import { ImageView } from '@/components/ImageView';
 import { Markdown } from '@/components/Markdown';
+import { Sweep } from '@/components/Sweep';
 import { Icon } from '@/icons';
 import { parseAnsi } from '@/lib/ansi';
 import { langFromPath, plural, relPath } from '@/lib/format';
@@ -128,7 +129,7 @@ function Edits({ item }: { item: ToolItem }) {
       <Icon name={item.kind === 'write' ? 'file-plus' : 'pencil'} size={14} />
       <span className="writing-path truncate">{path ? relPath(path, cwd, home) : 'Choosing a file'}</span>
       {typing ? (
-        <span className="writing-state shimmer">{lines > 1 ? `Writing, ${plural(lines, 'line')}` : 'Writing'}</span>
+        <span className="writing-state shimmer">{lines > 1 ? `Writing, ${plural(lines, 'line')}` : 'Writing'}<Sweep text={lines > 1 ? `Writing, ${plural(lines, 'line')}` : 'Writing'} /></span>
       ) : (
         <span className="writing-state">{item.status === 'denied' ? 'Not applied' : item.status === 'cancelled' ? 'Cancelled' : item.status === 'error' ? 'Failed' : 'Applying'}</span>
       )}

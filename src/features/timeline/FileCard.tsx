@@ -2,6 +2,7 @@ import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties,
 import type { SharedFile, ToolItem } from '@shared/protocol';
 import { CopyButton } from '@/components/CopyButton';
 import { Markdown } from '@/components/Markdown';
+import { Sweep } from '@/components/Sweep';
 import { fileIcon } from '@/features/composer/file-icon';
 import { Icon } from '@/icons';
 import { bridge } from '@/lib/bridge';
@@ -150,7 +151,7 @@ export const FileShare = memo(function FileShare({ item }: { item: ToolItem }) {
             </span>
             <span className="fcard-foot">
               <span className="fcard-open">
-                <span className="fcard-name shimmer">Sharing files</span>
+                <span className="fcard-name shimmer">Sharing files<Sweep text="Sharing files" /></span>
               </span>
               <span className="fcard-meta">&nbsp;</span>
             </span>

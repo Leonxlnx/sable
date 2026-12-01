@@ -2,6 +2,7 @@ import { memo, useMemo, useState, type ReactNode } from 'react';
 import type { ToolItem } from '@shared/protocol';
 import { Collapse } from '@/components/Collapse';
 import { Markdown } from '@/components/Markdown';
+import { Sweep } from '@/components/Sweep';
 import { Icon, TOOL_ICON } from '@/icons';
 import { lastDevUrl } from '@/lib/dev-url';
 import { formatDuration, plural } from '@/lib/format';
@@ -143,7 +144,7 @@ function ToolRow({ item }: { item: ToolItem }) {
         <span className="tool-icon">
           <Icon name={icon.icon} size={14} />
         </span>
-        <span className={active ? 'tool-title shimmer' : 'tool-title'}>{t.verb}</span>
+        <span className={active ? 'tool-title shimmer' : 'tool-title'}>{t.verb}{active && <Sweep text={t.verb} />}</span>
         {t.path && <PathLabel path={t.path} className="tool-target truncate" />}
         {t.sub && <span className="tool-sub truncate">{t.sub}</span>}
         <span className="tool-meta">
@@ -198,7 +199,7 @@ function PlanCard({ item }: { item: ToolItem }) {
         <span className="agent-icon">
           <Icon name="compass" size={15} />
         </span>
-        <span className={typing ? 'plan-title shimmer' : 'plan-title'}>{typing ? 'Writing the plan' : 'Plan'}</span>
+        <span className={typing ? 'plan-title shimmer' : 'plan-title'}>{typing ? 'Writing the plan' : 'Plan'}{typing && <Sweep text="Writing the plan" />}</span>
         <span className="tool-meta">{state && <span className={item.status === 'error' ? 'tool-fail' : undefined}>{state}</span>}</span>
         <Icon name="caret-right" size={11} className="row-caret" />
       </button>

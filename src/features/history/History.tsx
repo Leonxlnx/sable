@@ -10,6 +10,7 @@ import { homeAccountId, resumeFromHistory } from '@/state/actions';
 import { useStore } from '@/state/store';
 import { byKeys, IconButton, Menu, MenuContent, MenuItem, MenuLabel, MenuSep, MenuTrigger, Modal, Segmented, Switch, cx, useSlidePill } from '@/ui';
 import './history.css';
+import { Sweep } from '@/components/Sweep';
 
 /** Browse and resume conversations the providers keep on disk. */
 export function History() {
@@ -403,7 +404,7 @@ function Skeleton({ slow, provider }: { slow: boolean; provider: ProviderId }) {
 
         </div>
       ))}
-      {slow && <div className="history-slow shimmer">Reading {PROVIDER_NAME[provider]} history. Large histories take a moment.</div>}
+      {slow && <div className="history-slow shimmer">Reading {PROVIDER_NAME[provider]} history. Large histories take a moment.<Sweep text={`Reading ${PROVIDER_NAME[provider]} history. Large histories take a moment.`} /></div>}
     </div>
   );
 }

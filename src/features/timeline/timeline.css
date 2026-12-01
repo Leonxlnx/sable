@@ -457,9 +457,11 @@ button:hover > .row-caret {
 .story .shimmer,
 .agent-under .shimmer {
   color: var(--text);
-  background: none;
-  animation: none;
-  will-change: auto;
+}
+
+.story .shim,
+.agent-under .shim {
+  display: none;
 }
 
 .agent-under .agent-now .shimmer,
@@ -2892,29 +2894,6 @@ button:hover > .row-caret {
   }
 }
 
-/* The title keeps its sweep after it has faded in: the fades above set the whole `animation`, which
-   took `.shimmer`'s loop away for good, and a still title reads as a stalled turn. */
-.tl-work[data-enter][data-live] > .work-head .work-live-title.shimmer {
-  animation:
-    fade-in 180ms var(--ease) 120ms backwards,
-    shimmer 2.4s linear infinite;
-}
-
-.tl-work[data-next][data-live] > .work-head .work-live-title.shimmer {
-  animation:
-    next-in 160ms var(--ease) backwards,
-    shimmer 2.4s linear infinite;
-}
-
-/* Effects shed (`data-quality`): the fade stays, the sweep goes, as for every `.shimmer`. */
-:root[data-quality] .tl-work[data-enter][data-live] > .work-head .work-live-title.shimmer {
-  animation: fade-in 180ms var(--ease) 120ms backwards;
-}
-
-:root[data-quality] .tl-work[data-next][data-live] > .work-head .work-live-title.shimmer {
-  animation: next-in 160ms var(--ease) backwards;
-}
-
 @keyframes tile-build {
   from {
     scale: 0;
@@ -2927,8 +2906,7 @@ button:hover > .row-caret {
   }
   .tail[data-enter] .tail-label,
   .tl-work[data-next][data-live] > .work-head :is(.work-label, .work-time),
-  .tl-work[data-enter][data-live] > .work-head :is(.work-label, .work-time),
-  :root .tl-work[data-live] > .work-head .work-live-title.shimmer.shimmer {
+  .tl-work[data-enter][data-live] > .work-head :is(.work-label, .work-time) {
     animation: none;
   }
   .tl-work[data-enter][data-live] > .work-head {

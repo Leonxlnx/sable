@@ -5,6 +5,7 @@ import { Icon } from '@/icons';
 import { useStore } from '@/state/store';
 import { LeaveList } from './leave';
 import { useArrivals } from './util';
+import { Sweep } from '@/components/Sweep';
 
 const NO_TODOS: Todo[] = [];
 
@@ -54,7 +55,7 @@ export function TasksTab({ sessionId }: { sessionId: string }) {
                   <span className="tk-mark" aria-hidden data-ai-play={(t.status === 'completed' && ticked.current.has(keys[i])) || undefined}>
                     {t.status === 'completed' ? <Icon name="check" size={10} /> : t.status === 'in_progress' ? <Ring size={10} /> : null}
                   </span>
-                  <span className="tk-text">{t.status === 'in_progress' ? <span className="shimmer">{t.activeForm || t.content}</span> : t.content}</span>
+                  <span className="tk-text">{t.status === 'in_progress' ? <span className="shimmer">{t.activeForm || t.content}<Sweep text={t.activeForm || t.content} /></span> : t.content}</span>
                   <span className="sr-only">{t.status === 'completed' ? 'done' : t.status === 'in_progress' ? 'in progress' : 'pending'}</span>
                 </div>
               ))}

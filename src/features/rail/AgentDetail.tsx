@@ -2,6 +2,7 @@ import { memo, useContext, useEffect, useMemo, useState } from 'react';
 import type { ToolItem, WorkflowAgent, WorkflowRun } from '@shared/protocol';
 import { Ring } from '@/art/Logo';
 import { Markdown } from '@/components/Markdown';
+import { Sweep } from '@/components/Sweep';
 import { agentLimitText, agentType, delegateWord, workflowGlance } from '@/features/timeline/agent-line';
 import { revealItem } from '@/features/timeline/reveal';
 import { shortDuration } from '@/features/timeline/util';
@@ -238,7 +239,7 @@ function WorkflowAgentRow({ agent: a }: { agent: WorkflowAgent }) {
         {running ? <Ring size={10} label={null} /> : a.state === 'done' ? <Icon name="check" size={10} weight="bold" /> : a.state === 'error' ? <Icon name="x" size={10} weight="bold" /> : <span className="agx-wf-queued" />}
       </span>
       {label(a.label)}
-      <span className={running ? 'agx-wf-now truncate shimmer' : 'agx-wf-now truncate'}>{a.state === 'error' ? (a.error ?? 'Failed') : a.state === 'queued' ? 'Waiting to start' : running ? (a.activity ?? '') : ''}</span>
+      <span className={running ? 'agx-wf-now truncate shimmer' : 'agx-wf-now truncate'}>{a.state === 'error' ? (a.error ?? 'Failed') : a.state === 'queued' ? 'Waiting to start' : running ? (a.activity ?? '') : ''}{running && <Sweep text={a.activity} />}</span>
       {meta && <span className="agx-wf-meta num">{meta}</span>}
     </div>
   );

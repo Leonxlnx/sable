@@ -2,6 +2,7 @@ import { memo, useState } from 'react';
 import type { ThinkingItem } from '@shared/protocol';
 import { Collapse } from '@/components/Collapse';
 import { Markdown } from '@/components/Markdown';
+import { Sweep } from '@/components/Sweep';
 import { Icon } from '@/icons';
 import { useStore } from '@/state/store';
 import { Elapsed } from './Tool';
@@ -26,7 +27,7 @@ export const Thinking = memo(function Thinking({ item }: { item: ThinkingItem })
       <span className="tool-icon think-icon">
         <Icon name="brain" size={14} />
       </span>
-      <span className={item.streaming ? 'tool-title shimmer' : 'tool-title'}>{label}</span>
+      <span className={item.streaming ? 'tool-title shimmer' : 'tool-title'}>{label}{item.streaming && <Sweep text={label} />}</span>
       <span className="tool-meta">{item.streaming ? <Elapsed since={item.ts} /> : item.endedAt ? <span className="num">{shortDuration(item.endedAt - item.ts)}</span> : null}</span>
       {canOpen && <Icon name="caret-right" size={10} className="row-caret" />}
     </>

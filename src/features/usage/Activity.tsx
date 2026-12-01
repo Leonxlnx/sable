@@ -10,6 +10,7 @@ import { cx, PathLabel, Segmented } from '@/ui';
 import { axisLabel, compact, niceScale, summarize, type DayBar, type Grouping, type Namers, type Ranked, type RankedSession, type Summary } from './aggregate';
 import { dayLabel, isApiKey, money } from './format';
 import { loadUsage, useUsageStore } from './usage-store';
+import { Sweep } from '@/components/Sweep';
 
 type Range = '7' | '14' | '30';
 
@@ -115,7 +116,7 @@ export function ActivitySection() {
         <h3 className="set-group-title" id="ua-title">
           Activity
         </h3>
-        {scanning && summary?.total ? <span className="ua-scanning shimmer">Reading transcripts</span> : null}
+        {scanning && summary?.total ? <span className="ua-scanning shimmer">Reading transcripts<Sweep text="Reading transcripts" /></span> : null}
         <div className="set-group-aside">
           <Segmented id="usage-range" value={range} onChange={setRange} options={RANGES} />
         </div>

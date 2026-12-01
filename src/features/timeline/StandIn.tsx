@@ -4,6 +4,7 @@ import { Tiles } from '@/art/Logo';
 import { useStore, type Store } from '@/state/store';
 import { dropStandIn, LINE_HANDOVER_MS, markStandInLine, standInLineTitle, standInRows, useStandIns, type StandIn } from './stand-in';
 import { UserMessage } from './User';
+import { Sweep } from '@/components/Sweep';
 
 /**
  * The messages sent in this chat whose rows the bridge has not added yet, at the conversation's
@@ -101,7 +102,7 @@ const StandInLine = memo(function StandInLine({ title }: { title: string }) {
             <div className="work-head" data-live role="status" aria-live="off">
               <button type="button" className="work-line work-live" data-static tabIndex={-1}>
                 <span className="work-ind">{tiles}</span>
-                <span className="work-label work-live-title shimmer truncate">{title}</span>
+                <span className="work-label work-live-title shimmer truncate">{title}<Sweep text={title} /></span>
               </button>
               <span className="work-band" aria-hidden />
               <span className="work-fade" aria-hidden />

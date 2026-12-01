@@ -3,6 +3,7 @@ import type { TimelineItem, ToolItem } from '@shared/protocol';
 import { syntheticOf } from '@shared/synthetic';
 import { Collapse } from '@/components/Collapse';
 import { Markdown } from '@/components/Markdown';
+import { Sweep } from '@/components/Sweep';
 import { cachedHeight } from '@/features/genui/near';
 import { WidgetBlock } from '@/features/genui/WidgetBlock';
 import { Icon } from '@/icons';
@@ -308,7 +309,7 @@ const ExploreRun = memo(function ExploreRun({ ids }: { ids: string[] }) {
           </span>
           {active ? (
             <>
-              <span className="tool-title shimmer">{Number(searches) && !Number(files) ? 'Searching' : 'Reading'}</span>
+              <span className="tool-title shimmer">{Number(searches) && !Number(files) ? 'Searching' : 'Reading'}<Sweep text={Number(searches) && !Number(files) ? 'Searching' : 'Reading'} /></span>
               <span className="tool-sub truncate">{active}</span>
             </>
           ) : (

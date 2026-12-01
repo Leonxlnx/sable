@@ -5,6 +5,7 @@ import { Icon } from '@/icons';
 import { Switch } from '@/ui';
 import { usePage } from './browser-store';
 import { originParts, useSignInAsk, type SignInAsk } from './sign-in';
+import { Sweep } from '@/components/Sweep';
 
 /**
  * What the Browser tab shows of the agent's own use of the page: one line in the toolbar's place (who is
@@ -68,6 +69,7 @@ export function AgentLineView({ line, provider, where, doing, onStop, onFinish }
       {doing && !line.yielding && (
         <span className="bw-agent shimmer" aria-hidden>
           {doing}
+          <Sweep text={doing} />
         </span>
       )}
       <button type="button" className="btn btn-sm btn-ghost" onClick={onStop}>
