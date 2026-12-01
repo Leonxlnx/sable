@@ -1,0 +1,8 @@
+/* The desktop's interface in a paired browser (web access): only what a browser needs beyond the window's own CSS. */
+html[data-web],
+html[data-web] body {
+  height: 100dvh;
+  overflow: hidden;
+  overscroll-behavior: none;
+  -webkit-text-size-adjust: 100%;
+}

@@ -1,0 +1,34 @@
+// The desktop's own interface in a paired browser (web access). First the page's storage: everything the
+// interface keeps lives as long as the page (`localStorage` is defined to it by the build); only the
+// pairing reaches the browser's storage, by the phone's own code (mobile/src/web/plugins.ts).
+import '../../mobile/src/web/storage';
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import '../styles/base.css';
+import '../styles/ui.css';
+import './web.css';
+import { App } from '../app/App';
+import { startBridge } from '../state/store';
+import { startSpot } from '../ui/spot';
+import { startTouch } from './touch';
+
+// No shell, no custom stylesheet, no boot socket: the bridge client is the sealed channel (bridge-web.ts).
+// (no data-desktop: that is the Electron shell's, its drag regions and window controls)
+startTouch();
+startBridge();
+startSpot();
+{
+  const root = document.documentElement;
+  const mark = () => {
+    if (document.hidden) root.dataset.hidden = '';
+    else delete root.dataset.hidden;
+  };
+  document.addEventListener('visibilitychange', mark);
+  mark();
+}
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <App />
+  </StrictMode>,
+);

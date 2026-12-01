@@ -230,8 +230,11 @@ function waitingChat(): HTMLElement {
   const el = document.createElement('div');
   el.className = 'stage-wait';
   // A message, an answer of a few lines, a message, an answer.
-  const lines = (widths: number[]) => `<div class="stage-wait-text">${widths.map((w) => `<i class="skel" style="width:${w}%"></i>`).join('')}</div>`;
+  // Widths through the CSSOM, never a style attribute: a page under a strict style policy (the desktop's
+  // interface in a paired browser, web access) refuses those.
+  const lines = (widths: number[]) => `<div class="stage-wait-text">${widths.map((w) => `<i class="skel" data-w="${w}"></i>`).join('')}</div>`;
   el.innerHTML = `<div class="stage-wait-col"><i class="skel stage-wait-card"></i>${lines([92, 86, 64])}<i class="skel stage-wait-card" data-short></i>${lines([88, 94, 79, 46])}</div>`;
+  for (const i of el.querySelectorAll<HTMLElement>('[data-w]')) i.style.width = `${i.dataset.w}%`;
   return el;
 }
 

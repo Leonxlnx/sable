@@ -1,0 +1,33 @@
+/**
+ * The desktop's own interface in a paired browser (web access, `server/services/web-desk.ts`): what that
+ * browser may do, one object the filtered `app.hello` carries as `remote`. Absent in the desktop window.
+ * The window reads it in one place per feature (`src/lib/remote.ts`); the bridge's table decides it.
+ */
+export interface RemoteCaps {
+  /** Start a chat in a folder the desktop already knows. */
+  newChat: boolean;
+  send: boolean;
+  steer: boolean;
+  stop: boolean;
+  /** Edit, remove, reorder and take back queued messages. */
+  queue: boolean;
+  /** Answer permissions and questions this browser was shown. */
+  answer: boolean;
+  model: boolean;
+  mode: boolean;
+  /** Rename, pin, archive, mark read. */
+  arrange: boolean;
+  search: boolean;
+  changes: boolean;
+  agents: boolean;
+  context: boolean;
+  limits: boolean;
+  /** The Files tab: only a chat's shared files. */
+  files: 'shared' | false;
+}
+
+/** The answer a browser gets for a desktop method its table refuses (the window shows it as is). */
+export const DESK_REFUSED = 'Not available in the browser.';
+
+/** The first call of a desk link: `app.hello` with this, inside the sealed channel. */
+export const DESK_HELLO = { ui: 'desk' } as const;

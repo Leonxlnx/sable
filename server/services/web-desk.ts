@@ -20,6 +20,7 @@ import {
 import type { App } from '../app';
 import { resultForWindow } from '../core/trim';
 import { webSession } from './web-view';
+import { DESK_REFUSED, type RemoteCaps } from '../../shared/remote';
 
 /**
  * The desktop's own interface in a paired browser (brief F, scratch/day9/PLAN-web-desk.md): the DESK dialect
@@ -220,29 +221,10 @@ export const WEB_DESK: Record<RpcName, DeskDecision> = {
   'custom.bring': no(SETTINGS),
 };
 
-/** The answer a refused method gets (the window shows it as is). */
-export const DESK_REFUSED = 'Not available in the browser.';
+export { DESK_REFUSED };
 
 export function deskAllows(method: string): boolean {
   return Object.prototype.hasOwnProperty.call(WEB_DESK, method) && WEB_DESK[method as RpcName].allow;
-}
-
-/** What the browser's desktop interface may do: one object, read in one place per feature (src/lib/remote.ts). */
-export interface RemoteCaps {
-  newChat: boolean;
-  send: boolean;
-  steer: boolean;
-  queue: boolean;
-  answer: boolean;
-  model: boolean;
-  mode: boolean;
-  search: boolean;
-  changes: boolean;
-  agents: boolean;
-  context: boolean;
-  limits: boolean;
-  /** The Files tab: only a chat's shared files. */
-  files: 'shared' | false;
 }
 
 /** The capabilities follow the table: a feature is offered only once every method it needs is allowed. */
@@ -252,10 +234,12 @@ export function remoteCaps(): RemoteCaps {
     newChat: all('session.create'),
     send: all('session.send', 'session.submission'),
     steer: all('session.send', 'session.steerNow'),
+    stop: all('session.interrupt'),
     queue: all('queue.update', 'queue.remove', 'queue.take'),
     answer: all('permission.respond', 'question.respond'),
     model: all('session.setModel', 'session.setEffort'),
     mode: all('session.setMode'),
+    arrange: all('session.rename', 'session.update'),
     search: all('search.messages'),
     changes: all('git.status', 'git.diff'),
     agents: true, // read from the chat's own items

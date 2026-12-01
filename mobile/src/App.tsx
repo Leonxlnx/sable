@@ -286,6 +286,8 @@ export function App() {
     if (pairing) wasPairing.current = true;
     else if (wasPairing.current && ready) {
       wasPairing.current = false;
+      // A tablet or a computer just paired: it goes on in the desktop's own interface (web/desk-choice.ts).
+      if (WEB) void import('./web/desk-choice').then((d) => d.wantsDesk(true).then((yes) => yes && location.replace(d.DESK_PATH)));
       setLaunch('on');
     } else if (ready && launch === 'pending') setLaunch('done');
   }, [pairing, ready, launch]);
