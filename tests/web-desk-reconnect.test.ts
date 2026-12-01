@@ -114,4 +114,45 @@ describe('the desk transport on a connection that says open', () => {
     // The window reads its hello and the chat on screen again (store.ts does so on every "open").
     expect(statuses).toEqual(['open', 'closed', 'open']);
   });
+
+  // A socket that died without a word (the tablet changed networks, the computer slept) never closes: the
+  // page stood on "Working" until something was asked. A quiet wire is asked while the page is in front.
+  it('asks a wire that has gone quiet whether it lives, only in front, and never while events come', async () => {
+    vi.useFakeTimers();
+    const doc = { hidden: false, addEventListener() {} };
+    vi.stubGlobal('document', doc);
+    vi.stubGlobal('location', { replace: vi.fn() });
+    const { Bridge } = await import('../src/web/bridge-web');
+    const b = new Bridge();
+    b.start();
+    fake.set('open');
+    await vi.advanceTimersByTimeAsync(0);
+    fake.calls[0].resolve({ sessions: [], remote: {} });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(b.status).toBe('open');
+    // Events keep it quiet.
+    for (let i = 0; i < 6; i++) {
+      await vi.advanceTimersByTimeAsync(Bridge.QUIET_MS / 2);
+      for (const l of fake.events) l({ type: 'session.updated', id: 's', patch: {} });
+    }
+    expect(fake.checks).toBe(0);
+    // Nothing for the whole span: one question, and the next only after another span.
+    await vi.advanceTimersByTimeAsync(Bridge.QUIET_MS * 1.4);
+    expect(fake.checks).toBe(1);
+    await vi.advanceTimersByTimeAsync(Bridge.QUIET_MS / 3);
+    expect(fake.checks).toBe(1);
+    // Behind another tab nothing is asked (the wake on return does that).
+    doc.hidden = true;
+    await vi.advanceTimersByTimeAsync(Bridge.QUIET_MS * 3);
+    expect(fake.checks).toBe(1);
+    doc.hidden = false;
+    await vi.advanceTimersByTimeAsync(Bridge.QUIET_MS / 3 + 1);
+    expect(fake.checks).toBe(2);
+    // A call nobody answered asks at once.
+    const lost = b.call('session.context', { sessionId: 's' }, 1000);
+    lost.catch(() => {});
+    await vi.advanceTimersByTimeAsync(1001);
+    await expect(lost).rejects.toThrow(/timed out/);
+    expect(fake.checks).toBe(3);
+  });
 });

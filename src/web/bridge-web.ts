@@ -55,8 +55,13 @@ export class Bridge {
     if (this.started) return;
     this.started = true;
     conn.on((e) => {
+      this.heard = Date.now();
       for (const l of this.listeners) l(e);
     });
+    // A wire that has said nothing for a while with the page in front is asked a small question: a socket
+    // that died without a word (the tablet changed networks, the computer slept) says nothing either, and
+    // nothing else would find it while the person only reads. Silent while events come.
+    setInterval(() => this.listen(), Bridge.QUIET_MS / 3);
     conn.onOpen(() => this.opened());
     conn.onState(() => this.stateChanged());
     void conn.init().then(() => this.stateChanged());
@@ -69,6 +74,19 @@ export class Bridge {
         else c.wake?.();
       });
     }
+  }
+
+  /** How long a wire in use may say nothing, with the page in front, before it is asked whether it lives. */
+  static QUIET_MS = 12_000;
+  /** How long that question (or the one after a call nobody answered) may take. */
+  static CHECK_MS = 4_000;
+  private heard = 0;
+
+  private listen() {
+    if (this.status !== 'open' || (typeof document !== 'undefined' && document.hidden)) return;
+    if (Date.now() - this.heard < Bridge.QUIET_MS) return;
+    this.heard = Date.now();
+    (conn as { check?: (ms?: number) => void }).check?.(Bridge.CHECK_MS);
   }
 
   private opened() {
@@ -97,6 +115,7 @@ export class Bridge {
         const caps = ((h as { remote?: RemoteCaps }).remote ?? null) as RemoteCaps | null;
         this.allowed = Array.isArray(caps?.methods) ? new Set(caps.methods) : undefined;
         setRemote(caps);
+        this.heard = Date.now();
         this.ready = true;
         this.setStatus('open');
         for (const w of this.waiting.splice(0)) w.run();
@@ -147,12 +166,15 @@ export class Bridge {
         done = true;
         const at = this.waiting.indexOf(entry);
         if (at >= 0) this.waiting.splice(at, 1);
+        // Nobody answered: the wire may be dead (a live one is left alone by the check).
+        if (at < 0) (conn as { check?: (ms?: number) => void }).check?.(Bridge.CHECK_MS);
         reject(new Error(`${method} timed out`));
       }, timeoutMs);
       const settle = (ok: boolean, v: unknown) => {
         if (done) return;
         done = true;
         clearTimeout(timer);
+        if (ok) this.heard = Date.now();
         // Events that came before this answer are applied before it is handed back.
         try {
           this.beforeAnswer?.();
