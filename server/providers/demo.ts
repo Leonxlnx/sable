@@ -48,6 +48,7 @@ import {
 import { pickScenario, SCENARIOS, deniedReply } from './demo-scenarios';
 import { stripBrowserLine } from './browser-tool';
 import { stripWrappers } from '../../shared/synthetic';
+import { runsTask, worksInBackground } from '../../shared/background';
 import { Aborted, BASE_CONTEXT, CONTEXT_WINDOW, Denied, Halt, Script } from './demo-script';
 
 export interface DemoOptions {
@@ -460,6 +461,12 @@ class DemoSession implements ProviderSession {
     this.queue = this.queue.filter((u) => this.rt.get<UserItem>(u.id)?.state === 'queued');
     const next = this.queue.shift();
     if (next) this.start(next);
+  }
+
+  /** One piece of background work by its step: the Demo holds no process, so it only has to say yes (the scenario's own clock leaves a stopped row alone). */
+  async stopWork(itemId: string): Promise<boolean> {
+    const item = this.rt.get(itemId);
+    return runsTask(item) || worksInBackground(item);
   }
 
   async interrupt(): Promise<void> {

@@ -14,10 +14,10 @@ import { revealItem } from '@/features/timeline/reveal';
 import { shortDuration, useHeld } from '@/features/timeline/util';
 import { clock } from '@/features/usage/format';
 import { Icon } from '@/icons';
-import { stopCheck, stopTracking } from '@/state/actions';
+import { stopAgent, stopAgents, stopCheck, stopTracking } from '@/state/actions';
 import { useStore } from '@/state/store';
 import { IconButton } from '@/ui';
-import { AgentDetail } from './AgentDetail';
+import { AgentDetail, StopAct } from './AgentDetail';
 import { ShownCtx, indexFor, useAgentModel, useLooked, usePaneTick, useProgress, useShown } from './agents-hooks';
 import { jobAgent } from './now-model';
 import { OUTCOME_WORD, STATE_MARK, agentState, agentsHeader, newestWave, reportWaits, commandRowState, commandState, commandsView, dayLabel, failureIsNews, figuresOf, historyDays, isJob, jobRan, jobRowState, jobTail, jobsView, lastLine, liveKey, nowRows, outcomeOf, overview, ownerAgent, promptLine, readProgress, waveOpen, waveRows, workflowNow, type CommandState, type Progress, type RowState } from './agents-model';
@@ -198,6 +198,8 @@ function AgentsList({ sessionId }: { sessionId: string }) {
         <span className="rail-bar-meta agx-head-meta num truncate" title={head || undefined}>
           {head}
         </span>
+        {/* More than one works: all of them in one act (a single one has its own Stop on its card). Servers and tracked jobs are not Sable's work to end here. */}
+        {view.working.length + cmds.live.length > 1 && <StopAll sessionId={sessionId} />}
       </div>
       <div className="rail-scroll scroll agx-scroll">
         <TimelineCtx.Provider value={ctx}>
@@ -342,7 +344,7 @@ const LiveCard = memo(function LiveCard({ sessionId, id, fresh }: { sessionId: s
         </span>
         {item.workflow ? <WorkflowLive run={item.workflow} /> : <AgentLive item={item} progress={progress} awaiting={awaiting} />}
       </button>
-      <RowTools sessionId={sessionId} id={id} check={!!item.check} />
+      <RowTools sessionId={sessionId} id={id} check={!!item.check} stop={!item.check && !item.stoppedBy && delegateWord(item) !== 'Stopping'} />
       <Collapse open={open}>
         <AgentDetail sessionId={sessionId} item={item} live model={model} />
       </Collapse>
@@ -356,13 +358,63 @@ const LiveCard = memo(function LiveCard({ sessionId, id, fresh }: { sessionId: s
  * tracked job that runs, to stop the watching (never the process: that is not Sable's to stop).
  * The opened row has the same actions in words.
  */
-function RowTools({ sessionId, id, job, check }: { sessionId: string; id: string; job?: boolean; check?: boolean }) {
+function RowTools({ sessionId, id, job, check, stop, bare }: { sessionId: string; id: string; job?: boolean; check?: boolean; stop?: boolean; bare?: boolean }) {
   return (
     <span className="agx-tools">
+      {stop && <StopOne sessionId={sessionId} id={id} />}
+      {bare ? null : (
+        <>
       {job && <IconButton className="agx-tool" icon="x" size={12} label="Stop tracking" onClick={() => void stopTracking(sessionId, id)} />}
       {/* A turn check that runs stops as it does under its turn (the bridge's `turn.checkStop`). */}
       {check && <IconButton className="agx-tool" icon="stop" size={12} label="Stop the check" onClick={() => void stopCheck(sessionId, id)} />}
       <IconButton className="agx-tool" icon="chat" size={13} label="Show in conversation" onClick={() => revealItem(sessionId, id)} />
+        </>
+      )}
+    </span>
+  );
+}
+
+/**
+ * Stop, for one thing that works: a button of its own at the row's end, never the row's own press
+ * (it cannot be undone, so it takes a deliberate click, or Tab to it and Enter). The bridge stops
+ * exactly that piece; the row then leaves for history as "Stopped". While the answer is on its way
+ * a second press does nothing.
+ */
+function StopOne({ sessionId, id }: { sessionId: string; id: string }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <IconButton
+      className="agx-tool"
+      icon="stop"
+      size={12}
+      label="Stop"
+      aria-disabled={busy || undefined}
+      onClick={() => {
+        if (busy) return;
+        setBusy(true);
+        void stopAgent(sessionId, id).finally(() => setBusy(false));
+      }}
+    />
+  );
+}
+
+/** "Stop all" in the tab's head while more than one works: every sub-agent, workflow, command and monitor of the chat; its turn runs on. */
+function StopAll({ sessionId }: { sessionId: string }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <span className="rail-bar-actions">
+      <button
+        type="button"
+        className="btn btn-ghost btn-sm agx-stop-all"
+        aria-disabled={busy || undefined}
+        onClick={() => {
+          if (busy) return;
+          setBusy(true);
+          void stopAgents(sessionId).finally(() => setBusy(false));
+        }}
+      >
+        Stop all
+      </button>
     </span>
   );
 }
@@ -517,15 +569,18 @@ const CommandCard = memo(function CommandCard({ sessionId, id, fresh }: { sessio
           </span>
         )}
       </button>
-      <RowTools sessionId={sessionId} id={id} />
+      <RowTools sessionId={sessionId} id={id} stop />
       <Collapse open={open}>
         <div className="agx-detail">
           {/* The card's own line shows the command until there is output: said once. */}
           {item.detail.command && out && <code className="agx-command">{item.detail.command}</code>}
-          <button type="button" className="agx-goto" onClick={() => revealItem(sessionId, id)}>
-            <Icon name="chat" size={13} />
-            Show in conversation
-          </button>
+          <span className="agx-acts">
+            <button type="button" className="agx-goto" onClick={() => revealItem(sessionId, id)}>
+              <Icon name="chat" size={13} />
+              Show in conversation
+            </button>
+            <StopAct sessionId={sessionId} id={id} />
+          </span>
         </div>
       </Collapse>
     </div>
@@ -540,8 +595,9 @@ function AgentLive({ item, progress: p, awaiting }: { item: ToolItem; progress: 
   // A run of quick steps reads as a calm sequence of titles, not a flicker.
   const now = useHeld(p.now, 700);
   const bg = item.status === 'done' && worksInBackground(item);
-  // A handed-over task the person stopped says so until its child has wound down.
-  const stopping = delegateWord(item) === 'Stopping';
+  // A handed-over task the person stopped says so until its child has wound down, and so does a
+  // sub-agent stopped by its row while its call has yet to come back.
+  const stopping = delegateWord(item) === 'Stopping' || !!item.stoppedBy;
   const doing = awaiting ? 'Needs your approval' : stopping ? 'Stopping' : now || (bg && !p.steps ? 'Working in the background' : 'Starting');
   return (
     <>
@@ -778,7 +834,7 @@ const CommandRow = memo(function CommandRow({ sessionId, id, fresh, seenAt }: { 
   const name = item.detail.description || item.title;
   const news = state === 'failed' && (ended ?? item.ts) > seenAt;
   return (
-    <div role="listitem" data-flip={`c:${id}`} className="agx-row agx-cmd" data-outcome={state} data-news={news || undefined} data-new={fresh || undefined}>
+    <div role="listitem" data-flip={`c:${id}`} className="agx-row agx-cmd" data-outcome={state} data-news={news || undefined} data-new={fresh || undefined} data-stop={state === 'serving' || undefined}>
       <button
         type="button"
         className="agx-row-btn"
@@ -801,6 +857,8 @@ const CommandRow = memo(function CommandRow({ sessionId, id, fresh, seenAt }: { 
           {when && <span className="agx-dur">{when}</span>}
         </span>
       </button>
+      {/* A server keeps running until someone ends it: its Stop, at the row's end (the row itself goes to its step). */}
+      {state === 'serving' && <RowTools sessionId={sessionId} id={id} stop bare />}
     </div>
   );
 });

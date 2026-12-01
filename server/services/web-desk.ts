@@ -91,6 +91,8 @@ export const WEB_DESK: Record<RpcName, DeskDecision> = {
   'session.snapshot': yes('A page of a chat (page required) as the window reads it, every item through deskItem; the chat becomes watched on this link.'),
   'session.item': yes('One step whole, of a chat this link opened, through deskItem (transcript content, already granted by phone.item and phone.diff).'),
   'track.stop': no(SPENDS),
+  'session.stopAgent': no('One agent is stopped from the desktop or the paired phone.'),
+  'session.stopAgents': no('One agent is stopped from the desktop or the paired phone.'),
   'session.itemPart': no('Oversized rows are read in parts on the desktop.'),
   'session.submission': yes("This device's own submission only: the phone handler prefixes the id with the pairing."),
   'session.send': yes("The phone handler's send: webSteerRefusal before dispatch and at the provider write, requireWebMessage (no slash command), phoneAttachments, a per-device submission id, phoneSender."),

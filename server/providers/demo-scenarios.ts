@@ -2072,12 +2072,16 @@ const outlive: Scenario = async ({ s }) => {
   ];
   const t0 = Date.now();
   const rt = s.rt;
+  let launched = false;
+  // A workflow or a command the person stopped meanwhile (the Agents tab's Stop) stays stopped.
   const push = (phase: number, status: 'running' | 'done' = 'running') =>
+    (!launched || rt.get<ToolItem>(wf)?.workflow?.status === 'running') &&
     rt.patch<ToolItem>(wf, {
       workflow: { name: 'auth-fixes', phases, phase, agents: rows.map((r) => ({ ...r })), status, tokens: rows.reduce((n, r) => n + (r.tokens ?? 0), 0), steps: rows.reduce((n, r) => n + (r.steps ?? 0), 0), ...(status === 'done' ? { durationMs: Date.now() - t0 } : {}) },
       ...(status === 'done' ? { result: { text: 'Workflow launched in the background.', agent: { background: 'done' as const } } } : {}),
     });
   push(1);
+  launched = true;
   s.start(wf);
   await s.pause(200, 300);
   s.complete(wf, { text: 'Workflow launched in the background.', agent: { background: 'running' } });
@@ -2105,6 +2109,7 @@ const outlive: Scenario = async ({ s }) => {
     push(2);
   });
   at(16_000, () => {
+    if (rt.get<ToolItem>(watcher)?.task?.state !== 'running') return;
     end(watcher, 'done');
     // Its notification wakes the agent: a short turn of its own, then the chat rests again.
     const wake = !rt.turnActive;

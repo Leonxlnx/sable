@@ -8,6 +8,7 @@ import { shortDuration } from '@/features/timeline/util';
 import { clock } from '@/features/usage/format';
 import { Icon, TOOL_ICON } from '@/icons';
 import { formatTokens, plural } from '@/lib/format';
+import { stopAgent } from '@/state/actions';
 import { requestWhileCut } from '../timeline/whole-request';
 import { ShownCtx, useShown } from './agents-hooks';
 import { figuresOf, latestSteps, outcomeOf, stepCount } from './agents-model';
@@ -35,11 +36,35 @@ export function AgentDetail({ sessionId, item, live, endedAt = 0, model = '' }: 
   return (
     <div className="agx-detail">
       {item.workflow ? <WorkflowDetail item={item} run={item.workflow} live={live} endedAt={endedAt} model={model} /> : <SubAgentDetail sessionId={sessionId} item={item} live={live} endedAt={endedAt} model={model} />}
-      <button type="button" className="agx-goto" onClick={() => revealItem(sessionId, item.id)}>
-        <Icon name="chat" size={13} />
-        Show in conversation
-      </button>
+      <span className="agx-acts">
+        <button type="button" className="agx-goto" onClick={() => revealItem(sessionId, item.id)}>
+          <Icon name="chat" size={13} />
+          Show in conversation
+        </button>
+        {/* The card's Stop in words (opened, the card shows no tools): not for a check, which stops under its turn, nor one already stopping. */}
+        {live && !item.check && !item.stoppedBy && delegateWord(item) !== 'Stopping' && <StopAct sessionId={sessionId} id={item.id} />}
+      </span>
     </div>
+  );
+}
+
+/** "Stop" in words in an opened card: the bridge stops exactly that piece of work (`stopAgent`); a second press while it answers does nothing. */
+export function StopAct({ sessionId, id }: { sessionId: string; id: string }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <button
+      type="button"
+      className="agx-goto"
+      aria-disabled={busy || undefined}
+      onClick={() => {
+        if (busy) return;
+        setBusy(true);
+        void stopAgent(sessionId, id).finally(() => setBusy(false));
+      }}
+    >
+      <Icon name="stop" size={12} />
+      Stop
+    </button>
   );
 }
 

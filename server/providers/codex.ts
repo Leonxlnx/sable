@@ -2769,8 +2769,8 @@ class CodexSession implements ProviderSession {
    * the app-server. `failed`: the spawn steps one of whose sub-agents could not be stopped (review
    * wave 17, #6): they keep working, and the bridge says so.
    */
-  async stopBackgroundWork(): Promise<{ failed: string[] }> {
-    const live = [...this.receiverLive];
+  async stopBackgroundWork(only?: string): Promise<{ failed: string[] }> {
+    const live = [...this.receiverLive].filter((tid) => only === undefined || this.receivers.get(tid) === only);
     const spawnsOf = (tids: string[]) => [...new Set(tids.map((t) => this.receivers.get(t)).filter((x): x is string => !!x))];
     if (!live.length) return { failed: [] };
     let rpc: CodexRpc;
@@ -2804,6 +2804,12 @@ class CodexSession implements ProviderSession {
       }),
     );
     return { failed: spawnsOf(failed) };
+  }
+
+  /** The person stops one spawn's sub-agents (`ProviderSession.stopWork`): their turns interrupted, nothing else. */
+  async stopWork(itemId: string): Promise<boolean> {
+    if (![...this.receiverLive].some((tid) => this.receivers.get(tid) === itemId)) return false;
+    return !(await this.stopBackgroundWork(itemId)).failed.length;
   }
 
   /** The sub-agents' app-server is gone, or this chat lets go of them: their steps work no more here. */

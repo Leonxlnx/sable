@@ -1294,3 +1294,64 @@ describe('a process that goes away', () => {
     expect(step(h.rt, 'toolu_o1')).toMatchObject({ status: 'cancelled', endedAt: end });
   });
 });
+// ─────────────────────── stop one task (the Agents tab's Stop, session.stopAgent) ───────────────────────
+
+describe('stop one task by its step', () => {
+  const stopWork = (h: Awaited<ReturnType<typeof atRest>>, id: string) => (h.session as unknown as { stopWork(id: string): Promise<boolean> }).stopWork(id);
+
+  it('asks Claude Code to stop exactly that command: the other runs on, the process stays, nothing is lost', async () => {
+    const h = await atRest();
+    await h.background(1);
+    await h.background(2);
+    await h.message(result([h.first.uuid]));
+    const asked: string[] = [];
+    h.stand.stopTask = async (id: string) => void asked.push(id);
+    expect(await stopWork(h, 'toolu_b1')).toBe(true);
+    expect(asked).toEqual(['b1']);
+    expect(h.closes()).toBe(0);
+    expect(step(h.rt, 'toolu_b1').task).toMatchObject({ state: 'stopped' });
+    expect(step(h.rt, 'toolu_b2').task).toMatchObject({ state: 'running' });
+    expect(h.session.holdsWork()).toBe(true);
+    // The bridge then says who stopped it, and counts it no more.
+    h.rt.personStopped('toolu_b1');
+    expect(step(h.rt, 'toolu_b1').task).toMatchObject({ state: 'stopped', why: 'you' });
+    expect(h.rt.meta.commands).toBe(1);
+    expect(h.notices().filter((n) => /lost/.test(n.text))).toEqual([]);
+    // Claude Code's own word of the end, afterwards, changes nothing.
+    await h.system({ subtype: 'task_notification', task_id: 'b1', tool_use_id: 'toolu_b1', status: 'stopped', summary: 'killed' });
+    expect(step(h.rt, 'toolu_b1').task).toMatchObject({ state: 'stopped', why: 'you' });
+    // Asked again: nothing of it runs.
+    asked.length = 0;
+    expect(await stopWork(h, 'toolu_b1')).toBe(false);
+    expect(asked).toEqual([]);
+  });
+
+  it('stops a sub-agent whose call still runs, inside the running turn, which goes on', async () => {
+    const h = await atRest();
+    await h.call('toolu_a1', 'Agent', { description: 'Look at the tests', prompt: 'look', subagent_type: 'general-purpose' });
+    await h.system({ subtype: 'task_started', task_id: 'a1', tool_use_id: 'toolu_a1', task_type: 'local_agent', is_backgrounded: false, description: 'Look at the tests' });
+    await h.call('toolu_a2', 'Agent', { description: 'Look at the docs', prompt: 'look', subagent_type: 'general-purpose' });
+    await h.system({ subtype: 'task_started', task_id: 'a2', tool_use_id: 'toolu_a2', task_type: 'local_agent', is_backgrounded: false, description: 'Look at the docs' });
+    const asked: string[] = [];
+    h.stand.stopTask = async (id: string) => void asked.push(id);
+    expect(await stopWork(h, 'toolu_a1')).toBe(true);
+    expect(asked).toEqual(['a1']);
+    expect(h.rt.turnActive).toBe(true);
+    expect(h.closes()).toBe(0);
+    h.rt.personStopped('toolu_a1');
+    expect(step(h.rt, 'toolu_a1').stoppedBy).toBe('you');
+    expect(step(h.rt, 'toolu_a2').stoppedBy).toBeUndefined();
+    expect(step(h.rt, 'toolu_a2').status).toBe('running');
+  });
+
+  it('a stop Claude Code does not answer is no stop: the task still runs', async () => {
+    vi.useFakeTimers();
+    const h = await atRest();
+    await h.background(1);
+    h.stand.stopTask = () => new Promise<void>(() => {});
+    const stopping = stopWork(h, 'toolu_b1');
+    await vi.advanceTimersByTimeAsync(5_100);
+    expect(await stopping).toBe(false);
+    expect(step(h.rt, 'toolu_b1').task).toMatchObject({ state: 'running' });
+  });
+});

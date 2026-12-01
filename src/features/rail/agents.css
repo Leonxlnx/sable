@@ -229,6 +229,27 @@
   transition: visibility 0s 50ms;
 }
 
+/* A serving command's row is one button (it goes to its step): its Stop stands where its time stood. */
+.agx-cmd[data-stop]:is(:hover, :focus-within) > .agx-tools {
+  visibility: visible;
+  transition: visibility 0s 50ms;
+}
+
+.agx-cmd[data-stop]:is(:hover, :focus-within) > .agx-row-btn .agx-dur {
+  visibility: hidden;
+  transition: visibility 0s 50ms;
+}
+
+/* "Stop all" in the tab's head: a quiet word, the bar's own size. */
+.agx-stop-all {
+  --h: var(--ctl-h-sm);
+  white-space: nowrap;
+}
+
+.agx-stop-all[aria-disabled='true'] {
+  color: var(--text-3);
+}
+
 /* ── shared pieces of a line ── */
 
 .agx-mark {

@@ -870,6 +870,36 @@ describe('review wave 17', { timeout: 25_000 }, () => {
     expect(r.failed).toEqual([]);
   });
 
+  it("Codex: the Agents tab's Stop interrupts one spawn's sub-agents and no other", async () => {
+    const { app, rt, asked, notify, provider } = await codexChat();
+    await app.call('session.send', { sessionId: rt.id, text: 'split the work' });
+    await until(() => provider.sessions.size > 0 && rt.turnActive, 'the turn');
+    const spawn = (id: string, sub: string) => notify('item/completed', {
+      threadId: 'th1',
+      turnId: 'turn1',
+      item: { type: 'collabAgentToolCall', id, tool: 'spawnAgent', status: 'completed', receiverThreadIds: [sub], prompt: 'look', model: null, agentsStates: { [sub]: { status: 'running', message: null } } },
+    });
+    spawn('sp1', 'sub1');
+    spawn('sp2', 'sub2');
+    notify('turn/started', { threadId: 'sub1', turn: { id: 't1', status: 'inProgress', items: [] } });
+    notify('turn/started', { threadId: 'sub2', turn: { id: 't2', status: 'inProgress', items: [] } });
+    expect(rt.meta.background).toBe(2);
+    const [sp1, sp2] = rt.items.filter((i): i is ToolItem => i.type === 'tool' && i.kind === 'agent').map((i) => i.id);
+
+    expect(await app.call('session.stopAgent', { sessionId: rt.id, itemId: sp1 })).toEqual({ ok: true });
+    expect(asked.filter((a) => a.method === 'turn/interrupt').map((a) => `${a.params.threadId}:${a.params.turnId}`)).toEqual(['sub1:t1']);
+    expect(rt.get<ToolItem>(sp1)).toMatchObject({ stoppedBy: 'you', result: { agent: { background: 'stopped' } } });
+    expect(rt.get<ToolItem>(sp2)?.result?.agent?.background).toBe('running');
+    expect(rt.meta.background).toBe(1);
+    // The root turn was never interrupted.
+    expect(rt.turnActive).toBe(true);
+    expect(asked.some((a) => a.method === 'turn/interrupt' && a.params.threadId === 'th1')).toBe(false);
+    // Codex's own word of the interrupted turn changes nothing more, and a second Stop is refused.
+    notify('turn/completed', { threadId: 'sub1', turn: { id: 't1', status: 'interrupted', items: [] } });
+    expect(rt.get<ToolItem>(sp1)?.result?.agent?.background).toBe('stopped');
+    expect(await app.call('session.stopAgent', { sessionId: rt.id, itemId: sp1 })).toEqual({ ok: false, error: 'That has already ended.' });
+  });
+
   it('#8 a send whose wait for the return runs out queues against it and goes once it settles', async () => {
     const m = await crewOnMax3();
     for (let i = 1; i <= 7; i++) m.rt.limitInBackground(hit(i));

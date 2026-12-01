@@ -514,6 +514,8 @@ export interface SessionMeta {
   queuePaused?: 'failed' | 'ended' | 'restart';
   /** Background agents and SDK-list-only tasks lost with a process, awaiting delivery to the agent. */
   lostReports?: { key: string; name: string }[];
+  /** Work the person stopped from the Agents tab (`session.stopAgent`), by name, until the agent is told with its next message. */
+  personStops?: { key: string; name: string }[];
   /** Recent automatic lost-work sends and the permanent hold after a recovery process died promptly. */
   lossWake?: { attempts: number[]; blocked?: true; delivered?: string };
   /** The limit handover moved this session here from this account (its preferred one). */
@@ -1217,6 +1219,11 @@ export interface ToolItem extends BaseItem {
   task?: TaskMark;
   /** A `track_work` call: the process the agent asked Sable to watch, and where it stands (the bridge owns it). */
   tracked?: TrackedWork;
+  /**
+   * The person stopped this sub-agent or workflow by its row (`session.stopAgent`): it reads
+   * "Stopped" whatever its call's own end then says (a stopped call can come back as an error).
+   */
+  stoppedBy?: 'you';
   /**
    * Set by the bridge only, on a finished step in a whole timeline sent to a window (a snapshot,
    * `timeline.reset`): its long output or result was cut (the start and end of long texts kept,
@@ -2531,6 +2538,8 @@ export interface PhoneMethods {
   'phone.migrate': { params: Record<string, never>; result: { fingerprint: string; ticket: string } };
   /** Queued messages from `from` on (a page; `phone.tail` holds the first). */
   'phone.steerNow': RpcMethods['session.steerNow'];
+  /** `session.stopAgent` from a phone, for a chat it may read (never the Customize chat). Without `itemId`: all of it, as `session.stopAgents`. */
+  'phone.stopAgent': { params: { sessionId: string; itemId?: string }; result: { ok: boolean; error?: string; stopped?: number; failed?: number } };
   'phone.queue': { params: { sessionId: string; from: number }; result: { queue: QueuedMessage[]; from: number; total: number } };
   /**
    * A new, empty folder inside an existing one (a new chat's folder, from the folder browser): one
@@ -2587,7 +2596,7 @@ export interface PhoneMethods {
   'phone.prompts': { params: { cursor: string; sessionId?: string }; result: PhonePromptsPage };
 }
 
-export const PHONE_OWN_METHODS = ['phone.tail', 'phone.item', 'phone.fileLink', 'phone.fileStart', 'phone.fileChunk', 'phone.fileEnd', 'phone.migrate', 'phone.queue', 'phone.mkdir', 'phone.changes', 'phone.diff', 'phone.search', 'phone.image', 'phone.thumb', 'phone.answer', 'phone.steerNow', 'phone.takeDone', 'phone.sessions', 'phone.prompts'] as const satisfies readonly (keyof PhoneMethods)[];
+export const PHONE_OWN_METHODS = ['phone.tail', 'phone.item', 'phone.fileLink', 'phone.fileStart', 'phone.fileChunk', 'phone.fileEnd', 'phone.migrate', 'phone.queue', 'phone.mkdir', 'phone.changes', 'phone.diff', 'phone.search', 'phone.image', 'phone.thumb', 'phone.answer', 'phone.steerNow', 'phone.stopAgent', 'phone.takeDone', 'phone.sessions', 'phone.prompts'] as const satisfies readonly (keyof PhoneMethods)[];
 
 /** A message that matched a search across chats (`search.messages` on the desktop, `phone.search` on the phone). */
 export interface MessageHit {
@@ -2932,6 +2941,15 @@ export interface RpcMethods {
   'session.item': { params: { sessionId: string; itemId: string }; result: { item: TimelineItem } };
   /** Stops watching a tracked process (`ToolItem.tracked`): the row reads "Not tracked", the agent is told nothing. Never touches the process. */
   'track.stop': { params: { sessionId: string; itemId: string }; result: { ok: boolean } };
+  /**
+   * Stops one piece of a chat's work by its step: a sub-agent or workflow, a background command or
+   * monitor, a handed-over task, a turn check. Nothing else of the chat is touched and its own turn
+   * runs on. The row ends as stopped and the agent is told with its next message. `ok: false` with
+   * the reason when it had already ended or did not stop.
+   */
+  'session.stopAgent': { params: { sessionId: string; itemId: string }; result: { ok: boolean; error?: string } };
+  /** `session.stopAgent` for everything of the chat that works beside its turn (servers are left running). */
+  'session.stopAgents': { params: { sessionId: string }; result: { ok: boolean; stopped: number; failed: number } };
   /** Read a member of an item too large for one JSON message. Strings and object keys are paged. */
   'session.itemPart': {
     params: { sessionId: string; itemId: string; path: (string | number)[]; offset?: number; seq?: number };

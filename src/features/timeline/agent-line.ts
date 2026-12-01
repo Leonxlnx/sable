@@ -86,6 +86,8 @@ function settledLine(item: ToolItem, childSteps: number): AgentLine {
   const limit = agentLimitText(item);
   if (limit) return { state: 'Stopped', why: limit, parts };
   if (item.workflow) return workflowLine(item.workflow, item.status === 'error');
+  // Stopped by the person from the Agents tab: its call can come back as an error, which is no failure.
+  if (item.stoppedBy) return { state: 'Stopped', parts };
   if (item.status === 'error' || bg === 'failed') return { state: 'Failed', tone: 'error', parts };
   if (item.status === 'denied') return { state: 'Denied', parts: [] };
   if (item.status === 'cancelled') return { state: 'Interrupted', parts };

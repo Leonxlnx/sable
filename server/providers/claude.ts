@@ -2466,6 +2466,31 @@ class ClaudeSession implements ProviderSession {
     return true;
   }
 
+  /**
+   * The person stops one task by its step (`ProviderSession.stopWork`): Claude Code's own stop for
+   * each task the step holds (a sub-agent, a workflow, a background command, a monitor), also one a
+   * call still blocks on. Nothing else is touched: the turn and the other tasks run on, and the
+   * process stays. A confirmed stop is taken as the task's end at once (its notification follows).
+   */
+  async stopWork(itemId: string): Promise<boolean> {
+    const q = this.q as (Query & { stopTask?: (taskId: string) => Promise<void> }) | undefined;
+    // No process: nothing of this chat runs in one.
+    if (!q) return true;
+    if (typeof q.stopTask !== 'function') return false;
+    const tasks = new Set<string>();
+    for (const [task, id] of this.taskItems) if (id === itemId && !this.endedTasks.has(task)) tasks.add(task);
+    const item = this.rt.get<ToolItem>(itemId);
+    if (item?.task?.state === 'running') tasks.add(item.task.id);
+    const own = item?.result?.agent?.taskId;
+    if (own && this.liveIds().has(own)) tasks.add(own);
+    if (!tasks.size) return false;
+    const stopped = await Promise.all([...tasks].map((task) => withTimeout(Promise.resolve(q.stopTask!(task)), 5_000, 'stopTask').then(() => true, () => false)));
+    // The process changed meanwhile: what it ran went with it, and its own path said so.
+    if (this.q !== q) return true;
+    [...tasks].forEach((task, i) => stopped[i] && this.taskOver(task, 'stopped'));
+    return stopped.every(Boolean);
+  }
+
   private scheduleIdleClose() {
     clearTimeout(this.idleTimer);
     this.lastActive = Date.now();

@@ -100,6 +100,13 @@ export interface ProviderSession {
   wasWithdrawn?(itemId: string): boolean;
   stillQueued?(uuid: string): boolean;
   interrupt(): Promise<void>;
+  /**
+   * Stops one piece of work by its step and nothing else (`session.stopAgent`): a sub-agent or
+   * workflow, a background command or monitor. True once the agent confirmed the stop (or nothing of
+   * it runs here any more), false when it did not; the turn and every other task go on. Bounded.
+   * Absent: this agent cannot stop one piece of its work.
+   */
+  stopWork?(itemId: string): Promise<boolean>;
   setModel(model: string): Promise<void>;
   setEffort(effort: Effort): Promise<void>;
   setMode(mode: string): Promise<void>;

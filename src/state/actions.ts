@@ -129,6 +129,34 @@ export function stopTracking(sessionId: string, itemId: string): Promise<boolean
   );
 }
 
+/**
+ * Stops one piece of a chat's work by its row in the Agents tab (a sub-agent, a workflow, a
+ * background command or monitor, a handed-over task): the bridge stops exactly that and the row
+ * reads "Stopped". Answers whether it stopped; a refusal is a toast in the bridge's own words.
+ */
+export async function stopAgent(sessionId: string, itemId: string): Promise<boolean> {
+  try {
+    const r = await bridge.call('session.stopAgent', { sessionId, itemId });
+    if (!r.ok) useStore.getState().toast(r.error || 'It did not stop. Try again.');
+    return r.ok;
+  } catch (err) {
+    fail(err);
+    return false;
+  }
+}
+
+/** Stops everything of the chat that works beside its turn (servers keep running). Says how many did not stop. */
+export async function stopAgents(sessionId: string): Promise<boolean> {
+  try {
+    const r = await bridge.call('session.stopAgents', { sessionId });
+    if (!r.ok) useStore.getState().toast(r.failed === 1 ? '1 did not stop. Try again.' : `${r.failed} did not stop. Try again.`);
+    return r.ok;
+  } catch (err) {
+    fail(err);
+    return false;
+  }
+}
+
 export function showRailTab(tab: RailTab) {
   useStore.getState().setUi({ railOpen: true, railTab: tab });
 }

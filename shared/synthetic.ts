@@ -577,6 +577,16 @@ const LOST_TASKS_TAIL = '. They may have ended with it or may still be running, 
 const LOST_TASKS = /(?:^|\n\n)Sable lost track of these background tasks when the agent process that ran them went away: [^\n]{1,4000}\. They may have ended with it or may still be running, and no notification will come for them\. Check what they left \(their output, ports, files\) before you start any of them again\.\s*(?=$|\n\n(?:@\S|\[Attached file: |<attachment[\s>]))/;
 export const lostTasksNote = (names: string[]) => (names.length ? `${LOST_TASKS_HEAD}${names.join('; ')}${LOST_TASKS_TAIL}` : '');
 
+/**
+ * After the person's words, when they stopped background work themselves from the Agents tab
+ * (`session.stopAgent`; server/core/runtime.ts `personStopped`): which, so the agent does not take the
+ * stop for a failure and start it again.
+ */
+const PERSON_STOPPED_HEAD = '\n\nThe user stopped these background tasks in Sable: ';
+const PERSON_STOPPED_TAIL = '. They ended on purpose. Do not start them again unless the user asks.';
+const PERSON_STOPPED = /(?:^|\n\n)The user stopped these background tasks in Sable: [^\n]{1,4000}\. They ended on purpose\. Do not start them again unless the user asks\.\s*(?=$|\n\n(?:@\S|\[Attached file: |<attachment[\s>]|<system-reminder>))/;
+export const personStoppedNote = (names: string[]) => (names.length ? `${PERSON_STOPPED_HEAD}${names.join('; ')}${PERSON_STOPPED_TAIL}` : '');
+
 const SABLE_OPENERS = [DELEGATE_REPORT, 'This continues a conversation ', 'Since your last reply here, the user went on with ', 'The last turn was cut off by a usage limit', 'The last turn was cut off because the sign-in failed', RESUME_LIMIT_RESET, RESUME_LOST, 'The check `'];
 const HANDOVER_HEAD = /^(?:This continues a conversation (?:that started under another account|the user had with [^\n]{1,200} in this folder)|Since your last reply here, the user went on with [^\n]{1,200} in this conversation)\. Here is what happened (?:so far|since), oldest first:\n/;
 /** The whole of an `/until` round's failure (server/core/until.ts `failureMessage`): its head, then the output fenced or "It printed nothing.", and nothing after: the output ends at the first line that is the closing fence, so words and a fenced block of the person's own after a pasted failure stay theirs. */
@@ -596,7 +606,7 @@ function sableMessage(lead: string): string {
   if (payload !== lead) return !payload.trim() || sableMessage(payload) ? lead : '';
   let bare = lead;
   for (const tag of STRIP_TAGS) bare = bare.replace(new RegExp(`\\s*<${tag}(?:\\s[^<>]*)?>[\\s\\S]*?</${tag}>`, 'g'), '');
-  const t = bare.replace(BROWSER_LINE, '').trimEnd().replace(LOST_TASKS, '').replace(RESUME_BACKGROUND, '').replace(SIGN_IN_BACKGROUND, '').trim();
+  const t = bare.replace(BROWSER_LINE, '').trimEnd().replace(PERSON_STOPPED, '').replace(LOST_TASKS, '').replace(RESUME_BACKGROUND, '').replace(SIGN_IN_BACKGROUND, '').trim();
   if (t === RESUME_AFTER_RESET || t === RESUME_UNDER_ANOTHER || t === RESUME_LIMIT_RESET || t === RESUME_AFTER_SIGN_IN || t === RESUME_LOST) return t;
   if (lead.startsWith(DELEGATE_REPORT)) {
     const heading = '\n\n<system-reminder>' + DELEGATE_REPORT + '\n';
@@ -637,7 +647,7 @@ export function stripWrappers(text: string): string {
         source.slice(0, offset).trim() && !/^\s*(?:$|@|\[Attached file: |<attachment[\s>]|<(?:system-reminder|user-prompt-submit-hook)>)/.test(source.slice(offset + match.length)) ? match : '');
     }
   }
-  out = out.replace(BROWSER_LINE, '').replace(LOST_TASKS, '').replace(RESUME_BACKGROUND, '').replace(RESUME_SUMMARY_TRAILER, '');
+  out = out.replace(BROWSER_LINE, '').replace(PERSON_STOPPED, '').replace(LOST_TASKS, '').replace(RESUME_BACKGROUND, '').replace(RESUME_SUMMARY_TRAILER, '');
   return out === src ? text : out.trim();
 }
 
@@ -706,6 +716,9 @@ export function importedSteerText(text: string): string {
   // Codex buildInput can append inline files after all the bridge's decorations.
   out = out.replace(/(?:\n\n<system-reminder>A background sub-agent reported\.\n[^<]*<\/system-reminder>)+(?=$|\n\n(?:\[Attached file: |<attachment name="))/, '');
   out = out.replace(/\n\n<system-reminder>\nThis conversation moved to another account of the same person[.,][\s\S]*?\n<\/system-reminder>(?=$|\n\n(?:\[Attached file: |<attachment name="))/, '');
+  const told = out.lastIndexOf(PERSON_STOPPED_HEAD);
+  if (told >= 0 && out.endsWith(PERSON_STOPPED_TAIL)) out = out.slice(0, told);
+  else out = out.replace(PERSON_STOPPED, '');
   const lost = out.lastIndexOf(LOST_TASKS_HEAD);
   return lost >= 0 && out.endsWith(LOST_TASKS_TAIL) ? out.slice(0, lost) : out.replace(LOST_TASKS, '');
 }

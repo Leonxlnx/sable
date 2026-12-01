@@ -268,6 +268,8 @@ export type Outcome = 'done' | 'failed' | 'stopped' | 'interrupted' | 'denied' |
 /** How it ended. "unknown": sent to the background and never heard from again. */
 export function outcomeOf(item: ToolItem): Outcome {
   const stats = item.result?.agent;
+  // The person stopped it by its row: stopped, whatever its call then came back as (an error, as a rule).
+  if (item.stoppedBy) return 'stopped';
   if (stats?.limit) return 'stopped';
   if (item.workflow) {
     if (item.status === 'error' || item.workflow.status === 'failed') return 'failed';

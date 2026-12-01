@@ -10,6 +10,7 @@ import { applyChildren, fetchItem, sessionData, setState, useStore } from '@m/li
 import { workHead, workKey, workNow } from '@m/lib/work-now';
 import { useAgentModel } from '@m/lib/agent-model';
 import { PROVIDER_NAME, ProviderMark, Tiles } from '@m/ui/marks';
+import { mayCall } from '../web/allow';
 import { Sheet } from '@m/ui/Sheet';
 
 /**
@@ -21,7 +22,10 @@ import { Sheet } from '@m/ui/Sheet';
  * and background commands, the longest runner first (src/features/rail/now-model.ts `nowRows`),
  * servers apart and quiet. The rows are read from the conversation the phone holds; work the bridge
  * counts in an older part of the chat is one quiet line. A working sub-agent's steps are asked of the
- * desktop as the sheet opens, so its line says the step it is on.
+ * desktop as the sheet opens, so its line says the step it is on. Each sub-agent, workflow, command
+ * and server has a Stop of its own (`phone.stopAgent`: the desktop stops exactly that piece, the
+ * chat's turn runs on), which asks once like the turn's; not in the Customize chat, which a phone
+ * only reads, and not in a browser.
  */
 
 let openFor: string | null = null;
@@ -124,13 +128,13 @@ function Row({ mark, title, who, time, now, quiet, end }: { mark: React.ReactNod
   );
 }
 
-/** The chat's own turn: what it does by kind ("Editing 3 files"), its steps and its clock, and Stop, which asks once. */
-function TurnRow({ s, now }: { s: SessionMeta; now: number }) {
-  const w = liveWords(s);
-  const first = useRef(now);
+/**
+ * Stop for one piece of work in the sheet: the first tap asks ("Stop now", three seconds), the second
+ * stops. It cannot be undone, so it is never one tap.
+ */
+function StopKey({ onStop }: { onStop: () => void }) {
   const online = useStore((st) => st.conn === 'open');
   const [ask, setAsk] = useState(false);
-  const waiting = s.status === 'awaiting';
   const stop = () => {
     if (!ask) {
       haptic('tap');
@@ -140,8 +144,34 @@ function TurnRow({ s, now }: { s: SessionMeta; now: number }) {
     }
     haptic('warning');
     setAsk(false);
-    void conn.call('session.interrupt', { sessionId: s.id }).catch((err: Error) => toast(err.message));
+    onStop();
   };
+  return (
+    <button type="button" className="now-stop wn-stop" data-ask={ask || undefined} disabled={!online} onClick={stop} aria-label={ask ? 'Stop now' : 'Stop'}>
+      <span className="stop-square sm" aria-hidden />
+      <span>{ask ? 'Stop now' : 'Stop'}</span>
+    </button>
+  );
+}
+
+/** The Stop of one sub-agent, workflow, command or server: asked of the desktop, which says why when it does not stop. Nothing where a phone may not (the Customize chat, a browser). */
+function StopOne({ sid, id }: { sid: string; id: string }) {
+  const custom = useStore((st) => !!st.sessions[sid]?.custom);
+  if (custom || !mayCall('phone.stopAgent')) return null;
+  const stop = () =>
+    void conn.call('phone.stopAgent', { sessionId: sid, itemId: id }).then(
+      (r) => void (r.ok || toast(r.error || 'It did not stop. Try again.')),
+      (err: Error) => toast(err.message),
+    );
+  return <StopKey onStop={stop} />;
+}
+
+/** The chat's own turn: what it does by kind ("Editing 3 files"), its steps and its clock, and Stop, which asks once. */
+function TurnRow({ s, now }: { s: SessionMeta; now: number }) {
+  const w = liveWords(s);
+  const first = useRef(now);
+  const waiting = s.status === 'awaiting';
+  const stop = () => void conn.call('session.interrupt', { sessionId: s.id }).catch((err: Error) => toast(err.message));
   return (
     <Row
       mark={waiting ? <i className="wn-wait" /> : <Tiles size={14} />}
@@ -154,12 +184,7 @@ function TurnRow({ s, now }: { s: SessionMeta; now: number }) {
         </>
       }
       end={
-        canStop(s.status) ? (
-          <button type="button" className="now-stop wn-stop" data-ask={ask || undefined} disabled={!online} onClick={stop} aria-label={ask ? 'Stop now' : 'Stop'}>
-            <span className="stop-square sm" aria-hidden />
-            <span>{ask ? 'Stop now' : 'Stop'}</span>
-          </button>
-        ) : undefined
+        canStop(s.status) ? <StopKey onStop={stop} /> : undefined
       }
     />
   );
@@ -185,7 +210,7 @@ function AgentRow({ sid, id, now }: { sid: string; id: string; now: number }) {
   const other = handedTo(it);
   const bg = it.status !== 'running' && it.status !== 'pending' && it.status !== 'awaiting';
   const steps = Math.max(p.steps, it.result?.agent?.steps ?? 0);
-  const doing = p.waiting || it.status === 'awaiting' ? 'Needs your approval' : p.now || (bg ? 'Working in the background' : 'Starting');
+  const doing = it.stoppedBy || it.delegateReport === 'stopping' ? 'Stopping' : p.waiting || it.status === 'awaiting' ? 'Needs your approval' : p.now || (bg ? 'Working in the background' : 'Starting');
   const waiting = p.waiting || it.status === 'awaiting';
   return (
     <Row
@@ -206,6 +231,7 @@ function AgentRow({ sid, id, now }: { sid: string; id: string; now: number }) {
           {steps > 0 && <span className="wn-steps num">{steps === 1 ? '1 step' : `${steps} steps`}</span>}
         </>
       }
+      end={it.check || it.stoppedBy || it.delegateReport === 'stopping' ? undefined : <StopOne sid={sid} id={id} />}
     />
   );
 }
@@ -232,7 +258,7 @@ function CommandRow({ sid, id, now }: { sid: string; id: string; now: number }) 
   if (!it) return null;
   const name = it.detail?.description || it.title;
   const command = it.detail?.command && it.detail.command !== name ? it.detail.command : undefined;
-  return <Row mark={<Tiles size={14} />} title={name} time={ago(now, it.task?.since ?? it.ts)} now={command ?? (it.task?.kind === 'monitor' ? 'Watching' : 'Running')} />;
+  return <Row mark={<Tiles size={14} />} title={name} time={ago(now, it.task?.since ?? it.ts)} now={command ?? (it.task?.kind === 'monitor' ? 'Watching' : 'Running')} end={<StopOne sid={sid} id={id} />} />;
 }
 
 /** A command that serves (a dev server, a watcher): no work, a quiet row after it. */
@@ -242,5 +268,5 @@ function ServerRow({ sid, id }: { sid: string; id: string }) {
   const at = typeof it.task?.serving === 'string' ? it.task.serving : undefined;
   // The row's own word, as the desktop's Agents tab says it: "Serving", with the address when one is known
   // (the chat-level line "Serving 1 local server" counts servers; under one row it read oddly).
-  return <Row quiet mark={<i className="wn-dash" />} title={it.detail?.description || it.title} now={at ? (servingLabel({ serving: 1, servingAddress: at }) ?? 'Serving') : 'Serving'} />;
+  return <Row quiet mark={<i className="wn-dash" />} title={it.detail?.description || it.title} now={at ? (servingLabel({ serving: 1, servingAddress: at }) ?? 'Serving') : 'Serving'} end={<StopOne sid={sid} id={id} />} />;
 }

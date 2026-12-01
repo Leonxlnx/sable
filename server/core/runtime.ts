@@ -84,6 +84,8 @@ export function lostLine(count: number, why: LostWhy): string {
 /** At most this many lost tasks are named to the agent at once, each cut to `TASK_NAME_MAX` characters. */
 const LOST_NAMES_MAX = 12;
 const TASK_NAME_MAX = 90;
+/** At most this many stops by the person wait to be named to the agent. */
+const PERSON_STOPS_MAX = 24;
 
 /** A task step's name as the person knows it: what the agent said it does, else the step's label. */
 function taskName(i: ToolItem): string {
@@ -814,6 +816,44 @@ export class SessionRuntime {
     const batch = this.reserveLost();
     batch.taken();
     return batch.names;
+  }
+
+  /**
+   * The person stopped one piece of work by its row (`session.stopAgent`) and its agent confirmed, or
+   * nothing holds it any more: a background command or monitor is stopped by them (`why: 'you'`), a
+   * sub-agent or workflow that worked in the background works no more, and a sub-agent's row says
+   * who stopped it (`stoppedBy`), whatever its call then comes back as. Its name waits for the
+   * agent's next message (`personStops`). Never "lost", never a failure, and nothing wakes the agent.
+   */
+  personStopped(itemId: string) {
+    const item = this.get<ToolItem>(itemId);
+    if (item?.type !== 'tool') return;
+    const t = item.task;
+    const stopped = stoppedBackground(item) as ToolItem;
+    const patch: Partial<ToolItem> = {};
+    if (t && (t.state === 'running' || (t.state === 'stopped' && !t.why))) {
+      patch.task = { id: t.id, kind: t.kind, state: 'stopped', since: t.since, ...(t.serving && { serving: t.serving }), endedAt: t.endedAt ?? Math.max(Date.now(), t.since), why: 'you' };
+    }
+    if (stopped.result !== item.result) patch.result = stopped.result;
+    if (stopped.workflow !== item.workflow) patch.workflow = stopped.workflow;
+    if (item.kind === 'agent' && !item.check && !item.stoppedBy) patch.stoppedBy = 'you';
+    if (Object.keys(patch).length) this.patch<ToolItem>(itemId, patch);
+    const waiting = this.meta.personStops ?? [];
+    if (waiting.length >= PERSON_STOPS_MAX || waiting.some((r) => r.key === itemId)) return;
+    const name = item.kind === 'agent' ? backgroundAgentName(item) : `"${taskName(item).replace(/"/g, "'")}" (${t?.kind ?? 'command'}${t ? `, task ${t.id.slice(0, TASK_NAME_MAX)}` : ''})`;
+    this.update({ personStops: [...waiting, { key: itemId, name }] });
+  }
+
+  /** What the person stopped since the agent was last told, for one send: `taken` once the agent took that message. */
+  pendingPersonStops() {
+    const batch = this.meta.personStops ?? [];
+    const keys = new Set(batch.map((r) => r.key));
+    const taken = () => {
+      const now = this.meta.personStops ?? [];
+      const rest = now.filter((r) => !keys.has(r.key));
+      if (rest.length !== now.length) this.update({ personStops: rest.length ? rest : undefined });
+    };
+    return { names: batch.map((r) => r.name), taken };
   }
 
   /**

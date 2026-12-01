@@ -347,6 +347,7 @@ export function phoneItem(it: TimelineItem, opts: { role?: 'answer' | 'step' | '
         title: cap(it.title, 300),
         status: it.status,
         ...(it.delegateReport ? { delegateReport: it.delegateReport } : {}),
+        ...(it.stoppedBy ? { stoppedBy: it.stoppedBy } : {}),
         ...(it.delegateWait ? { delegateWait: it.delegateWait } : {}),
         ...(it.delegateReceiptState && { delegateReceiptState: it.delegateReceiptState }),
         ...(it.delegateRetryId && { delegateRetryId: it.delegateRetryId }),
@@ -2454,6 +2455,14 @@ export class PhoneService {
             phoneSender, ...(guarded && { refusal: reason }),
             allowed: () => (this.web ? !this.app.webSenderRefusal!(phoneSender, sessionId) : !!this.app.phoneStillPaired?.(phoneSender)) && !phoneRefusal(this.app, own, { sessionId }),
           });
+        } else if (own === 'phone.stopAgent') {
+          // One piece of a chat's work, or all of it: the desktop's own act, for a chat this phone may read (the guard above refused the Customize chat).
+          const sessionId = String(raw.sessionId ?? '');
+          if (!this.app.sessions.has(sessionId)) throw new Error('That chat is no longer there.');
+          act();
+          result = typeof raw.itemId === 'string' && raw.itemId
+            ? await this.app.call('session.stopAgent', { sessionId, itemId: raw.itemId }, { allowed })
+            : await this.app.call('session.stopAgents', { sessionId }, { allowed });
         } else if (own === 'phone.answer') {
           // By the ids the phone got, into the agent's own keys (the original question and option words).
           const sessionId = String(raw.sessionId ?? '');

@@ -47,7 +47,7 @@ interface RefusalMark {
   stops: number;
   closes: number;
 }
-import { DELEGATE_REPORT, delegateReport, syntheticOf, lostTasksNote, resentNote, RESUME_AFTER_SIGN_IN, RESUME_LOST, signInBackgroundNote } from '../shared/synthetic';
+import { DELEGATE_REPORT, delegateReport, syntheticOf, lostTasksNote, personStoppedNote, resentNote, RESUME_AFTER_SIGN_IN, RESUME_LOST, signInBackgroundNote } from '../shared/synthetic';
 import { normalizeBackdrop } from '../shared/backdrop';
 import { HANDOVER_JOIN, personalOrigin, readableTitle, RESUME_AFTER_RESET, RESUME_LIMIT_RESET, RESUME_SUMMARY_TRAILER, RESUME_UNDER_ANOTHER, resumeBackgroundNote } from '../shared/synthetic';
 import { Races, type Contender } from './core/race';
@@ -159,6 +159,9 @@ function lastAct(items: readonly TimelineItem[]): number | undefined {
 }
 
 /** `p`, or `fallback` once `ms` passed (the timer cleared either way). */
+/** How long one stop from the Agents tab waits for its agent's word. */
+const STOP_WORK_MS = 12_000;
+
 function boundedBy<T, F>(p: Promise<T>, ms: number, fallback: F): Promise<T | F> {
   let timer: NodeJS.Timeout | undefined;
   return Promise.race([p, new Promise<F>((r) => (timer = setTimeout(() => r(fallback), ms)))]).finally(() => clearTimeout(timer));
@@ -2376,7 +2379,9 @@ export class App {
     const { names: lost, count, taken: toldLost, release } = rt.meta.provider === 'demo' ? rt.pendingLost() : rt.reserveLost();
     const wake = this.pendingLossWake.get(rt);
     const lossNotice = rt.lossNotice;
-    if (!pending && !moved && kept === undefined && !lost.length) return { item };
+    // What the person stopped themselves from the Agents tab since the agent was last told.
+    const stops = rt.pendingPersonStops();
+    if (!pending && !moved && kept === undefined && !lost.length && !stops.names.length) return { item };
     // A summary of the whole conversation covers what a switch would hand over.
     const summary = kept ?? ((moved?.summary ? this.moveSummaryText(rt, moved.summary, moved.skip) : '') || (pending ? this.agentHandoverText(rt, pending, item.id) : ''));
     // After a move to another account: a short note after the person's words, once.
@@ -2391,6 +2396,7 @@ export class App {
       if (kept !== undefined && this.handovers.get(rt.id) === kept) this.handovers.delete(rt.id);
       if (moved && rt.meta.moveNote === moved) rt.update({ moveNote: null });
       toldLost();
+      stops.taken();
       if (count && wake) {
         if (this.pendingLossWake.get(rt) === wake && !rt.pendingLost().count) this.pendingLossWake.delete(rt);
         if (!rt.get(item.id) && this.stopsOf(rt) === wake.stops) {
@@ -2406,9 +2412,9 @@ export class App {
         }
       }
     };
-    if (!summary && !note && !lost.length) return { item, taken };
+    if (!summary && !note && !lost.length && !stops.names.length) return { item, taken };
     const prefix = summary ? summary + HANDOVER_JOIN : '';
-    return { item: { ...item, text: `${prefix}${item.text}${lostTasksNote(lost)}${note ? `\n\n${note}` : ''}` }, personalOffset: prefix.length, count, taken, release };
+    return { item: { ...item, text: `${prefix}${item.text}${lostTasksNote(lost)}${personStoppedNote(stops.names)}${note ? `\n\n${note}` : ''}` }, personalOffset: prefix.length, count, taken, release };
   }
 
   private pendingLossWake = new WeakMap<SessionRuntime, { id: string; cause: LossTrigger; stops: number; account?: string; notice?: string }>();
@@ -3593,6 +3599,73 @@ export class App {
     const n = failed.size;
     const note = rt.notice('info', `${n === 1 ? 'A sub-agent' : `${n} sub-agents`} could not be stopped`, `${n === 1 ? 'It' : 'They'} may still be working on ${this.accountLabel(rt.meta.provider, rt.meta.accountId ?? DEFAULT_ACCOUNT)}.`);
     this.unstoppableNotes.set(rt.id, [...(this.unstoppableNotes.get(rt.id) ?? []), { notice: note.id, steps: [...failed] }]);
+  }
+
+  /**
+   * The person stops one piece of a chat's work by its row in the Agents tab (`session.stopAgent`):
+   * a turn check, a handed-over task (its own Stop, for that child alone), or through the agent a
+   * sub-agent, a workflow, a background command or a monitor (`ProviderSession.stopWork`, bounded).
+   * Nothing else of the chat is touched and its turn runs on. Only a confirmed stop marks the row
+   * (`SessionRuntime.personStopped`: "Stopped", never lost or failed, and named to the agent with the
+   * person's next message). Refused in words for a row that has ended or that is not Sable's to stop.
+   */
+  private async stopWork(rt: SessionRuntime, itemId: string): Promise<{ ok: boolean; error?: string }> {
+    await this.hydrateAsync(rt);
+    const item = rt.get<ToolItem>(itemId);
+    if (item?.type !== 'tool') return { ok: false, error: 'That is no longer in the conversation.' };
+    const ended = { ok: false, error: 'That has already ended.' };
+    if (item.check) return this.checks.stop(rt, itemId) ? { ok: true } : ended;
+    if (item.tracked) return { ok: false, error: 'Sable only watches that process. Stop tracking it instead.' };
+    const delegate = rt.delegates.get(itemId);
+    if (delegate) {
+      if (item.delegateReport && item.delegateReport !== 'working') return ended;
+      delegate.stop(true);
+      rt.personStopped(itemId);
+      return { ok: true };
+    }
+    if (!this.worksNow(item)) return ended;
+    // Work under a handed-over task runs in that task's own process.
+    for (let up = item.parentId ? rt.get(item.parentId) : undefined, n = 0; up && n < 32; up = up.parentId ? rt.get(up.parentId) : undefined, n++) {
+      if (rt.delegates.has(up.id)) return { ok: false, error: 'That belongs to a handed-over task. Stop the task itself.' };
+    }
+    const h = rt.handle;
+    if (h && !h.stopWork) return { ok: false, error: `${this.providers.get(rt.meta.provider)?.name ?? 'This agent'} cannot stop one piece of its work. Stop the turn instead.` };
+    // No process holds it (the chat was read back, the process went): the row only has to say so.
+    const stopped = !h || (await boundedBy(h.stopWork!(itemId).catch((err) => (this.log('stopping one agent failed', err), false)), STOP_WORK_MS, false));
+    if (!stopped) return this.worksNow(rt.get(itemId)) ? { ok: false, error: 'It did not stop. Try again.' } : ended;
+    rt.personStopped(itemId);
+    return { ok: true };
+  }
+
+  /** A step that works now beside or inside the turn: a background command or monitor, a background sub-agent or workflow, a sub-agent whose call still runs. */
+  private worksNow(item: TimelineItem | undefined): item is ToolItem {
+    if (item?.type !== 'tool') return false;
+    if (runsTask(item) || worksInBackground(item)) return true;
+    return item.kind === 'agent' && !item.workflow && !item.delegateReport && (item.status === 'running' || item.status === 'pending' || item.status === 'awaiting');
+  }
+
+  /**
+   * Everything of the chat that works beside its turn, stopped one by one (`session.stopAgents`): the
+   * outermost pieces (what runs under one of them ends with it), then once more whatever still
+   * works. A command that only serves is no work and is left running.
+   */
+  private async stopAllWork(rt: SessionRuntime): Promise<{ ok: boolean; stopped: number; failed: number }> {
+    await this.hydrateAsync(rt);
+    let stopped = 0;
+    let failed = 0;
+    for (let pass = 0; pass < 2; pass++) {
+      const live = new Set(rt.items.filter((i) => (rt.delegates.has(i.id) ? i.type === 'tool' && (!i.delegateReport || i.delegateReport === 'working') : this.worksNow(i) && !(i.task?.serving)) || (i.type === 'tool' && !!i.check && (i.status === 'running' || i.status === 'pending'))).map((i) => i.id));
+      const under = (id: string) => {
+        for (let up = rt.get(id)?.parentId, n = 0; up && n < 32; up = rt.get(up)?.parentId, n++) if (live.has(up)) return true;
+        return false;
+      };
+      const outer = [...live].filter((id) => !under(id));
+      if (!outer.length) break;
+      failed = 0;
+      const results = await Promise.all(outer.map((id) => this.stopWork(rt, id).catch(() => ({ ok: false }))));
+      for (const r of results) r.ok ? stopped++ : failed++;
+    }
+    return { ok: failed === 0, stopped, failed };
   }
 
   /** Per chat, background steps whose stop at a limit was not confirmed: a move goes ahead beside them. */
@@ -6696,6 +6769,8 @@ export class App {
       if (!item) throw new Error('That part of the conversation is no longer there');
       return { item: { ...this.store.wholeItem(sessionId, item) } };
     });
+    this.register('session.stopAgent', ({ sessionId, itemId }) => this.stopWork(this.runtime(sessionId), String(itemId ?? '')));
+    this.register('session.stopAgents', ({ sessionId }) => this.stopAllWork(this.runtime(sessionId)));
     this.register('track.stop', async ({ sessionId, itemId }) => {
       const rt = this.runtime(sessionId);
       await this.hydrateAsync(rt);
