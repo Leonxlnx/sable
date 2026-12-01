@@ -77,6 +77,26 @@ export function contextClause(o: MoveOutcome, retry = false): { suffix?: string;
   }
 }
 
+/**
+ * What a move did to the context, as its line says it in the second tone (`MoveMark.context`):
+ * "context 740k → 38k" after a compaction, "from a summary" when a new conversation starts from
+ * Sable's handover, "the whole conversation (740k), read again with your next message" when a big
+ * one is carried as it is; nothing for a small chat carried whole.
+ */
+export function moveContextWords(o: MoveOutcome, carried: 'conversation' | 'summary' | 'none', retry = false): string | undefined {
+  if (carried === 'summary') return 'from a summary';
+  if (carried === 'none') return undefined;
+  switch (o.kind) {
+    case 'compacted':
+      return o.after !== undefined && o.after < o.before ? `context ${shortTokens(o.before)} → ${shortTokens(o.after)}` : 'context compacted';
+    case 'notCompacted':
+    case 'asIs':
+      return `the whole conversation (${shortTokens(o.tokens)}), read again ${retry ? 'to carry on' : 'with your next message'}`;
+    default:
+      return undefined;
+  }
+}
+
 /** At most this many lost commands are named on a switch line; the rest are counted. */
 const LOST_NAMED = 8;
 

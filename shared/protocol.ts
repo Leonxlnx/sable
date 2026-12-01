@@ -106,8 +106,12 @@ export interface LimitHit {
   window?: string;
   /** Another signed-in account of the same agent with room, to continue with. */
   next?: string;
+  /** The other accounts that took work for the refused model when the card was written, in the order to use them (after `next`): the card's menu. */
+  others?: string[];
   /** The session carried on with this account. */
   continuedWith?: string;
+  /** It carried on on the same account with this model (the card's "Continue with <model>"). */
+  continuedModel?: string;
   /** It carried on with the same account once the window reset ("Continue at reset", `SpareWait`). */
   atReset?: boolean;
   /** The bridge moves the chat to `next` by itself now (continue at a limit): no button for it meanwhile. */
@@ -1224,6 +1228,8 @@ export interface NoticeItem extends BaseItem {
   until?: UntilMark;
   /** The chat switched agents here (shown as one line with "Switch back" while it is the latest switch). */
   agentSwitch?: AgentSwitchMark;
+  /** The chat moved to another account here, or is moving now (`live`): one line, "Moved to <account>" with what happened to the context. */
+  move?: MoveMark;
   /** A request was refused for the sign-in (server/core/auth-gate.ts; shown by `features/accounts`' AuthNotice). */
   auth?: AuthHit;
   /**
@@ -1233,6 +1239,28 @@ export interface NoticeItem extends BaseItem {
    * a turn ended early: a turn with no record of its end says nothing about how it ended.
    */
   early?: 'died' | 'closed' | 'restart';
+}
+
+/**
+ * A move of the chat to another account (`session.switchAccount`), as its one line: while it runs
+ * (`live`: "Moving to X", "Compacting on Y" with the living mark), then "Moved to X" with what
+ * happened to the context in the second tone and how long it took when over two seconds.
+ */
+export interface MoveMark {
+  /** The account it moved to, by its name. */
+  to: string;
+  /** The move runs now: the line with the living mark; it goes when the move is over. */
+  live?: boolean;
+  /** What the move did to the context, in the second tone: "context 740k → 38k", "from a summary". */
+  context?: string;
+  /** How long the move took, when over two seconds. */
+  tookMs?: number;
+  /**
+   * It went on from a summary while the whole conversation stayed on the account it left: "Bring the
+   * whole conversation" is offered once, while the chat has not been answered since. Cleared when
+   * taken or when the chat goes on.
+   */
+  whole?: { from: string; conversation: string; tokens?: number };
 }
 
 /**
@@ -1783,6 +1811,12 @@ export interface AppSettings {
   accountsBy?: 'useFirst' | 'manual';
   /** At a plan limit with no other account to take over, the chat waits for the reset and then carries on by itself. Absent means off. */
   continueAtReset?: boolean;
+  /**
+   * A big chat moving to another account when its old account can run nothing (`server/core/move-context.ts`):
+   * `summary` (absent means this) goes on from Sable's bounded handover, so no tokens are spent reading
+   * the old conversation again; `whole` carries the whole conversation, which the new account reads in full.
+   */
+  moveContext?: 'summary' | 'whole';
   /** Per account (`${provider}:${accountId}`): carry on with credits or extra usage at a limit, before the next account. Absent means off. */
   creditsAtLimit?: Record<string, boolean>;
   /** A notification when a window of an account at its limit resets. Absent means off. */
@@ -2778,6 +2812,14 @@ export interface RpcMethods {
       sessionId: string; accountId: string; retry?: boolean; adoptPhoneMessage?: string;
       /** The particular refusal to continue when one turn reported several inputs. */
       refusalId?: string;
+      /**
+       * With `retry` on the chat's own account: carry the refused message on with this model (the limit
+       * card's "Continue with <model>" when the full window is one model's own week). Set by the same path
+       * as `session.setModel`, applied right before the message.
+       */
+      model?: string;
+      /** A big chat whose old account can run nothing: `whole` carries the whole conversation, `summary` goes on from Sable's handover; absent: `AppSettings.moveContext`. */
+      context?: 'summary' | 'whole';
     };
     result: { ok: boolean; carried: 'conversation' | 'summary' | 'none'; message?: string; compacting?: boolean };
   };

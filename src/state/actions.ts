@@ -946,6 +946,20 @@ export async function switchSessionAccount(sessionId: string, accountId: string,
   }
 }
 
+/**
+ * The limit card's other ways on: the refused message again on the same account with another
+ * model (`model`, for a full model week), or a move that brings the whole conversation (`context`).
+ * Resolves null when the bridge refused.
+ */
+export async function continueRefused(sessionId: string, accountId: string, refusalId: string | undefined, opts: { model?: string; context?: 'summary' | 'whole'; retry?: boolean }) {
+  try {
+    return await bridge.call('session.switchAccount', { sessionId, accountId, retry: opts.retry ?? true, refusalId, ...(opts.model ? { model: opts.model } : {}), ...(opts.context ? { context: opts.context } : {}) });
+  } catch (err) {
+    fail(err);
+    return null;
+  }
+}
+
 // ── Spare: chats that start by themselves (server/core/spare.ts) ──
 
 /** `/spare`: the message waits in the chat's queue until an account of its agent has spare quota. */

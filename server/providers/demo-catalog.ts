@@ -200,7 +200,10 @@ export function capabilities(): Capabilities {
  * How a demo account's plan limits stand, so the Usage view can be built against every state:
  * calm, near a cap, at a cap (with its reset), light, and an API-key account without plan limits.
  */
-export type DemoLimitProfile = 'calm' | 'near' | 'cap' | 'light' | 'none';
+export type DemoLimitProfile = 'calm' | 'near' | 'cap' | 'light' | 'none' | 'modelcap' | 'fresh';
+
+/** The model whose own week the `modelcap` profile has used up: Demo Large (its window `seven_day_large`). */
+export const DEMO_HELD_MODEL = 'demo-large';
 
 /** Reset credits a demo account was granted (like Codex's banked resets), by its limit state. */
 export function demoResetCredits(profile: DemoLimitProfile): number {
@@ -236,6 +239,12 @@ export function rateLimits(now = Date.now(), profile: DemoLimitProfile = 'calm')
       return [five(100, 38), weekly(92)];
     case 'light':
       return [five(9, 204), weekly(22)];
+    case 'modelcap':
+      // One model's own week used up, every other window with room: the chat can go on with another model.
+      return [five(31, 160), weekly(57), weekly(100, 'seven_day_large', 'Weekly · Demo Large')];
+    case 'fresh':
+      // A 5-hour window that has not started yet (nothing used, no reset time).
+      return [{ id: 'five_hour', label: '5-hour limit', percent: 0, windowMins: 300 }, weekly(12)];
     default:
       return [five(34, 133), weekly(61)];
   }
