@@ -52,6 +52,9 @@ describe('the desk transport on a connection that says open', () => {
     const statuses: string[] = [];
     b.onStatus((s) => statuses.push(s));
     b.start();
+    // Before the first hello nothing of the desktop's is offered (History showed for the seconds a page waited).
+    const { mayCall, may } = await import('../src/lib/remote');
+    expect([mayCall('history.list'), mayCall('session.send'), may('send')]).toEqual([false, false, false]);
     fake.set('open');
     await vi.advanceTimersByTimeAsync(0);
     expect(fake.calls.map((c) => c.method)).toEqual(['app.hello']);

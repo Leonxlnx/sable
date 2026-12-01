@@ -36,6 +36,12 @@ const noteRefused = (method: string) => {
   refused.push(method);
 };
 
+/** What a paired browser may do before its first hello answered: nothing. */
+const NOTHING_YET: RemoteCaps = {
+  newChat: false, send: false, steer: false, stop: false, queue: false, takeBack: false, answer: false, model: false, mode: false, mute: false, arrange: false,
+  search: false, changes: false, review: false, commit: false, pulls: false, agents: false, context: false, limits: false, files: false, dangerModes: false, methods: [],
+};
+
 export class Bridge {
   status: ConnStatus = 'connecting';
   beforeAnswer?: () => void;
@@ -54,6 +60,9 @@ export class Bridge {
   start() {
     if (this.started) return;
     this.started = true;
+    // Until the first hello says what this browser may do, it may do nothing: no control of the desktop's
+    // (History, a folder's menu) shows for the moment the page waits for its connection.
+    setRemote(NOTHING_YET);
     conn.on((e) => {
       this.heard = Date.now();
       for (const l of this.listeners) l(e);
