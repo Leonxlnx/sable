@@ -135,6 +135,21 @@ html[data-web][data-touch] .fl-shared .fl-row:not([aria-busy]) .fl-shared-go {
   opacity: 1;
 }
 
+/* A segmented control's choices (the speeds in the model panel) are 22 px tall: a finger gets 34, taken
+   evenly from the rows above and below. */
+html[data-web][data-touch] .seg-item {
+  position: relative;
+}
+html[data-web][data-touch] .seg-item::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: max(100%, 34px);
+  translate: 0 -50%;
+}
+
 /* Rows and cards answer a long press with their menu, never with the browser's own callout or a selection. */
 html[data-web][data-touch] :is(.srow, .sgroup-head, .cq-row, .rail-tab, .btn, .chip, .icon-btn) {
   -webkit-touch-callout: none;

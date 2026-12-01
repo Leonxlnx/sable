@@ -141,12 +141,20 @@ describe('the desk transport on a connection that says open', () => {
     expect(fake.checks).toBe(1);
     await vi.advanceTimersByTimeAsync(Bridge.QUIET_MS / 3);
     expect(fake.checks).toBe(1);
+    // While a call waits for its answer (a message just sent) the wire is asked sooner.
+    await vi.advanceTimersByTimeAsync(Bridge.QUIET_MS / 3);
+    const sent = b.call('session.send', { sessionId: 's', text: 'hi' } as never);
+    await vi.advanceTimersByTimeAsync(Bridge.BUSY_QUIET_MS / 2 + 1);
+    expect(fake.checks).toBe(2);
+    fake.calls[fake.calls.length - 1].resolve({ ok: true });
+    await sent;
+    fake.checks = 1;
     // Behind another tab nothing is asked (the wake on return does that).
     doc.hidden = true;
     await vi.advanceTimersByTimeAsync(Bridge.QUIET_MS * 3);
     expect(fake.checks).toBe(1);
     doc.hidden = false;
-    await vi.advanceTimersByTimeAsync(Bridge.QUIET_MS / 3 + 1);
+    await vi.advanceTimersByTimeAsync(Bridge.BUSY_QUIET_MS / 2 + 1);
     expect(fake.checks).toBe(2);
     // A call nobody answered asks at once.
     const lost = b.call('session.context', { sessionId: 's' }, 1000);

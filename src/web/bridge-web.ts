@@ -61,7 +61,7 @@ export class Bridge {
     // A wire that has said nothing for a while with the page in front is asked a small question: a socket
     // that died without a word (the tablet changed networks, the computer slept) says nothing either, and
     // nothing else would find it while the person only reads. Silent while events come.
-    setInterval(() => this.listen(), Bridge.QUIET_MS / 3);
+    setInterval(() => this.listen(), Bridge.BUSY_QUIET_MS / 2);
     conn.onOpen(() => this.opened());
     conn.onState(() => this.stateChanged());
     void conn.init().then(() => this.stateChanged());
@@ -77,14 +77,18 @@ export class Bridge {
   }
 
   /** How long a wire in use may say nothing, with the page in front, before it is asked whether it lives. */
-  static QUIET_MS = 12_000;
+  static QUIET_MS = 8_000;
+  /** The same while a call waits for its answer (a message just sent stands as a card until the bridge has it). */
+  static BUSY_QUIET_MS = 4_000;
   /** How long that question (or the one after a call nobody answered) may take. */
-  static CHECK_MS = 4_000;
+  static CHECK_MS = 3_000;
   private heard = 0;
+  /** Calls sent on the wire and not answered yet. */
+  private inFlight = 0;
 
   private listen() {
     if (this.status !== 'open' || (typeof document !== 'undefined' && document.hidden)) return;
-    if (Date.now() - this.heard < Bridge.QUIET_MS) return;
+    if (Date.now() - this.heard < (this.inFlight > 0 ? Bridge.BUSY_QUIET_MS : Bridge.QUIET_MS)) return;
     this.heard = Date.now();
     (conn as { check?: (ms?: number) => void }).check?.(Bridge.CHECK_MS);
   }
@@ -193,6 +197,11 @@ export class Bridge {
         }
         // The window's first hello on this wire is the one already asked (it made the link a desk link).
         const p = method === 'app.hello' && this.hello && !this.helloTaken ? ((this.helloTaken = true), this.hello) : (conn.call(method as never, params as never, timeoutMs) as Promise<unknown>);
+        if (p !== this.hello) {
+          this.inFlight++;
+          const landed = () => void (this.inFlight = Math.max(0, this.inFlight - 1));
+          p.then(landed, landed);
+        }
         p.then(
           (v) => settle(true, v),
           (err) => {
