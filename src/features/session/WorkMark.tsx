@@ -22,10 +22,13 @@ export function AgentWorkMark({ sessionId, provider }: { sessionId: string; prov
   const mark = (
     <span className="tb-agent" data-working={label ? '' : undefined} role={label ? 'status' : undefined} aria-label={label || undefined}>
       <ProviderMark provider={provider} size={15} />
-      <svg className="tb-agent-arc" viewBox="0 0 22 22" width="22" height="22" aria-hidden>
-        <circle cx="11" cy="11" r="10.25" fill="none" stroke="currentColor" strokeOpacity="0.14" strokeWidth="1" />
-        <circle cx="11" cy="11" r="10.25" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" pathLength={360} strokeDasharray="70 360" />
-      </svg>
+      {/* The span turns, not the svg: a spinning <svg> runs on the window's main thread (see Ring). */}
+      <span className="tb-agent-arc" aria-hidden>
+        <svg viewBox="0 0 22 22" width="22" height="22">
+          <circle cx="11" cy="11" r="10.25" fill="none" stroke="currentColor" strokeOpacity="0.14" strokeWidth="1" />
+          <circle cx="11" cy="11" r="10.25" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" pathLength={360} strokeDasharray="70 360" />
+        </svg>
+      </span>
     </span>
   );
   // At rest the tooltip names the agent; the element stays the same, so the arc fades rather than pops.

@@ -21,6 +21,10 @@
   transition: opacity var(--d-2) var(--ease);
 }
 
+.tb-agent-arc > svg {
+  display: block;
+}
+
 .tb-agent[data-working] .tb-agent-arc {
   opacity: 1;
   /* Calm: one turn in about a second and a half, slower than a spinner that asks to be watched. */
