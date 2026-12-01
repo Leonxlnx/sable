@@ -1,7 +1,7 @@
 import type { BrowserAnswer, BrowserDialog, BrowserRequest } from '@shared/protocol';
 import { listSignIns, reportBrowserPage, respondBrowser } from '@/state/actions';
 import { useStore } from '@/state/store';
-import { activeTab, getLog, getPage, getTabs, onPages, openTab, setPage, type AgentWork } from './browser-store';
+import { activeTab, getLog, getPage, getTabs, isTabOpen, onPages, openTab, setPage, type AgentWork } from './browser-store';
 import { ensureBackstage, inBackstage, touchBackstage } from './browser-backstage';
 import { clickScript, evalCheckScript, evalScript, focusedScript, locateScript, pickCancelScript, keyProbeRead, keyProbeScript, pressScript, requestsScript, scrollScript, signInProbeScript, snapshotScript, typeScript, userIdleScript, waitScript } from './browser-scripts';
 import { askSignIn, type SignInChoice } from './sign-in';
@@ -324,6 +324,30 @@ export const PING_MS = 4_000;
 /** After the document is there, how long `browser_open` still gives the rest of the page (pictures, late scripts) to finish loading. */
 export const OPEN_REST_MS = 1_200;
 
+/** The tab each chat's agent last worked in: a call that finds another one in front says so. */
+const lastTab = new Map<string, string>();
+
+/**
+ * When each tab's document settled (its load ended), by document: a read waits for the shell's word
+ * that the load's log is complete only for a document that settled a moment ago. A page that keeps a
+ * request open for ever (a stream) never gets that word, and every read of it waited and said the log
+ * was still arriving.
+ */
+const settled = new Map<string, { doc: number; at: number }>();
+export const LOG_FRESH_MS = 3_000;
+onPages(() => {
+  for (const tab of controllers.keys()) {
+    const p = getPage(tab);
+    if (p.loading || p.viewDoc === undefined) continue;
+    if (settled.get(tab)?.doc !== p.viewDoc) settled.set(tab, { doc: p.viewDoc, at: Date.now() });
+  }
+});
+/** The document's load ended long enough ago that whatever of its log was coming has come. */
+const logSettled = (tab: string, doc: number | undefined) => {
+  const s = settled.get(tab);
+  return !!s && s.doc === doc && Date.now() - s.at > LOG_FRESH_MS;
+};
+
 /** The view's size each chat's agent was last told (said again only when it changed). */
 const sizeTold = new Map<string, string>();
 
@@ -402,6 +426,7 @@ async function serve(req: BrowserRequest, attest?: string): Promise<BrowserAnswe
       if (!p.title) await waitFor(tab, () => !!getPage(tab).title, 800);
       const now = getPage(tab);
       worked.set(tab, born.get(tab) ?? 0);
+      lastTab.set(sessionId, tab);
       const c = controllers.get(tab);
       const size = c?.size?.();
       const notes = [...happened.notes];
@@ -452,7 +477,10 @@ async function serve(req: BrowserRequest, attest?: string): Promise<BrowserAnswe
   // The page is another one than the agent last worked in: said once, with this answer.
   const notes: string[] = [];
   const view = born.get(tab) ?? 0;
-  if (worked.has(tab) && worked.get(tab) !== view) notes.push('This page was loaded again since your last step (its tab was closed, or its chat moved off or back on the screen): what was typed or opened in it is gone, and references from an earlier outline no longer work.');
+  const was = lastTab.get(sessionId);
+  lastTab.set(sessionId, tab);
+  if (was && was !== tab) notes.push(`${isTabOpen(was) ? 'Another tab is in front than the one you last worked in (the user went to it)' : 'The tab you last worked in was closed by the user'}: this is the tab in front now, on ${url}.`);
+  else if (worked.has(tab) && worked.get(tab) !== view) notes.push('This page was loaded again since your last step (its tab was closed, or its chat moved off or back on the screen): what was typed or opened in it is gone, and references from an earlier outline no longer work.');
   worked.set(tab, view);
   const done = (a: BrowserAnswer) => withHappened(tab, a, notes);
 
@@ -494,7 +522,7 @@ async function serve(req: BrowserRequest, attest?: string): Promise<BrowserAnswe
       // of the same URL. A ready marker follows this document's entries through the window store.
       const [r] = await Promise.all([
         c!.read(req.selector, TEXT_MAX),
-        native && waitFor(tab, () => changed() || (!!doc && getPage(tab).loadedLog === doc), LOAD_LOG_MS),
+        native && !logSettled(tab, doc) && waitFor(tab, () => changed() || (!!doc && getPage(tab).loadedLog === doc), LOAD_LOG_MS),
       ]);
       if (r.badSelector) return { ok: false, url, error: `"${req.selector}" is not a valid CSS selector.` };
       if (r.missing) return done({ ok: false, url, error: `Nothing on the page matches "${req.selector}".${r.hint ? ` Close to it: ${r.hint}.` : ' browser_snapshot lists what is there; without a selector the whole page is read.'}` });
@@ -510,7 +538,7 @@ async function serve(req: BrowserRequest, attest?: string): Promise<BrowserAnswe
         text: r.text.slice(0, TEXT_MAX),
         truncated: r.length > TEXT_MAX,
         total: r.length,
-        timedOut: native && (!doc || page.loadedLog !== doc),
+        timedOut: native && (!doc || page.loadedLog !== doc) && !logSettled(tab, doc),
         ...(page.status && page.status >= 400 ? { status: page.status } : {}),
       };
       if (native && (!doc || page.logDoc !== doc)) return done(answer);
@@ -529,7 +557,17 @@ async function serve(req: BrowserRequest, attest?: string): Promise<BrowserAnswe
     return { ok: false, url, error: 'This page holds a sign-in. Scripts, screenshots and logs are refused until it loads another page (browser_navigate reload works); browser_snapshot and browser_read work.' };
   }
 
-  if (req.op !== 'screenshot') return marked(tab, req.op, async () => done(await work(req, c!, url)));
+  if (req.op !== 'screenshot') {
+    return marked(tab, req.op, async () => {
+      const a = await work(req, c!, url).catch((err): BrowserAnswer => ({ ok: false, url, error: plainError(err) }));
+      // The person closed the tab while the tool worked in it: that, not whatever the page's end looked like from inside.
+      if (!isTabOpen(tab)) {
+        const front = getPage(activeTab(sessionId)).url;
+        return { ok: false, error: `The user closed the tab while this ran. ${front ? `The tab in front now shows ${front}.` : 'No page is open now: browser_open opens one.'}` };
+      }
+      return done(a);
+    });
+  }
 
   return marked(tab, 'screenshot', async () => {
     if (!native) return { ok: false, url, error: 'Screenshots need the desktop app.' };
@@ -722,6 +760,7 @@ async function work(req: BrowserRequest, c: PageController, url: string): Promis
       // short turns, so a turn whose document went away costs a moment and not the rest of the time.
       let moved = false;
       for (;;) {
+        if (!isTabOpen(tab)) return { ok: false, error: 'The user closed the tab.' };
         const live = controllers.get(tab) ?? c;
         const turn = Math.max(100, Math.min(1_000, left()));
         let r: Done;

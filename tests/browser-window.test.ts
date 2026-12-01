@@ -8,7 +8,7 @@ import type { BrowserAnswer, BrowserRequest, SessionMeta } from '@shared/protoco
 import { SessionRuntime } from '../server/core/runtime';
 import { runBrowserTool } from '../server/providers/browser-tool';
 import { useStore } from '@/state/store';
-import { activeTab, getPage, setPage } from '@/features/rail/browser-store';
+import { activeTab, closeTab, getPage, openTab, setPage } from '@/features/rail/browser-store';
 import type { PageController } from '@/features/rail/browser-agent';
 
 const actions = vi.hoisted(() => ({ respondBrowser: vi.fn(), reportBrowserPage: vi.fn(), listSignIns: vi.fn() }));
@@ -323,5 +323,43 @@ describe('a picture of a page that is not on show', () => {
     });
     const r = await runBrowserTool(a.rt, 'screenshot', {});
     expect(r).toMatchObject({ ok: false, text: 'No picture of the page could be taken (The page did not answer in time). browser_read and browser_snapshot still work.' });
+  });
+});
+
+describe('a page that keeps a request open for ever', () => {
+  it('is read without waiting for a log that will never be called complete, once its load is a few seconds old', async () => {
+    vi.useFakeTimers();
+    const a = chat('stream');
+    useStore.getState().setUi({ activeSessionId: a.id });
+    const c = pageIn(a.id, URL_A);
+    // The shell never says this document's log is complete: a stream is still open.
+    setPage(c.tabId, { loadedLog: undefined });
+    const first = runBrowserTool(a.rt, 'read', {});
+    await vi.advanceTimersByTimeAsync(800);
+    expect((await first).text).toContain('Sable: the page log is still arriving.');
+    await vi.advanceTimersByTimeAsync(agent.LOG_FRESH_MS);
+    const later = runBrowserTool(a.rt, 'read', {});
+    await vi.advanceTimersByTimeAsync(50);
+    const got = await later;
+    expect(got.ok).toBe(true);
+    expect(got.text).not.toContain('still arriving');
+    expect(got.text).toContain('Console since the page loaded: no errors or warnings.');
+  });
+});
+
+describe('the tab the agent worked in', () => {
+  it('when the user closed it, the next answer says so and names the page it is on now', async () => {
+    const a = chat('tabs');
+    useStore.getState().setUi({ activeSessionId: a.id });
+    pageIn(a.id, URL_A);
+    const second = openTab(a.id, 'http://localhost:4599/b')!;
+    pageIn(a.id, 'http://localhost:4599/b');
+    expect(activeTab(a.id)).toBe(second);
+    expect((await runBrowserTool(a.rt, 'snapshot', {})).text).not.toContain('tab');
+    closeTab(a.id, second);
+    const r = await runBrowserTool(a.rt, 'snapshot', {});
+    expect(r.ok).toBe(true);
+    expect(r.text).toContain('The tab you last worked in was closed by the user: this is the tab in front now, on http://localhost:4599/a.');
+    expect((await runBrowserTool(a.rt, 'snapshot', {})).text).not.toContain('closed by the user');
   });
 });

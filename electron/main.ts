@@ -493,12 +493,14 @@ function guestDialogs(contents: WebContents) {
 /**
  * Requests of panel pages that have not ended yet, for browser_wait: "the network is quiet" is not
  * known from the page's own timing entries, which list a request only once it ended. Sockets are left
- * out, and a request older than `STREAM_MS` counts as a stream that stays open (server-sent events,
- * long polling).
+ * out. A stream that stays open is no request to wait for: one whose answer began `BODY_MS` ago and
+ * has not ended (server-sent events, as a dev server's reload channel is), and any request older than
+ * `STREAM_MS` (long polling).
  */
-const flying = new Map<number, { wc: number; url: string; at: number }>();
+const flying = new Map<number, { wc: number; url: string; at: number; answered?: number }>();
 const lastNet = new Map<number, number>();
 const STREAM_MS = 10_000;
+const BODY_MS = 1_500;
 
 function netBegan(d: { id: number; webContentsId?: number; url: string; resourceType?: string }) {
   if (typeof d.webContentsId !== 'number' || d.resourceType === 'webSocket') return;
@@ -525,7 +527,7 @@ function pendingOf(wc: number): { count: number; quietMs: number; urls: string[]
   const urls: string[] = [];
   let count = 0;
   for (const f of flying.values()) {
-    if (f.wc !== wc || now - f.at > STREAM_MS) continue;
+    if (f.wc !== wc || now - f.at > STREAM_MS || (f.answered !== undefined && now - f.answered > BODY_MS)) continue;
     count++;
     if (urls.length < 5) urls.push(f.url);
   }
@@ -736,6 +738,10 @@ function hardenBrowser() {
     queueNet(d.webContentsId, doc, { url: url.slice(0, 300), method: d.method, status: d.statusCode, error: d.error?.slice(0, 80) });
   };
   watchGuestRequests(ses.webRequest, guestLog, cancelSignInRequest, netBegan);
+  ses.webRequest.onResponseStarted((d) => {
+    const f = flying.get(d.id);
+    if (f && f.answered === undefined) f.answered = Date.now();
+  });
   ses.webRequest.onCompleted((d) => {
     netEnded(d.id, d.webContentsId);
     countRequest(d.webContentsId);
