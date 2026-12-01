@@ -5,7 +5,7 @@ import * as fs from 'node:fs';
 import path from 'node:path';
 import { closeSync, openSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
-import { open, rename, stat, statfs, unlink } from 'node:fs/promises';
+import { open, readFile, rename, stat, statfs, unlink } from 'node:fs/promises';
 import { Worker } from 'node:worker_threads';
 import type { QueuedMessage, TimelineItem, Todo } from '../../shared/protocol';
 import { cutItem, isLight, LIGHT, recentStart, workerCut, ROW_ROOT, SNAPSHOT_THRESHOLD, snapshotEnd, turnBoundary } from './trim';
@@ -814,6 +814,17 @@ function recoveryBusy(err: unknown) {
 }
 
 /** null when the file is missing; not ok when it exists but cannot be read. */
+/** `readJson` for text already read: the same answer for the same bytes. */
+function parseRead<T>(text: string): Read<T> {
+  try {
+    const value = JSON.parse(text);
+    return value && Array.isArray(value.items) ? { ok: true, value } : { ok: false };
+  } catch { return { ok: false }; }
+}
+
+/** A small chat's base from this size on is read off the loop before it is parsed (`loadAsyncOnce`). */
+export const ASYNC_READ_FROM = 256 * 1024;
+
 function readJson<T>(file: string): Read<T> {
   try {
     const value = JSON.parse(readFileSync(file, 'utf8'));
@@ -1454,13 +1465,25 @@ export class SessionFiles {
       return this.finish(id, (err as NodeJS.ErrnoException).code === 'ENOENT' ? { ok: true, value: null } : { ok: false });
     }
     const tail = staged?.tail ? statSync(suffix) : this.tailStat(id);
+    const previous = this.bases.get(id);
     if (!this.large(stat.size, tail?.size ?? 0)) {
-      // Read and parsed in this task: a chat of some megabytes holds the bridge while it is.
+      // The bytes are read off the loop (the open of a file Windows Defender scans, then the read, held the
+      // bridge 70 to 150 ms for a chat of 15 MB); parsed and installed in one task as before. A base that
+      // changed meanwhile is read again the old way, in one task.
+      let text: string | undefined;
+      if (stat.size >= ASYNC_READ_FROM) {
+        try { text = await this.trackRead(id, readFile(file, 'utf8')); }
+        catch { text = undefined; }
+        if (this.deleted.has(id) || this.bases.get(id) !== previous) return { items: [], todos: [], unreadable: true };
+        let now: fs.Stats | undefined;
+        try { now = statSync(file); } catch { now = undefined; }
+        if (!now || now.size !== stat.size || now.mtimeMs !== stat.mtimeMs || now.ino !== stat.ino ||
+            Buffer.byteLength(text ?? '') !== stat.size) text = undefined;
+      }
       const read = stallMark('chat.read');
-      try { return this.loadOnce(id); }
+      try { return text === undefined ? this.loadOnce(id) : this.finish(id, parseRead<BaseFile>(text), stat, tail, undefined, staged); }
       finally { read(); }
     }
-    const previous = this.bases.get(id);
     const read = await this.trackRead(id, readInWorker(file, suffix)).catch(() => ({ ok: false as const }));
     // A synchronous hydrate that won the race owns the installed index.
     if (this.deleted.has(id) || this.bases.get(id) !== previous) return { items: [], todos: [], unreadable: true };

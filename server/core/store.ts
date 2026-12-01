@@ -1,4 +1,5 @@
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { inspectJson, parseJsonObject, setAside, writeDurable } from '../util/durable';
 import { chatRecord, copyTime, mergeRecords, readRegistry, sessionRecords, StateBackups, type RegistryFile } from './state-recovery';
@@ -475,8 +476,10 @@ export class Store {
     const state = file === this.statePath;
     this.writingState = this.writingState.catch(() => {}).then(async () => {
       await writeDurable(file, contents, {
-        // Only a version that reads back whole replaces the last good one.
-        beforeRename: state ? tmp => { if (readFileSync(tmp, 'utf8') !== contents) throw new Error('The registry did not read back as written'); } : undefined,
+        // Only a version that reads back whole replaces the last good one. Read off the loop: a file just
+        // written and flushed is scanned on its next open (Windows Defender), and a synchronous read held the
+        // bridge 15 to 25 ms for every state write, about once a second while agents work.
+        beforeRename: state ? async tmp => { if (await readFile(tmp, 'utf8') !== contents) throw new Error('The registry did not read back as written'); } : undefined,
       });
       if (!state) return;
       // The new version is on disk: the one it replaced (known to parse) becomes the last good copy.

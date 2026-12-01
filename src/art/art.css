@@ -94,8 +94,13 @@
 /* ── status marks (12 px) ── */
 
 .ring {
+  display: inline-block;
   flex-shrink: 0;
   color: var(--text);
+}
+
+.ring > svg {
+  display: block;
 }
 
 .ring-active {

@@ -188,19 +188,22 @@ export function Tiles({ size = 14, active = true, className }: { size?: number; 
  */
 export function Ring({ size = 12, active = true, label = 'Working', className }: { size?: number; active?: boolean; label?: string | null; className?: string }) {
   // r 5.25 on a 12 box keeps the 1.5 stroke inside; the arc is ~100° of the circumference.
+  // The box that turns is an HTML element: Chromium turns a spinning <svg> on the main thread, one full
+  // frame (style, paint, layerize) per display refresh for as long as anything works; a turning span is the
+  // compositor's alone (brief J: about 2.5 s of the window's main thread every 4 s with a few on screen).
   return (
-    <svg
+    <span
       className={`ring ${active ? 'ring-active' : ''} ${className ?? ''}`}
-      viewBox="0 0 12 12"
-      width={size}
-      height={size}
+      style={{ width: size, height: size }}
       role={label ? 'status' : undefined}
       aria-label={label ?? undefined}
       aria-hidden={label ? undefined : true}
     >
-      <circle cx="6" cy="6" r="5.25" fill="none" stroke="currentColor" strokeOpacity="0.16" strokeWidth="1.5" />
-      <circle cx="6" cy="6" r="5.25" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" pathLength={360} strokeDasharray="100 360" />
-    </svg>
+      <svg viewBox="0 0 12 12" width={size} height={size} aria-hidden>
+        <circle cx="6" cy="6" r="5.25" fill="none" stroke="currentColor" strokeOpacity="0.16" strokeWidth="1.5" />
+        <circle cx="6" cy="6" r="5.25" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" pathLength={360} strokeDasharray="100 360" />
+      </svg>
+    </span>
   );
 }
 
