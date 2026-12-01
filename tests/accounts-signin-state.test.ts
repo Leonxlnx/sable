@@ -46,7 +46,7 @@ function start(opts: { authWait?: number; info?: number } = {}) {
     home: dir,
     userHome: dir,
     quiet: true,
-    refreshDelays: { authWait: opts.authWait ?? 300, info: opts.info, signIn: 10 },
+    refreshDelays: { authWait: opts.authWait ?? 5_000, info: opts.info, signIn: 10 },
     providers: [
       (ctx) => {
         const p = new ClaudeProvider(ctx);
@@ -107,6 +107,9 @@ it('a status that hangs reads as not signed in after the bounded wait, never as 
 it('an answer that is neither in nor out reads as not signed in, and is asked again at the next look', async () => {
   const { app } = start();
   const garbled = await addAccount(app, 'garbled');
+  // Nothing this run read before (the add asks at once, before the fake knows the folder).
+  await new Promise((r) => setTimeout(r, 1_000));
+  Object.assign(app.provider('claude', garbled.id), { infoCache: undefined });
   expect((await rowOf(app, garbled.id, true)).auth).toMatchObject({ loggedIn: false, unknown: true });
   // Signed in meanwhile (by hand, in a terminal): the next look says so.
   behaviour.set(path.basename(garbled.dir!), 'in');
@@ -115,7 +118,7 @@ it('an answer that is neither in nor out reads as not signed in, and is asked ag
 });
 
 it('an account untouched for hours whose saved row said "checking" is read, not kept as checking for ever', async () => {
-  const { app } = start();
+  const { app } = start({ authWait: 5_000 }); // past the start-up stagger of a first read (up to 800 ms)
   const stale = await addAccount(app, 'out');
   // Hours old and never used in this run: dormant. Its row was saved mid-read (the crash).
   app.store.state.accounts.find((a) => a.id === stale.id)!.createdAt = Date.now() - 5 * 3600_000;
