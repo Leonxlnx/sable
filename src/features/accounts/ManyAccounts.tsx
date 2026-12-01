@@ -288,11 +288,18 @@ export function MarkCell({ mark }: { mark: AccountMark }) {
 }
 
 /**
- * A signed-out account has no plan, no figures and no week: its row ends in what picking it does,
- * on the right edge the figures of the other rows end on.
+ * An account that is not signed in has no plan, no figures and no week: "Not signed in" where the
+ * figures stand, and what picking it does ("Sign in") in their place on the pointed-at row, on the
+ * right edge the figures of the other rows end on. "Checking sign-in" only while its read runs.
  */
 export function AccountStatus({ checking }: { checking?: boolean }) {
-  return checking ? <span className="acs-plan">Checking sign-in</span> : <span className="acs-signin">Sign in</span>;
+  if (checking) return <span className="acs-plan acs-checking">Checking sign-in</span>;
+  return (
+    <span className="acs-tail">
+      <span className="acs-figs acs-none acs-out">Not signed in</span>
+      <span className="acs-act acs-signin">Sign in</span>
+    </span>
+  );
 }
 
 /**

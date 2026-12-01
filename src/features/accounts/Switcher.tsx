@@ -9,7 +9,7 @@ import { useAccountWindows } from '@/features/usage/Limits';
 import { useNow } from '@/lib/useNow';
 import { Tip } from '@/ui';
 import { Icon } from '@/icons';
-import { openSettings, readStaleFullLimits, refreshLimits, setDefaultAccount } from '@/state/actions';
+import { login, openSettings, readStaleFullLimits, refreshLimits, setDefaultAccount } from '@/state/actions';
 import { accountName, useFocusAccount } from '@/state/hooks';
 import { accountKey, useStore } from '@/state/store';
 import { ManyAccounts, MANY_ACCOUNTS, MarkCell, planOf, AccountStatus, usePool } from './ManyAccounts';
@@ -169,7 +169,7 @@ export function AccountSwitcher() {
               chat={chat}
               onPeek={setPeek}
               onPick={(id, a) => {
-                if (signedOut(a.auth)) return openSettings('accounts');
+                if (signedOut(a.auth)) return signInFrom(id, a);
                 if (!a.auth.loggedIn) return;
                 pick(id, a, chat);
                 setOpen(false);
@@ -187,7 +187,7 @@ export function AccountSwitcher() {
                 chat={chat}
                 onPeek={(accountId) => setPeek({ provider: id, accountId })}
                 onSelect={(a) => {
-                  if (signedOut(a.auth)) return openSettings('accounts');
+                  if (signedOut(a.auth)) return signInFrom(id, a);
                   // Its sign-in is not known yet: nothing to choose, and nothing to sign in to.
                   if (!a.auth.loggedIn) return;
                   pick(id, a, chat);
@@ -233,6 +233,15 @@ export function AccountSwitcher() {
  * A pick: in a chat, another account of the chat's agent moves the chat (at once, or after its
  * turn); on home, or another agent's account, it is where new chats start.
  */
+/**
+ * "Sign in" on a row that is not signed in: the account's own sign-in starts at once, and Settings ›
+ * Accounts opens on it, where the row shows its progress (the link, a code to paste) and the answer.
+ */
+function signInFrom(provider: ProviderId, a: AccountInfo) {
+  void login(provider, a.id);
+  openSettings('accounts');
+}
+
 function pick(provider: ProviderId, a: AccountInfo, chat: ChatPick | undefined) {
   if (chat && chat.provider === provider) {
     pickForChat(chat.id, a.id, chat.accountId);

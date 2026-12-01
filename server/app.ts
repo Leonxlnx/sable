@@ -213,7 +213,7 @@ export interface AppOptions {
   providers: ((ctx: ProviderContext) => Provider)[];
   quiet?: boolean;
   /** How long after serving a cached answer the fresh one is fetched (tests shorten these). */
-  refreshDelays?: { info?: number; caps?: number; signIn?: number; firstInfo?: number; settledInfo?: number };
+  refreshDelays?: { info?: number; caps?: number; signIn?: number; firstInfo?: number; settledInfo?: number; authWait?: number };
   /** The user's home folder, where "Use an existing folder" looks for agent config folders (tests point it elsewhere). */
   userHome?: string;
   /** How long a sign-in may wait for the browser before it is given up (tests shorten it). */
@@ -1259,11 +1259,39 @@ export class App {
     return info;
   }
 
+  /**
+   * One account's sign-in, as `accountAuth` reads it, within `AUTH_WAIT_MS`: undefined when the CLI
+   * has not answered by then (a status that hangs, a gate held by a long dialog). Its answer, when it
+   * comes later and is one (in or out), is told as `provider.updated`; an inconclusive late answer is
+   * not, so a CLI that keeps hanging is not asked in a loop.
+   */
+  private async authWithin(provider: ProviderId, accountId: string, force: boolean): Promise<ProviderInfo | undefined> {
+    const asked = this.accountAuth(provider, accountId, force);
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<undefined>((resolve) => {
+      timer = setTimeout(() => resolve(undefined), this.delays.authWait ?? AUTH_WAIT_MS);
+      timer.unref?.();
+    });
+    const got = await Promise.race([asked, late]);
+    clearTimeout(timer);
+    if (got) return got;
+    void asked.then(
+      (answer) => {
+        if (!this.disposed && definiteAuth(answer.auth) && !answer.problem) void this.emitProvider(provider).catch(() => {});
+      },
+      () => {},
+    );
+    return undefined;
+  }
+
   /** The provider as the UI sees it: the default account's CLI state plus every account. `force` re-reads one account. */
   async providerInfo(provider: ProviderId, force?: string, nameFromLogin = false): Promise<ProviderInfo> {
     const previous = this.cache.get<ProviderInfo>(`info:${provider}`);
-    const coldBase = force !== DEFAULT_ACCOUNT && previous?.installed && this.dormant(provider, DEFAULT_ACCOUNT);
-    const status = coldBase ? previous : await this.accountAuth(provider, DEFAULT_ACCOUNT, force === DEFAULT_ACCOUNT);
+    // A dormant account keeps its last answer only when that answer was one (in or out): a row saved
+    // while its read was under way, or one that read as unknown, is asked again, or it would say
+    // "Checking sign-in" for ever (an account untouched for two hours is never read otherwise).
+    const coldBase = force !== DEFAULT_ACCOUNT && previous?.installed && definiteAuth(previous.auth) && this.dormant(provider, DEFAULT_ACCOUNT);
+    const status = coldBase ? previous : ((await this.authWithin(provider, DEFAULT_ACCOUNT, force === DEFAULT_ACCOUNT)) ?? stalledInfo(this.provider(provider), previous));
     const base = status.auth.checking && previous?.installed ? { ...status, installed: true, version: status.version ?? previous.version } : status;
     const defaultId = this.defaultAccountId(provider);
     const signIns = await Promise.all(
@@ -1271,12 +1299,15 @@ export class App {
         const own = a.id === DEFAULT_ACCOUNT;
         // A missing CLI has no accounts to ask about.
         const cached = previous?.accounts?.find(row => row.id === a.id);
-        const cold = own ? coldBase : force !== a.id && this.dormant(provider, a.id);
-        const info = own ? base : cold ? cached : base.installed ? await this.accountAuth(provider, a.id, force === a.id) : undefined;
-        const read = info?.auth ?? { loggedIn: false, ...(cold && { checking: true }) };
+        const cold = own ? coldBase : force !== a.id && !!cached && definiteAuth(cached.auth) && this.dormant(provider, a.id);
+        const info = own ? base : cold ? cached : base.installed ? ((await this.authWithin(provider, a.id, force === a.id)) ?? stalledInfo(this.provider(provider, a.id))) : undefined;
+        const read = info?.auth ?? { loggedIn: false };
         const known = cached?.auth ?? (own ? previous?.auth : undefined);
         // A plan read as its family only ("Max" for an Ultra account) keeps the name known for the sign-in.
-        const auth = read.checking && known?.loggedIn ? known : keepPlanName(read, known);
+        const kept = read.checking && known?.loggedIn && !known.unknown ? known : keepPlanName(read, known);
+        // The CLI was asked and said nothing that reads as in or out within the bounded wait, and nothing
+        // says it is signed in: "Not signed in" with Sign in, never "Checking sign-in" for ever.
+        const auth: AuthState = kept.checking ? { loggedIn: false, unknown: true } : kept;
         return { a, own, info, cold, auth };
       }),
     );
@@ -1436,9 +1467,13 @@ export class App {
     if (!cached?.installed) return this.providerInfoNoWait(provider, cached);
     if (!this.refreshing.has(provider)) {
       // Not right away: start-up stays quiet (starting a CLI can make it sync plugins over the
-      // network), and anything that needs the agent sooner asks it then.
+      // network), and anything that needs the agent sooner asks it then. A sign-in the cache does not
+      // know (an account added since, a row saved as unknown or mid-read) is asked soon: the window
+      // would show it as "Checking sign-in" meanwhile.
+      const unread = !definiteAuth(cached.auth) || this.accountList(provider).some((a) => a.id !== DEFAULT_ACCOUNT && !definiteAuth(cached.accounts?.find((x) => x.id === a.id)?.auth));
+      const delay = this.delays.info ?? INFO_REFRESH_DELAY_MS;
       const run = new Promise<void>((resolve) => {
-        const t = setTimeout(resolve, this.delays.info ?? INFO_REFRESH_DELAY_MS);
+        const t = setTimeout(resolve, unread ? Math.min(delay, UNREAD_REFRESH_DELAY_MS) : delay);
         t.unref?.();
         this.onDispose(() => (clearTimeout(t), resolve()));
       })
@@ -6289,6 +6324,9 @@ export class App {
         })
         .catch((err: Error) => {
           if (waiting) this.emit({ type: 'auth.progress', provider, accountId, state: 'error', message: err.message ?? String(err) });
+          // However the dialog ended (failed, cancelled, timed out, its window closed), the status is
+          // read again: the person may have signed in there all the same, and the row says what is so.
+          if (!this.disposed) void this.emitProvider(provider, accountId).catch(() => {});
         })
         .finally(() => {
           clearTimeout(timer);
@@ -7428,6 +7466,8 @@ const LOGIN_TIMEOUT_MS = 10 * 60_000;
 
 /** How long after start-up cached provider info is checked against the CLI. */
 const INFO_REFRESH_DELAY_MS = 15_000;
+/** The same when a sign-in in the cache is not known (`definiteAuth`): soon, so "Checking sign-in" stays short. */
+const UNREAD_REFRESH_DELAY_MS = 1_500;
 /** How long app.hello waits for an agent that has nothing cached before it answers without it. */
 const FIRST_INFO_WAIT_MS = 50;
 /**
@@ -7446,6 +7486,17 @@ const EFFORT_WAIT_MS = 6_000;
 /** Cached capabilities are per agent, account and folder (plan models, project skills and MCP servers differ). */
 function capsCacheKey(provider: ProviderId, accountId: string, cwd?: string) {
   return `caps:${provider}:${accountId}:${cwd ? path.resolve(cwd).toLowerCase() : ''}`;
+}
+
+/** How long a look at an account's sign-in waits for its CLI before the row reads as not signed in (`AuthState.unknown`). */
+const AUTH_WAIT_MS = 15_000;
+
+/** An answer that says in or out: not a read under way (`checking`), not one that came back unknown. */
+const definiteAuth = (auth: AuthState | undefined): boolean => !!auth && !auth.checking && !auth.unknown;
+
+/** An account whose CLI did not answer within `AUTH_WAIT_MS`: installed as far as is known, its sign-in not read. */
+function stalledInfo(p: Provider, previous?: ProviderInfo): ProviderInfo {
+  return { id: p.id, name: p.name, installed: previous?.installed ?? true, ...(previous?.version ? { version: previous.version } : {}), auth: { loggedIn: false, checking: true } };
 }
 
 function fallbackInfo(p: Provider): ProviderInfo {

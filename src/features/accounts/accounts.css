@@ -160,18 +160,18 @@
 }
 
 /* A signed-out account: its name steps back, and the row ends in what picking it does. */
-.acs-signin {
-  flex-shrink: 0;
-  font-size: var(--t-small);
-  color: var(--text-3);
-}
 
 .acs-row[data-out]:not([data-highlighted]) .acs-name {
   color: var(--text-3);
 }
 
+/* Not signed in: the pointed-at row says what a pick does, "Sign in", in the figures' place. */
 .acs-row[data-out][data-highlighted] .acs-signin {
-  color: var(--text-2);
+  display: flex;
+}
+
+.acs-row[data-out][data-highlighted] .acs-out {
+  visibility: hidden;
 }
 
 /* One column for the check, so the figures line up whichever row has it. */

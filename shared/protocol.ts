@@ -15,6 +15,12 @@ export interface AuthState {
   loggedIn: boolean;
   /** Not read yet in this run (a start with nothing cached): neither signed in nor out; `provider.updated` brings the answer. */
   checking?: boolean;
+  /**
+   * The CLI was asked and gave no answer within the bounded wait (it hung, or said nothing that reads
+   * as in or out), and nothing says the account is signed in: shown as not signed in, with Sign in.
+   * Never read as a sign-out by the bridge (no limits forgotten, no notice); asked again at the next look.
+   */
+  unknown?: boolean;
   /** e.g. "claude.ai", "chatgpt", "apiKey" */
   method?: string;
   email?: string;
