@@ -968,6 +968,8 @@ export const Row = memo(function Row({ id, onMenu, swipe: swipeAsked = true, sea
   if (!s) return null;
   const tone = toneOf(s);
   const folder = folderName(s, projects);
+  // A row with nothing under its title (a browser is not told a chat's folder): one line, its mark and time on the title's line.
+  const one = tone !== 'awaiting' && !(hasWork(s) && tone === 'working') && !folder;
   return (
     <motion.li
       ref={li}
@@ -999,6 +1001,7 @@ export const Row = memo(function Row({ id, onMenu, swipe: swipeAsked = true, sea
         type="button"
         className="row"
         data-tone={tone}
+        data-one={one || undefined}
         data-chat={search ? undefined : id}
         data-radius="17"
         {...lp.handlers}
@@ -1014,9 +1017,11 @@ export const Row = memo(function Row({ id, onMenu, swipe: swipeAsked = true, sea
         </span>
         <span className="row-main">
           <span className="row-title">{s.title}</span>
-          <span className="row-sub">
-            {tone === 'awaiting' ? <span className="row-wait">Waiting for you</span> : hasWork(s) && tone === 'working' ? <span className="row-folder">{workLabel(s)}</span> : <span className="row-folder">{folder}</span>}
-          </span>
+          {!one && (
+            <span className="row-sub">
+              {tone === 'awaiting' ? <span className="row-wait">Waiting for you</span> : hasWork(s) && tone === 'working' ? <span className="row-folder">{workLabel(s)}</span> : <span className="row-folder">{folder}</span>}
+            </span>
+          )}
         </span>
         <span className="row-end">
           <span className="row-time num">{tone === 'working' ? '' : timeAgo(s.updatedAt, now)}</span>
