@@ -12,7 +12,7 @@ import * as C from './demo-codebase';
 import { COMMANDS, SKILLS, contextBreakdown } from './demo-catalog';
 import { BASE_CONTEXT, Denied, type OutLine, type Script, between } from './demo-script';
 import * as W from './demo-widgets';
-import { browserLineUrl, stripBrowserLine } from './browser-tool';
+import { BROWSER_TOOLS, browserLineUrl, stripBrowserLine, type BrowserOp } from './browser-tool';
 import { demoPortal } from './demo-portal';
 import { signInShips } from '../services/sign-ins';
 import { demoSite, LOOKS, siteCss, siteHtml } from './demo-site';
@@ -1593,6 +1593,40 @@ const signin: Scenario = async ({ s }) => {
 };
 
 /**
+ * "browser script [ ... ]": the Browser tab tools called exactly as the message lists them, for tests
+ * and films that need one known sequence. The list is JSON: `{ "op": "click", "input": { "ref": "e3" } }`
+ * per step, `"pause"` milliseconds before a step. The answer is one line per step: the tool, whether
+ * it worked and how long the tool itself took.
+ */
+const browserScript: Scenario = async ({ s, item }) => {
+  const own = stripBrowserLine(item.text);
+  const from = own.indexOf('[');
+  let steps: { op?: string; input?: Record<string, unknown>; pause?: number }[] = [];
+  try {
+    steps = JSON.parse(own.slice(from)) as typeof steps;
+  } catch {
+    steps = [];
+  }
+  if (from < 0 || !Array.isArray(steps) || !steps.length) {
+    await s.say('The script is a JSON list of steps after the words "browser script".');
+    return s.finish({});
+  }
+  const lines: string[] = [];
+  for (const step of steps.slice(0, 60)) {
+    const op = String(step?.op ?? '') as BrowserOp;
+    if (!(op in BROWSER_TOOLS) || op === 'sign_in') {
+      lines.push(`- ${op || '(none)'}: not a tool`);
+      continue;
+    }
+    if (typeof step.pause === 'number' && step.pause > 0) await s.sleep(Math.min(20_000, step.pause));
+    const r = await s.browser(op, step.input && typeof step.input === 'object' ? step.input : {});
+    lines.push(`- ${BROWSER_TOOLS[op]}: ${r.ok ? 'ok' : 'failed'}, ${r.ms} ms`);
+  }
+  await s.say(lines.join('\n'));
+  s.finish({});
+};
+
+/**
  * The Browser tab tools: open a local page (an address in the prompt, else the one the Browser tab
  * already shows, else localhost:3000), read it and take a screenshot, through the real tools' path.
  */
@@ -2176,6 +2210,7 @@ export const SCENARIOS = {
   previews,
   share,
   browser,
+  browserScript,
   signin,
   beforeafter,
   untilSetup,
@@ -2189,6 +2224,8 @@ export type ScenarioId = keyof typeof SCENARIOS;
 export const ROTATION: ScenarioId[] = ['flagship', 'agents', 'search', 'questions', 'mcp', 'markdown'];
 
 const KEYWORDS: [RegExp, ScenarioId][] = [
+  // The Browser tab tools in an exact, listed order (tests and films).
+  [/^browser script\b/i, 'browserScript'],
   // Until green: Sable's message for a failing check, and the project to loop on (demo-until.ts).
   [/^The check `[^`]+` failed/, 'untilFix'],
   [/\buntil[\s-]+green\b/i, 'untilSetup'],
