@@ -208,6 +208,22 @@ it('uses the original input to map a late Write result on a restored row', async
   expect(row).not.toHaveProperty('inputText');
 });
 
+it('keeps a sub-agent’s model on its step: the call’s alias, then the model its own replies name', async () => {
+  const h = await claude();
+  const call = (id: string, input: Obj) => h.message({ type: 'assistant', uuid: `a-${id}`, parent_tool_use_id: null, message: { id: `m-${id}`, role: 'assistant', model: 'claude-opus-5-5', content: [{ type: 'tool_use', id, name: 'Agent', input }] } });
+  await call('ag1', { description: 'Map the errors', prompt: 'x', subagent_type: 'Explore', model: 'sonnet' });
+  expect(h.rt.get<ToolItem>('ag1')?.model).toBe('sonnet');
+  await h.message({ type: 'assistant', uuid: 'c1', parent_tool_use_id: 'ag1', message: { id: 'mc1', role: 'assistant', model: 'claude-sonnet-5-20261001', content: [{ type: 'text', text: 'Looking.' }] } });
+  expect(h.rt.get<ToolItem>('ag1')?.model).toBe('claude-sonnet-5-20261001');
+  // A call that names none (or inherit) has none until the sub-agent replies; a synthetic frame is no model.
+  await call('ag2', { description: 'Review', prompt: 'y', model: 'inherit' });
+  expect(h.rt.get<ToolItem>('ag2')?.model).toBeUndefined();
+  await h.message({ type: 'assistant', uuid: 'c2', parent_tool_use_id: 'ag2', message: { id: 'mc2', role: 'assistant', model: '<synthetic>', content: [{ type: 'text', text: 'No response requested.' }] } });
+  expect(h.rt.get<ToolItem>('ag2')?.model).toBeUndefined();
+  await h.message({ type: 'assistant', uuid: 'c3', parent_tool_use_id: 'ag2', message: { id: 'mc3', role: 'assistant', model: 'claude-haiku-4-5-20251001', content: [{ type: 'text', text: 'Reading.' }] } });
+  expect(h.rt.get<ToolItem>('ag2')?.model).toBe('claude-haiku-4-5-20251001');
+});
+
 // ───────────────────────────── D-own: a message Sable sent is Sable's ─────────────────────────────
 
 describe("whose message it is (S3)", () => {

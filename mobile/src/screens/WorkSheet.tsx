@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'reac
 import type { ProviderId, SessionMeta, TimelineItem, ToolItem } from '@shared/protocol';
 import { servingLabel, waited } from '@shared/work-label';
 import { jobAgent, progressIndex, readProgress } from '@desk/features/rail/now-model';
+import { agentModelName, agentModelProvider } from '@desk/features/rail/agent-model';
 import { canStop } from '@m/lib/chat-rules';
 import { conn } from '@m/lib/conn';
 import { clockOf, liveWords, useSecond } from '@m/lib/live-words';
@@ -165,21 +166,46 @@ function handedTo(it: ToolItem): ProviderId | undefined {
   return undefined;
 }
 
+/**
+ * A sub-agent's model by name, with its version, as the desktop's Agents tab says it (`agentModelName`):
+ * from the models of the agent that runs it, the chat's own or the other agent's for a handed-over task.
+ * A string, so the row renders only when the name changes.
+ */
+function useAgentModel(sid: string, it: ToolItem | undefined): string {
+  return useStore((st) => {
+    if (!it) return '';
+    const s = st.sessions[sid];
+    if (!s) return agentModelName(it);
+    const provider = agentModelProvider(it, s.provider);
+    const caps = (provider === s.provider ? sessionData(st, sid).caps : undefined) ?? st.caps[`${provider}:${s.cwd}`];
+    return agentModelName(it, caps?.models, caps?.agents);
+  });
+}
+
 function AgentRow({ sid, id, now }: { sid: string; id: string; now: number }) {
   const it = useStore((st) => sessionData(st, sid).items[id]) as ToolItem | undefined;
   const [read] = useState(progressIndex);
   // How far it is, as one string: the row renders when that changes, never on a streamed word.
   const p = readProgress(useStore((st) => read(sessionData(st, sid).items as Record<string, TimelineItem | undefined>, sessionData(st, sid).children[id])));
+  const model = useAgentModel(sid, it);
   if (!it) return null;
   const other = handedTo(it);
   const bg = it.status !== 'running' && it.status !== 'pending' && it.status !== 'awaiting';
   const steps = Math.max(p.steps, it.result?.agent?.steps ?? 0);
-  const doing = p.waiting ? 'Needs your approval' : p.now || (bg ? 'Working in the background' : 'Starting');
+  const doing = p.waiting || it.status === 'awaiting' ? 'Needs your approval' : p.now || (bg ? 'Working in the background' : 'Starting');
+  const waiting = p.waiting || it.status === 'awaiting';
   return (
     <Row
-      mark={<Tiles size={14} />}
+      mark={waiting ? <i className="wn-wait" /> : <Tiles size={14} />}
       title={it.detail?.description || it.title}
-      who={other ? <ProviderMark provider={other} size={13} /> : undefined}
+      who={
+        model || other ? (
+          <>
+            {model && <span className="wn-model">{model}</span>}
+            {other && <ProviderMark provider={other} size={13} />}
+          </>
+        ) : undefined
+      }
       time={ago(now, it.ts)}
       now={
         <>

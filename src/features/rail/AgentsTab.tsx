@@ -14,13 +14,13 @@ import { revealItem } from '@/features/timeline/reveal';
 import { shortDuration, useHeld } from '@/features/timeline/util';
 import { clock } from '@/features/usage/format';
 import { Icon } from '@/icons';
-import { stopTracking } from '@/state/actions';
+import { stopCheck, stopTracking } from '@/state/actions';
 import { useStore } from '@/state/store';
 import { IconButton } from '@/ui';
 import { AgentDetail } from './AgentDetail';
-import { ShownCtx, indexFor, useLooked, usePaneTick, useProgress, useShown } from './agents-hooks';
+import { ShownCtx, indexFor, useAgentModel, useLooked, usePaneTick, useProgress, useShown } from './agents-hooks';
 import { jobAgent } from './now-model';
-import { OUTCOME_WORD, STATE_MARK, agentState, agentsHeader, commandRowState, commandState, commandsView, dayLabel, failureIsNews, figuresOf, historyDays, isJob, jobRan, jobRowState, jobTail, jobsView, lastLine, liveKey, nowRows, outcomeOf, overview, ownerAgent, promptLine, readProgress, waveOpen, waveRows, workflowNow, type CommandState, type Progress, type RowState } from './agents-model';
+import { OUTCOME_WORD, STATE_MARK, agentState, agentsHeader, newestWave, reportWaits, commandRowState, commandState, commandsView, dayLabel, failureIsNews, figuresOf, historyDays, isJob, jobRan, jobRowState, jobTail, jobsView, lastLine, liveKey, nowRows, outcomeOf, overview, ownerAgent, promptLine, readProgress, waveOpen, waveRows, workflowNow, type CommandState, type Progress, type RowState } from './agents-model';
 import { LeaveList } from './leave';
 import './agents.css';
 
@@ -178,7 +178,7 @@ function AgentsList({ sessionId }: { sessionId: string }) {
     }
   }
   // What is true now, in the words of the conversation's last line and the sidebar.
-  const head = agentsHeader({ serving: cmds.serving, working: view.working.length, running: cmds.live.length, jobs: tracked.running.length });
+  const head = agentsHeader({ serving: cmds.serving, working: view.working.length, running: cmds.live.length, jobs: tracked.running.length, pending: view.pending, ...newestWave(view) });
   const keys = rows.map((r) => r.key);
   const arrived = useEntrances(rows.map((r) => r.as));
 
@@ -195,7 +195,9 @@ function AgentsList({ sessionId }: { sessionId: string }) {
       <div className="rail-bar">
         <span className="rail-bar-title">Agents</span>
         {/* What works now, and nothing when nothing does: never a total of what ended or failed. */}
-        <span className="rail-bar-meta num truncate">{head}</span>
+        <span className="rail-bar-meta agx-head-meta num truncate" title={head || undefined}>
+          {head}
+        </span>
       </div>
       <div className="rail-scroll scroll agx-scroll">
         <TimelineCtx.Provider value={ctx}>
@@ -319,6 +321,7 @@ const LiveCard = memo(function LiveCard({ sessionId, id, fresh }: { sessionId: s
   const item = useShown((s) => s.data[sessionId]?.items[id]) as ToolItem | undefined;
   const [open, setOpen] = useFold(foldKey(sessionId, id, SCOPE), false);
   const progress = readProgress(useProgress(sessionId, id));
+  const model = useAgentModel(sessionId, item);
   if (!item) return null;
   const awaiting = item.status === 'awaiting' || !!progress.waiting;
   const provider = agentProvider(item) ?? item.check?.agent ?? null;
@@ -331,6 +334,7 @@ const LiveCard = memo(function LiveCard({ sessionId, id, fresh }: { sessionId: s
           <StateMark state={awaiting ? 'waiting' : 'running'} />
           <span className="sr-only">{awaiting ? 'Waiting for you' : 'Working'}</span>
           <span className="agx-title truncate">{agentTask(item)}</span>
+          <Model name={model} />
           {provider && <Who provider={provider} />}
           <span className="agx-time num">
             <Since ts={item.ts} />
@@ -338,9 +342,9 @@ const LiveCard = memo(function LiveCard({ sessionId, id, fresh }: { sessionId: s
         </span>
         {item.workflow ? <WorkflowLive run={item.workflow} /> : <AgentLive item={item} progress={progress} awaiting={awaiting} />}
       </button>
-      <RowTools sessionId={sessionId} id={id} />
+      <RowTools sessionId={sessionId} id={id} check={!!item.check} />
       <Collapse open={open}>
-        <AgentDetail sessionId={sessionId} item={item} live />
+        <AgentDetail sessionId={sessionId} item={item} live model={model} />
       </Collapse>
     </div>
   );
@@ -352,10 +356,12 @@ const LiveCard = memo(function LiveCard({ sessionId, id, fresh }: { sessionId: s
  * tracked job that runs, to stop the watching (never the process: that is not Sable's to stop).
  * The opened row has the same actions in words.
  */
-function RowTools({ sessionId, id, job }: { sessionId: string; id: string; job?: boolean }) {
+function RowTools({ sessionId, id, job, check }: { sessionId: string; id: string; job?: boolean; check?: boolean }) {
   return (
     <span className="agx-tools">
       {job && <IconButton className="agx-tool" icon="x" size={12} label="Stop tracking" onClick={() => void stopTracking(sessionId, id)} />}
+      {/* A turn check that runs stops as it does under its turn (the bridge's `turn.checkStop`). */}
+      {check && <IconButton className="agx-tool" icon="stop" size={12} label="Stop the check" onClick={() => void stopCheck(sessionId, id)} />}
       <IconButton className="agx-tool" icon="chat" size={13} label="Show in conversation" onClick={() => revealItem(sessionId, id)} />
     </span>
   );
@@ -617,6 +623,14 @@ function StateMark({ state }: { state: RowState }) {
   );
 }
 
+/**
+ * The model an agent runs on, with its version ("Opus 5.5"), after its task and dim; it gives way
+ * first when the row is narrow. Nothing when the row knows no model (`agentModelId`).
+ */
+function Model({ name }: { name: string }) {
+  return name ? <span className="agx-model truncate">{name}</span> : null;
+}
+
 /** A hand-over's agent (the other agent did the work), after the task, quiet. */
 function Who({ provider }: { provider: NonNullable<ReturnType<typeof agentProvider>> }) {
   return (
@@ -640,6 +654,7 @@ const DoneRow = memo(function DoneRow({ sessionId, id, fresh, newest, seenAt, ne
   // A background agent's call returned at once: its notification says when it ended.
   const noted = useShown((s) => indexFor(sessionId).notes(s.data[sessionId]).get(id)?.ts ?? 0);
   const [open, setOpen] = useFold(foldKey(sessionId, id, SCOPE), false);
+  const model = useAgentModel(sessionId, item);
   if (!item) return null;
   const outcome = outcomeOf(item);
   const f = figuresOf(item);
@@ -648,19 +663,24 @@ const DoneRow = memo(function DoneRow({ sessionId, id, fresh, newest, seenAt, ne
   // ("Report pending", "With your next message"; "Checking delivery" or "Delivery unknown" for one
   // that went out); how it ended is the row's mark.
   const report = delegateWord(item);
-  const word = report || (outcome === 'done' ? '' : OUTCOME_WORD[outcome]);
+  // A report that waits is said by the hourglass (and in words in the opened row's facts): the row
+  // keeps its time, so a narrow panel still has room for the task.
+  const waits = outcome !== 'failed' && reportWaits(item);
+  const word = waits ? '' : report || (outcome === 'done' ? '' : OUTCOME_WORD[outcome]);
   const launched = !!item.result?.agent?.background || !!item.detail.background;
   const endedAt = noted || (launched ? 0 : (item.endedAt ?? 0));
   const news = outcome === 'failed' && failureIsNews(item, newest, seenAt);
   return (
     <div role="listitem" data-flip={id} className="agx-row" data-outcome={outcome} data-news={news || undefined} data-open={open || undefined} data-new={fresh || undefined} data-nested={nested || undefined}>
       <button type="button" className="agx-row-btn" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <StateMark state={agentState(outcome)} />
+        {/* A failure says so by its mark; a task whose report waits for the chat's agent, the hourglass. */}
+        <StateMark state={waits ? 'pending' : agentState(outcome)} />
         <span className="agx-title truncate">{agentTask(item)}</span>
+        <Model name={model} />
         {provider && <Who provider={provider} />}
         <span className="agx-meta num">
           {report && outcome !== 'done' && <span className="sr-only">{OUTCOME_WORD[outcome]}. </span>}
-          {word ? <span className="agx-outcome" data-report={report ? '' : undefined}>{word}</span> : <span className="sr-only">Done</span>}
+          {word ? <span className="agx-outcome" data-report={report ? '' : undefined}>{word}</span> : <span className="sr-only">{waits ? `${report}. ` : 'Done'}</span>}
           {!word && f.ms >= 1000 && <span className="agx-dur">{shortDuration(f.ms)}</span>}
         </span>
       </button>
@@ -673,7 +693,7 @@ const DoneRow = memo(function DoneRow({ sessionId, id, fresh, newest, seenAt, ne
         </div>
       )}
       <Collapse open={open}>
-        <AgentDetail sessionId={sessionId} item={item} live={false} endedAt={endedAt} />
+        <AgentDetail sessionId={sessionId} item={item} live={false} endedAt={endedAt} model={model} />
       </Collapse>
     </div>
   );

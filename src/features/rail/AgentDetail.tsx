@@ -2,7 +2,7 @@ import { memo, useContext, useEffect, useMemo, useState } from 'react';
 import type { ToolItem, WorkflowAgent, WorkflowRun } from '@shared/protocol';
 import { Ring } from '@/art/Logo';
 import { Markdown } from '@/components/Markdown';
-import { agentLimitText, agentType, workflowGlance } from '@/features/timeline/agent-line';
+import { agentLimitText, agentType, delegateWord, workflowGlance } from '@/features/timeline/agent-line';
 import { revealItem } from '@/features/timeline/reveal';
 import { shortDuration } from '@/features/timeline/util';
 import { clock } from '@/features/usage/format';
@@ -19,11 +19,13 @@ const RECENT = 5;
 const LONG_REPORT = 700;
 
 /**
- * An opened agent, in place: one quiet line of facts (its kind, when it started and finished, its steps), why it
- * stopped when it did, the task it was given, its latest steps and its report (or a workflow's
- * phases), and a way to it in the conversation.
+ * An opened agent, in place: one quiet line of facts at its head (who runs it, the model, when it
+ * started and finished, its steps, its tokens when the agent reported them, where a handed-over
+ * task's report stands), why it stopped when it did, the task it was given, its latest steps and its
+ * report (or a workflow's phases), and a way to it in the conversation. `model`: the row's model by
+ * name ('' when not known). No effort: no agent says the effort a sub-agent runs at.
  */
-export function AgentDetail({ sessionId, item, live, endedAt = 0 }: { sessionId: string; item: ToolItem; live: boolean; endedAt?: number }) {
+export function AgentDetail({ sessionId, item, live, endedAt = 0, model = '' }: { sessionId: string; item: ToolItem; live: boolean; endedAt?: number; model?: string }) {
   // A long report or result comes cut to the window: opened, it is asked for whole.
   const more = useContext(ShownCtx) && !!item.more;
   useEffect(() => {
@@ -32,7 +34,7 @@ export function AgentDetail({ sessionId, item, live, endedAt = 0 }: { sessionId:
 
   return (
     <div className="agx-detail">
-      {item.workflow ? <WorkflowDetail item={item} run={item.workflow} live={live} endedAt={endedAt} /> : <SubAgentDetail sessionId={sessionId} item={item} live={live} endedAt={endedAt} />}
+      {item.workflow ? <WorkflowDetail item={item} run={item.workflow} live={live} endedAt={endedAt} model={model} /> : <SubAgentDetail sessionId={sessionId} item={item} live={live} endedAt={endedAt} model={model} />}
       <button type="button" className="agx-goto" onClick={() => revealItem(sessionId, item.id)}>
         <Icon name="chat" size={13} />
         Show in conversation
@@ -49,7 +51,7 @@ function span(from: number, to: number): string {
   return a === b ? a : `${a} to ${b}`;
 }
 
-function SubAgentDetail({ sessionId, item, live, endedAt }: { sessionId: string; item: ToolItem; live: boolean; endedAt: number }) {
+function SubAgentDetail({ sessionId, item, live, endedAt, model }: { sessionId: string; item: ToolItem; live: boolean; endedAt: number; model: string }) {
   const recent = useShown((s) => latestSteps(s.data[sessionId]?.items, s.data[sessionId]?.children[item.id], RECENT));
   // Counted under it only when it gave no count of its own, and only again when a step joins.
   const counter = useMemo(() => {
@@ -76,20 +78,19 @@ function SubAgentDetail({ sessionId, item, live, endedAt }: { sessionId: string;
   const outcome = live ? null : outcomeOf(item);
   const f = figuresOf(item);
   const steps = f.steps ?? counted;
-  const facts = [agentType(item), span(item.ts, live ? 0 : endedAt), !live && steps > 0 ? plural(steps, 'step') : ''].filter(Boolean);
+  // Where a handed-over task's report stands, last (`delegateWord`; "Stopping" is the live card's own line).
+  const report = live ? '' : delegateWord(item);
+  const facts = [agentType(item), model, span(item.ts, live ? 0 : endedAt), !live && steps > 0 ? plural(steps, 'step') : '', f.tokens > 0 ? `${formatTokens(f.tokens)} tokens` : '', report].filter(Boolean);
   const failed = outcome === 'failed';
   const why = agentLimitText(item);
   const errorText = failed ? firstLines((item.result?.stderr || item.result?.text || '').trim(), 4) : '';
-  const report = failed || why ? '' : item.result?.text?.trim() || lastText;
+  const said = failed || why ? '' : item.result?.text?.trim() || lastText;
   const prompt = item.detail.prompt?.trim();
   const ids = recent ? recent.split(',') : [];
 
   return (
     <>
-      <div className="agx-facts num">
-        {facts.join(' · ')}
-        {f.tokens > 0 && <span className="agx-facts-tokens"> · {formatTokens(f.tokens)} tokens</span>}
-      </div>
+      <div className="agx-facts num">{facts.join(' · ')}</div>
       {why && <div className="agx-why">{why}</div>}
       {errorText && <div className="agx-error">{errorText}</div>}
       {prompt && <Prompt text={prompt} />}
@@ -100,7 +101,7 @@ function SubAgentDetail({ sessionId, item, live, endedAt }: { sessionId: string;
           ))}
         </div>
       )}
-      {report && <Report text={report} />}
+      {said && <Report text={said} />}
     </>
   );
 }
@@ -156,17 +157,14 @@ const StepRow = memo(function StepRow({ sessionId, id }: { sessionId: string; id
 
 // ── workflows ──
 
-function WorkflowDetail({ item, run, live, endedAt }: { item: ToolItem; run: WorkflowRun; live: boolean; endedAt: number }) {
+function WorkflowDetail({ item, run, live, endedAt, model }: { item: ToolItem; run: WorkflowRun; live: boolean; endedAt: number; model: string }) {
   const g = workflowGlance(run);
   const f = figuresOf(item);
-  const facts = [span(item.ts, live ? 0 : endedAt || (run.durationMs ? item.ts + run.durationMs : 0)), g.agents ? plural(g.agents, 'agent') : '', g.failed ? `${g.failed} failed` : '', !live && f.steps ? plural(f.steps, 'step') : ''].filter(Boolean);
+  const facts = [model, span(item.ts, live ? 0 : endedAt || (run.durationMs ? item.ts + run.durationMs : 0)), g.agents ? plural(g.agents, 'agent') : '', g.failed ? `${g.failed} failed` : '', !live && f.steps ? plural(f.steps, 'step') : '', f.tokens > 0 ? `${formatTokens(f.tokens)} tokens` : ''].filter(Boolean);
   const count = Math.max(1, g.phases);
   return (
     <>
-      <div className="agx-facts num">
-        {facts.join(' · ')}
-        {f.tokens > 0 && <span className="agx-facts-tokens"> · {formatTokens(f.tokens)} tokens</span>}
-      </div>
+      <div className="agx-facts num">{facts.join(' · ')}</div>
       {run.limitWait && <div className="agx-why">Waiting for a plan limit{run.limitWait.resetsAt ? ` · resets ${clock(run.limitWait.resetsAt)}` : ''}</div>}
       <div className="agx-wf">
         {Array.from({ length: count }, (_, i) => {

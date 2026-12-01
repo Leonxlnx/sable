@@ -38,19 +38,21 @@ export function isBackgroundCommand(it: TimelineItem | undefined): it is ToolIte
 // ── every row's state, first ──
 
 /** Where a row of the tab stands, whatever it is (a sub-agent, a workflow, a background command). */
-export type RowState = 'running' | 'serving' | 'waiting' | 'done' | 'failed' | 'stopped' | 'denied' | 'lost' | 'unknown';
+export type RowState = 'running' | 'serving' | 'waiting' | 'done' | 'pending' | 'failed' | 'stopped' | 'denied' | 'lost' | 'unknown';
 
 /**
  * The mark every row leads with: its state, never its kind (no terminal or tree glyph in that
  * column). Running is the ring, waiting on the person the amber dot, done the quiet check, failed
  * the red cross, stopped a dash, denied the prohibit sign, lost the dashed circle (its process went),
- * unknown a question mark (it gave no word of its end). Each row's words say the same beside it.
+ * unknown a question mark (it gave no word of its end), a handed-over task whose report the chat's
+ * agent has not read yet the hourglass. Each row's words say the same beside it.
  */
-export const STATE_MARK: Record<RowState, 'ring' | 'wait' | 'check' | 'x' | 'minus' | 'prohibit' | 'circle-dashed' | 'question'> = {
+export const STATE_MARK: Record<RowState, 'ring' | 'wait' | 'check' | 'hourglass' | 'x' | 'minus' | 'prohibit' | 'circle-dashed' | 'question'> = {
   running: 'ring',
   serving: 'minus',
   waiting: 'wait',
   done: 'check',
+  pending: 'hourglass',
   failed: 'x',
   stopped: 'minus',
   denied: 'prohibit',
@@ -179,12 +181,47 @@ export function progressIndex(): (items: Items | undefined, kids: readonly strin
     if (!items || !kids?.length) return `0${SEP}${SEP}${SEP}`;
     scan = scanKids(scan, kids, items);
     const last = items[kids[kids.length - 1]];
-    const now = !last ? '' : last.type === 'tool' ? last.title : last.type === 'thinking' ? 'Thinking' : last.type === 'text' ? 'Writing the report' : '';
+    const now = doingNow(items, kids);
     const todos = scan.todo ? (items[scan.todo] as ToolItem | undefined)?.detail.todos : undefined;
     const todo = todos?.length ? `${todos.filter((t) => t.status === 'completed').length}/${todos.length}` : '';
     const waiting = last?.type === 'tool' && last.status === 'awaiting' ? 'w' : '';
     return `${scan.tools}${SEP}${now}${SEP}${todo}${SEP}${waiting}`;
   };
+}
+
+/** Steps of one kind that read as one run of work ("Reading 3 files"), by kind. */
+const RUN: Partial<Record<ToolItem['kind'], 'read' | 'edit' | 'search'>> = { read: 'read', edit: 'edit', write: 'edit', search: 'search', glob: 'search' };
+
+/** How far back the run of one kind is counted: the newest steps only, so a long agent costs a few looks. */
+const RUN_LOOK = 12;
+
+/**
+ * What a working sub-agent does now, in the conversation's live-line terms: thinking, writing its
+ * report, or its newest step; a run of steps of one kind at its end reads as that run ("Reading 3
+ * files", "Editing 2 files", "Searching the code"), anything else as the step's own title ("Run the
+ * tests"). '' before its first step.
+ */
+export function doingNow(items: Items, kids: readonly string[]): string {
+  const last = items[kids[kids.length - 1]];
+  if (!last) return '';
+  if (last.type === 'thinking') return 'Thinking';
+  if (last.type === 'text') return 'Writing the report';
+  if (last.type !== 'tool') return '';
+  const kind = RUN[last.kind];
+  if (!kind) return last.title;
+  const paths = new Set<string>();
+  let n = 0;
+  for (let i = kids.length - 1; i >= 0 && kids.length - i <= RUN_LOOK; i--) {
+    const it = items[kids[i]];
+    if (it?.type !== 'tool' || RUN[it.kind] !== kind) break;
+    n++;
+    if (it.detail.path) paths.add(it.detail.path);
+  }
+  if (n < 2) return last.title;
+  if (kind === 'search') return 'Searching the code';
+  const files = paths.size || n;
+  if (files < 2) return last.title;
+  return `${kind === 'read' ? 'Reading' : 'Editing'} ${files} files`;
 }
 
 export function readProgress(key: string): Progress {

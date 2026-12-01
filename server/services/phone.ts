@@ -348,6 +348,8 @@ export function phoneItem(it: TimelineItem, opts: { role?: 'answer' | 'step' | '
         ...(it.delegateWait ? { delegateWait: it.delegateWait } : {}),
         ...(it.delegateReceiptState && { delegateReceiptState: it.delegateReceiptState }),
         ...(it.delegateRetryId && { delegateRetryId: it.delegateRetryId }),
+        // A sub-agent's model as its agent named it (bounded where the bridge sets it): the phone names it as the desktop does.
+        ...(it.model ? { model: cap(it.model, 80) } : {}),
         detail,
         ...(it.endedAt ? { endedAt: it.endedAt } : {}),
         ...(it.waitedMs ? { waitedMs: it.waitedMs } : {}),

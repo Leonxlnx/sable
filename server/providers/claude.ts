@@ -66,7 +66,7 @@ import { widgetServer } from './claude-widget';
 import { BROWSER_HINT, BROWSER_TOOL_IDS, browserTabEnabled, cleanToolInput, streamsInput } from './browser-tool';
 import { DEVICE_HINT, DEVICE_TOOL_IDS, deviceEnabled } from './device-tool';
 import { WIDGET_FENCE_HINT, WIDGET_SERVER, WIDGET_TOOL_ID, widgetsEnabled } from './widget-tool';
-import { AGENT_TOOLS, agentOfTool, agentToolId, type AgentCall } from './agent-tool';
+import { AGENT_TOOLS, agentOfTool, agentToolId, callModel, type AgentCall } from './agent-tool';
 import { PROFILE_TOOL_ID } from './profile-tool';
 import { TRACK_TOOL_ID } from './track-tool';
 import { LIMITS_TOOL_ID } from './limits-tool';
@@ -3559,6 +3559,11 @@ class ClaudeSession implements ProviderSession {
     if (item.status === 'pending') patch.status = 'running';
     if ((name === 'Edit' || name === 'Write') && !item.result) patch.result = { diff: previewDiff(name, input) };
     if (name === 'Workflow' && !item.workflow) patch.workflow = workflowStart(input);
+    // A sub-agent's model as the call names it ('sonnet'), until its own first reply says the exact one.
+    if (view.kind === 'agent' && !item.model) {
+      const named = callModel(input.model);
+      if (named) patch.model = named;
+    }
     rt.patch<ToolItem>(id, patch);
     if (name === 'TodoWrite') rt.setTodos(normalizeTodos(input.todos));
     if (!item.parentId) rt.update({ activity: view.title });
@@ -3612,6 +3617,12 @@ class ClaudeSession implements ProviderSession {
     // (`limitInBackground`). A frame Claude Code wrote itself (a stand-in, a refusal, an error) is no work.
     if (!parentId && !synthetic && !m.error && ((msg.content as Obj[] | undefined) ?? []).some((b) => (b.type === 'text' && b.text) || (b.type === 'thinking' && b.thinking) || b.type === 'tool_use' || b.type === 'server_tool_use')) this.wake();
     if (synthetic) for (const t of texts) this.syntheticTexts.add(t);
+    // A sub-agent's own reply names the model it runs on: the truth, over the call's alias or none.
+    if (parentId && !synthetic) {
+      const runs = callModel(msg.model);
+      const step = runs ? rt.get<ToolItem>(parentId) : undefined;
+      if (runs && step?.kind === 'agent' && step.model !== runs) rt.patch<ToolItem>(parentId, { model: runs });
+    }
     for (const b of (msg.content as Obj[] | undefined) ?? []) {
       if (b.type === 'tool_use' || b.type === 'server_tool_use') {
         if (!rt.get(b.id)) {

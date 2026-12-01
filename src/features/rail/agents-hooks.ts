@@ -1,6 +1,8 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useTick } from '@/features/timeline/util';
-import { useStore } from '@/state/store';
+import type { ToolItem } from '@shared/protocol';
+import { accountLiveCaps, useStore } from '@/state/store';
+import { agentModelName, agentModelProvider } from './agent-model';
 import { agentIndex, commandIndex, jobIndex, noteIndex, progressIndex, userIndex } from './agents-model';
 
 type Store = ReturnType<typeof useStore.getState>;
@@ -119,4 +121,21 @@ export function useProgress(sessionId: string, id: string): string {
     };
   }, [shown, read]);
   return value;
+}
+
+/**
+ * A sub-agent row's model by name, with its version (`agentModelName`): named from the models of the
+ * agent that runs it (the chat's own, with its account; the other agent's default account for a
+ * handed-over task or a turn check). A string, so the row renders only when the name changes (the
+ * caps arrive, the bridge learns the exact model).
+ */
+export function useAgentModel(sessionId: string, item: ToolItem | undefined): string {
+  return useShown((s) => {
+    if (!item) return '';
+    const meta = s.sessions[sessionId];
+    if (!meta) return agentModelName(item);
+    const provider = agentModelProvider(item, meta.provider);
+    const caps = provider === meta.provider ? (s.data[sessionId]?.caps ?? accountLiveCaps(s.providerCaps, provider, meta.cwd, meta.accountId)) : accountLiveCaps(s.providerCaps, provider, meta.cwd);
+    return agentModelName(item, caps?.models, caps?.agents);
+  });
 }
