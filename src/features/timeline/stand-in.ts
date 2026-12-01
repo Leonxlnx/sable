@@ -95,8 +95,33 @@ export function takesStandIn(session: string, item: TimelineItem | undefined): b
   return item?.type === 'user' && list.some(s => s.session === session && s.submitId === item.id);
 }
 
+// ── the working line under a stand-in ──
+// From the press the conversation shows that the agent started: the stand-in card has the running
+// turn's live line under it ("Starting", then "Thinking"), drawn the way TurnView draws it. When the
+// real turn's line comes it takes over in place: TurnView gives it no entrance of its own when a
+// stand-in's line stood in this chat a moment ago (`standInLineRecent`).
+
+const lineShown = new Map<string, number>();
+/** How long after a stand-in's line went the real live line still counts as taking over from it (ms). */
+export const LINE_HANDOVER_MS = 1500;
+
+/** A stand-in's line is on screen in `session` (called while it renders, and once more as it goes). */
+export function markStandInLine(session: string, at = performance.now()) {
+  lineShown.set(session, at);
+}
+
+/** The real live line of `session` takes over from a stand-in's line: no second entrance. */
+export function standInLineRecent(session: string, now = performance.now()): boolean {
+  const at = lineShown.get(session);
+  return at !== undefined && now - at < LINE_HANDOVER_MS;
+}
+
+/** What the stand-in's line says: "Starting" while the agent opens (no chat yet, or the bridge says so), else "Thinking". */
+export const standInLineTitle = (status: string | undefined): string => (!status || status === 'starting' ? 'Starting' : 'Thinking');
+
 /** Tests. */
 export function resetStandIns() {
+  lineShown.clear();
   list = [];
   changed();
 }

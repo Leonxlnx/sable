@@ -3,6 +3,7 @@ import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo
 import type { NoticeItem, ThinkingItem, TimelineItem, ToolItem } from '@shared/protocol';
 import { hasWork } from '@shared/work-label';
 import { Tiles } from '@/art/Logo';
+import { standInLineRecent } from './stand-in';
 import { Collapse } from '@/components/Collapse';
 import { Icon } from '@/icons';
 import { plural } from '@/lib/format';
@@ -819,7 +820,10 @@ interface HeadProps {
 function WorkHead({ mode, run, from, until, cap, first, seg, turn, open, onToggle }: HeadProps) {
   // A line that starts live in front of the reader: the first of a segment arrives with the sent
   // message, a later one simply fades in under the note before it.
-  const fresh = useFresh() && mode === 'live';
+  // The line of a turn just sent takes over from the stand-in's line (StandIn.tsx) in place: no entrance of its own then.
+  const { sessionId: sid } = useTimeline();
+  const [takeover] = useState(() => mode === 'live' && standInLineRecent(sid));
+  const fresh = useFresh() && mode === 'live' && !takeover;
   // A checkpoint closing, and the turn ending: the line hands over to its summary, once.
   const [landed, setLanded] = useState(false);
   const was = useRef(mode);
