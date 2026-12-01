@@ -21,6 +21,7 @@ import {
 } from '../../shared/protocol';
 import type { App } from '../app';
 import { resultForWindow } from '../core/trim';
+import { chatMarkdown, markdownFileName } from '../core/chat-markdown';
 import { webSession } from './web-view';
 import { DESK_REFUSED, type RemoteCaps } from '../../shared/remote';
 
@@ -91,8 +92,8 @@ export const WEB_DESK: Record<RpcName, DeskDecision> = {
   'session.snapshot': yes('A page of a chat (page required) as the window reads it, every item through deskItem; the chat becomes watched on this link.'),
   'session.item': yes('One step whole, of a chat this link opened, through deskItem (transcript content, already granted by phone.item and phone.diff).'),
   'track.stop': no(SPENDS),
-  'session.stopAgent': no('One agent is stopped from the desktop or the paired phone.'),
-  'session.stopAgents': no('One agent is stopped from the desktop or the paired phone.'),
+  'session.stopAgent': yes("As the paired phone's stopAgent: one piece of work of a chat this link opened, named by its step; webSteerRefusal. It only ever stops work."),
+  'session.stopAgents': yes('As session.stopAgent, for every piece of that chat still working.'),
   'session.itemPart': no('Oversized rows are read in parts on the desktop.'),
   'session.submission': yes("This device's own submission only: the phone handler prefixes the id with the pairing."),
   'session.send': yes("The phone handler's send: webSteerRefusal before dispatch and at the provider write, requireWebMessage (no slash command), phoneAttachments, a per-device submission id, phoneSender."),
@@ -104,20 +105,20 @@ export const WEB_DESK: Record<RpcName, DeskDecision> = {
   'session.setMode': yes("The phone's setMode: one of the chat's modes, never one that never asks without webSteerDanger, waiting permissions never answered by it."),
   'session.setFast': no(SPENDS),
   'session.setSpeed': yes("A speed word of the chat's caps; costs quota as the desktop's own speed row does, nothing more."),
-  'session.setUltracode': no(SPENDS),
+  'session.setUltracode': yes("On or off, for a chat this link opened: Claude Code's ultracode makes a turn do more work, so it costs quota as the desktop's own switch and the speed row do; what the agent may do without asking does not change; webSteerRefusal."),
   'session.rename': yes('Cosmetic: a title of at most 200 characters.'),
   'session.update': yes('Pinned, archived and unread only (narrow keeps no other key).'),
   'session.close': no(SPENDS),
   'session.rewind': no(SPENDS),
-  'session.fork': no(SPENDS),
+  'session.fork': yes("A new chat from a point of a chat this link opened: the bridge copies the chat's own folder, agent, account and mode (none of it named by the browser), nothing runs until a message is sent; webSteerRefusal on the source, so a chat that never asks is not forked from a browser; the new chat comes back through deskSnapshot."),
   'session.context': yes('Token counts by kind of a chat this link opened; category names cut short.'),
   'session.mcp': no(MACHINE),
   'session.setOptions': no('Capabilities of a chat (browser control, computer use, remote control) are set on the desktop.'),
   'until.set': no(SPENDS),
   'until.stop': no(SPENDS),
   'until.check': no(SPENDS),
-  'turn.check': later('d', 'the other agent reviews read-only, as on the phone; webSteerRefusal.'),
-  'turn.checkStop': later('d', 'as turn.check.'),
+  'turn.check': yes("The other agent reviews one finished turn of a chat this link opened, read-only, as a child of that chat (core/check.ts decides whether there is anything to check); on the person's tap, webSteerRefusal."),
+  'turn.checkStop': yes('Stops a check of a chat this link opened; webSteerRefusal.'),
   'lane.forecast': no(SPENDS),
   'lane.land': no(SPENDS),
   'lane.discard': no(SPENDS),
@@ -137,7 +138,7 @@ export const WEB_DESK: Record<RpcName, DeskDecision> = {
   'queue.take': yes("The phone's two-phase take (phone.ts deskTake): the row is reserved, never removed, while the reply goes; it leaves the queue only when the window says it kept the words (its releaseReceipt, as phone.takeDone), else it goes back after 45 s. No attachments, webSteerRefusal, this device's own operation ids only."),
   'queue.reorder': yes("The ids of that chat's queue, webSteerRefusal."),
   'queue.sendNow': yes('As a send of that row: webSteerRefusal, phoneSender.'),
-  'queue.resume': no(SPENDS),
+  'queue.resume': yes("Lets a held queue of a chat this link opened go on (the paired phone's own act): it sends only what is already queued there; webSteerRefusal."),
   'permission.respond': yes("Only a request this link was sent, at the revision it was sent (webPromptRefusal), one-time answers only (webPermissionOption), never a delegated child's."),
   'question.respond': yes("Questions this link got whole; answers keyed by their exact words (phoneWordAnswers), never a delegated child's."),
   'browser.respond': no(MACHINE),
@@ -176,7 +177,7 @@ export const WEB_DESK: Record<RpcName, DeskDecision> = {
   'git.commit': no(SPENDS),
   'git.draft': no(SPENDS),
   'seen.state': yes('The seen marks of a chat this link opened, in its own folder; one file only when git lists it.'),
-  'seen.mark': no('Marking changes seen is done on the desktop.'),
+  'seen.mark': yes("Review marks of a chat this link opened, in that chat's own folder (named by its opaque id): bookkeeping under the desktop's data folder, bounded lists, the service's own checks on each path (git-listed files only, never through a link)."),
   'pulls.context': no(SPENDS),
   'pulls.create': no(SPENDS),
   'pulls.status': no('Pull requests run gh on the desktop.'),
@@ -208,7 +209,7 @@ export const WEB_DESK: Record<RpcName, DeskDecision> = {
   'usage.limits': yes("Limits read-only: per agent and account id, the windows' figures, resets, history and pace; no email, label or folder (deskLimits)."),
   'usage.report': no(SHELL),
   'search.messages': yes("The phone's bounded reader (phone.search), its own scope per device; hits are a chat id, an item id, a role, the words round the match and a time."),
-  'session.markdown': no('A whole chat is exported on the desktop.'),
+  'session.markdown': yes('A chat this link opened as Markdown (Copy, or a download made in the page): the words and step titles the link already reads, each step through deskItem, the header names the folder by its last segment and edited files relative to it; at most 4 MB.'),
   'session.export': no('A whole chat is exported on the desktop.'),
   'prompts.list': no(SETTINGS),
   'prompts.save': no(SETTINGS),
@@ -418,7 +419,8 @@ export function deskProvider(p: ProviderInfo): ProviderInfo {
  */
 export function deskCaps(c: Capabilities): Capabilities {
   return { models: c.models, modes: c.modes, commands: [], skills: [], agents: [], mcpServers: [], tools: [], skillTrigger: c.skillTrigger,
-    features: { images: c.features.images, thinking: c.features.thinking, rewind: false, steer: c.features.steer, compact: false, fast: c.features.fast } };
+    features: { images: c.features.images, thinking: c.features.thinking, rewind: false, steer: c.features.steer, compact: false, fast: c.features.fast,
+      ...(c.features.ultracode ? { ultracode: true } : {}) } };
 }
 
 // ── hello and snapshot ──
@@ -586,9 +588,68 @@ export async function deskCall(app: App, method: string, raw: Record<string, unk
     }
     case 'usage.limits':
       return deskLimits(await app.call('usage.limits', {}, { allowed: ctx.allowed }));
+    case 'session.stopAgent': {
+      const sessionId = opened(ctx, raw);
+      if (typeof raw.itemId !== 'string' || !raw.itemId || raw.itemId.length > 200) throw new Error('Choose a step.');
+      return await app.call('session.stopAgent', { sessionId, itemId: raw.itemId }, { allowed: ctx.allowed });
+    }
+    case 'session.stopAgents':
+      return await app.call('session.stopAgents', { sessionId: opened(ctx, raw) }, { allowed: ctx.allowed });
+    case 'session.setUltracode':
+      return await app.call('session.setUltracode', { sessionId: opened(ctx, raw), on: raw.on === true }, { allowed: ctx.allowed });
+    case 'queue.resume':
+      return await app.call('queue.resume', { sessionId: opened(ctx, raw) }, { allowed: ctx.allowed });
+    case 'turn.check': {
+      const sessionId = opened(ctx, raw);
+      if (typeof raw.turnId !== 'string' || !raw.turnId || raw.turnId.length > 200) throw new Error('Choose a turn.');
+      return await app.call('turn.check', { sessionId, turnId: raw.turnId }, { allowed: ctx.allowed });
+    }
+    case 'turn.checkStop': {
+      const sessionId = opened(ctx, raw);
+      if (typeof raw.itemId !== 'string' || !raw.itemId || raw.itemId.length > 200) throw new Error('Choose a step.');
+      return await app.call('turn.checkStop', { sessionId, itemId: raw.itemId }, { allowed: ctx.allowed });
+    }
+    case 'session.fork': {
+      const sessionId = opened(ctx, raw);
+      if (typeof raw.itemId !== 'string' || !raw.itemId || raw.itemId.length > 200) throw new Error('Choose a point in the conversation.');
+      const made = await app.call('session.fork', { sessionId, itemId: raw.itemId }, { allowed: ctx.allowed });
+      if (!ctx.allowed()) throw new Error('This browser was removed on the desktop.');
+      ctx.watch(made.session.id);
+      return deskSnapshot(resultForWindow(made, whole, true) as SessionSnapshot);
+    }
+    case 'seen.mark': {
+      const sessionId = opened(ctx, raw);
+      const cwd = watchedFolder(app, ctx, raw.cwd);
+      if (app.sessions.get(sessionId)?.meta.cwd !== cwd) throw new Error('That folder is not this chat’s.');
+      const name = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 1000;
+      const files = Array.isArray(raw.files) ? raw.files.slice(0, 300).filter((f): f is { path: string; hash: string } => !!f && name((f as { path?: unknown }).path) && typeof (f as { hash?: unknown }).hash === 'string' && (f as { hash: string }).hash.length <= 200)
+        .map((f) => ({ path: f.path, hash: f.hash })) : undefined;
+      const unmark = Array.isArray(raw.unmark) ? raw.unmark.slice(0, 300).filter(name) : undefined;
+      return await app.call('seen.mark', { sessionId, cwd, ...(files ? { files } : {}), ...(unmark ? { unmark } : {}), ...(name(raw.undo) && raw.undo.length <= 200 ? { undo: raw.undo } : {}) }, { allowed: ctx.allowed });
+    }
+    case 'session.markdown': {
+      const sessionId = opened(ctx, raw);
+      const snap = await app.call('session.snapshot', { sessionId, peek: true }, { allowed: ctx.allowed });
+      const shown = deskSession(snap.session);
+      const markdown = chatMarkdown({ title: shown.title, provider: shown.provider, cwd: snap.session.cwd, chat: shown.chat, createdAt: shown.createdAt }, snap.items,
+        { whole: (item) => deskItem(app.store.wholeItem(sessionId, item)), agentName: (p) => app.providers.get(p)?.name ?? p });
+      if (!ctx.allowed()) throw new Error('This browser was removed on the desktop.');
+      if (markdown.length > MARKDOWN_MAX) throw new Error('This chat is too long to copy here. Export it on the desktop.');
+      return { markdown, fileName: markdownFileName(shown.title) };
+    }
     default:
       throw new Error(DESK_REFUSED);
   }
+}
+
+/** The most of a chat as Markdown a browser is sent in one answer. */
+const MARKDOWN_MAX = 4 * 1024 * 1024;
+
+/** The chat a request names, only when this link opened it. */
+function opened(ctx: DeskContext, raw: Record<string, unknown>): string {
+  const sessionId = sessionIdOf(raw);
+  if (!ctx.watching.includes(sessionId)) throw new Error('Open the chat first.');
+  return sessionId;
 }
 
 /** The real folder of a chat this link opened, from the opaque name the browser has for it. */
