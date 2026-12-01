@@ -6,7 +6,8 @@
  * labels, folder names, titles), and one right edge for times, counts and hover tools.
  * One inset: every pill (a row's hover and selection, a header's hover, New session, the footer's
  * controls) stands 6 px in from both edges (`--side-inset`), so the pills and the words inside them
- * keep one left and one right edge from the top of the sidebar to its foot.
+ * keep one left and one right edge from the top of the sidebar to its foot. In the list the right
+ * inset is the scroll bar's own gutter of the same width, so the bar stands at the very edge.
  */
 
 .side {
@@ -132,12 +133,27 @@
   position: relative;
   flex: 1;
   min-height: 0;
-  /* No bottom padding: the bottom fade below is the list's own last 30px (see there). */
-  padding: 0 var(--side-inset);
+  /* The scroller spans the column. Its rows keep the one inset on the left; on the right the inset is
+     the bar's own gutter, as wide as the inset and always kept (`scrollbar-gutter: stable`), so the
+     bar stands at the sidebar's very edge and a row is as wide when the list scrolls as when it does
+     not (the bar's 10 px track used to sit inside the inset: rows ended 16 px from the edge).
+     No bottom padding: the bottom fade below is the list's own last 30px (see there). */
+  padding: 0 0 0 var(--side-inset);
+  scrollbar-gutter: stable;
   outline: none;
   /* Opaque, so the scroller gets its own layer even at 1x (where a transparent one keeps LCD text by
      repainting on every scroll step instead). */
   background-color: var(--side-bg);
+}
+
+/* The list's bar is the inset's width: a 3 px thumb 1 px from the sidebar's edge and 2 px clear of a
+   row's pill (base.css draws the rest: no buttons, the thumb only while the pointer is over the list). */
+.side-list::-webkit-scrollbar {
+  width: var(--side-inset);
+}
+
+.side-list::-webkit-scrollbar-thumb {
+  border-width: 1px 1px 1px 2px;
 }
 
 /* While the list scrolls, a clear shield over the visible rows takes the pointer, so rows sliding

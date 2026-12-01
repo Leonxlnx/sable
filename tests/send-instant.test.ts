@@ -103,3 +103,19 @@ describe('no loader on a sent message', () => {
     expect(css).not.toMatch(/\.user\[data-late\]/);
   });
 });
+
+describe('the sidebar list: rows to the inset, the bar at the very edge (brief N2)', () => {
+  const css = readFileSync('src/features/sidebar/sidebar.css', 'utf8');
+  const rule = (sel: string) => {
+    const at = css.indexOf(`\n${sel} {`);
+    return at < 0 ? '' : css.slice(at, css.indexOf('}', at));
+  };
+  it('the scroller keeps the inset on the left only; its gutter, the inset wide, is the right inset', () => {
+    const list = rule('.side-list');
+    expect(list).toContain('padding: 0 0 0 var(--side-inset);');
+    expect(list).toContain('scrollbar-gutter: stable;');
+    expect(rule('.side-list::-webkit-scrollbar')).toContain('width: var(--side-inset);');
+    // Still no scrollbar-width or scrollbar-color (base.css draws the bar from its parts).
+    expect(css).not.toMatch(/scrollbar-(width|color)\s*:/);
+  });
+});
