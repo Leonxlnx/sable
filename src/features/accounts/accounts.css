@@ -7,6 +7,7 @@
    and the name stand on the sidebar's two columns (a row's mark 6 in from its pill, its words 32
    in), which are also the columns of the menu that opens above it. */
 .acs-trigger {
+  position: relative;
   flex: 1;
   min-width: 0;
   display: flex;
@@ -16,9 +17,23 @@
   padding: 0 9px 0 5px;
   border-radius: var(--r-sm);
   text-align: left;
+  /* The whole row is one button: mark, name, meter and figure alike take the pointer's hand. */
+  cursor: pointer;
   transition:
     background-color var(--d-1) var(--ease),
     scale var(--d-spring-soft) var(--spring-soft);
+}
+
+.acs-trigger * {
+  cursor: inherit;
+}
+
+/* Its hit area runs on to the footer's edges (the sidebar's inset left and below, the footer's top
+   padding, half the gap to Settings), so a press in the row's padding opens the menu too. */
+.acs-trigger::after {
+  content: '';
+  position: absolute;
+  inset: -4px -1px -6px -6px;
 }
 
 .acs-trigger:hover,
