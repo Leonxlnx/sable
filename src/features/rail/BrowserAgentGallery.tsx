@@ -70,7 +70,7 @@ export function BrowserAgentStates() {
   return (
     <div style={{ display: 'grid', gap: 22 }}>
       <div style={{ display: 'grid', gap: 10, maxWidth: 420 }}>
-        <AgentLineView line={{ kind: 'driving' }} provider="claude" />
+        <AgentLineView line={{ kind: 'driving' }} provider="claude" where="localhost:5173" doing="Typing" />
         <AgentLineView line={{ kind: 'driving' }} provider="codex" />
         <AgentLineView line={{ kind: 'driving', yielding: true }} provider="claude" />
         <AgentLineView line={{ kind: 'review', user: 'student.one' }} provider="claude" />

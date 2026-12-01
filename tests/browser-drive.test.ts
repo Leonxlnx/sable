@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -61,5 +61,37 @@ describe('demo: "browser script" calls the listed tools in order', () => {
     expect(lines[2]).toMatch(/^- browser_click: failed, \d+ ms$/);
     expect(lines[3]).toBe('- sign_in: not a tool');
     expect(lines[4]).toMatch(/^- browser_read: ok, \d+ ms$/);
+  });
+});
+
+describe('what the person sees while the agent drives', () => {
+  const css = readFileSync(path.join(__dirname, '../src/features/rail/browser.css'), 'utf8').replace(/\r\n/g, '\n');
+  const rule = (selector: string) => {
+    const at = css.indexOf(`\n${selector} {`);
+    return at < 0 ? '' : css.slice(at, css.indexOf('\n}', at));
+  };
+
+  it('the line that says who uses the page lies over the toolbar and takes no room: the page never moves or changes height for it', () => {
+    const line = rule('.bw-line');
+    expect(line).toContain('position: absolute;');
+    expect(line).toContain('top: 0;');
+    expect(line).toContain('height: var(--rail-bar-h);');
+    // Opaque, and there in one frame: a fill lets the toolbar show through, a fade lays two rows of words over each other.
+    expect(line).toContain('background-color: var(--sheet);');
+    expect(line).not.toContain('animation');
+    expect(line).not.toContain('flex-shrink');
+  });
+
+  it('what is under the line takes no focus, and the line says where the agent is and what it does', () => {
+    const tab = readFileSync(path.join(__dirname, '../src/features/rail/BrowserTab.tsx'), 'utf8');
+    expect(tab).toContain('<div className="bw-bar" inert={!!lineFor(page, running)}>');
+    expect(tab).toContain('where={page.url ? addressParts(page.url).host : undefined}');
+    const ui = readFileSync(path.join(__dirname, '../src/features/rail/BrowserAgentUi.tsx'), 'utf8');
+    expect(ui).toContain("`${name} is using ${where || 'this page'}`");
+  });
+
+  it('in a narrow panel the step\'s word takes the path\'s room, never the host\'s', () => {
+    expect(rule('.bw-addr')).toBeTruthy();
+    expect(css).toMatch(/\.bw-addr \{\n {2}container-type: inline-size;\n\}\n\n@container \(max-width: 330px\) \{\n {2}\.bw-addr\[data-agent\] \.bw-addr-path \{\n {4}display: none;/);
   });
 });

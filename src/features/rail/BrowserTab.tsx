@@ -10,7 +10,7 @@ import { focusComposer } from '@/state/hooks';
 import { useStore } from '@/state/store';
 import { IconButton, Menu, MenuContent, MenuItem, MenuSep, MenuTrigger, Spinner, Tip } from '@/ui';
 import { createPointer, type AgentPointer } from './agent-pointer';
-import { AgentLine, SignInCard } from './BrowserAgentUi';
+import { AgentLine, lineFor, SignInCard } from './BrowserAgentUi';
 import { finishSignIn, pageHappened, readScript, registerPage, type PageController } from './browser-agent';
 import { backstageViews, releaseBackstage } from './browser-backstage';
 import { connectDevFrame } from './dev-frame';
@@ -972,7 +972,8 @@ export function BrowserTab({ sessionId, active, backstage = false }: { sessionId
 
   return (
     <div className="rail-col bw" onKeyDown={onKey}>
-      <div className="bw-bar">
+      {/* While the line stands in the toolbar's place, what is under it takes no focus. */}
+      <div className="bw-bar" inert={!!lineFor(page, running)}>
         <IconButton icon="arrow-left" label="Back" size={15} disabled={!canBack} onClick={back} />
         <IconButton icon="arrow-right" label="Forward" size={15} disabled={!canForward} onClick={forward} />
         <Tip label={native && page.loading ? 'Stop' : 'Reload'}>
@@ -1080,7 +1081,16 @@ export function BrowserTab({ sessionId, active, backstage = false }: { sessionId
         </div>
       )}
 
-      <AgentLine key={`line:${tabId}`} tabId={tabId} provider={provider} running={running} onStop={stopAgent} onFinish={(how) => void finishSignIn(tabId, how)} />
+      <AgentLine
+        key={`line:${tabId}`}
+        tabId={tabId}
+        provider={provider}
+        running={running}
+        where={page.url ? addressParts(page.url).host : undefined}
+        doing={page.agent ? AGENT_WORD[page.agent] : undefined}
+        onStop={stopAgent}
+        onFinish={(how) => void finishSignIn(tabId, how)}
+      />
 
       <div className="bw-view" ref={viewBox} data-device={stage ? page.device : undefined} data-empty={!page.url || undefined}>
         {stageInfo && (

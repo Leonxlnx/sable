@@ -7,9 +7,12 @@ import { usePage } from './browser-store';
 import { originParts, useSignInAsk, type SignInAsk } from './sign-in';
 
 /**
- * What the Browser tab shows of the agent's own use of the page: one line under the toolbar (who is
- * driving, with Stop; after a sign-in, Continue or Close, which hand the page back or take it away) and
- * the sign-in card over the page. All of it is the app's own, drawn by the tab, never in the page.
+ * What the Browser tab shows of the agent's own use of the page: one line in the toolbar's place (who is
+ * driving, where and what it does this moment, with Stop; after a sign-in, Continue or Close, which
+ * hand the page back or take it away) and the sign-in card over the page. All of it is the app's own,
+ * drawn by the tab, never in the page. The line lies over the toolbar and takes no room of its own: as
+ * a row under the toolbar it pushed the page down by its height the moment the agent began and back
+ * when the turn ended, and the page was laid out again at another height both times.
  */
 
 /** What the line says: a signed-in page waiting for the person, or who is driving. */
@@ -24,15 +27,23 @@ export type LineKind = { kind: 'review'; user: string } | { kind: 'driving'; yie
 export const SIGN_IN_RISK = 'The page can read what is filled into it, and the agent then works in the signed-in page.';
 export const SIGN_IN_SAVED_RISK = 'Saved like your browser’s passwords: safe from other people on this computer, not from programs or agents that run as you.';
 
-/** The line under the toolbar: at most one thing at a time, the most pressing first. */
-export function AgentLine({ tabId, provider, running, onStop, onFinish }: { tabId: string; provider: ProviderId; running: boolean; onStop: () => void; onFinish: (how: 'continue' | 'close') => void }) {
-  const page = usePage(tabId);
-  const line: LineKind | null = page.filled && page.hold && !page.signing && page.signedInAs !== undefined ? { kind: 'review', user: page.signedInAs } : page.driving && running ? { kind: 'driving', yielding: page.yielding } : null;
-  if (!line) return null;
-  return <AgentLineView line={line} provider={provider} onStop={onStop} onFinish={onFinish} />;
+/** What the line would say for a tab's page right now, if anything: a signed-in page waiting for the person first. */
+export function lineFor(page: { filled?: boolean; hold?: string; signing?: boolean; signedInAs?: string; driving?: boolean; yielding?: boolean }, running: boolean): LineKind | null {
+  return page.filled && page.hold && !page.signing && page.signedInAs !== undefined ? { kind: 'review', user: page.signedInAs } : page.driving && running ? { kind: 'driving', yielding: page.yielding } : null;
 }
 
-export function AgentLineView({ line, provider, onStop, onFinish }: { line: LineKind; provider: ProviderId; onStop?: () => void; onFinish?: (how: 'continue' | 'close') => void }) {
+/**
+ * The line in the toolbar's place: at most one thing at a time, the most pressing first. `where`: the
+ * page's host, which the toolbar under it would show; `doing`: the step's word ("Typing").
+ */
+export function AgentLine({ tabId, provider, running, where, doing, onStop, onFinish }: { tabId: string; provider: ProviderId; running: boolean; where?: string; doing?: string; onStop: () => void; onFinish: (how: 'continue' | 'close') => void }) {
+  const page = usePage(tabId);
+  const line = lineFor(page, running);
+  if (!line) return null;
+  return <AgentLineView line={line} provider={provider} where={where} doing={doing} onStop={onStop} onFinish={onFinish} />;
+}
+
+export function AgentLineView({ line, provider, where, doing, onStop, onFinish }: { line: LineKind; provider: ProviderId; where?: string; doing?: string; onStop?: () => void; onFinish?: (how: 'continue' | 'close') => void }) {
   if (line.kind === 'review') {
     // After a sign-in the page is the person's until they say: they look at it first (it may still show what was filled).
     return (
@@ -49,10 +60,16 @@ export function AgentLineView({ line, provider, onStop, onFinish }: { line: Line
     );
   }
   const name = PROVIDER_NAME[provider];
+  const says = line.yielding ? `${name} waits while you use this page` : `${name} is using ${where || 'this page'}`;
   return (
-    <div className="bw-line" role="status" data-kind="driving" aria-label={line.yielding ? `${name} waits while you use this page` : `${name} is using this page`}>
+    <div className="bw-line" role="status" data-kind="driving" aria-label={says}>
       <ProviderMark provider={provider} size={14} className="bw-line-mark" />
-      <span className="bw-line-text truncate">{line.yielding ? `${name} waits while you use this page` : `${name} is using this page`}</span>
+      <span className="bw-line-text truncate">{says}</span>
+      {doing && !line.yielding && (
+        <span className="bw-agent shimmer" aria-hidden>
+          {doing}
+        </span>
+      )}
       <button type="button" className="btn btn-sm btn-ghost" onClick={onStop}>
         <Icon name="stop" size={13} />
         Stop

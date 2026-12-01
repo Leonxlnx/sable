@@ -193,6 +193,8 @@ const originOf = (url: string) => {
 
 /** How long the bar names the agent's work at least, so a quick step can be seen. */
 export const MARK_MS = 700;
+/** How long the mark stays after its step answered. */
+export const MARK_LINGER_MS = 320;
 const marks = new Map<string, number>();
 
 /**
@@ -214,9 +216,8 @@ async function marked<T>(tabId: string, op: AgentWork, fn: () => Promise<T>): Pr
       marks.delete(tabId);
       setPage(tabId, { agent: undefined });
     };
-    const left = MARK_MS - (Date.now() - started);
-    if (left > 0) setTimeout(clear, left);
-    else clear();
+    // And a moment past the answer: the next step of a quick run takes the mark over, so the word does not blink between two steps.
+    setTimeout(clear, Math.max(MARK_LINGER_MS, MARK_MS - (Date.now() - started)));
   }
 }
 
