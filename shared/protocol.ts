@@ -306,6 +306,8 @@ export interface BrowserRequest {
   url?: string;
   /** open: in a new tab rather than the one in front. Every other op works on the tab in front. */
   newTab?: boolean;
+  /** open: the size the page is laid out at (`desktop`: the panel's own width). Absent: as the tab is. */
+  device?: 'desktop' | 'laptop' | 'tablet' | 'phone';
   selector?: string;
   /** read and screenshot: refuse when the page moved to another origin since it was checked. */
   expectOrigin?: string;
@@ -363,6 +365,14 @@ export interface BrowserFailedRequest {
 }
 
 /** The window's answer. `weak`: this window cannot serve it (web build, another session shown); a better answer may follow. */
+/** A dialog a page raised (`alert`, `confirm`, `prompt`, or its question before it is left) and Sable's answer to it. */
+export interface BrowserDialog {
+  kind: 'alert' | 'confirm' | 'prompt' | 'leave';
+  /** The dialog's message, written by the page. */
+  text: string;
+  answer: 'accepted' | 'dismissed';
+}
+
 export interface BrowserAnswer {
   ok: boolean;
   weak?: boolean;
@@ -391,6 +401,17 @@ export interface BrowserAnswer {
   /** logs. */
   lines?: BrowserConsoleLine[];
   requests?: BrowserNetRequest[];
+  /**
+   * What happened beside the answer, in Sable's own words, a line each (the page was loaded again since
+   * the last step, a download the tab did not take, several elements matched). Bounded by the bridge.
+   */
+  notes?: string[];
+  /** Dialogs the page raised since the agent's last step and how Sable answered them; `text` is the page's. */
+  dialogs?: BrowserDialog[];
+  /** The HTTP status of the document the page is on, when the server answered with an error (400 and up). */
+  status?: number;
+  /** read: the length of the whole text. snapshot: how many elements the outline left out. */
+  total?: number;
   /** signIn: whether the page was signed in, and as whom (the user name only, never the password). */
   signedIn?: boolean;
   user?: string;

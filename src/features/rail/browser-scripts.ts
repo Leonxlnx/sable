@@ -10,7 +10,9 @@ const j = (v: unknown) => JSON.stringify(v ?? null);
 /**
  * Shared by every script: references that stay with their element for the document's lifetime
  * (the same element gets the same reference in every outline), a role and a name per element in
- * the words a person would use, and one way to find what a tool was pointed at.
+ * the words a person would use, and one way to find what a tool was pointed at. The page's own
+ * frames count as the page where they are the same site: their elements are found and get
+ * references too, and every box is given in the top page's viewport (a frame's offset added).
  */
 const PRELUDE = `
 const REFS = (() => {
@@ -26,12 +28,13 @@ const refOf = (el) => {
   if (!id) { id = 'e' + (++REFS.n); REFS.ids.set(el, id); REFS.byId.set(id, new WeakRef(el)); }
   return id;
 };
-const byRef = (id) => { const w = REFS.byId.get(id); const el = w && w.deref(); return el && el.isConnected ? el : null; };
+const winOf = (el) => (el.ownerDocument && el.ownerDocument.defaultView) || window;
+const byRef = (id) => { const w = REFS.byId.get(id); const el = w && w.deref(); return el && el.isConnected && el.ownerDocument && el.ownerDocument.defaultView ? el : null; };
 const clip = (s, n) => { s = String(s == null ? '' : s).replace(/\\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
 const shown = (el) => {
   const r = el.getBoundingClientRect();
   if (r.width < 1 || r.height < 1) return false;
-  const s = getComputedStyle(el);
+  const s = winOf(el).getComputedStyle(el);
   return s.visibility !== 'hidden' && s.display !== 'none';
 };
 const secret = (el) => {
@@ -48,6 +51,7 @@ const roleOf = (el) => {
   if (t === 'SELECT') return 'combobox';
   if (t === 'TEXTAREA') return 'textbox';
   if (t === 'IMG') return 'image';
+  if (t === 'IFRAME' || t === 'FRAME') return 'frame';
   if (/^H[1-6]$/.test(t)) return 'heading';
   if (t === 'INPUT') {
     const k = (el.type || 'text').toLowerCase();
@@ -61,87 +65,173 @@ const roleOf = (el) => {
   if (el.isContentEditable) return 'textbox';
   return t.toLowerCase();
 };
+// A label's own words: the text of a control it wraps (a select's options, a button) is not its name.
+const labelText = (l) => {
+  let s = '';
+  const walk = (n) => { for (const c of n.childNodes) { if (c.nodeType === 3) s += c.nodeValue; else if (c.nodeType === 1 && !/^(SELECT|TEXTAREA|INPUT|BUTTON|OPTION|SCRIPT|STYLE)$/.test(c.tagName)) walk(c); } };
+  walk(l);
+  return s;
+};
 const nameOf = (el) => {
   const al = el.getAttribute('aria-label');
   if (al) return clip(al, 80);
   const lb = el.getAttribute('aria-labelledby');
   if (lb) {
-    const t = lb.split(/\\s+/).map((id) => { const n = document.getElementById(id); return n ? n.textContent : ''; }).join(' ');
+    const t = lb.split(/\\s+/).map((id) => { const n = el.ownerDocument.getElementById(id); return n ? n.textContent : ''; }).join(' ');
     if (t.trim()) return clip(t, 80);
   }
   const t = el.tagName;
   if (t === 'INPUT' || t === 'SELECT' || t === 'TEXTAREA') {
     if (t === 'INPUT' && /^(button|submit|reset)$/.test(el.type) && el.value) return clip(el.value, 80);
     const l = el.labels && el.labels[0];
-    if (l && l.textContent.trim()) return clip(l.textContent, 80);
+    if (l && labelText(l).trim()) return clip(labelText(l), 80);
     return clip(el.getAttribute('placeholder') || el.getAttribute('name') || el.getAttribute('title') || '', 80);
   }
   if (t === 'IMG') return clip(el.getAttribute('alt') || '', 80);
+  if (t === 'IFRAME' || t === 'FRAME') return clip(el.getAttribute('title') || el.getAttribute('name') || el.id || '', 80);
   return clip(el.innerText || el.textContent || el.getAttribute('title') || '', 80);
 };
 const describe = (el) => { const n = nameOf(el); return roleOf(el) + (n ? ' "' + n + '"' : ''); };
-const inView = (el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth; };
-const rectOf = (el) => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
+// How a person would write the element down: the tag with its id, else its first class.
+const cssOf = (el) => el.tagName.toLowerCase() + (el.id ? '#' + el.id : el.classList && el.classList[0] ? '.' + el.classList[0] : '');
+const boxOf = (el) => {
+  const r = el.getBoundingClientRect();
+  let x = r.left, y = r.top;
+  try {
+    for (let w = winOf(el); w !== window && w.frameElement; w = w.parent) { const f = w.frameElement.getBoundingClientRect(); x += f.left + w.frameElement.clientLeft; y += f.top + w.frameElement.clientTop; }
+  } catch (e) {}
+  return { left: x, top: y, right: x + r.width, bottom: y + r.height, width: r.width, height: r.height };
+};
+const inView = (el) => { const r = boxOf(el); return r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth; };
+const rectOf = (el) => { const r = boxOf(el); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
+// The page's documents: its own, then those of its frames that are the same site (a few levels, a bounded number).
+const docsOf = () => {
+  const out = [document];
+  const walk = (doc, depth) => {
+    for (const f of doc.querySelectorAll('iframe,frame')) {
+      if (out.length >= 12) return;
+      let d = null;
+      try { d = f.contentDocument; } catch (e) {}
+      if (d && d.documentElement) { out.push(d); if (depth < 3) walk(d, depth + 1); }
+    }
+  };
+  walk(document, 1);
+  return out;
+};
 const USABLE = 'a[href],button,input:not([type="hidden"]),select,textarea,summary,[role="button"],[role="link"],[role="tab"],[role="menuitem"],[role="checkbox"],[role="radio"],[role="switch"],[role="option"],[role="combobox"],[role="textbox"],[contenteditable=""],[contenteditable="true"],[onclick]';
+// What is there instead, for a selector that matched nothing: elements whose id, class, name or test id holds its last word.
+const near = (sel) => {
+  const words = String(sel).match(/[A-Za-z][\\w-]{2,}/g);
+  const word = words && words[words.length - 1];
+  const out = [];
+  if (word) {
+    const w = word.replace(/["\\\\]/g, '');
+    for (const doc of docsOf()) {
+      let list = [];
+      try { list = doc.querySelectorAll('[id*="' + w + '" i],[class*="' + w + '" i],[name*="' + w + '" i],[data-testid*="' + w + '" i]'); } catch (e) {}
+      for (const el of list) { if (out.length >= 5) break; out.push(cssOf(el) + (el.getAttribute('name') ? '[name="' + clip(el.getAttribute('name'), 30) + '"]' : '')); }
+    }
+  }
+  return out.length ? ' Close to it: ' + [...new Set(out)].join(', ') + '.' : ' browser_snapshot lists what is there.';
+};
 const find = (q) => {
   if (q.ref) {
     const el = byRef(q.ref);
-    return el ? { el } : { error: 'No element has the reference ' + q.ref + ' any more. Take a new browser_snapshot.' };
+    return el ? { el, count: 1 } : { error: 'No element has the reference ' + q.ref + ' any more: the page changed or loaded again since that outline. Take a new browser_snapshot.' };
   }
   if (q.selector) {
-    let el;
-    try { el = document.querySelector(q.selector); } catch (e) { return { error: '"' + q.selector + '" is not a valid CSS selector.' }; }
-    return el ? { el } : { error: 'Nothing on the page matches "' + q.selector + '".' };
+    let all = [];
+    for (const doc of docsOf()) {
+      try { all = [...doc.querySelectorAll(q.selector)]; } catch (e) { return { error: '"' + q.selector + '" is not a valid CSS selector.' }; }
+      if (all.length) break;
+    }
+    if (!all.length) return { error: 'Nothing on the page matches "' + q.selector + '".' + near(q.selector) };
+    const el = all.find(shown);
+    return el ? { el, count: all.length } : { el: all[0], count: all.length, hidden: true };
   }
   if (q.text) {
     const want = q.text.replace(/\\s+/g, ' ').trim().toLowerCase();
-    let exact = null, part = null, n = 0;
-    for (const el of document.querySelectorAll(USABLE)) {
-      if (++n > 4000) break;
-      if (!shown(el)) continue;
-      const name = nameOf(el).toLowerCase();
-      if (!name) continue;
-      if (name === want) { exact = el; break; }
-      if (!part && name.includes(want)) part = el;
+    const exact = [], part = [], names = [];
+    let n = 0;
+    for (const doc of docsOf()) {
+      for (const el of doc.querySelectorAll(USABLE)) {
+        if (++n > 4000) break;
+        if (!shown(el)) continue;
+        const name = nameOf(el);
+        if (!name) continue;
+        const low = name.toLowerCase();
+        if (low === want) exact.push(el);
+        else if (low.includes(want)) part.push(el);
+        if (names.length < 8) names.push(describe(el));
+      }
     }
-    const el = exact || part;
-    return el ? { el } : { error: 'Nothing to click on the page is called "' + q.text + '". browser_snapshot lists what is there.' };
+    const hits = exact.length ? exact : part;
+    if (hits.length) return { el: hits[0], count: hits.length };
+    return { error: 'Nothing to click on the page is called "' + q.text + '".' + (names.length ? ' There is: ' + names.join(', ') + (n > names.length ? ', and more (browser_snapshot lists everything).' : '.') : ' The page has nothing to click.') };
   }
   return { none: true };
 };
+// "3 elements match": said when a tool was pointed at more than one thing.
+const several = (f) => (f.count > 1 ? f.count + ' elements match; this is the first one that shows. Pass a \`ref\` from browser_snapshot for another.' : '');
+// A move this far is not animated: a smooth scroll over a long page does not arrive in time.
+const FAR = () => innerHeight * 2 + 400;
 `;
 
 /**
  * The outline: what can be used, and the headings, in page order, one line each with its reference.
  * `values` false (while a field holds a password Sable filled): no field's value is listed at all, so a
- * page that shows the password as text (a "show password" switch) cannot pass it on.
+ * page that shows the password as text (a "show password" switch) cannot pass it on. `selector`
+ * outlines one part of the page. A frame is a line of its own; one of the same site has its elements
+ * listed under it (never a password field: those have a reference only in the page itself).
  */
-export function snapshotScript(max: number, values = true): string {
+export function snapshotScript(max: number, values = true, selector?: string): string {
   return `(() => {${PRELUDE}
-  const lines = [];
-  let size = 0, count = 0, total = 0, cut = false;
-  const here = (u) => { try { const x = new URL(u, location.href); return x.origin === location.origin ? x.pathname : x.origin + x.pathname; } catch (e) { return ''; } };
-  for (const el of document.querySelectorAll(USABLE + ',h1,h2,h3,h4')) {
-    if (++total > 6000) { cut = true; break; }
-    if (!shown(el)) continue;
-    const role = roleOf(el);
-    const name = nameOf(el);
-    if (!name && (role === 'link' || role === 'heading' || role === 'anchor')) continue;
-    let line = '[' + refOf(el) + '] ' + role + (role === 'heading' ? ' ' + el.tagName.slice(1) : '') + (name ? ' "' + name + '"' : '');
-    if (role === 'link') { const h = here(el.getAttribute('href')); if (h) line += ' -> ' + clip(h, 80); }
-    if (${values ? 'true' : 'false'} && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT')) {
-      if (el.type === 'checkbox' || el.type === 'radio') line += el.checked ? ' (checked)' : '';
-      else if (secret(el)) line += el.value ? ' (filled)' : '';
-      else if (el.tagName === 'SELECT') line += ' = "' + clip(el.selectedOptions[0] ? el.selectedOptions[0].textContent : '', 40) + '"';
-      else if (el.value) line += ' = "' + clip(el.value, 60) + '"';
-    }
-    if (el.disabled || el.getAttribute('aria-disabled') === 'true') line += ' (disabled)';
-    if (size + line.length + 1 > ${max}) { cut = true; break; }
-    lines.push(line);
-    size += line.length + 1;
-    count++;
+  const sel = ${j(selector ?? '')};
+  let root = document;
+  if (sel) {
+    try { root = document.querySelector(sel); } catch (e) { return { error: '"' + sel + '" is not a valid CSS selector.' }; }
+    if (!root) return { error: 'Nothing on the page matches "' + sel + '".' + near(sel) };
   }
-  return { title: String(document.title || ''), text: lines.join('\\n'), count, truncated: cut };
+  const lines = [];
+  let size = 0, count = 0, total = 0, left = 0, cut = false;
+  const here = (u, doc) => { try { const x = new URL(u, doc.location.href); return x.protocol !== 'http:' && x.protocol !== 'https:' ? x.href : x.origin === location.origin ? x.pathname : x.origin + x.pathname; } catch (e) { return ''; } };
+  const outline = (from, pad, inFrame) => {
+    const doc = from.ownerDocument || from;
+    const all = from.querySelectorAll(USABLE + ',h1,h2,h3,h4,iframe,frame');
+    for (let i = 0; i < all.length; i++) {
+      const el = all[i];
+      if (cut) { left++; continue; }
+      if (++total > 6000) { cut = true; left += all.length - i; return; }
+      if (!shown(el)) continue;
+      const role = roleOf(el);
+      const name = nameOf(el);
+      if (!name && (role === 'link' || role === 'heading' || role === 'anchor')) continue;
+      if (inFrame && secret(el)) continue;
+      let line = pad + '[' + refOf(el) + '] ' + role + (role === 'heading' ? ' ' + el.tagName.slice(1) : '') + (name ? ' "' + name + '"' : '');
+      let inner = null;
+      if (role === 'link') { const h = here(el.getAttribute('href'), doc); if (h) line += ' -> ' + clip(h, 80); }
+      if (role === 'frame') {
+        try { inner = el.contentDocument; } catch (e) {}
+        const h = here(el.getAttribute('src') || '', doc);
+        if (h) line += ' -> ' + clip(h, 80);
+        if (!inner || !inner.documentElement) { inner = null; line += ' (another site: its content is not listed)'; }
+      }
+      if (${values ? 'true' : 'false'} && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT')) {
+        if (el.type === 'checkbox' || el.type === 'radio') line += el.checked ? ' (checked)' : '';
+        else if (secret(el)) line += el.value ? ' (filled)' : '';
+        else if (el.tagName === 'SELECT') line += ' = "' + clip(el.selectedOptions[0] ? el.selectedOptions[0].textContent : '', 40) + '"';
+        else if (el.value) line += ' = "' + clip(el.value, 60) + '"';
+      }
+      if (el.disabled || el.getAttribute('aria-disabled') === 'true') line += ' (disabled)';
+      if (size + line.length + 1 > ${max}) { cut = true; left++; continue; }
+      lines.push(line);
+      size += line.length + 1;
+      count++;
+      if (inner && pad.length < 6) outline(inner, pad + '  ', true);
+    }
+  };
+  outline(root, '', false);
+  return { title: String(document.title || ''), text: lines.join('\\n'), count, truncated: cut, left };
 })()`;
 }
 
@@ -152,20 +242,27 @@ export function clickScript(q: { ref?: string; selector?: string; text?: string 
   if (f.error) return { error: f.error };
   if (f.none) return { error: 'Say what to click.' };
   const el = f.el;
+  if (f.hidden) return { error: describe(el) + ' (' + cssOf(el) + ') is on the page but does not show (no size, or hidden by its styles), so it cannot be clicked.' + (f.count > 1 ? ' So are the other ' + (f.count - 1) + ' that match.' : '') };
   if (el.disabled || el.getAttribute('aria-disabled') === 'true') return { error: describe(el) + ' is disabled.' };
   // Already brought into view by locateScript while the pointer travelled: the page does not jump again.
   if (!inView(el)) el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+  const W = winOf(el);
   const r = el.getBoundingClientRect();
-  const o = { bubbles: true, cancelable: true, composed: true, view: window, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, button: 0 };
+  const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  // What a person's pointer would meet there: something else lying over the element is worth saying.
+  let over = '';
+  const top = el.ownerDocument.elementFromPoint(cx, cy);
+  if (top && top !== el && !el.contains(top) && !top.contains(el) && !(el.labels && [...el.labels].some((l) => l.contains(top)))) over = nameOf(top) ? describe(top) + ' (' + cssOf(top) + ')' : cssOf(top);
+  const o = { bubbles: true, cancelable: true, composed: true, view: W, clientX: cx, clientY: cy, button: 0 };
   const p = { ...o, pointerId: 1, pointerType: 'mouse', isPrimary: true };
   const target = describe(el);
-  el.dispatchEvent(new PointerEvent('pointerdown', { ...p, buttons: 1 }));
-  el.dispatchEvent(new MouseEvent('mousedown', { ...o, buttons: 1 }));
+  el.dispatchEvent(new W.PointerEvent('pointerdown', { ...p, buttons: 1 }));
+  el.dispatchEvent(new W.MouseEvent('mousedown', { ...o, buttons: 1 }));
   if (typeof el.focus === 'function') el.focus({ preventScroll: true });
-  el.dispatchEvent(new PointerEvent('pointerup', p));
-  el.dispatchEvent(new MouseEvent('mouseup', o));
+  el.dispatchEvent(new W.PointerEvent('pointerup', p));
+  el.dispatchEvent(new W.MouseEvent('mouseup', o));
   el.click();
-  return { target };
+  return { target, several: several(f), over };
 })()`;
 }
 
@@ -174,44 +271,54 @@ export function typeScript(q: { ref?: string; selector?: string }, text: string,
   return `(() => {${PRELUDE}
   const f = find(${j(q)});
   if (f.error) return { error: f.error };
-  const el = f.none ? document.activeElement : f.el;
+  let el = f.none ? document.activeElement : f.el;
+  // Focus inside a frame of the same site: the field there.
+  try { while (f.none && el && (el.tagName === 'IFRAME' || el.tagName === 'FRAME') && el.contentDocument && el.contentDocument.activeElement) el = el.contentDocument.activeElement; } catch (e) {}
   const text = ${j(text)};
-  if (!el || el === document.body) return { error: 'No field has focus. Pass a ref from browser_snapshot or a selector.' };
+  if (!el || el.tagName === 'BODY') return { error: 'No field has focus. Pass a ref from browser_snapshot or a selector.' };
+  if (f.hidden) return { error: describe(el) + ' (' + cssOf(el) + ') is on the page but does not show, so nothing can be typed into it.' };
   if (secret(el)) return { error: 'Sable does not type into password or payment fields. Ask the user to fill this one in the Browser tab.' };
   if (el.disabled || el.readOnly) return { error: describe(el) + ' cannot be edited.' };
+  const W = winOf(el);
   const target = describe(el);
-  const fire = (type, init) => el.dispatchEvent(new (init ? InputEvent : Event)(type, { bubbles: true, cancelable: type === 'beforeinput', ...(init || {}) }));
+  const fire = (type, init) => el.dispatchEvent(new (init ? W.InputEvent : W.Event)(type, { bubbles: true, cancelable: type === 'beforeinput', ...(init || {}) }));
+  let now = '';
   if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') {
     if (/^(checkbox|radio|file|button|submit|reset|range|color|image)$/.test(el.type)) return { error: target + ' is not a text field. Use browser_click.' };
     el.focus({ preventScroll: true });
-    const proto = el.tagName === 'INPUT' ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
+    const proto = el.tagName === 'INPUT' ? W.HTMLInputElement.prototype : W.HTMLTextAreaElement.prototype;
     Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, text);
     fire('input', { inputType: 'insertText', data: text });
     fire('change');
+    // What the field holds afterwards: a date or number field, or the page's own handler, may have refused or changed it.
+    if (el.value !== text) now = el.value;
+    else now = null;
   } else if (el.tagName === 'SELECT') {
     const want = text.trim().toLowerCase();
     const opt = [...el.options].find((o) => o.value.toLowerCase() === want || o.textContent.trim().toLowerCase() === want);
-    if (!opt) return { error: target + ' has no option "' + clip(text, 60) + '".' };
+    if (!opt) return { error: target + ' has no option "' + clip(text, 60) + '". Its options: ' + [...el.options].slice(0, 20).map((o) => '"' + clip(o.textContent, 40) + '"').join(', ') + '.' };
     el.value = opt.value;
     fire('input');
     fire('change');
+    now = null;
   } else if (el.isContentEditable) {
     el.focus({ preventScroll: true });
-    const sel = getSelection();
+    const sel = W.getSelection();
     sel.selectAllChildren(el);
-    document.execCommand('insertText', false, text);
-  } else return { error: target + ' is not a field.' };
+    el.ownerDocument.execCommand('insertText', false, text);
+    now = null;
+  } else return { error: target + ' is not a field.' + (f.none ? ' Pass a ref from browser_snapshot or a selector for the field.' : '') };
   let submitted = false;
   if (${submit ? 'true' : 'false'}) {
     const k = { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true, composed: true };
-    const go = el.dispatchEvent(new KeyboardEvent('keydown', k));
+    const go = el.dispatchEvent(new W.KeyboardEvent('keydown', k));
     if (go && el.form && el.tagName !== 'TEXTAREA') {
       if (el.form.requestSubmit) el.form.requestSubmit(); else el.form.submit();
       submitted = true;
     }
-    el.dispatchEvent(new KeyboardEvent('keyup', k));
+    el.dispatchEvent(new W.KeyboardEvent('keyup', k));
   }
-  return { target, submitted };
+  return { target, submitted, several: several(f), holds: now === null ? undefined : clip(now, 80) };
 })()`;
 }
 
@@ -253,34 +360,63 @@ export function pressScript(combo: string): string {
 })()`;
 }
 
-/** What has focus, in the page's words. */
+/** What has focus, in the page's words (inside a frame of the same site: the element there). */
 export const focusedScript = `(() => {${PRELUDE}
-  const el = document.activeElement;
-  return { target: !el || el === document.body ? '' : describe(el), secret: secret(el) };
+  let el = document.activeElement;
+  try { while (el && (el.tagName === 'IFRAME' || el.tagName === 'FRAME') && el.contentDocument && el.contentDocument.activeElement) el = el.contentDocument.activeElement; } catch (e) {}
+  return { target: !el || el.tagName === 'BODY' ? '' : describe(el), secret: secret(el) };
 })()`;
 
 /**
  * Scrolls the page. `smooth` (the person is watching the agent work): the page glides there and the
  * script answers once it stopped (or after `SCROLL_SETTLE_MS`), so the answer reads the final place.
+ * A long way is never animated (it would not arrive in time), and whatever a glide left undone is
+ * finished at once, so the answer is where the page was asked to go. A page that does not scroll
+ * itself but has one scrolling area (an app shell) is scrolled there, and the answer says so.
  */
 export function scrollScript(q: { ref?: string; selector?: string }, to: string | undefined, by: number | undefined, smooth = false): string {
   return `new Promise((resolve) => {${PRELUDE}
   const f = find(${j(q)});
   if (f.error) return resolve({ error: f.error });
   let target = '';
-  const behavior = ${smooth ? "'smooth'" : "'instant'"};
-  const root = document.scrollingElement || document.documentElement;
-  const before = root.scrollTop;
-  if (!f.none) { f.el.scrollIntoView({ block: 'center', behavior }); target = describe(f.el); }
-  else if (${j(to)} === 'top') root.scrollTo({ top: 0, behavior });
-  else if (${j(to)} === 'bottom') root.scrollTo({ top: root.scrollHeight, behavior });
-  else root.scrollBy({ top: ${Number(by) || 0}, behavior });
+  const to = ${j(to)}, by = ${Number(by) || 0};
+  let root = document.scrollingElement || document.documentElement;
+  let inner = '';
+  if (f.none && root.scrollHeight - root.clientHeight <= 1) {
+    // The page itself does not scroll: the largest area in it that does.
+    let best = null, area = 0, n = 0;
+    for (const el of document.querySelectorAll('main,section,div,ul,ol,nav,aside,article,table,tbody,pre')) {
+      if (++n > 4000) break;
+      if (el.scrollHeight - el.clientHeight <= 4 || el.clientHeight < 40) continue;
+      const oy = getComputedStyle(el).overflowY;
+      if (oy !== 'auto' && oy !== 'scroll') continue;
+      const a = el.clientWidth * el.clientHeight;
+      if (a > area) { area = a; best = el; }
+    }
+    if (best) { root = best; inner = cssOf(best); }
+  }
+  const view = root === (document.scrollingElement || document.documentElement) ? innerHeight : root.clientHeight;
+  const max = () => Math.max(0, root.scrollHeight - view);
+  let go;
+  let far = false;
+  if (!f.none) {
+    const b = boxOf(f.el);
+    far = Math.abs(b.top - innerHeight / 2) > FAR();
+    target = describe(f.el);
+    go = (behavior) => f.el.scrollIntoView({ block: 'center', behavior });
+  } else {
+    const dest = to === 'top' ? 0 : to === 'bottom' ? max() : Math.max(0, Math.min(max(), root.scrollTop + by));
+    far = Math.abs(dest - root.scrollTop) > FAR();
+    go = (behavior) => root.scrollTo({ top: to === 'bottom' ? max() : dest, behavior });
+  }
   const answer = () => {
-    const max = Math.max(0, root.scrollHeight - innerHeight);
-    resolve({ target, text: Math.round(root.scrollTop) + ' of ' + Math.round(max) + ' px' + (max <= 0 ? ' (the page does not scroll)' : root.scrollTop >= max - 1 ? ' (at the bottom)' : root.scrollTop <= 0 ? ' (at the top)' : '') });
+    const m = max();
+    resolve({ target, text: Math.round(root.scrollTop) + ' of ' + Math.round(m) + ' px' + (m <= 0 ? ' (the page does not scroll)' : root.scrollTop >= m - 1 ? ' (at the bottom)' : root.scrollTop <= 0 ? ' (at the top)' : '') + (inner ? ', in ' + inner + ' (the page itself does not scroll)' : '') });
   };
-  if (behavior === 'instant') return answer();
-  ${settleJs('answer')}
+  if (${smooth ? 'false' : 'true'} || far) { go('instant'); return answer(); }
+  go('smooth');
+  const finish = () => { go('instant'); answer(); };
+  ${settleJs('finish')}
 })`;
 }
 
@@ -299,18 +435,19 @@ const settleJs = (done: string) => `{
 
 /**
  * Finds the element a click or a typing is about to land on and brings it into view (smoothly when
- * it is out of view), then answers where it stands: its box in the page's own CSS pixels and the
- * page's viewport, from which the tab places its pointer over the view (zoom and a device size
- * included: the view's box divided by the viewport).
+ * it is a short way out of view, at once when it is far), then answers where it stands: its box in
+ * the page's own CSS pixels and the page's viewport, from which the tab places its pointer over the
+ * view (zoom and a device size included: the view's box divided by the viewport).
  */
 export function locateScript(q: { ref?: string; selector?: string; text?: string }): string {
   return `new Promise((resolve) => {${PRELUDE}
   const f = find(${j(q)});
   if (f.error) return resolve({ error: f.error });
-  if (f.none) return resolve({ none: true });
+  if (f.none || f.hidden) return resolve({ none: true });
   const el = f.el;
   const answer = () => resolve({ rect: rectOf(el), vw: innerWidth, vh: innerHeight, target: describe(el) });
   if (inView(el)) return answer();
+  if (Math.abs(boxOf(el).top - innerHeight / 2) > FAR()) { el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); return answer(); }
   el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'smooth' });
   ${settleJs('answer')}
 })`;
@@ -333,15 +470,32 @@ export const userIdleScript = `(() => {
   return s.at < 0 ? -1 : Math.round(performance.now() - s.at);
 })()`;
 
+const evalBody = (source: string) => {
+  const src = source.trim().replace(/;+\s*$/, '');
+  return !/\breturn\b/.test(src) && !/[;\n]/.test(src) ? `return (${src}\n);` : `${source}\n`;
+};
+const evalNames = (guard: boolean) => (guard ? 'localStorage, sessionStorage, indexedDB, cookieStore, caches' : '');
+
+/**
+ * Whether the agent's script parses, asked before it runs: a script that does not parse never starts,
+ * and the shell then reports only that something failed. Here the page's own parser says what and
+ * where. A page whose policy forbids building functions from text answers nothing (`ok`).
+ */
+export function evalCheckScript(source: string, guard: boolean): string {
+  return `(() => {
+  try { new (async () => {}).constructor(${j(evalNames(guard))}, ${j(evalBody(source))}); return { ok: true }; }
+  catch (e) { return e instanceof SyntaxError ? { syntax: String(e.message).slice(0, 300) } : { ok: true }; }
+})()`;
+}
+
 /**
  * The agent's own script, as the body of an async function, stopped after `ms`. A one-line
  * expression gets its `return`. On a page that is not local the usual names for cookies and
  * storage are shadowed: a guard against reading them by accident, not a wall.
  */
 export function evalScript(source: string, max: number, ms: number, guard: boolean): string {
-  const src = source.trim().replace(/;+\s*$/, '');
-  const body = !/\breturn\b/.test(src) && !/[;\n]/.test(src) ? `return (${src}\n);` : `${source}\n`;
-  const names = guard ? 'localStorage, sessionStorage, indexedDB, cookieStore, caches' : '';
+  const body = evalBody(source);
+  const names = evalNames(guard);
   return `(async () => {
   const run = async (${names}) => {
 ${body}
@@ -362,20 +516,28 @@ ${body}
     if (text === undefined) text = 'undefined';
     return { text: text.slice(0, ${max + 1}), length: text.length };
   } catch (e) {
-    return { error: 'The script threw: ' + String((e && e.message) || e).slice(0, 400) };
+    return { error: 'The script threw: ' + String((e && (e.name && e.message ? e.name + ': ' + e.message : e.message)) || e).slice(0, 400) };
   }
 })()`;
 }
 
-/** Waits for a selector to show, or for the page's requests to stop for half a second. */
+/**
+ * Waits for a selector to show (in the page or a frame of the same site), or for the page's requests
+ * to stop for half a second. When the time runs out it says what it found instead: nothing, or an
+ * element that is there and does not show.
+ */
 export function waitScript(selector: string | undefined, ms: number): string {
-  return `new Promise((resolve) => {
+  return `new Promise((resolve) => {${PRELUDE}
   const sel = ${j(selector ?? '')};
   const t0 = performance.now();
   if (sel) { try { document.querySelector(sel); } catch (e) { return resolve({ error: '"' + sel + '" is not a valid CSS selector.' }); } }
-  let seen = performance.getEntriesByType('resource').length, quietSince = performance.now();
+  let seen = performance.getEntriesByType('resource').length, quietSince = performance.now(), hidden = false;
   const there = () => {
-    if (sel) { const el = document.querySelector(sel); if (!el) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; }
+    if (sel) {
+      hidden = false;
+      for (const doc of docsOf()) { const all = doc.querySelectorAll(sel); if (!all.length) continue; if ([...all].some(shown)) return true; hidden = true; }
+      return false;
+    }
     const n = performance.getEntriesByType('resource').length;
     if (n !== seen) { seen = n; quietSince = performance.now(); }
     return document.readyState === 'complete' && performance.now() - quietSince >= 500;
@@ -383,7 +545,7 @@ export function waitScript(selector: string | undefined, ms: number): string {
   const tick = () => {
     const waited = Math.round(performance.now() - t0);
     if (there()) return resolve({ count: waited, title: String(document.title || '') });
-    if (waited >= ${ms}) return resolve({ count: waited, timedOut: true, title: String(document.title || '') });
+    if (waited >= ${ms}) return resolve({ count: waited, timedOut: true, title: String(document.title || ''), text: sel ? (hidden ? 'It is on the page but does not show (no size, or hidden by its styles).' : 'Nothing on the page matches it.' + near(sel)) : '' });
     setTimeout(tick, 100);
   };
   tick();
@@ -396,6 +558,43 @@ export function requestsScript(max: number): string {
   const bare = (u) => { u = String(u); return u.startsWith('data:') ? 'data:' : u.split(/[?#]/)[0].slice(0, 300); };
   const all = [...performance.getEntriesByType('navigation'), ...performance.getEntriesByType('resource')];
   return { total: all.length, requests: all.slice(-${max}).map((e) => ({ url: bare(e.name), kind: e.entryType === 'navigation' ? 'document' : String(e.initiatorType || ''), status: Number(e.responseStatus) || 0, ms: Math.round(e.duration) })) };
+})()`;
+}
+
+/**
+ * The page's readable text (or of `selector`), cut at `max` characters, then the text of its frames:
+ * a frame of the same site under a line that names it, another site's frame as that one line.
+ * Only reads text, never storage or cookies.
+ */
+export function readScript(selector: string | undefined, max: number): string {
+  return `(() => {
+  const sel = ${j(selector ?? '')};
+  let root = document.body;
+  if (sel) {
+    try { root = document.querySelector(sel); } catch (e) { return { badSelector: true, title: document.title, text: '', length: 0 }; }
+    if (!root) {
+      let hint = '';
+      try {
+        const words = sel.match(/[A-Za-z][\\w-]{2,}/g);
+        const w = words && words[words.length - 1].replace(/["\\\\]/g, '');
+        if (w) hint = [...document.querySelectorAll('[id*="' + w + '" i],[class*="' + w + '" i],[name*="' + w + '" i],[data-testid*="' + w + '" i]')].slice(0, 5).map((el) => el.tagName.toLowerCase() + (el.id ? '#' + el.id : el.classList[0] ? '.' + el.classList[0] : '')).join(', ');
+      } catch (e) {}
+      return { missing: true, title: document.title, text: '', length: 0, hint: hint.slice(0, 300) };
+    }
+  }
+  let t = root ? String(root.innerText || root.textContent || '') : '';
+  if (root && root.tagName && /^(INPUT|TEXTAREA|SELECT)$/.test(root.tagName) && root.type !== 'password' && !/password|one-time-code|cc-(number|csc|exp)/.test(String(root.getAttribute('autocomplete') || '').toLowerCase())) t = root.tagName === 'SELECT' ? String(root.selectedOptions[0] ? root.selectedOptions[0].textContent : '') : String(root.value || '');
+  let n = 0;
+  for (const f of root ? root.querySelectorAll('iframe,frame') : []) {
+    if (++n > 8) break;
+    let d = null;
+    try { d = f.contentDocument; } catch (e) {}
+    let where = '';
+    try { const u = new URL(f.getAttribute('src') || '', location.href); where = u.origin === location.origin ? u.pathname : u.origin + u.pathname; } catch (e) {}
+    if (d && d.body) { const inner = String(d.body.innerText || '').trim(); if (inner) t += '\\n\\n[frame ' + where.slice(0, 120) + ']\\n' + inner; }
+    else t += '\\n\\n[frame ' + where.slice(0, 120) + ': another site, its text is not read here]';
+  }
+  return { title: String(document.title || ''), text: t.slice(0, ${max + 1}), length: t.length };
 })()`;
 }
 

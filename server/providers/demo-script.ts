@@ -492,13 +492,16 @@ export class Script {
    * A Browser tab tool call through the same code path the real agents' tools take
    * (browser-tool.ts: the window's answer, the permission prompt for pages that are not local).
    */
-  async browser(op: BrowserOp, input: Record<string, unknown>, opts: Common = {}): Promise<BrowserToolResult> {
+  async browser(op: BrowserOp, input: Record<string, unknown>, opts: Common = {}): Promise<BrowserToolResult & { ms: number }> {
     const name = `mcp__${WIDGET_SERVER}__${BROWSER_TOOLS[op]}`;
     const view = describeBrowser(name, input);
     if (!opts.parentId) this.activity(opts.activity ?? BROWSER_ACTIVITY[op] ?? 'Looking at the page');
     const id = await this.tool({ name, ...view, input: cleanToolInput(name, input) as Record<string, unknown>, parentId: opts.parentId });
     this.start(id);
-    const r = await runBrowserTool(this.rt, op, input, this.env.signal);
+    const began = Date.now();
+    const r = { ...(await runBrowserTool(this.rt, op, input, this.env.signal)), ms: 0 };
+    // How long the tool itself took (the Demo's own pacing left out): the scripted run reports it.
+    r.ms = Date.now() - began;
     this.check();
     const result: ToolResult = { text: r.text, ...(r.ok ? {} : { isError: true }), ...(r.image ? { images: [r.image.dataUrl] } : {}) };
     if (this.rt.get<ToolItem>(id)?.status === 'denied') {

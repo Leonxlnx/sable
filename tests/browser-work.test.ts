@@ -121,7 +121,7 @@ describe('offered with the Browser tab capability, withheld without it', () => {
     }
     expect(BROWSER_INPUT_SCHEMAS.type).toMatchObject({ required: ['text'], properties: { submit: { type: 'boolean' } } });
     expect(BROWSER_INPUT_SCHEMAS.logs).toMatchObject({ required: ['kind'], properties: { kind: { enum: ['console', 'network'] } } });
-    expect(BROWSER_INPUT_SCHEMAS.snapshot).toEqual({ type: 'object', properties: {}, additionalProperties: false });
+    expect(BROWSER_INPUT_SCHEMAS.screenshot).toEqual({ type: 'object', properties: {}, additionalProperties: false });
   });
 
   it('each answers plainly when the capability is off, the tab is closed, or it shows another session', async () => {

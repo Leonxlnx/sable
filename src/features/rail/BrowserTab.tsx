@@ -10,8 +10,9 @@ import { focusComposer } from '@/state/hooks';
 import { useStore } from '@/state/store';
 import { IconButton, Menu, MenuContent, MenuItem, MenuSep, MenuTrigger, Spinner, Tip } from '@/ui';
 import { createPointer, type AgentPointer } from './agent-pointer';
-import { AgentLine, SignInCard } from './BrowserAgentUi';
-import { finishSignIn, readScript, registerPage, type PageController } from './browser-agent';
+import { AgentLine, lineFor, SignInCard } from './BrowserAgentUi';
+import { finishSignIn, pageHappened, readScript, registerPage, type PageController } from './browser-agent';
+import { backstageViews, releaseBackstage } from './browser-backstage';
 import { connectDevFrame } from './dev-frame';
 import { cancelSignIn } from './sign-in';
 import { parseKey, pickCancelScript, pickScript, type Picked } from './browser-scripts';
@@ -72,6 +73,10 @@ interface BrowserEvent extends PageLogEvent {
   on?: boolean;
   /** 'signin-released': which hold ended. */
   hold?: string;
+  /** 'dialog': which kind the page raised, how the shell answered it, and its message. */
+  kind?: string;
+  answer?: string;
+  text?: string;
 }
 
 interface DesktopApi {
@@ -82,6 +87,8 @@ interface DesktopApi {
     clearData(): Promise<void>;
     /** Missing on older shells. */
     setShown?(webContentsId: number, shown: boolean): void;
+    pending?(webContentsId: number): Promise<{ count: number; quietMs: number; urls: string[] }>;
+    run?(webContentsId: number, code: string, gesture?: boolean): Promise<unknown>;
     onEvent(cb: (e: BrowserEvent) => void): () => void;
   };
 }
@@ -105,7 +112,7 @@ interface WebviewEl extends HTMLElement {
   closeDevTools(): void;
   isDevToolsOpened(): boolean;
   getURL(): string;
-  executeJavaScript(code: string): Promise<unknown>;
+  executeJavaScript(code: string, userGesture?: boolean): Promise<unknown>;
   sendInputEvent?(event: { type: 'keyDown' | 'keyUp' | 'char'; keyCode: string; modifiers?: string[] }): Promise<void> | void;
 }
 
@@ -145,13 +152,14 @@ type WebviewEvent = Event & {
   errorCode?: number;
   errorDescription?: string;
   validatedURL?: string;
+  httpResponseCode?: number;
   result?: { activeMatchOrdinal: number; matches: number };
 };
 
 /** Chromium's zoom steps. */
 const ZOOMS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 
-const DEVICE_ICON: Record<Device, IconName> = { desktop: 'monitor', tablet: 'tablet', phone: 'phone' };
+const DEVICE_ICON: Record<Device, IconName> = { desktop: 'monitor', laptop: 'laptop', tablet: 'tablet', phone: 'phone' };
 
 /** The device strip above a constrained page, and the margin around it. */
 const STRIP_H = 36;
@@ -194,7 +202,12 @@ const isAppOrigin = (url: string) => {
 
 const dataUrlBytes = (url: string) => Math.round(((url.length - url.indexOf(',') - 1) * 3) / 4);
 
-export function BrowserTab({ sessionId, active }: { sessionId: string; active: boolean }) {
+/**
+ * `backstage`: this chat's Browser tab kept behind the window (browser-backstage.ts) while the chat
+ * is not on screen or its panel never opened on it, so the agent's tools can work its pages all the
+ * same. Nobody looks at it: its pages run at full speed and no pointer is drawn.
+ */
+export function BrowserTab({ sessionId, active, backstage = false }: { sessionId: string; active: boolean; backstage?: boolean }) {
   const tabs = useTabs(sessionId);
   const tabId = tabs.active;
   const page = usePage(tabId);
@@ -207,6 +220,20 @@ export function BrowserTab({ sessionId, active }: { sessionId: string; active: b
   const toast = useStore((s) => s.toast);
   const [finding, setFinding] = useState(false);
   const [found, setFound] = useState<{ active: number; total: number } | null>(null);
+
+  // The chat's pages have one home at a time: the panel's tab takes them over from behind the window
+  // before it makes its own views, and the one behind the window hands over what disposes its views.
+  useLayoutEffect(() => {
+    if (!backstage) {
+      releaseBackstage(sessionId);
+      return;
+    }
+    const all = views.current;
+    return backstageViews(sessionId, () => {
+      for (const v of [...all.values()]) dispose(v);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionId, backstage]);
 
   /* ── the agent's pointer: one layer over the page, placed in the page's own pixels ── */
 
@@ -301,7 +328,8 @@ export function BrowserTab({ sessionId, active }: { sessionId: string; active: b
     for (const v of views.current.values()) {
       const inFront = v.tabId === front;
       v.el.toggleAttribute('data-hidden', !inFront);
-      const shown = inFront && activeRef.current;
+      // Behind the window nobody looks, but the agent works there: the page in front is not slowed.
+      const shown = inFront && (activeRef.current || backstage);
       if (!v.wcId || v.shown === shown) continue;
       v.shown = shown;
       desktop?.browser?.setShown?.(v.wcId, shown);
@@ -387,7 +415,7 @@ export function BrowserTab({ sessionId, active }: { sessionId: string; active: b
         // The log starts empty once, on the shell's own `doc` event, in order with the batches.
         // A reload of the same address keeps its title and icon: the engine reports them again only when they change.
         const p = getPage(tid);
-        setPage(tid, { viewDoc: (p.viewDoc ?? 0) + 1, url: e.url, ...(p.url === e.url ? {} : { title: '', favicon: undefined }), phase: 2 });
+        setPage(tid, { viewDoc: (p.viewDoc ?? 0) + 1, url: e.url, ...(p.url === e.url ? {} : { title: '', favicon: undefined }), phase: 2, status: typeof e.httpResponseCode === 'number' && e.httpResponseCode >= 400 ? e.httpResponseCode : undefined });
         refreshNav(v);
         if (tid === activeTab(sessionId)) setFound(null);
       });
@@ -419,10 +447,13 @@ export function BrowserTab({ sessionId, active }: { sessionId: string; active: b
         setPage(tid, { crashed: true, hung: undefined, loading: false });
       });
       on('found-in-page', (e) => e.result && tid === activeTab(sessionId) && setFound({ active: e.result.activeMatchOrdinal, total: e.result.matches }));
-      setPage(tid, { viewDoc: 0, logDoc: undefined, loadedLog: undefined });
+      setPage(tid, { viewDoc: 0, logDoc: undefined, loadedLog: undefined, status: undefined });
       resetLog(tid);
       views.current.set(tid, v);
       host.current.appendChild(el);
+      // A page script in the page's document. Through the shell where it can: the <webview>'s own call
+      // waits until the page has finished loading, so a page with one slow picture answered nothing.
+      const script = (code: string, gesture = false): Promise<unknown> => (desktop?.browser?.run && v.wcId ? desktop.browser.run(v.wcId, code, gesture) : el.executeJavaScript(code, gesture));
       // The agent's browser tools reach the page through this (browser-agent.ts); every call has a time limit.
       v.unregister = registerPage({
         sessionId,
@@ -434,25 +465,51 @@ export function BrowserTab({ sessionId, active }: { sessionId: string; active: b
             return getPage(tid).url;
           }
         },
+        ready: () => v.ready,
         read: async (selector, max) => {
           if (!v.ready) throw new Error('The page is still starting.');
-          const r = (await within(el.executeJavaScript(readScript(selector, max)))) as { title?: unknown; text?: unknown; length?: unknown; missing?: boolean; badSelector?: boolean } | null;
+          const r = (await within(script(readScript(selector, max)), 8_000)) as { title?: unknown; text?: unknown; length?: unknown; missing?: boolean; badSelector?: boolean; hint?: unknown } | null;
           return {
             title: typeof r?.title === 'string' ? r.title : '',
             text: typeof r?.text === 'string' ? r.text : '',
             length: typeof r?.length === 'number' ? r.length : 0,
             missing: r?.missing === true,
             badSelector: r?.badSelector === true,
+            hint: typeof r?.hint === 'string' ? r.hint.slice(0, 300) : undefined,
           };
         },
         capture: async () => {
           if (!v.ready || !desktop?.browser) throw new Error('The page is still starting.');
-          return within(desktop.browser.capture(el.getWebContentsId(), { forAgent: true }));
+          const shoot = () => within(desktop!.browser!.capture(el.getWebContentsId(), { forAgent: true }));
+          // On show, or behind the window (which is painted, only never seen): as it is.
+          if (backstage || (activeRef.current && !el.hasAttribute('data-hidden'))) return shoot();
+          // Not on show (the panel closed, another pane in front): a view that is not painted gives
+          // no picture, however long one waits. For the moment of the picture it is painted where
+          // nobody sees it: inside the window, under everything, at no opacity, at its own size.
+          const r = el.getBoundingClientRect();
+          if (r.width < 2 || r.height < 2) throw new Error('The page has no size while its tab is hidden.');
+          const was = el.getAttribute('style');
+          el.style.cssText = `position:fixed;left:0;top:0;width:${r.width}px;height:${r.height}px;z-index:-1;visibility:visible;opacity:0;pointer-events:none`;
+          try {
+            await new Promise((done) => setTimeout(done, 80));
+            return await within(desktop.browser.capture(el.getWebContentsId(), { forAgent: true }), 4_000);
+          } finally {
+            if (was === null) el.removeAttribute('style');
+            else el.setAttribute('style', was);
+          }
         },
-        run: async (script) => {
+        run: async (code, gesture) => {
           if (!v.ready) throw new Error('The page is still starting.');
           // Callers give their own, shorter limits; this one only makes sure nothing waits forever.
-          return within(el.executeJavaScript(script), 60_000);
+          return within(script(code, gesture === true), 60_000);
+        },
+        pending: desktop?.browser?.pending ? () => desktop!.browser!.pending!(el.getWebContentsId()) : undefined,
+        size: () => {
+          // The page's own viewport: the view's box, less its zoom.
+          const z = getPage(tid).zoom || 1;
+          const w = Math.round(el.clientWidth / z);
+          const h = Math.round(el.clientHeight / z);
+          return w > 0 && h > 0 ? { w, h } : undefined;
         },
         key: async (combo) => {
           if (!v.ready || typeof el.sendInputEvent !== 'function') return false;
@@ -468,6 +525,18 @@ export function BrowserTab({ sessionId, active }: { sessionId: string; active: b
           return true;
         },
         history: (action) => {
+          // A page that hangs cannot reload itself, and a crashed one has nothing to reload: a fresh view, as the person's Reload gives it.
+          const p = getPage(tid);
+          if (action === 'reload' && (p.hung || p.crashed) && p.url) {
+            dispose(v);
+            setPage(tid, { hung: undefined, crashed: undefined, flooded: undefined, loading: true, phase: 1 });
+            return ensureView(tid, p.url);
+          }
+          if (action === 'reload' && p.error && p.url && v.ready) {
+            setPage(tid, { loading: true, phase: 1 });
+            el.loadURL(p.url).catch(() => {});
+            return true;
+          }
           if (!v.ready) return false;
           try {
             if (action === 'back') {
@@ -482,7 +551,7 @@ export function BrowserTab({ sessionId, active }: { sessionId: string; active: b
             return false;
           }
         },
-        ...pointerRef.current(() => (v.ready ? el : null)),
+        ...(backstage ? {} : pointerRef.current(() => (v.ready ? el : null))),
         guestId: () => v.wcId,
       });
       return true;
@@ -503,7 +572,11 @@ export function BrowserTab({ sessionId, active }: { sessionId: string; active: b
     };
     const off = desktop?.browser?.onEvent((e) => {
       if (e.type === 'download-blocked') {
-        useStore.getState().toast(`Downloads are off in the panel browser${e.name ? ` (${e.name})` : ''}. Open the page in your browser to download.`);
+        // Said by the tab whose page asked for it (an older shell names no page: then by the one on show).
+        const from = byWc(e.id);
+        if (e.id ? !from : backstage) return;
+        if (from) pageHappened(from.tabId, { note: `A download started${e.name ? ` (${e.name.slice(0, 80)})` : ''}: the Browser tab does not save files, so nothing was downloaded.` });
+        if (!backstage) useStore.getState().toast(`Downloads are off in the panel browser${e.name ? ` (${e.name})` : ''}. Open the page in your browser to download.`);
         return;
       }
       const v = byWc(e.id);
@@ -520,7 +593,15 @@ export function BrowserTab({ sessionId, active }: { sessionId: string; active: b
       // Electron main ended a sign-in's hold (a new document replaced the filled one, or nothing was filled).
       else if (e.type === 'signin-released' && e.hold && getPage(v.tabId).hold === e.hold) setPage(v.tabId, { filled: undefined, signing: undefined, hold: undefined, signedInAs: undefined });
       else if (e.type === 'flood') setPage(v.tabId, { flooded: true });
-      else receivePageLog(v.tabId, e);
+      // A dialog the shell answered while the agent worked the page, and a window the page asked for: the agent's next answer says so.
+      else if (e.type === 'dialog') {
+        const kind = e.kind === 'confirm' || e.kind === 'prompt' || e.kind === 'leave' ? e.kind : 'alert';
+        pageHappened(v.tabId, { dialog: { kind, text: (e.text ?? '').slice(0, 500), answer: e.answer === 'dismissed' ? 'dismissed' : 'accepted' } });
+      } else if (e.type === 'blocked') {
+        pageHappened(v.tabId, { note: `The page tried to go to ${e.url ? `a ${e.url} address` : 'an address that is no web page'}: the Browser tab opens only web pages (http and https), so nothing happened.` });
+      } else if (e.type === 'popup') {
+        pageHappened(v.tabId, { note: e.url ? 'The page asked for a new window: the Browser tab has none, so that address loads in this same tab.' : 'The page asked for a new window with an address the Browser tab does not open; nothing happened.' });
+      } else receivePageLog(v.tabId, e);
     });
     const all = views.current;
     return () => {
@@ -891,7 +972,8 @@ export function BrowserTab({ sessionId, active }: { sessionId: string; active: b
 
   return (
     <div className="rail-col bw" onKeyDown={onKey}>
-      <div className="bw-bar">
+      {/* While the line stands in the toolbar's place, what is under it takes no focus. */}
+      <div className="bw-bar" inert={!!lineFor(page, running)}>
         <IconButton icon="arrow-left" label="Back" size={15} disabled={!canBack} onClick={back} />
         <IconButton icon="arrow-right" label="Forward" size={15} disabled={!canForward} onClick={forward} />
         <Tip label={native && page.loading ? 'Stop' : 'Reload'}>
@@ -999,7 +1081,16 @@ export function BrowserTab({ sessionId, active }: { sessionId: string; active: b
         </div>
       )}
 
-      <AgentLine key={`line:${tabId}`} tabId={tabId} provider={provider} running={running} onStop={stopAgent} onFinish={(how) => void finishSignIn(tabId, how)} />
+      <AgentLine
+        key={`line:${tabId}`}
+        tabId={tabId}
+        provider={provider}
+        running={running}
+        where={page.url ? addressParts(page.url).host : undefined}
+        doing={page.agent ? AGENT_WORD[page.agent] : undefined}
+        onStop={stopAgent}
+        onFinish={(how) => void finishSignIn(tabId, how)}
+      />
 
       <div className="bw-view" ref={viewBox} data-device={stage ? page.device : undefined} data-empty={!page.url || undefined}>
         {stageInfo && (

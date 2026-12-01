@@ -35,6 +35,8 @@ export interface PageState {
   loadedLog?: number;
   error?: string;
   errorCode?: number;
+  /** Desktop: the HTTP status of the document the view is on, when the server answered with an error (400 and up). */
+  status?: number;
   /** Desktop: the page's renderer went away. */
   crashed?: boolean;
   /** Desktop: the page stopped answering (a busy loop); it may come back by itself. */
@@ -255,11 +257,16 @@ export function receivePageLog(tabId: string, e: PageLogEvent) {
   }
 }
 
-export type Device = 'desktop' | 'tablet' | 'phone';
+export type Device = 'desktop' | 'laptop' | 'tablet' | 'phone';
 
-/** Viewport sizes the page can be checked at; the page is centred and scaled down to fit the panel. */
+/**
+ * Viewport sizes the page can be checked at; the page is centred and scaled down to fit the panel.
+ * `desktop` is the panel's own width (no fixed size); `laptop` is a page's wide layout, which the
+ * panel is too narrow to show at full size (the agent's browser_open can ask for it: `view`).
+ */
 export const DEVICES: Record<Device, { label: string; w: number; h: number }> = {
   desktop: { label: 'Desktop', w: 0, h: 0 },
+  laptop: { label: 'Laptop', w: 1280, h: 800 },
   tablet: { label: 'Tablet', w: 768, h: 1024 },
   phone: { label: 'Phone', w: 390, h: 844 },
 };

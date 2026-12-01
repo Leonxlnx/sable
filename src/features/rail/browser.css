@@ -322,6 +322,18 @@
   display: none;
 }
 
+/* In a narrow panel the word leaves no room for both: the path steps aside too, and the host stays
+   whole (it was cut inside its port, "127.0.0.1:58…", with a stump of the path after it). */
+.bw-addr {
+  container-type: inline-size;
+}
+
+@container (max-width: 330px) {
+  .bw-addr[data-agent] .bw-addr-path {
+    display: none;
+  }
+}
+
 .bw-agent {
   flex-shrink: 0;
   margin-left: auto;
@@ -517,7 +529,8 @@
   outline: 1px solid var(--line-2);
 }
 
-.bw-view[data-device='tablet'] .bw-host {
+.bw-view[data-device='tablet'] .bw-host,
+.bw-view[data-device='laptop'] .bw-host {
   animation: bw-stage-tablet var(--d-4) var(--ease-out);
 }
 
@@ -1033,18 +1046,36 @@
    All drawn by the tab over the page, never inside it. The pointer is one layer that moves by
    transform only (agent-pointer.ts holds every number of its motion); nothing paints at rest. */
 
+/* The line lies over the toolbar, exactly its box, and takes no room of its own: as a row under the
+   toolbar it pushed the page down by its height the moment the agent began and back when the turn
+   ended, and the page was laid out again at another height both times. Nothing of the page is covered
+   and the page does not move; what the toolbar said stays said (the host, the step's word). Opaque:
+   the toolbar must not show through. The load line keeps running along its lower edge. */
 .bw-line {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 2;
   display: flex;
   align-items: center;
   gap: 8px;
-  flex-shrink: 0;
-  height: 36px;
-  padding: 0 6px 0 12px;
+  height: var(--rail-bar-h);
+  padding: 0 6px 0 16px;
   font-size: var(--t-small);
   color: var(--text-2);
-  background-color: var(--fill-1);
+  background-color: var(--sheet);
   border-bottom: 1px solid var(--line);
-  animation: bw-rise var(--d-3) var(--ease-out);
+  /* There in one frame, and gone in one: a fade laid its words over the toolbar's for a frame or two. */
+}
+
+.bw-line .bw-agent {
+  margin-left: 0;
+  animation: none;
+}
+
+.bw-bar > .bw-load {
+  z-index: 3;
 }
 
 .bw-line-mark,
