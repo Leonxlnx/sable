@@ -593,6 +593,26 @@ export function groupTurns(ids: readonly string[], shape: string, busy: boolean,
   return { groups: withChecks(g.groups, g.checks, checkOf), queued };
 }
 
+/**
+ * A message sent at rest that the agent has not taken yet (shape `Q`: its agent still starts, or the
+ * bridge still hands it over) while the chat works: it already heads the turn it starts, as a running
+ * turn of its own at the end, so that turn's live line says "Starting" from the moment its row is
+ * there. Left as a loose row until the agent took it, the row was made again inside a new turn the
+ * moment it was taken: one frame with neither the message nor a working line, then the card arriving
+ * 8 px lower and gliding up. The turn this gives is the one `groupTurns` gives once the row is sent
+ * (the same key, the same single segment), so nothing is made again when it is.
+ */
+export function startingTurn(layout: TurnLayout, ids: readonly string[], shape: string, busy: boolean): TurnLayout {
+  if (!busy || !layout.queued.length) return layout;
+  const last = layout.groups[layout.groups.length - 1];
+  if (last?.kind === 'turn' && last.state === 'running') return layout;
+  const head = layout.queued[0];
+  const at = ids.lastIndexOf(head);
+  if (at < 0 || shape[at] !== 'Q') return layout;
+  const turn = groupTurns([head], 'U', true).groups[0];
+  return { groups: [...layout.groups, turn], queued: layout.queued.slice(1) };
+}
+
 /** What grouping has gathered so far; a check's `at` is how many groups stood before it. */
 interface Grouping {
   groups: Group[];

@@ -685,21 +685,6 @@
   caret-color: transparent;
 }
 
-/* A sent message whose row is late (flight.ts): a hairline that fills slowly along the bubble's
-   lower edge, between its corners, while it waits; it finishes on the row as they swap. The
-   bubble's words keep their tone meanwhile. */
-.send-wait {
-  position: absolute;
-  left: 16px;
-  right: 9px;
-  bottom: 0;
-  height: 1px;
-  background-color: color-mix(in srgb, var(--text) 50%, transparent);
-  transform: scaleX(0);
-  transform-origin: 0 50%;
-  pointer-events: none;
-}
-
 /* The send key's launch (launch.ts): a copy of the disc in place of the real one for a moment,
    with the key's own contact line and drop (the numbers of `--cove-contact` and tokens.css
    `--key-up`: the copy lives outside the card). */

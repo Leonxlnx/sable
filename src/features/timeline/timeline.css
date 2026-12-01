@@ -1063,43 +1063,10 @@ button:hover > .row-caret {
 }
 
 /* A message on its way (StandIn.tsx): the card itself, in its place at the end, before the bridge
-   has added its row. Nothing to act on yet; when the row is late it says so with the send's one
-   sign (composer.css `.send-wait`): a hairline filling slowly along the card's lower edge. */
+   has added its row. Nothing to act on yet. A late row has no sign on the card: the live line under
+   it says the agent is starting (no loader on the message). */
 .tl-item[data-standin] .user-actions {
   display: none;
-}
-
-/* The same sign on the real row while its agent is still starting (User.tsx `late`): the message is
-   sent, the bridge holds it until the agent is there to read it. */
-.tl-item[data-standin] .user-card::after,
-.user[data-late] .user-card::after {
-  content: '';
-  position: absolute;
-  left: 16px;
-  right: 9px;
-  bottom: 0;
-  height: 1px;
-  background-color: color-mix(in srgb, var(--text) 50%, transparent);
-  transform: scaleX(0);
-  transform-origin: 0 50%;
-  pointer-events: none;
-  animation: standin-wait 9000ms cubic-bezier(0.2, 0.7, 0.3, 1) 600ms forwards;
-}
-
-@keyframes standin-wait {
-  1.5% {
-    transform: scaleX(0.03);
-  }
-  to {
-    transform: scaleX(0.94);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .tl-item[data-standin] .user-card::after,
-  .user[data-late] .user-card::after {
-    animation: none;
-  }
 }
 
 /* A long message (user-card.ts) stops at its tenth whole line, which ends in an ellipsis: no

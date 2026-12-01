@@ -3,6 +3,7 @@ import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo
 import type { NoticeItem, ThinkingItem, TimelineItem, ToolItem } from '@shared/protocol';
 import { hasWork } from '@shared/work-label';
 import { Tiles } from '@/art/Logo';
+import { standInLineRecent } from './stand-in';
 import { Collapse } from '@/components/Collapse';
 import { Icon } from '@/icons';
 import { plural } from '@/lib/format';
@@ -16,7 +17,7 @@ import { REVEAL_EVENT, rootOf, type RevealDetail } from './reveal';
 import { foldedTurn } from './changes';
 import { Tail } from './Tail';
 import { TurnFoot } from './Turn';
-import { checkpointStart, earlyWords, liveBelowCards, runSpan, shapeIndex, turnsIndex, type Group, type Segment, type StepsChunk, type TurnGroup } from './turns';
+import { checkpointStart, earlyWords, liveBelowCards, runSpan, shapeIndex, startingTurn, turnsIndex, type Group, type Segment, type StepsChunk, type TurnGroup } from './turns';
 import { stabilize, type Kept } from './stabilize';
 import { leadTitle } from './lead-in';
 import { groupHeight } from './nav-model';
@@ -130,7 +131,7 @@ export const TurnList = memo(function TurnList({ ids }: { ids: string[] }) {
     // The turn a check belongs to never changes, so reading it here (once per shape) is enough.
     const items = useStore.getState().data[sessionId]?.items;
     const checkOf = (id: string) => (items?.[id] as ToolItem | undefined)?.check?.turn;
-    return stabilize(grouping(ids, shape, busy, checkOf), cache, kept);
+    return stabilize(startingTurn(grouping(ids, shape, busy, checkOf), ids, shape, busy), cache, kept);
   }, [grouping, cache, kept, ids, shape, busy, sessionId]);
   const groups = layout.groups;
   const running = busy && groups.some((g) => g.kind === 'turn' && g.state === 'running');
@@ -819,7 +820,10 @@ interface HeadProps {
 function WorkHead({ mode, run, from, until, cap, first, seg, turn, open, onToggle }: HeadProps) {
   // A line that starts live in front of the reader: the first of a segment arrives with the sent
   // message, a later one simply fades in under the note before it.
-  const fresh = useFresh() && mode === 'live';
+  // The line of a turn just sent takes over from the stand-in's line (StandIn.tsx) in place: no entrance of its own then.
+  const { sessionId: sid } = useTimeline();
+  const [takeover] = useState(() => mode === 'live' && standInLineRecent(sid));
+  const fresh = useFresh() && mode === 'live' && !takeover;
   // A checkpoint closing, and the turn ending: the line hands over to its summary, once.
   const [landed, setLanded] = useState(false);
   const was = useRef(mode);

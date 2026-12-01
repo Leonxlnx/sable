@@ -110,8 +110,6 @@ interface Flight {
   row: HTMLElement | null;
   ending: boolean;
   done: () => void;
-  wait: Animation[];
-  line: HTMLElement | null;
   answer: HoldAnswer;
   answeredAt: number;
   timer: number;
@@ -235,15 +233,6 @@ export function bubbleHold(s: { row: boolean; answer: HoldAnswer; sinceLaunch: n
   if (s.sinceLaunch >= HOLD_MS) return 'release';
   return 'hold';
 }
-
-/** When the waiting state begins, in ms after the key, for a message complete at `pathEnd` ms. */
-export const waitStart = (pathEnd: number) => Math.max(WAIT_MIN, pathEnd + WAIT_AFTER);
-/** The waiting state starts this long after the message is complete, and never before `WAIT_MIN` after the key. */
-const WAIT_AFTER = 120;
-const WAIT_MIN = 380;
-/** The hairline's slow fill: quick at first, then ever slower, never quite to the end on its own. */
-const WAIT_FILL = 9000;
-const WAIT_REACH = 0.94;
 
 /** The widest a card grows: this share of the reading column. */
 const CARD_SHARE = 0.8;
@@ -699,8 +688,6 @@ export function launchFlight(source: Source, opts: { dest: FlightDest; submitId?
     row: null,
     ending: false,
     done: holdSend(),
-    wait: [],
-    line: null,
     answer: 'pending',
     answeredAt: 0,
     timer: 0,
@@ -748,9 +735,8 @@ export function launchFlight(source: Source, opts: { dest: FlightDest; submitId?
     else if (room > 0.5) scrollAhead(f, room, g);
   }
   const lead = f.all[0] ?? null;
-  // The waiting state is set now, to begin once the card is complete: on the compositor from the
-  // first frame, it shows on time even while the main thread is busy mounting the row it waits for.
-  if (bubble) waitFrom(f, waitStart(f.plan.end));
+  // No waiting sign on the card: a late row is said by the conversation's live line ("Starting",
+  // then "Thinking", StandIn.tsx and the turn it starts), never by a loader on the message.
   begin(f, g, lead);
   if (early) landInTimeline(early, source.text, { steer, late: true, session: f.session, submitId: f.submitId });
   // Whatever happens on the way, nothing outlives this: the real message always shows.
@@ -848,7 +834,7 @@ function begin(f: Flight, g: Geometry, lead: Animation | null) {
   // first frame only skips a step of the dissolve.
   const align = () => {
     if (frozenAt != null) return;
-    for (const a of new Set([...f.all, ...f.wait, ...f.synced])) a.startTime = f.t0;
+    for (const a of new Set([...f.all, ...f.synced])) a.startTime = f.t0;
   };
   const go = (at: number) => {
     if (f.started) return;
@@ -1077,60 +1063,6 @@ function releaseAhead(f: Flight) {
   if (Math.abs(y) > 0.5) play(a.content, [{ transform: `translateY(${y.toFixed(2)}px)` }, { transform: 'translateY(0px)' }], { duration: 260, easing: EASE_OUT });
 }
 
-/** The waiting state, from `at` ms after the key: a hairline filling along the card's lower edge (the card itself keeps its tone). */
-function waitFrom(f: Flight, at: number) {
-  const inner = f.inner;
-  const line = document.createElement('i');
-  line.className = 'send-wait';
-  line.setAttribute('aria-hidden', 'true');
-  inner.appendChild(line);
-  f.line = line;
-  const fill = fromKey(
-    f,
-    line,
-    [
-      { transform: 'scaleX(0)', opacity: 0 },
-      { transform: `scaleX(${(WAIT_REACH * 0.03).toFixed(3)})`, opacity: 1, offset: 0.015 },
-      { transform: `scaleX(${WAIT_REACH})`, opacity: 1 },
-    ],
-    { duration: WAIT_FILL, delay: at, easing: 'cubic-bezier(0.2, 0.7, 0.3, 1)', fill: 'forwards' },
-  );
-  f.wait = fill ? [fill] : [];
-}
-
-/** Whether the waiting state has begun (its animations are past their delay). */
-const waiting = (f: Flight) => f.wait.length > 0 && f.wait[0].effect?.getComputedTiming().progress != null;
-
-function endWait(f: Flight) {
-  for (const a of f.wait) a.cancel();
-  f.wait = [];
-}
-
-/**
- * The swap after a wait: the hairline goes on from where it stood on the row's own edge, runs to
- * the end and fades, so the wait visibly completes as the message lands.
- */
-function finishWait(f: Flight, card: HTMLElement) {
-  const scale = f.line ? new DOMMatrixReadOnly(getComputedStyle(f.line).transform).a : 0;
-  const line = document.createElement('i');
-  line.className = 'send-wait';
-  line.setAttribute('aria-hidden', 'true');
-  card.appendChild(line);
-  // It runs to the end (the first half), then lets go (the second).
-  const run = play(
-    line,
-    [
-      { transform: `scaleX(${scale.toFixed(4)})`, opacity: 1, easing: 'cubic-bezier(0.3, 0, 0.2, 1)' },
-      { transform: 'scaleX(1)', opacity: 1, offset: 0.5, easing: 'cubic-bezier(0.4, 0, 1, 1)' },
-      { transform: 'scaleX(1)', opacity: 0 },
-    ],
-    { duration: 380, easing: 'linear', fill: 'forwards' },
-  );
-  const gone = () => line.remove();
-  if (run) run.finished.then(gone, gone);
-  else gone();
-}
-
 /** A message's hold, decided now and again when it could next change (see bubbleHold). */
 function review(f: Flight) {
   window.clearTimeout(f.timer);
@@ -1222,8 +1154,6 @@ function goBack(f: Flight): Promise<void> {
   const shown = f.row ?? f.target;
   if (shown) shown.style.opacity = '';
   const tone = parseFloat(getComputedStyle(f.inner).opacity) || 1;
-  endWait(f);
-  f.line?.remove();
   f.signal?.cancel();
   for (const p of f.pourEls) p.remove();
   f.pourEls = [];
@@ -1321,8 +1251,6 @@ function land(f: Flight) {
   window.clearTimeout(f.restTimer);
   const shown = f.row ?? f.target;
   if (shown) shown.style.opacity = '';
-  if (f.dest === 'timeline' && f.target && waiting(f)) finishWait(f, f.target);
-  endWait(f);
   const el = landingEl(f);
   if (to && shown && el) {
     const fix = shiftAt(f.plan, performance.now() - f.t0);

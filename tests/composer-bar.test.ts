@@ -334,14 +334,11 @@ describe('the person’s message is a well, and the drop lands as it', () => {
 describe('nothing on the bar blinks', () => {
   const css = read('src/features/composer/composer.css');
 
-  it('a card whose row is late keeps its tone: only a hairline says it waits', () => {
+  it('a card whose row is late keeps its tone and shows no loader: the live line says the agent starts', () => {
     const flight = read('src/features/composer/flight.ts');
     expect(flight).not.toContain('WAIT_TONE');
-    // The waiting state is the line's fill alone, and the swap starts no fade of the row.
-    expect(flight).toMatch(/f\.wait = fill \? \[fill\] : \[\];/);
-    const finish = flight.slice(flight.indexOf('function finishWait('), flight.indexOf('/** A message\'s hold'));
-    expect(finish).not.toMatch(/opacity: tone/);
-    expect(finish).toContain("line.className = 'send-wait'");
+    expect(flight).not.toContain('send-wait');
+    expect(flight).not.toContain('function finishWait(');
   });
 
   it('chips that came in late arrive once: not again on the copy that flies to the dock, and never from nothing', () => {

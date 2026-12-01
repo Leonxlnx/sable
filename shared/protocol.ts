@@ -2846,6 +2846,12 @@ export interface RpcMethods {
        * by the date and the first words of `text` (the first message), and ignores `cwd`.
        */
       chat?: { text?: string };
+      /**
+       * Answer at once (status `starting`), never after a wait for the agent to start: a first send
+       * from home shows its chat, its message and "Starting" from the press. Absent: the bridge waits
+       * up to 1.5 s for a fast start, so the snapshot comes with the agent there.
+       */
+      early?: boolean;
     };
     result: SessionSnapshot;
   };
