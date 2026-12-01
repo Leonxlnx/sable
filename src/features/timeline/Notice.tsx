@@ -8,6 +8,7 @@ import { IconButton } from '@/ui';
 import { LimitNotice } from '@/features/accounts';
 import { AuthNotice } from '@/features/accounts/AuthNotice';
 import { AgentSwitchLine } from './AgentSwitch';
+import { MoveLine } from './MoveLine';
 import { CommandOutput } from './Synthetic';
 import { useTimeline } from './ctx';
 import { readErrorDetail } from './error-detail';
@@ -140,6 +141,8 @@ export const Notice = memo(function Notice({ item }: { item: NoticeItem }) {
   if (item.auth) return <AuthNotice item={item} />;
   // The chat switched agents here (AgentSwitch.tsx).
   if (item.agentSwitch) return <AgentSwitchLine item={item} />;
+  // The chat moved to another account here, or is moving now (MoveLine.tsx).
+  if (item.move) return <MoveLine item={item} />;
 
   // An error, or anything the bridge gave a level: the card with that level's mark.
   if (standsAsCard(item)) return <CountedCard item={item} />;

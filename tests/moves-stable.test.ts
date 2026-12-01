@@ -1457,7 +1457,7 @@ describe('a move Sable makes by itself waits for work in the background (D1, E3)
     const h = start();
     const { studio: a, work: b } = await twoAccounts(h);
     const rt = await chat(h, a.id, { tokens: 453000 });
-    await h.app.call('app.setSettings', { patch: { continueAtLimit: true } });
+    await h.app.call('app.setSettings', { patch: { continueAtLimit: true, moveContext: 'whole' } });
     const reset = Date.now() + 3600000;
     const card = rt.add<NoticeItem>({ type: 'notice', variant: 'error', text: '5-hour limit reached', limit: { origin: 'background', window: '5-hour', resetsAt: reset } });
     h.ctl.carryOn = r => {
@@ -1468,7 +1468,7 @@ describe('a move Sable makes by itself waits for work in the background (D1, E3)
     await h.app.switchAccount(rt, b.id, { automatic: true, retry: true, limitReturn: { at: reset } });
     expect(rt.get<NoticeItem>(card.id)?.limit?.continuedWith).toBe(b.id);
     expect(h.ctl.sent.map(s => s.account)).toEqual([b.id]);
-    expect(notices(rt.items).some(i => i.text === 'Carried as it is' && i.detail?.includes('453k'))).toBe(true);
+    expect(notices(rt.items).some(i => i.text.startsWith('Moved to') && i.detail?.includes('453k'))).toBe(true);
     rt.update({ returnAt: reason === 'return' ? Date.now() - 1 : reset, usage: { ...rt.meta.usage, contextTokens: 462000 } });
     if (reason === 'cap') await h.app.call('app.setSettings', { patch: { accountCaps: { [`demo:${b.id}`]: { weekly: 1 } } } });
     rt.endTurn();
@@ -1761,7 +1761,7 @@ describe('a move the person asks for', { timeout: 20_000 }, () => {
     expect(await h.app.call('session.switchAccount', { sessionId: rt.id, accountId: work.id })).toMatchObject({ ok: true, carried: 'conversation' });
     expect(rt.meta.accountId).toBe(work.id);
     expect(rt.get<ToolItem>(step.id)!.task).toMatchObject({ state: 'lost', why: 'move' });
-    expect(lastNotice(rt)).toMatchObject({ text: 'Continued with Work · 1 background command lost', detail: 'Lost when the chat moved: Run app tests' });
+    expect(lastNotice(rt)).toMatchObject({ text: 'Moved to Work · 1 background command lost', detail: 'Lost when the chat moved: Run app tests' });
     await h.app.call('session.send', { sessionId: rt.id, text: 'hello there' });
     await until(() => h.ctl.sent.length === 1, 'the message');
     expect(h.ctl.sent[0]).toMatchObject({ home: work.dir });
@@ -1900,10 +1900,10 @@ describe('after a move', { timeout: 20_000 }, () => {
       await h.app.call('session.switchAccount', { sessionId: rt.id, accountId: work.id });
       await until(() => rt.meta.accountId === work.id, 'the move', 3000);
       if (exited === 'ok') {
-        expect(lastNotice(rt)).toMatchObject({ text: 'Continued with Work', detail: 'Could not compact first, so the next message reads all 740k tokens again' });
+        expect(lastNotice(rt)).toMatchObject({ text: 'Moved to Work', detail: 'Could not compact first, so the next message reads all 740k tokens again' });
         expect(rt.meta.providerSessionId).toBeTruthy();
       } else {
-        expect(lastNotice(rt)).toMatchObject({ text: 'New conversation with Work', detail: 'With a summary of the conversation so far' });
+        expect(lastNotice(rt)).toMatchObject({ text: 'Moved to Work', detail: 'With a summary of the conversation so far' });
         expect(rt.meta.providerSessionId).toBeUndefined();
       }
       expect(rt.turnActive).toBe(false);

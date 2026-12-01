@@ -439,7 +439,7 @@ describe('at a plan limit', () => {
     const res = await app.call('session.switchAccount', { sessionId: rt.id, accountId: other.id });
     expect(res.carried).toBe('summary');
     expect(rt.meta.providerSessionId).toBeUndefined();
-    expect(notices(rt.items).pop()).toMatchObject({ variant: 'info', text: 'New conversation with Work' });
+    expect(notices(rt.items).pop()).toMatchObject({ variant: 'info', text: 'Moved to Work' });
     await app.call('session.send', { sessionId: rt.id, text: 'and now the tests' });
     await until(() => sent.length === 2, 'second send');
     expect(sent[1]).toContain('User: hi');
@@ -504,7 +504,7 @@ describe('at a plan limit', () => {
     await expect(app.call('session.switchAccount', { sessionId: rt.id, accountId: 'gone' })).rejects.toThrow(/removed/);
     const ok = await app.call('session.switchAccount', { sessionId: rt.id, accountId: other.id });
     expect(ok.ok).toBe(true);
-    expect(notices(rt.items).pop()).toMatchObject({ text: 'Continued with Work' });
+    expect(notices(rt.items).pop()).toMatchObject({ text: 'Moved to Work' });
     // Sessions of a removed account stay readable.
     await app.call('account.remove', { provider: 'demo', accountId: other.id });
     expect((await app.call('session.snapshot', { sessionId: rt.id })).items.length).toBeGreaterThan(0);

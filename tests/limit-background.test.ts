@@ -908,7 +908,7 @@ describe('moves at a limit are stable (day 6)', { timeout: 25_000 }, () => {
     for (let i = 1; i <= 7; i++) h.rt.limitInBackground(hit(i));
     await until(() => h.rt.meta.accountId === h.ultra3.id && h.sent.length > 0, 'the move');
     expect(h.rt.get<ToolItem>(step.id)!.task).toMatchObject({ state: 'lost', why: 'move' });
-    expect(notices(h.rt.items).some((n) => n.text === '1 background command was lost when the chat moved' && n.detail === 'Run app tests')).toBe(true);
+    expect(notices(h.rt.items).some((n) => !!n.move && n.text.endsWith(' · 1 background command lost') && n.detail === 'Lost when the chat moved: Run app tests')).toBe(true);
     // The carry-on names it after the stopped agents; all of it reads back as Sable's own.
     expect(h.sent[0].text.startsWith(RESUME_UNDER_ANOTHER)).toBe(true);
     expect(h.sent[0].text).toContain('"Run app tests" (command, task b1)');

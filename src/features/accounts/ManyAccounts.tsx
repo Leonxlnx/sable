@@ -17,6 +17,8 @@ import { planBeside } from '@/features/connect/plan';
 import { rankWords, shortUntil, useFirstRanks } from './order';
 import type { UseFirstRank } from '@shared/use-first';
 import { appliesTo } from '@/features/usage/scope';
+import { Figures, figuresWords, useModelInUse, useWindows } from './Figures';
+import { rowAct, type ChatPick } from './move-pick';
 
 /** From this many accounts on, the switcher filters, groups and orders its accounts. */
 export const MANY_ACCOUNTS = 8;
@@ -76,12 +78,14 @@ export function ManyAccounts({
   agents,
   providers,
   inUse,
+  chat,
   onPeek,
   onPick,
 }: {
   agents: ProviderId[];
   providers: Partial<Record<ProviderId, ProviderInfo>>;
   inUse: { provider: ProviderId; accountId: string | undefined };
+  chat?: ChatPick;
   onPeek: (p: { provider: ProviderId; accountId: string } | null) => void;
   onPick: (provider: ProviderId, account: AccountInfo) => void;
 }) {
@@ -199,7 +203,7 @@ export function ManyAccounts({
           if (g.total === 1)
             return (
               <RM.Group key={g.id} className="acs-group">
-                <ManyRow row={g.rows[0]} now={now} single rank={g.rank.get(g.rows[0].input.account.id)} inUse={inUse.provider === g.id} onPeek={() => onPeek({ provider: g.id, accountId: g.rows[0].input.account.id })} onSelect={() => onPick(g.id, g.rows[0].input.account)} />
+                <ManyRow row={g.rows[0]} now={now} single act={rowAct(chat, g.id, g.rows[0].input.account.id)} inUse={inUse.provider === g.id} onPeek={() => onPeek({ provider: g.id, accountId: g.rows[0].input.account.id })} onSelect={() => onPick(g.id, g.rows[0].input.account)} />
               </RM.Group>
             );
           return (
@@ -221,7 +225,7 @@ export function ManyAccounts({
                   <Icon name="caret-down" size={11} className="acs-fold" />
                 </span>
               </RM.Item>
-              {!folded && g.rows.map((r) => <ManyRow key={r.input.key} row={r} now={now} rank={g.rank.get(r.input.account.id)} inUse={inUse.provider === g.id && inUse.accountId === r.input.account.id} onPeek={() => onPeek({ provider: g.id, accountId: r.input.account.id })} onSelect={() => onPick(g.id, r.input.account)} />)}
+              {!folded && g.rows.map((r) => <ManyRow key={r.input.key} row={r} now={now} act={r.input.account.auth.loggedIn ? rowAct(chat, g.id, r.input.account.id) : undefined} inUse={inUse.provider === g.id && inUse.accountId === r.input.account.id} onPeek={() => onPeek({ provider: g.id, accountId: r.input.account.id })} onSelect={() => onPick(g.id, r.input.account)} />)}
             </RM.Group>
           );
         })}
@@ -233,21 +237,24 @@ export function ManyAccounts({
 /** The plan as one word, the Demo's made-up plans included. */
 export const planOf = (a: AccountInfo) => (a.auth.loggedIn ? (planWord(a) ?? planText(a.auth)?.replace(/\s+plan$/i, '')) : undefined);
 
-function ManyRow({ row, now, rank, inUse, single, onPeek, onSelect }: { row: RoomRow<Entry>; now: number; rank?: UseFirstRank; inUse: boolean; single?: boolean; onPeek: () => void; onSelect: () => void }) {
+function ManyRow({ row, now, act, inUse, single, onPeek, onSelect }: { row: RoomRow<Entry>; now: number; act?: { words: string; pending: boolean }; inUse: boolean; single?: boolean; onPeek: () => void; onSelect: () => void }) {
   const { account, provider } = row.input;
   const plan = planBeside(single ? PROVIDER_NAME[provider] : row.input.name, planOf(account));
-  const used = row.tight ? usedPercent(row.tight, now) : undefined;
-  const words = rankWords(rank, now);
   const mark = accountMark(account, inUse ? account.id : undefined);
+  const model = useModelInUse(provider);
+  const limits = useWindows(provider, account.id);
+  const figures = account.auth.loggedIn ? `, ${row.input.unmetered ? 'no plan limits' : figuresWords(limits, model, now)}` : '';
   return (
     <RM.Item
       className="menu-item acs-row acs-row-in"
       data-current={mark === 'here' || undefined}
       data-in-use={inUse || undefined}
       data-out={signedOut(account.auth) || undefined}
+      data-act={act ? '' : undefined}
+      data-pending={act?.pending || undefined}
       onFocus={onPeek}
       onSelect={onSelect}
-      aria-label={`${PROVIDER_NAME[provider]}, ${row.input.name}${plan ? `, ${plan}` : ''}${used !== undefined ? `, ${usedText(used)}` : ''}${words ? `, ${words.toLowerCase()}` : ''}${signedOut(account.auth) ? ', not signed in' : ''}${markWords(mark)}`}
+      aria-label={`${PROVIDER_NAME[provider]}, ${row.input.name}${plan ? `, ${plan}` : ''}${signedOut(account.auth) ? ', not signed in' : figures}${markWords(mark)}${act ? `, ${act.words.toLowerCase()}` : ''}`}
     >
       {single ? (
         <ProviderMark provider={provider} size={14} className="acs-mark" />
@@ -258,14 +265,14 @@ function ManyRow({ row, now, rank, inUse, single, onPeek, onSelect }: { row: Roo
       )}
       <span className="acs-name truncate">{single ? PROVIDER_NAME[provider] : row.input.name}</span>
       {account.auth.loggedIn ? (
-        <>
-          <span className="acs-plan">{plan}</span>
-          <UsedCell limit={row.tight} now={now} />
-          <EndsCell rank={rank} now={now} />
-        </>
+        <span className="acs-tail">
+          <Figures provider={provider} accountId={account.id} model={model} now={now} unmetered={row.input.unmetered} />
+          {act && <span className="acs-act">{act.words}</span>}
+        </span>
       ) : (
         <AccountStatus checking={account.auth.checking} />
       )}
+      <span className="acs-end" />
     </RM.Item>
   );
 }
