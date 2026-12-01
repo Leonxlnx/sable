@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import type { Root } from 'react-dom/client';
 import { uiZoom } from '@/lib/motion';
 import { useStore } from '@/state/store';
-import { evictable, placedBox, type DeckEntry } from './deck-model';
+import { deckEntry, evictable, placedBox, type DeckEntry } from './deck-model';
 
 /**
  * Every chat's Browser tab, kept alive for the chat's whole life in the desktop app: its pages are
@@ -123,8 +123,8 @@ function stageFor(id: string): Stage | undefined {
 }
 
 const entries = (): DeckEntry[] => {
-  const sessions = useStore.getState().sessions;
-  return [...stages].map(([id, s]) => ({ id, usedAt: s.usedAt, shown: !!s.slot && s.active, working: isWorking(sessions[id]?.status) }));
+  const { sessions, ui } = useStore.getState();
+  return [...stages].map(([id, s]) => deckEntry(id, s.usedAt, { overPane: !!s.slot && s.active, onScreen: ui.activeSessionId === id, status: sessions[id]?.status, background: sessions[id]?.background }));
 };
 
 const isWorking = (status: string | undefined) => status === 'running' || status === 'awaiting' || status === 'starting';

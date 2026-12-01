@@ -5,7 +5,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { evictable, placedBox, type DeckEntry } from '@/features/rail/deck-model';
+import { deckEntry, evictable, placedBox, type DeckEntry } from '@/features/rail/deck-model';
 import { toSlow } from '../electron/guest-busy';
 
 const e = (id: string, usedAt: number, o: Partial<DeckEntry> = {}): DeckEntry => ({ id, usedAt, shown: false, working: false, ...o });
@@ -22,6 +22,28 @@ describe('which chat lets its pages go', () => {
   it('never the chat on screen, never one whose agent works: the bound is exceeded meanwhile', () => {
     expect(evictable([e('a', 1, { shown: true }), e('b', 2, { working: true }), e('c', 3), e('d', 4)], 3)).toBe('c');
     expect(evictable([e('a', 1, { shown: true }), e('b', 2, { working: true }), e('c', 3, { working: true })], 2)).toBeUndefined();
+  });
+});
+
+describe('what holds a chat’s page', () => {
+  const at = { overPane: false, onScreen: false, status: 'idle' };
+  it('the chat on screen, also with its pane closed or behind another tab', () => {
+    expect(deckEntry('a', 1, at)).toEqual({ id: 'a', usedAt: 1, shown: false, working: false });
+    expect(deckEntry('a', 1, { ...at, onScreen: true }).shown).toBe(true);
+    expect(deckEntry('a', 1, { ...at, overPane: true }).shown).toBe(true);
+    // The chat the person is in, unused longest, is not the one that goes.
+    const entries = [deckEntry('a', 1, { ...at, onScreen: true }), deckEntry('b', 2, at), deckEntry('c', 3, at), deckEntry('d', 4, at)];
+    expect(evictable(entries, 3)).toBe('b');
+  });
+  it('a turn, and sub-agents that work on after it', () => {
+    for (const status of ['running', 'awaiting', 'starting']) expect(deckEntry('a', 1, { ...at, status }).working).toBe(true);
+    expect(deckEntry('a', 1, { ...at, background: 2 }).working).toBe(true);
+    expect(deckEntry('a', 1, { ...at, background: 0 }).working).toBe(false);
+    expect(evictable([deckEntry('a', 1, { ...at, background: 1 }), deckEntry('b', 2, at), deckEntry('c', 3, at)], 2)).toBe('b');
+  });
+  it('is how the backstage reads its entries', () => {
+    const src = readFileSync('src/features/rail/browser-backstage.ts', 'utf8');
+    expect(src).toMatch(/deckEntry\(id, s\.usedAt, \{ overPane: !!s\.slot && s\.active, onScreen: ui\.activeSessionId === id, status: sessions\[id\]\?\.status, background: sessions\[id\]\?\.background \}\)/);
   });
 });
 

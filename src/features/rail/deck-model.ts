@@ -24,6 +24,17 @@ export function evictable(entries: readonly DeckEntry[], keep: number): string |
   return out?.id;
 }
 
+/**
+ * A chat's place in the deck. `shown`: its tab lies over its pane, or the chat itself is on screen (its
+ * pane closed or behind another tab: what the person left in the page is still theirs). `working`: its
+ * turn runs, or its sub-agents and workflows still work after the turn (`SessionMeta.background`): one
+ * of them may be using the page.
+ */
+export function deckEntry(id: string, usedAt: number, at: { overPane: boolean; onScreen: boolean; status?: string; background?: number }): DeckEntry {
+  const turn = at.status === 'running' || at.status === 'awaiting' || at.status === 'starting';
+  return { id, usedAt, shown: at.overPane || at.onScreen, working: turn || (at.background ?? 0) > 0 };
+}
+
 /** The pane's box as drawn (client pixels) in the layout pixels a fixed box is placed in under the interface's zoom. */
 export function placedBox(r: { left: number; top: number; width: number; height: number }, zoom: number): { x: number; y: number; w: number; h: number } {
   const z = zoom > 0 ? zoom : 1;
