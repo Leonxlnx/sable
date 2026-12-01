@@ -1,0 +1,174 @@
+import type { BridgeEvent, RpcMethods, RpcName } from '@shared/protocol';
+import { DESK_HELLO, DESK_REFUSED, type RemoteCaps } from '@shared/remote';
+import { conn } from '../../mobile/src/lib/conn';
+import { isTransport } from '../../mobile/src/lib/errors';
+import { setRemote } from '@/lib/remote';
+
+/**
+ * The desktop window's bridge client, in a paired browser (web access). The web build of the desktop's
+ * interface (vite.web-desk.config.ts) puts this module in place of `src/lib/bridge.ts`: the same API
+ * (`call`, `on`, `onStatus`, `beforeAnswer`, `start`, `status`), carried by the phone's reviewed sealed
+ * channel (`mobile/src/lib/conn.ts`: the stored web pairing, the pinned desktop key, the signed ECDH
+ * handshake, AES-GCM frames with sequence numbers, reconnecting on its own). No new listener, origin,
+ * cookie or storage: only the pairing is kept, by the phone's own code.
+ *
+ * Each connection is a desk link from its first call: `app.hello` with `ui: 'desk'`, sent here before
+ * anything else on every new wire, so the bridge serves it with the desk table (server/services/web-desk.ts).
+ * Its `remote` capabilities go to `src/lib/remote.ts`. Until that hello has answered, calls wait as the
+ * desktop's own client lets them wait (dropped when their caller gives up).
+ */
+
+export type ConnStatus = 'connecting' | 'open' | 'closed';
+
+type Waiting = { run: () => void; drop: () => void };
+
+/** Where the page goes when this browser was removed on the desktop: the phone's pairing screen says so. */
+export const REMOVED_PATH = '/?phone';
+
+/** The methods the bridge refused this page, newest last (bounded; read by the checks as `__sableRefused`). */
+const refused: string[] = [];
+(globalThis as { __sableRefused?: string[] }).__sableRefused = refused;
+/** The methods this page asked, by name only, newest last (bounded; `__sableCalls` for the checks). */
+const asked: string[] = [];
+(globalThis as { __sableCalls?: string[] }).__sableCalls = asked;
+const noteRefused = (method: string) => {
+  if (refused.length >= 50) refused.shift();
+  refused.push(method);
+};
+
+export class Bridge {
+  status: ConnStatus = 'connecting';
+  beforeAnswer?: () => void;
+  private listeners = new Set<(e: BridgeEvent) => void>();
+  private statusListeners = new Set<(s: ConnStatus) => void>();
+  private waiting: Waiting[] = [];
+  private started = false;
+  /** The hello asked on the wire in use, kept for the window's own first `app.hello` on it. */
+  private hello?: Promise<unknown>;
+  private helloTaken = false;
+  private wire = 0;
+  private ready = false;
+  /** The methods the last hello's table allows (undefined: not said, every call goes to the bridge). */
+  private allowed?: Set<string>;
+
+  start() {
+    if (this.started) return;
+    this.started = true;
+    conn.on((e) => {
+      for (const l of this.listeners) l(e);
+    });
+    conn.onOpen(() => this.opened());
+    conn.onState(() => this.stateChanged());
+    void conn.init().then(() => this.stateChanged());
+  }
+
+  private opened() {
+    const wire = ++this.wire;
+    this.ready = false;
+    this.helloTaken = false;
+    // The first call on this wire: it makes the link a desk link.
+    const hello = conn.call('app.hello', DESK_HELLO as unknown as RpcMethods['app.hello']['params'], 30_000) as Promise<unknown>;
+    this.hello = hello;
+    hello.then(
+      (h) => {
+        if (wire !== this.wire) return;
+        const caps = ((h as { remote?: RemoteCaps }).remote ?? null) as RemoteCaps | null;
+        this.allowed = Array.isArray(caps?.methods) ? new Set(caps.methods) : undefined;
+        setRemote(caps);
+        this.ready = true;
+        this.setStatus('open');
+        for (const w of this.waiting.splice(0)) w.run();
+      },
+      () => {
+        // A hello that failed on a live wire: the connection is no good (it reconnects by itself).
+        if (wire === this.wire) this.hello = undefined;
+      },
+    );
+  }
+
+  private stateChanged() {
+    const s = conn.state;
+    if (s === 'denied' || s === 'unpaired') {
+      // Removed on the desktop (or nothing kept): the phone's pairing screen says so and pairs again.
+      for (const w of this.waiting.splice(0)) w.drop();
+      if (typeof location !== 'undefined') location.replace(REMOVED_PATH);
+      return;
+    }
+    if (s === 'open') return; // `opened` reports once the desk hello answered
+    this.ready = false;
+    this.wire++;
+    this.hello = undefined;
+    this.setStatus(this.status === 'connecting' && s === 'connecting' ? 'connecting' : 'closed');
+  }
+
+  private setStatus(s: ConnStatus) {
+    if (this.status === s) return;
+    this.status = s;
+    for (const l of this.statusListeners) l(s);
+  }
+
+  call<M extends RpcName>(method: M, params: RpcMethods[M]['params'], timeoutMs = 60_000): Promise<RpcMethods[M]['result']> {
+    if (asked.length >= 200) asked.shift();
+    asked.push(method);
+    return new Promise((resolve, reject) => {
+      let done = false;
+      const timer = setTimeout(() => {
+        done = true;
+        const at = this.waiting.indexOf(entry);
+        if (at >= 0) this.waiting.splice(at, 1);
+        reject(new Error(`${method} timed out`));
+      }, timeoutMs);
+      const settle = (ok: boolean, v: unknown) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        // Events that came before this answer are applied before it is handed back.
+        try {
+          this.beforeAnswer?.();
+        } catch (err) {
+          console.error('Events before an answer could not be applied', err);
+        }
+        if (ok) resolve(v as RpcMethods[M]['result']);
+        else reject(v instanceof Error ? v : new Error(String(v)));
+      };
+      const run = () => {
+        if (done) return;
+        // What the bridge's table refuses this browser is refused here, with the bridge's own words and no round trip.
+        if (this.allowed && !this.allowed.has(method)) {
+          noteRefused(method);
+          return settle(false, new Error(DESK_REFUSED));
+        }
+        // The window's first hello on this wire is the one already asked (it made the link a desk link).
+        const p = method === 'app.hello' && this.hello && !this.helloTaken ? ((this.helloTaken = true), this.hello) : (conn.call(method as never, params as never, timeoutMs) as Promise<unknown>);
+        p.then(
+          (v) => settle(true, v),
+          (err) => {
+            // What the table refused, by name (for checks: a control offered for it is a fault of its feature's gate).
+            if ((err as Error)?.message === DESK_REFUSED) noteRefused(method);
+            // The wire went away under the call: as the desktop's client, a lost connection fails it.
+            settle(false, isTransport(err) ? new Error('Connection to the bridge was lost') : err);
+          },
+        );
+      };
+      const entry: Waiting = { run, drop: () => settle(false, new Error('Connection to the bridge was lost')) };
+      if (this.ready) run();
+      else this.waiting.push(entry);
+    });
+  }
+
+  on(listener: (e: BridgeEvent) => void) {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  onStatus(listener: (s: ConnStatus) => void) {
+    this.statusListeners.add(listener);
+    return () => {
+      this.statusListeners.delete(listener);
+    };
+  }
+}
+
+export const bridge = new Bridge();

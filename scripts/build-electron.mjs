@@ -162,7 +162,14 @@ else {
     cwd: mobile,
     stdio: 'inherit',
   });
+  // Then the desktop's own interface for a tablet or a computer (vite.web-desk.config.ts, into dist-web/desk),
+  // which the phone build's first module chooses by the screen (mobile/src/web/desk-choice.ts).
+  const desk = web.status === 0 && spawnSync(process.execPath, [path.join(root, 'node_modules/vite/bin/vite.js'), 'build', '--config', 'vite.web-desk.config.ts', '--configLoader', 'runner', '--logLevel', 'warn'], {
+    cwd: root,
+    stdio: 'inherit',
+  });
   if (web.status !== 0 || !existsSync(path.join(mobile, 'dist-web/index.html'))) noWeb = 'its build failed';
+  else if (!desk || desk.status !== 0 || !existsSync(path.join(mobile, 'dist-web/desk/index.html'))) noWeb = 'the desktop interface for browsers failed to build';
   else cpSync(path.join(mobile, 'dist-web'), webOut, { recursive: true });
 }
 if (noWeb && webShips) throw new Error(`Web access ships (WEB_SHIPS) but its web client was not built: ${noWeb}.`);

@@ -1,4 +1,5 @@
 import { useShallow } from 'zustand/react/shallow';
+import { mayCall } from '@/lib/remote';
 import type { CapabilityState, SessionOptions } from '@shared/protocol';
 import { Icon, type IconName } from '@/icons';
 import { useAndroidAvailable } from '@/features/rail/device-status';
@@ -39,7 +40,8 @@ export function CapabilitiesButton({ sessionId }: { sessionId: string }) {
   const android = useAndroidAvailable();
   // Every agent gets the Browser tab tools once its capabilities are known, and the device tools where adb is.
   const rows = ROWS.filter((r) => (r.key === 'browserTab' ? !!features : r.key === 'device' ? !!features && !!android : features?.[r.key]));
-  if (!session || !rows.length) return null;
+  // A chat's capabilities are set on the desktop (src/lib/remote.ts).
+  if (!session || !rows.length || !mayCall('session.setOptions')) return null;
   const linked = !!features?.linkedBrowserComputer;
   // The dot marks capabilities switched on beyond the defaults: the Browser tab and the device are on unless switched off.
   const anyOn = rows.some((r) => r.key !== 'browserTab' && r.key !== 'device' && optionOn(r.key, session.options, linked));

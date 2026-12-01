@@ -1,4 +1,6 @@
 import { emptyIndex } from '@/state/revision';
+import { mayCall } from '@/lib/remote';
+import { tabOffered } from '@/features/rail/tabs';
 import { memo, useEffect, useMemo, useState } from 'react';
 import type { TimelineItem, TurnItem, UserItem } from '@shared/protocol';
 import { syntheticLine, syntheticOf } from '@shared/synthetic';
@@ -64,7 +66,8 @@ export const TurnFoot = memo(function TurnFoot({ turn }: { turn: TurnGroup }) {
   const { sessionId } = useTimeline();
   const end = useItem<TurnItem>(turn.end ?? '');
   const settled = turn.state !== 'running';
-  const previews = useMemo(() => (settled ? previewsOf(useStore.getState().data[sessionId]?.items ?? emptyIndex, turn) : []), [settled, sessionId, turn]);
+  // Preview opens the Browser tab, forking and checking start work on the desktop: each offered only where it can run (src/lib/remote.ts).
+  const previews = useMemo(() => (settled && tabOffered('browser') ? previewsOf(useStore.getState().data[sessionId]?.items ?? emptyIndex, turn) : []), [settled, sessionId, turn]);
   const [forking, setForking] = useState(false);
   // "Check with Codex": a settled turn that changed files, while the other agent can check.
   const checker = useStore((s) => checkerOf(s.sessions[sessionId]?.provider));
@@ -79,7 +82,7 @@ export const TurnFoot = memo(function TurnFoot({ turn }: { turn: TurnGroup }) {
   const limitHolds = useLimitHolds(sessionId, turn.ids, turn.state === 'failed');
   if (!settled) return null;
   // A check is asked for by the message that opened the turn: a turn the agent began by itself has none.
-  const canCheck = !!checker && checkerReady && changed && !checked && !!turn.segments[0]?.lead;
+  const canCheck = !!checker && checkerReady && changed && !checked && !!turn.segments[0]?.lead && mayCall('turn.check');
 
   const check = async () => {
     if (checking) return;
@@ -123,7 +126,7 @@ export const TurnFoot = memo(function TurnFoot({ turn }: { turn: TurnGroup }) {
   if (end?.type === 'turn' && end.costUsd) parts.push(formatCost(end.costUsd));
   const breakdown = end?.type === 'turn' && (end.inputTokens || end.outputTokens) ? `${formatTokens(end.inputTokens)} tokens read, ${formatTokens(end.outputTokens)} written` : undefined;
 
-  const retryShown = failed && !limitHolds && !!again();
+  const retryShown = failed && !limitHolds && !!again() && mayCall('session.rewind');
   const errorShownHere = failed && end?.type === 'turn' && !!end.error && !errorShown;
   // A turn with nothing in view (work the agent began by itself that came to nothing, a result that
   // booked only a cost) shows no figures either: "$0.10" alone under a message reads as a fault.
@@ -161,7 +164,7 @@ export const TurnFoot = memo(function TurnFoot({ turn }: { turn: TurnGroup }) {
         {hasAnswer && (
           <span className="turn-acts">
             <CopyButton text={() => responseText(items(), turn)} label="Copy response" size={13} className="turn-copy" />
-            <IconButton icon="fork" label="Fork from here" size={13} tipSide="top" className="turn-fork" disabled={forking} onClick={fork} />
+            {mayCall('session.fork') && <IconButton icon="fork" label="Fork from here" size={13} tipSide="top" className="turn-fork" disabled={forking} onClick={fork} />}
           </span>
         )}
         {/* One page: "Preview" and its address. Several: each named by its address alone. */}

@@ -1,4 +1,5 @@
 import { webEvent, webItem, webQueue, webSession, webTail } from './web-view';
+import { DESK_REFUSED, deskAllows, deskCall, deskEvent, deskFolder, deskSnapshot } from './web-desk';
 import { registerWeb, type WebChannel, type WebOptions } from './web-remote';
 import { requireWebMessage, webSteerRefusal } from './web-policy';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
@@ -54,7 +55,7 @@ import { canonicalName, isPackageName } from '../../shared/file-name';
 import { partOfTurn, syntheticOf } from '../../shared/synthetic';
 import type { App } from '../app';
 import { fileLine, saveLines, scopeLines } from '../core/permission-scope';
-import { cap, isLight, LIGHT, isSnapshot, lines, sessionPatchForJson } from '../core/trim';
+import { cap, eventForWindow, isLight, LIGHT, isSnapshot, lines, resultForWindow, sessionPatchForJson } from '../core/trim';
 import { VERSION } from '../version';
 import { PhoneChangesReader, relTo, stepIds } from './phone-changes';
 import { phoneRefusal } from './custom';
@@ -179,6 +180,7 @@ const OWN = new Set<string>(PHONE_OWN_METHODS);
 const ITEM_EVENTS = new Set<BridgeEvent['type']>(['item.added', 'item.delta', 'item.patch', 'item.removed', 'timeline.reset']);
 /** Conversations a socket follows (the ones it opened last). */
 const WATCH_MAX = 8;
+const DESK_WATCH_MAX = 32;
 
 // ── what a phone gets of a conversation ──
 //
@@ -1168,6 +1170,42 @@ function webPromptRefusal(app: App, method: string, raw: Record<string, unknown>
   }
 }
 
+/**
+ * A permission as a desk link (the desktop's own interface in a browser, web-desk.ts) gets it: the phone's
+ * bounded view with only the one-time answers a browser may give, and the revision its answer must echo.
+ * Null when only the desktop answers it (a delegated child's, longer than the view shows, or no answer left).
+ */
+export function deskPermission(app: App, p: PermissionRequest): { view: PermissionRequest; revision: string } | null {
+  if (p.delegateId !== undefined) return null;
+  const shown = phonePermission(p);
+  if (shown.incomplete || !shown.revision) return null;
+  const options = shown.options.filter((o) => webPermissionOption(app, p, o.id));
+  if (!options.length) return null;
+  const { revision, incomplete: _incomplete, ...view } = shown;
+  return { view: { ...view, options }, revision };
+}
+
+/** Questions as a desk link gets them: whole words only (its answer is keyed by them), never a delegated child's. */
+export function deskQuestion(q: QuestionRequest): QuestionRequest | null {
+  if (q.delegateId !== undefined) return null;
+  const shown = phoneQuestion(q);
+  if (shown.incomplete || shown.questions.some((x) => x.cut)) return null;
+  return {
+    id: q.id, sessionId: q.sessionId, createdAt: q.createdAt,
+    ...(shown.itemId ? { itemId: shown.itemId } : {}),
+    questions: q.questions.map((x) => ({ question: x.question, ...(x.header ? { header: x.header } : {}), ...(x.multiSelect ? { multiSelect: true } : {}),
+      options: x.options.map((o) => ({ label: o.label, ...(o.description ? { description: o.description } : {}) })) })),
+  };
+}
+
+/** Desktop methods a desk link reaches through the phone handler's own guarded paths (the rest: web-desk.ts `deskCall`). */
+const DESK_VIA_PHONE = new Set(['search.messages', 'session.send', 'session.submission', 'session.interrupt', 'permission.respond', 'question.respond', 'session.steerNow',
+  'session.setMode', 'session.setModel', 'session.setEffort', 'session.setSpeed', 'session.rename', 'session.update', 'session.create',
+  'queue.update', 'queue.remove', 'queue.reorder', 'queue.sendNow']);
+/** What a desk link may change in a chat: each asked webSteerRefusal before dispatch and at the provider write. */
+const DESK_INPUT = new Set(['session.interrupt', 'session.send', 'permission.respond', 'question.respond', 'phone.steerNow', 'session.setMode',
+  'queue.update', 'queue.remove', 'queue.reorder', 'queue.sendNow']);
+
 export class PhoneService {
   private server?: Server;
   private wss?: WebSocketServer;
@@ -1581,6 +1619,61 @@ export class PhoneService {
   }
 
   /** A phone paired before the secure channel: a plain HTTP link (never for an APK, which nothing could check on the way). */
+  /** What waits in a chat, as a desk link may see and answer it (deskPermission, deskQuestion). */
+  private deskPrompts(sessionId: string) {
+    const prompts = this.app.sessions.get(sessionId)?.prompts();
+    return {
+      permissions: (prompts?.permissions ?? []).map((p) => deskPermission(this.app, p)).filter((x) => !!x),
+      questions: (prompts?.questions ?? []).map(deskQuestion).filter((x) => !!x),
+    };
+  }
+
+  /**
+   * A desk link's input made into what the phone handler's guarded paths take (web-desk.ts lists why each is
+   * allowed): a permission answer echoes the revision this link was sent, a new chat starts only in a folder
+   * the desktop knows (named by the opaque id the filtered hello gave), a model, effort, speed or mode only
+   * one of the chat's own, a title bounded. Throws what the browser shows.
+   */
+  private deskPrepare(own: string, raw: Record<string, unknown>, displayed: Map<string, string>) {
+    const rt = typeof raw.sessionId === 'string' ? this.app.sessions.get(raw.sessionId) : undefined;
+    const word = (v: unknown, max = 64) => typeof v === 'string' && v.length > 0 && v.length <= max;
+    switch (own) {
+      case 'permission.respond':
+        raw.revision = displayed.get(String(raw.requestId ?? ''));
+        return;
+      case 'session.create': {
+        const want = raw.cwd;
+        const known = new Set<string>([...this.app.store.state.projects.filter((p) => !p.hidden).map((p) => p.path), ...[...this.app.sessions.values()].map((r) => r.meta.cwd)].filter(Boolean));
+        const real = [...known].find((k) => deskFolder(k).path === want);
+        if (!real) throw new Error('Start a chat in one of the folders this computer shows.');
+        raw.cwd = real;
+        delete raw.accountId;
+        delete raw.chat;
+        return;
+      }
+      case 'session.setModel':
+        if (!rt || !word(raw.model, 200) || !rt.caps?.models.some((m) => m.id === raw.model)) throw new Error('Choose one of this chat’s models.');
+        return;
+      case 'session.setEffort':
+      case 'session.setSpeed': {
+        const v = own === 'session.setEffort' ? raw.effort : raw.speed;
+        if (!rt || !word(v) || !/^[a-z][a-z0-9-]*$/i.test(v as string)) throw new Error('Choose one of this chat’s levels.');
+        return;
+      }
+      case 'session.rename':
+        if (!rt || typeof raw.title !== 'string' || raw.title.length > 200) throw new Error('A chat’s name has at most 200 characters.');
+        return;
+      case 'queue.update':
+        requireWebMessage(raw.text);
+        if (raw.expected && typeof raw.expected === 'object') {
+          const e = raw.expected as { text?: unknown; attachments?: unknown };
+          raw.expected = { text: e.text, attachments: e.attachments };
+        }
+        if (raw.operationId !== undefined && !word(raw.operationId, 128)) delete raw.operationId;
+        return;
+    }
+  }
+
   private async fileLink(deviceId: string, sessionId: string, itemId: string, index: number): Promise<{ path: string; name: string; size?: number; sha256?: string }> {
     const grant = await this.sharedFile(deviceId, sessionId, itemId, index);
     const name = canonicalName(grant.name);
@@ -2108,13 +2201,46 @@ export class PhoneService {
       const i = watching.indexOf(id);
       if (i >= 0) watching.splice(i, 1);
       watching.push(id);
-      if (watching.length > WATCH_MAX) watching.shift();
+      // A desk link's window keeps more chats than a phone (8 besides those on screen, store.ts KEEP) and
+      // follows every chat made while it is connected: room for both, so what it keeps never goes stale.
+      if (watching.length > (desk ? DESK_WATCH_MAX : WATCH_MAX)) watching.shift();
     };
     const displayed = new Map<string, string>();
     const remember = (p: PhonePermission) => {
       if (!p.incomplete && p.revision) displayed.set(p.id, p.revision);
     };
+    // A web link that asked for the desktop's own interface (its first call, `app.hello` with `ui: 'desk'`):
+    // served by the desk table and its projection (web-desk.ts), never by the phone's methods.
+    let desk = false;
+    let spoke = false;
+    const typeOf = (sessionId: string, id: string) => this.app.sessions.get(sessionId)?.get(id)?.type;
     const unsubscribe = this.app.subscribe((event) => {
+      if (this.web && desk) {
+        if (!this.enabled) return;
+        // What waits reaches the link only for a chat it opened, as far as a browser may answer it, and is remembered as sent.
+        // Every chat's (a browser may read any chat, and the triage deck and the rows' marks show what waits anywhere).
+        if (event.type === 'permission.added' || event.type === 'question.added') {
+          if (event.type === 'question.added') {
+            const q = deskQuestion(event.request);
+            if (q) this.sendFrame(link, { event: { type: 'question.added', request: q } });
+            return;
+          }
+          const p = deskPermission(this.app, event.request);
+          if (p) this.sendFrame(link, { event: { type: 'permission.added', request: p.view } }, (err) => { if (!err) displayed.set(p.view.id, p.revision); });
+          return;
+        }
+        if (event.type === 'permission.removed' || event.type === 'question.removed') {
+          if (event.type === 'permission.removed') displayed.delete(event.id);
+          this.sendFrame(link, { event: { type: event.type, sessionId: event.sessionId, id: event.id } });
+          return;
+        }
+        // A chat made while this link is connected is followed from its start, as the desktop's window does
+        // (the window shows it from its events and never asks for its page).
+        if (event.type === 'session.added') watch(event.session.id);
+        const projected = deskEvent(eventForWindow(event, this.app.store.wholeItem.bind(this.app.store)), watching, typeOf);
+        if (projected) this.sendFrame(link, { event: projected });
+        return;
+      }
       if (!PHONE_EVENTS.has(event.type) || this.web && !this.enabled) return;
       if (this.web) {
         if (event.type === 'permission.removed') displayed.delete(event.id);
@@ -2155,15 +2281,19 @@ export class PhoneService {
         return;
       }
       if (typeof req?.id !== 'number' || typeof req.method !== 'string') return;
-      if (this.web ? !WEB_ALLOWED.has(req.method) : !ALLOWED.has(req.method) && !OWN.has(req.method)) {
-        this.sendFrame(link, { id: req.id, ok: false, error: `Not available from the ${this.web ? 'browser' : 'phone'}: ${req.method}` });
+      if (this.web && !spoke && req.method === 'app.hello' && (req.params as { ui?: unknown } | undefined)?.ui === 'desk') desk = true;
+      spoke = true;
+      if (desk ? !deskAllows(req.method) : this.web ? !WEB_ALLOWED.has(req.method) : !ALLOWED.has(req.method) && !OWN.has(req.method)) {
+        this.sendFrame(link, { id: req.id, ok: false, error: desk ? DESK_REFUSED : `Not available from the ${this.web ? 'browser' : 'phone'}: ${req.method}` });
         return;
       }
       try {
-        const raw = req.params && typeof req.params === 'object' ? (req.params as Record<string, unknown>) : {};
-        const own = req.method as string;
+        const raw = req.params && typeof req.params === 'object' ? { ...(req.params as Record<string, unknown>) } : {};
+        // A desk link's steer is the phone's (a card this browser sent); its other inputs are checked here first.
+        const own = desk && req.method === 'session.steerNow' ? 'phone.steerNow' : req.method as string;
+        if (desk) this.deskPrepare(own, raw, displayed);
         // Never the person's stylesheet through a chat: no chat in Sable's own folder, the Customize chat read-only.
-        const guarded = this.web && WEB_INPUT.has(own);
+        const guarded = this.web && (desk ? DESK_INPUT : WEB_INPUT).has(own);
         const reason = () => guarded ? webSteerRefusal(this.app, raw.sessionId) ?? webPromptRefusal(this.app, own, raw, displayed) : undefined;
         const allowed = () => connected() && !reason();
         const act = () => {
@@ -2176,7 +2306,32 @@ export class PhoneService {
         if (refused) throw new Error(refused);
         if (this.web && own === 'session.send') requireWebMessage(raw.text);
         let result: unknown;
-        if (own === 'phone.fileLink') {
+        if (desk && !DESK_VIA_PHONE.has(req.method)) {
+          result = await deskCall(this.app, own, raw, { allowed, watching, watch });
+          act();
+          // Hello: what waits in every chat, as far as a browser may answer it (the triage deck, the rows' marks).
+          if (own === 'app.hello') {
+            const h = result as AppState;
+            const shown = [...this.app.sessions.keys()].map((id) => this.deskPrompts(id));
+            const permissions = shown.flatMap((x) => x.permissions);
+            h.prompts = { permissions: permissions.map((x) => x.view), questions: shown.flatMap((x) => x.questions) };
+            if (!connected()) return;
+            return void this.sendFrame(link, { id: req.id, ok: true, result }, (err) => {
+              if (!err) for (const x of permissions) displayed.set(x.view.id, x.revision);
+            });
+          }
+          // A chat opened on this link: what waits in it, as far as a browser may answer it.
+          if (own === 'session.snapshot') {
+            const snap = result as SessionSnapshot;
+            const shown = this.deskPrompts(snap.session.id);
+            snap.permissions = shown.permissions.map((x) => x.view);
+            snap.questions = shown.questions;
+            if (!connected()) return;
+            return void this.sendFrame(link, { id: req.id, ok: true, result }, (err) => {
+              if (!err) for (const x of shown.permissions) displayed.set(x.view.id, x.revision);
+            });
+          }
+        } else if (own === 'phone.fileLink') {
           // Plain HTTP downloads only for a phone paired before the secure channel; a secure one gets its files over this connection.
           if (link.secure) throw new Error('Update Sable on this phone to download files.');
           result = await this.fileLink(device.id, String(raw.sessionId ?? ''), String(raw.itemId ?? ''), Number(raw.index ?? 0));
@@ -2254,6 +2409,10 @@ export class PhoneService {
             return { ...snap, items };
           });
           result = await reader.diff(String(raw.sessionId ?? ''), file, stepIds(raw.items));
+        } else if (desk && own === 'search.messages') {
+          // The palette's messages, by the phone's own reader: hits are words and ids only, the search is this device's.
+          const n = (v: unknown, max: number) => (Number.isInteger(v) && (v as number) > 0 ? Math.min(v as number, max) : undefined);
+          result = await this.finder.search(typeof raw.query === 'string' ? raw.query.slice(0, 200) : '', { scope: `phone:${device.id}`, cursor: typeof raw.cursor === 'string' ? raw.cursor : undefined, limit: n(raw.limit, 200), perChat: n(raw.perChat, 20) });
         } else if (own === 'phone.search') {
           // Each phone its own search: one phone's query never goes on with, or stops, another's.
           result = await this.finder.search(typeof raw.query === 'string' ? raw.query : '', { scope: `phone:${device.id}`, cursor: typeof raw.cursor === 'string' ? raw.cursor : undefined });
@@ -2315,6 +2474,13 @@ export class PhoneService {
           if (Array.isArray(raw.shownPermissions)) for (const seen of raw.shownPermissions) {
             if (typeof seen?.revision === 'string' && displayed.get(seen.id) === seen.revision) shown.set(seen.id, seen.revision);
           }
+          if (desk) {
+            // Never to a mode that never asks from a browser, unless the desktop lets web devices steer those chats.
+            const target = this.app.sessions.get(sessionId)?.caps?.modes.find((m) => m.id === raw.mode);
+            if (!target) throw new Error('Choose one of this chat’s modes.');
+            if (target.tone === 'danger' && this.app.store.state.settings.webSteerDanger !== true)
+              throw new Error('Switch to a mode that never asks on the desktop.');
+          }
           result = await this.app.call('session.setMode', { sessionId, mode: String(raw.mode ?? ''), answerWaiting: false }, { allowed });
           const rt = this.app.sessions.get(sessionId);
           if (rt && allowed() && rt.caps?.modes.find((m) => m.id === rt.meta.mode)?.tone === 'danger') {
@@ -2354,10 +2520,10 @@ export class PhoneService {
           // A conversation (opened, created, carried to another account): its newest page, never all of it.
           if (isSnapshot(result)) {
             watch(result.session.id);
-            result = phoneTail(result);
+            result = desk ? deskSnapshot(resultForWindow(result, this.app.store.wholeItem.bind(this.app.store), true) as SessionSnapshot) : phoneTail(result);
           }
         }
-        if (this.web && (own === 'session.snapshot' || own === 'phone.tail')) result = webTail(result as PhoneTail);
+        if (this.web && !desk && (own === 'session.snapshot' || own === 'phone.tail')) result = webTail(result as PhoneTail);
         if (!connected()) return;
         const page = result as { permissions?: PhonePermission[]; prompts?: { permissions?: PhonePermission[] } } | undefined;
         const prompts = page?.permissions ?? page?.prompts?.permissions;

@@ -14,7 +14,7 @@ import { FilesTab } from './FilesTab';
 import { useGitAutoRefresh } from './git-state';
 import { TasksTab, useOpenTaskCount } from './TasksTab';
 import { KEEP, figure, fitRow, guestFigure, rowSeats, sameFit, type RowFit } from './tab-row';
-import { RAIL_TABS, railTabKeys } from './tabs';
+import { RAIL_TABS, railTabKeys, shownTab } from './tabs';
 import { railOf } from '@/state/rail-memory';
 import { runCommand } from './term-store';
 import { TerminalTab } from './TerminalTab';
@@ -55,7 +55,7 @@ const lastPanel = { sessionId: '', leftAt: -1e9 };
 
 function RailInner({ sessionId, open }: { sessionId: string; open: boolean }) {
   // This chat's own tab (each chat keeps its panel): in a change of chat the panel shows the chat beside it.
-  const tab = useStore((s) => railOf(s.ui, sessionId).tab);
+  const tab = shownTab(useStore((s) => railOf(s.ui, sessionId).tab));
   const body = useRef<HTMLDivElement>(null);
   // Another session's panel took this one's place in the same frame: its contents resolve out of
   // the ground, in step with the conversation beside it (the panel's frame and tabs stay put).

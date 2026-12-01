@@ -1,0 +1,95 @@
+/* The desktop's interface in a paired browser (web access): only what a browser needs beyond the window's
+   own CSS. The window is the desktop's, measure for measure; a browser adds the screen's insets once, an
+   on-screen keyboard's height (web/viewport.ts), a drawer below 900 px (web/drawer.ts) and touch targets. */
+
+html[data-web],
+html[data-web] body {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Exactly the visible part of the page: the keyboard shortens the window, never vh. */
+html[data-web] #root {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: var(--vvt, 0px);
+  height: var(--vvh, 100dvh);
+}
+
+/* The insets of a screen with rounded corners and a home indicator, counted once: the desktop's gap, and
+   beyond it only what the screen takes (the indicator's inset is dropped while the keyboard is up). */
+html[data-web] .app {
+  padding:
+    max(var(--gap), env(safe-area-inset-top, 0px))
+    max(var(--gap), env(safe-area-inset-right, 0px))
+    calc(var(--gap) + var(--web-sab, 0px))
+    max(var(--gap), env(safe-area-inset-left, 0px));
+}
+
+/* ── the drawer (below 900 px) ── */
+
+html[data-web][data-drawer] .app-side {
+  position: absolute;
+  z-index: 30;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  margin-right: 0;
+  padding: inherit;
+  padding-right: var(--gap);
+  width: calc(var(--sidebar-w) + 2 * var(--gap));
+  background-color: var(--shell);
+  /* Over the stage: one hairline at its edge and the depth of what floats. */
+  box-shadow: 1px 0 0 var(--line), var(--shadow-glass);
+  transition: translate calc(var(--d-3) * 1.3) var(--ease-out), opacity var(--d-2) var(--ease);
+}
+html[data-web][data-drawer] .app[data-sidebar='false'] .app-side {
+  width: calc(var(--sidebar-w) + 2 * var(--gap));
+  translate: -100% 0;
+  opacity: 0;
+  box-shadow: none;
+}
+html[data-web][data-drawer] .app[data-sidebar='false'] .app-side > .side {
+  translate: 0 0;
+}
+
+/* ── touch: the desktop's look, a finger's targets ── */
+
+html[data-web][data-touch] .srow {
+  height: 40px;
+}
+html[data-web][data-touch] :is(.menu-item, .cm-row, .mm-row) {
+  min-height: 40px;
+}
+/* Small controls keep their size and look; what answers a finger is 40 px round them. */
+html[data-web][data-touch] :is(.icon-btn, .srow-act, .sgroup-tool, .cq-act, .rail-tab, .chip, .tb-chip, .cmp-attach, .side-tool) {
+  position: relative;
+}
+html[data-web][data-touch] :is(.icon-btn, .srow-act, .sgroup-tool, .cq-act, .rail-tab, .chip, .tb-chip, .cmp-attach, .side-tool)::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100%, 40px);
+  height: max(100%, 40px);
+  translate: -50% -50%;
+}
+
+/* ── the browser's own settings sheet ── */
+
+.web-device {
+  display: grid;
+  gap: 8px;
+  font-size: var(--t-ui);
+  line-height: 1.5;
+}
+.web-device .muted {
+  color: var(--text-3);
+}
+.web-device-error {
+  color: var(--red);
+}

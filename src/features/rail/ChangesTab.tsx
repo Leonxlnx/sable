@@ -1,4 +1,5 @@
 import { emptyIndex } from '@/state/revision';
+import { useMay } from '@/lib/remote';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { FileDiff, GitFileStatus, SeenFile, ToolItem } from '@shared/protocol';
 import { Collapse } from '@/components/Collapse';
@@ -147,7 +148,11 @@ function RepoChanges({ sessionId, cwd, foot }: { sessionId: string; cwd: string;
   const rows = shown === 'new' ? unseen : shown === 'turn' ? inTurn : status.files;
   const folded = shown === 'new' ? seenFiles : [];
   const visible = seenOpen ? [...rows, ...folded] : rows;
-  const toMark = rows.filter(f => stateOf(f.path) && stateOf(f.path)!.state !== 'seen');
+  // Marking seen, committing and pull requests are the desktop's (a paired browser reads, src/lib/remote.ts).
+  const review = useMay('review');
+  const commits = useMay('commit');
+  const pulls = useMay('pulls');
+  const toMark = review ? rows.filter(f => stateOf(f.path) && stateOf(f.path)!.state !== 'seen') : [];
   const allOpen = visible.length > 0 && visible.every((f) => open.has(f.path));
 
   // Mark all seen offers its undo in its own place for a few seconds.
@@ -323,11 +328,11 @@ function RepoChanges({ sessionId, cwd, foot }: { sessionId: string; cwd: string;
       )}
       <div className="rail-scroll scroll">
         {/* The branch's pull request and its checks, once it has one (read only while this tab shows). */}
-        <PullRequestRow sessionId={sessionId} cwd={cwd} />
+        {pulls && <PullRequestRow sessionId={sessionId} cwd={cwd} />}
         {status.files.length === 0 ? (
           <>
             <p className="rail-empty">The working tree is clean.</p>
-            <PullRequestAction cwd={cwd} />
+            {pulls && <PullRequestAction cwd={cwd} />}
           </>
         ) : !seen ? null : (
           <>
@@ -354,7 +359,7 @@ function RepoChanges({ sessionId, cwd, foot }: { sessionId: string; cwd: string;
           </>
         )}
       </div>
-      {foot ?? (status.files.length > 0 && <CommitBox sessionId={sessionId} cwd={cwd} />)}
+      {foot ?? (status.files.length > 0 && commits && <CommitBox sessionId={sessionId} cwd={cwd} />)}
     </div>
   );
 }
@@ -677,9 +682,11 @@ const FileRow = memo(
  */
 function RowActions({ path, deleted, seen, onSeen }: { path: string; deleted?: boolean; seen?: SeenFile; onSeen?: (p: string) => void }) {
   const setUi = useStore((s) => s.setUi);
+  const review = useMay('review');
+  const files = useMay('files');
   return (
     <span className="rail-row-acts ch-acts">
-      {seen && onSeen && (
+      {seen && onSeen && review && (
         <IconButton
           icon={seen.state === 'seen' ? 'circle' : 'check'}
           label={seen.state === 'seen' ? 'Mark as not seen' : 'Mark seen'}
@@ -689,7 +696,7 @@ function RowActions({ path, deleted, seen, onSeen }: { path: string; deleted?: b
         />
       )}
       <IconButton icon="at" label="Mention in chat" size={14} onClick={() => focusComposer('@' + path + ' ', { append: true })} />
-      {!deleted && <IconButton icon="file-text" label="Open file" size={14} onClick={() => setUi({ railFile: path })} />}
+      {!deleted && files && <IconButton icon="file-text" label="Open file" size={14} onClick={() => setUi({ railFile: path })} />}
     </span>
   );
 }

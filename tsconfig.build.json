@@ -1,4 +1,7 @@
 {
   "extends": "./tsconfig.json",
-  "include": ["src", "server", "electron", "shared", "scripts", "vite.config.ts", "vitest.config.ts"]
+  "include": ["src", "server", "electron", "shared", "scripts", "vite.config.ts", "vitest.config.ts"],
+  // The desktop's interface for a paired browser (web access) reaches into mobile/'s connection code, built
+  // only with mobile/'s packages (vite.web-desk.config.ts); the full check (tsconfig.json) covers it.
+  "exclude": ["src/web"]
 }

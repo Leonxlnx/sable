@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { mayCall } from '@/lib/remote';
 import { DropdownMenu as RM } from 'radix-ui';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { DEFAULT_ACCOUNT, type AccountInfo, type ProviderId, type ProviderInfo, type RateLimit } from '@shared/protocol';
@@ -101,7 +102,7 @@ export function AccountSwitcher() {
   const chatAccount = useStore((s) => (chatId ? (s.sessions[chatId]?.accountId ?? DEFAULT_ACCOUNT) : undefined));
   const chatIsBusy = useStore((s) => (chatId ? chatBusy(s.sessions[chatId]) : false));
   const pending = usePendingMoves((s) => (chatId ? s.moves[chatId] : undefined));
-  const chat: ChatPick | undefined = chatId && chatProvider && chatAccount ? { id: chatId, provider: chatProvider, accountId: chatAccount, busy: chatIsBusy, pending } : undefined;
+  const chat: ChatPick | undefined = chatId && chatProvider && chatAccount && mayCall('session.switchAccount') ? { id: chatId, provider: chatProvider, accountId: chatAccount, busy: chatIsBusy, pending } : undefined;
 
   const pool = usePool(focus, providers[focus]);
   const on = !!current?.auth.loggedIn;
@@ -195,19 +196,20 @@ export function AccountSwitcher() {
               />
             </RM.Group>
           ))}
-          <RM.Separator className="menu-sep" />
-          <RM.Item className="menu-item" onFocus={() => setPeek(null)} onSelect={() => openAddAccount(agents.length > 1 ? undefined : focus)}>
+          {/* Accounts are added and managed on the desktop (src/lib/remote.ts). */}
+          {mayCall('account.add') && <RM.Separator className="menu-sep" />}
+          {mayCall('account.add') && <RM.Item className="menu-item" onFocus={() => setPeek(null)} onSelect={() => openAddAccount(agents.length > 1 ? undefined : focus)}>
             <span className="acs-check-col" aria-hidden>
               <Icon name="plus" size={15} />
             </span>
             <span className="grow">Add account</span>
-          </RM.Item>
-          <RM.Item className="menu-item" onFocus={() => setPeek(null)} onSelect={() => openSettings('accounts')}>
+          </RM.Item>}
+          {mayCall('account.add') && <RM.Item className="menu-item" onFocus={() => setPeek(null)} onSelect={() => openSettings('accounts')}>
             <span className="acs-check-col" aria-hidden>
               <Icon name="settings" size={15} />
             </span>
             <span className="grow">Manage accounts</span>
-          </RM.Item>
+          </RM.Item>}
 
           <AnimatePresence>
             {peek && (
@@ -243,11 +245,11 @@ function signInFrom(provider: ProviderId, a: AccountInfo) {
 }
 
 function pick(provider: ProviderId, a: AccountInfo, chat: ChatPick | undefined) {
-  if (chat && chat.provider === provider) {
+  if (chat && chat.provider === provider && mayCall('session.switchAccount')) {
     pickForChat(chat.id, a.id, chat.accountId);
     return;
   }
-  void setDefaultAccount(provider, a.id);
+  if (mayCall('app.setSettings')) void setDefaultAccount(provider, a.id);
   useStore.getState().setUi({ homeProvider: provider });
 }
 

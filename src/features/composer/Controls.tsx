@@ -1,4 +1,5 @@
 import { Fragment, memo, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { mayCall, useDangerModes } from '@/lib/remote';
 import { DropdownMenu as RM } from 'radix-ui';
 import { useShallow } from 'zustand/react/shallow';
 import type { ModelInfo, ProviderId } from '@shared/protocol';
@@ -126,9 +127,11 @@ export const ModeMenu = memo(function ModeMenu({ choice, side, onClosed }: MenuP
   const guard = useReleaseGuard(open);
   const chip = useRef<HTMLButtonElement>(null);
   const late = useRef(false);
-  const modes = choice.caps?.modes ?? [];
-  const place = useMenuPlace(chip, open, side, modes.length * ROW_H + MENU_PAD);
   const cur = choice.mode;
+  // A paired browser offers a mode that never asks only where the desktop lets it (src/lib/remote.ts); the one in use stays listed.
+  const danger = useDangerModes();
+  const modes = (choice.caps?.modes ?? []).filter((m) => danger || m.tone !== 'danger' || m.id === cur?.id);
+  const place = useMenuPlace(chip, open, side, modes.length * ROW_H + MENU_PAD);
   // The order holds while the menu is open and while it shrinks away; it turns once it is gone.
   const [anchor, setAnchor] = useState(cur?.id);
   useEffect(() => {
@@ -396,13 +399,17 @@ function FolderMenu({ onClosed }: { onClosed: () => void }) {
           <Later>
             {() => (
               <>
-                {/* A chat with a fresh folder of its own: nothing from another project in its context. */}
-                <RM.Item className="menu-item cm-row" onSelect={() => void goHomeChat()}>
-                  <Icon name="chat" size={15} className="hc-icon" />
-                  <span className="grow">No folder</span>
-                  <span className="cm-check">{chat && <Icon name="check" size={14} />}</span>
-                </RM.Item>
-                <RM.Separator className="menu-sep" />
+                {/* A chat with a fresh folder of its own: nothing from another project in its context. (Not from a browser: src/lib/remote.ts.) */}
+                {mayCall('chats.prepare') && (
+                  <>
+                    <RM.Item className="menu-item cm-row" onSelect={() => void goHomeChat()}>
+                      <Icon name="chat" size={15} className="hc-icon" />
+                      <span className="grow">No folder</span>
+                      <span className="cm-check">{chat && <Icon name="check" size={14} />}</span>
+                    </RM.Item>
+                    <RM.Separator className="menu-sep" />
+                  </>
+                )}
                 {recent.map((p) => (
                   <RM.Item key={p.path} className="menu-item cm-row" onSelect={() => setUi({ homeCwd: p.path, homeChat: false })}>
                     <Icon name={p.pinned ? 'pin' : 'folder'} size={15} className="hc-icon" />
@@ -410,11 +417,15 @@ function FolderMenu({ onClosed }: { onClosed: () => void }) {
                     <span className="cm-check">{!chat && p.path === cwd && <Icon name="check" size={14} />}</span>
                   </RM.Item>
                 ))}
-                {recent.length > 0 && <RM.Separator className="menu-sep" />}
-                <RM.Item className="menu-item cm-row" onSelect={() => setUi({ projectPicker: true })}>
-                  <Icon name="folder-open" size={15} className="hc-icon" />
-                  <span className="grow">Open a folder…</span>
-                </RM.Item>
+                {mayCall('fs.list') && (
+                  <>
+                    {recent.length > 0 && <RM.Separator className="menu-sep" />}
+                    <RM.Item className="menu-item cm-row" onSelect={() => setUi({ projectPicker: true })}>
+                      <Icon name="folder-open" size={15} className="hc-icon" />
+                      <span className="grow">Open a folder…</span>
+                    </RM.Item>
+                  </>
+                )}
               </>
             )}
           </Later>

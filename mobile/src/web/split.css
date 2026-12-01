@@ -119,7 +119,9 @@
 .wstage {
   position: relative;
   min-width: 0;
-  margin: var(--wgap) var(--wgap) calc(var(--wgap) + var(--sab)) var(--wgap);
+  /* the desktop's 8 px all round: the home indicator of an iPad lies over the body's ink, and only the
+     composer keeps clear of it (.chat-foot below), so the safe area is counted once */
+  margin: var(--wgap);
   border: 1px solid var(--line);
   border-radius: var(--r-xl);
   background: var(--sheet);
@@ -544,7 +546,7 @@
   align-items: center;
   flex-shrink: 0;
   height: calc(44px + var(--wgap));
-  padding: 0 6px calc(var(--wgap) + var(--sab)) 14px;
+  padding: 0 6px max(var(--wgap), var(--sab)) 14px;
 }
 
 .wside-conn {
@@ -714,7 +716,9 @@
    part of the page (above an on-screen keyboard), so nothing lifts it again. */
 .wstage .chat-foot {
   align-items: center;
-  padding: 0 24px max(var(--sab), 16px);
+  /* the desktop's dock stands 18 px over the stage's foot; here 16, more only where the home indicator
+     reaches past the stage's own 8 px margin. Never the phone's pane foot or keyboard lift. */
+  padding: 0 24px max(16px, calc(var(--sab) - var(--wgap)));
   translate: none;
 }
 
@@ -746,11 +750,12 @@
 }
 
 .wstage .composer-input {
-  min-height: 46px;
-  padding: 13px 10px 6px;
+  min-height: 40px;
+  padding: 11px 10px 7px;
   font-size: var(--t-body);
 }
 
+/* 2 + 40 + 40 + 6: no taller than the desktop's pane (88 px at rest) */
 .wstage .composer-bar {
   height: 40px;
 }
@@ -913,3 +918,52 @@
   height: 36px;
   margin-top: -50px;
 }
+
+/* ── the desktop's measures in the conversation (the interim of 0.2.47) ──
+   The phone's rows are 44 px for a thumb; the desktop's are 26 to 30. Here 30 under a pointer and 34
+   for a finger, the type the desktop's (13 px for the interface, 14 px for what is read). Safari never
+   inflates the text on a turn. */
+:root[data-split] {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  --wline-h: 30px;
+}
+
+@media (pointer: coarse) {
+  :root[data-split] {
+    --wline-h: 34px;
+  }
+}
+
+.wstage :is(.work-line, .bg-line) {
+  height: var(--wline-h);
+}
+
+.wstage .step-line {
+  min-height: var(--wline-h);
+}
+
+.wstage .switch-line {
+  min-height: var(--wline-h);
+}
+
+.wstage .turn-acts {
+  margin-top: 2px;
+}
+
+.wstage .turn-acts .check-offer {
+  height: var(--wline-h);
+  padding: 0 10px 0 8px;
+  gap: 7px;
+  font-size: var(--t-small);
+}
+
+.wstage .md-code-head {
+  height: 34px;
+}
+
+.wstage .md-copy {
+  width: 32px;
+  height: 30px;
+}
+

@@ -1,0 +1,209 @@
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import path from 'node:path';
+import { build } from 'vite';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { choosesDesk, DESK_MIN_SIDE } from '../mobile/src/web/desk-choice';
+
+// The desktop's own interface in a paired browser (brief F): which interface a page loads, the transport
+// that carries the desktop window's bridge API over the phone's sealed channel, and the build that puts it there.
+
+describe('which interface a paired browser loads', () => {
+  const base = { screen: { width: 1024, height: 1366 }, hash: '', search: '', paired: true };
+  it('a tablet or a computer with a pairing kept gets the desktop interface, in either orientation', () => {
+    expect(choosesDesk(base)).toBe(true);
+    expect(choosesDesk({ ...base, screen: { width: 1366, height: 1024 } })).toBe(true);
+    expect(choosesDesk({ ...base, screen: { width: 820, height: 1180 } })).toBe(true);
+    expect(choosesDesk({ ...base, screen: { width: 744, height: 1133 } })).toBe(true);
+  });
+  it('a phone keeps the phone interface whatever its orientation', () => {
+    expect(choosesDesk({ ...base, screen: { width: 390, height: 844 } })).toBe(false);
+    expect(choosesDesk({ ...base, screen: { width: 844, height: 390 } })).toBe(false);
+    expect(choosesDesk({ ...base, screen: { width: DESK_MIN_SIDE - 1, height: 2000 } })).toBe(false);
+  });
+  it('pairing, a removal and no pairing are always the phone screen', () => {
+    expect(choosesDesk({ ...base, paired: false })).toBe(false);
+    expect(choosesDesk({ ...base, hash: '#p=' + 'a'.repeat(22) + '&f=' + 'b'.repeat(43) })).toBe(false);
+    expect(choosesDesk({ ...base, search: '?phone' })).toBe(false);
+    // Just paired from the removal screen (the query is still there): the desktop interface again.
+    expect(choosesDesk({ ...base, search: '?phone' }, true)).toBe(true);
+  });
+});
+
+// A stand-in for the phone's connection (mobile/src/lib/conn.ts): the transport only uses this surface.
+const fake = vi.hoisted(() => {
+  type L = () => void;
+  const f = {
+    state: 'unpaired' as string,
+    calls: [] as { method: string; params: unknown; resolve: (v: unknown) => void; reject: (e: unknown) => void }[],
+    events: new Set<(e: unknown) => void>(),
+    opens: new Set<L>(),
+    states: new Set<L>(),
+    init: async () => {},
+    on(l: (e: unknown) => void) { f.events.add(l); return () => f.events.delete(l); },
+    onOpen(l: L) { f.opens.add(l); return () => f.opens.delete(l); },
+    onState(l: L) { f.states.add(l); return () => f.states.delete(l); },
+    call(method: string, params: unknown) { return new Promise((resolve, reject) => f.calls.push({ method, params, resolve, reject })); },
+    set(s: string) { f.state = s; for (const l of f.states) l(); if (s === 'open') for (const l of f.opens) l(); },
+  };
+  return f;
+});
+vi.mock('../mobile/src/lib/conn', () => ({ conn: fake }));
+
+describe('the desk transport', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('makes every new wire a desk link with its first call, and holds the window\'s calls until it answers', async () => {
+    const replace = vi.fn();
+    vi.stubGlobal('location', { replace });
+    const { Bridge } = await import('../src/web/bridge-web');
+    const { remote } = await import('../src/lib/remote');
+    const b = new Bridge();
+    const statuses: string[] = [];
+    b.onStatus((s) => statuses.push(s));
+    b.start();
+    fake.set('connecting');
+    const early = b.call('session.snapshot', { sessionId: 's1', page: 'end' });
+    fake.set('open');
+    await Promise.resolve();
+    // The first call on the wire is the desk hello; nothing else went before it answered.
+    expect(fake.calls.map((c) => c.method)).toEqual(['app.hello']);
+    expect(fake.calls[0].params).toEqual({ ui: 'desk' });
+    const caps = { send: true, newChat: false };
+    fake.calls[0].resolve({ sessions: [], remote: caps });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(statuses).toEqual(['open']);
+    expect(remote()).toEqual(caps);
+    expect(fake.calls.map((c) => c.method)).toEqual(['app.hello', 'session.snapshot']);
+    // The window's own first hello on this wire is the one already answered: no second request.
+    const hello = await b.call('app.hello', {});
+    expect(hello).toMatchObject({ remote: caps });
+    expect(fake.calls).toHaveLength(2);
+    // An event before an answer is applied before the answer is handed back.
+    const order: string[] = [];
+    b.beforeAnswer = () => order.push('events');
+    fake.calls[1].resolve({ items: [] });
+    await early.then(() => order.push('answer'));
+    expect(order).toEqual(['events', 'answer']);
+
+    // The connection drops: closed; the next wire asks the desk hello again before anything else.
+    fake.set('offline');
+    expect(statuses.at(-1)).toBe('closed');
+    const later = b.call('session.item', { sessionId: 's1', itemId: 'i1' });
+    fake.set('open');
+    await Promise.resolve();
+    expect(fake.calls.slice(2).map((c) => c.method)).toEqual(['app.hello']);
+    fake.calls[2].resolve({ remote: caps });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(fake.calls.slice(3).map((c) => c.method)).toEqual(['session.item']);
+    fake.calls[3].reject(new Error('Open the chat first.'));
+    await expect(later).rejects.toThrow('Open the chat first.');
+
+    // Removed on the desktop: the phone's pairing screen says so (and pairs again).
+    const waiting = b.call('session.snapshot', { sessionId: 's2', page: 'end' });
+    fake.set('denied');
+    expect(replace).toHaveBeenCalledWith('/?phone');
+    fake.set('offline');
+    void waiting.catch(() => {});
+  });
+});
+
+describe('the desk build', () => {
+  it('is the desktop interface on the sealed channel: no local socket, no boot script, only the pairing kept', async () => {
+    const outDir = mkdtempSync(path.join(process.env.TEMP!, 'web-desk-build-'));
+    try {
+      await build({ configFile: path.resolve('vite.web-desk.config.ts'), configLoader: 'runner',
+        build: { outDir, emptyOutDir: false, reportCompressedSize: false }, logLevel: 'silent' });
+      const html = readFileSync(path.join(outDir, 'index.html'), 'utf8');
+      expect(html).not.toMatch(/<style\b|\sstyle\s*=|\son\w+\s*=/i);
+      for (const [, attrs, body] of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
+        expect(attrs).toMatch(/\bsrc="\/desk\/assets\/[\w-]+\.js"/);
+        expect(body.trim()).toBe('');
+      }
+      for (const [, src] of html.matchAll(/(?:src|href)="([^"]+)"/g)) expect(existsSync(path.join(outDir, src.replace(/^\/desk\//, '')))).toBe(true);
+      const js = readdirSync(path.join(outDir, 'assets')).filter((n) => n.endsWith('.js')).map((n) => readFileSync(path.join(outDir, 'assets', n), 'utf8')).join('\n');
+      // The sealed channel, never the desktop's local bridge socket or its boot script.
+      expect(js).toContain('/sable-web');
+      expect(js).not.toContain('/__sable');
+      expect(js).not.toContain('/custom/styles.css');
+      // Persistent storage only for the pairing (the phone's stand-in); everything else is the page's.
+      const stores = js.match(/\b(?:localStorage|sessionStorage)\b[^,'"`]/g) ?? [];
+      expect(stores).toHaveLength(1);
+      expect(js).toMatch(/window\.localStorage:/);
+    } finally {
+      rmSync(outDir, { recursive: true, force: true });
+    }
+  }, 240_000);
+});
+
+describe('what the browser\'s window offers', () => {
+  it('leaves Edit out of the queue tray where taking a message back is not offered', async () => {
+    const { trayActs } = await import('../src/features/composer/queue-rows');
+    expect(trayActs({}, true, true)).toEqual(['steer', 'edit', 'remove']);
+    expect(trayActs({}, true, true, false)).toEqual(['steer', 'remove']);
+    expect(trayActs({ byHand: true }, false, true, false)).toEqual(['send', 'remove']);
+  });
+
+  it('asks one capability object, and offers everything in the desktop window', async () => {
+    const { may, setRemote, isRemote } = await import('../src/lib/remote');
+    setRemote(null);
+    expect(isRemote()).toBe(false);
+    expect(may('takeBack')).toBe(true);
+    setRemote({ takeBack: false, send: true, methods: ['session.send'] } as never);
+    expect(may('takeBack')).toBe(false);
+    expect(may('send')).toBe(true);
+    const { mayCall } = await import('../src/lib/remote');
+    expect(mayCall('session.send')).toBe(true);
+    expect(mayCall('history.list')).toBe(false);
+    // Sable's own slash commands: only those a browser can run.
+    const { appCommandsFor } = await import('../src/features/composer/commands');
+    expect(appCommandsFor('s1').map((c) => c.name).sort()).toEqual(['context', 'copy', 'diff', 'effort', 'fast', 'help', 'mode', 'model', 'new', 'rename', 'stop']);
+    setRemote(null);
+    expect(mayCall('history.list')).toBe(true);
+    expect(appCommandsFor('s1').some((c) => c.name === 'terminal')).toBe(true);
+  });
+});
+
+describe('the side panel in a paired browser', () => {
+  it('offers only the tabs a browser may read, and shows another tab asked for as the first of those', async () => {
+    const { setRemote } = await import('../src/lib/remote');
+    const tabs = await import('../src/features/rail/tabs');
+    setRemote(null);
+    expect(tabs.RAIL_TABS.map((t) => t.id)).toEqual(['changes', 'files', 'browser', 'terminal', 'agents', 'tasks', 'context', 'device']);
+    setRemote({ changes: true, agents: true, context: true, files: false } as never);
+    expect(tabs.RAIL_TABS.map((t) => t.id)).toEqual(['changes', 'agents', 'tasks', 'context']);
+    expect(tabs.shownTab('terminal')).toBe('changes');
+    expect(tabs.shownTab('context')).toBe('context');
+    expect(tabs.railTabAt(4)).toBeUndefined();
+    setRemote(null);
+    expect(tabs.RAIL_TABS).toHaveLength(8);
+  });
+
+  it('limits travel as figures only', async () => {
+    const { deskLimits } = await import('../server/services/web-desk');
+    const out = deskLimits([{ provider: 'claude', accountId: 'a1', limits: [{ id: 'five_hour', label: '5-hour', percent: 40, resetsAt: 5, email: 'x@example.com' } as never],
+      readAt: 3, history: { five_hour: [[1, 2]] }, pace: { five_hour: { perHour: 2, basis: 'recent' } }, credits: { label: 'Work account' } } as never]);
+    expect(JSON.stringify(out)).not.toMatch(/example\.com|Work account/);
+    expect(out[0].limits[0]).toEqual({ id: 'five_hour', label: '5-hour', percent: 40, resetsAt: 5 });
+  });
+});
+
+describe('touch, the keyboard and the drawer', () => {
+  it('reads an on-screen keyboard from the visible part of the page, and has the sidebar as a drawer below 900 px', async () => {
+    const { keyboardUp } = await import('../src/web/viewport');
+    expect(keyboardUp(1024, 1024)).toBe(false);
+    expect(keyboardUp(1004, 1024)).toBe(false); // a bar that comes and goes is no keyboard
+    expect(keyboardUp(660, 1024)).toBe(true);
+    const { isDrawer } = await import('../src/web/drawer');
+    expect(isDrawer(820)).toBe(true);
+    expect(isDrawer(899)).toBe(true);
+    expect(isDrawer(1024)).toBe(false);
+  });
+
+  it('counts the home indicator once, under the desktop\'s own gap, and drops it while the keys are up', () => {
+    const css = readFileSync('src/web/web.css', 'utf8');
+    expect(css).toMatch(/calc\(var\(--gap\) \+ var\(--web-sab, 0px\)\)/);
+    expect(css).not.toMatch(/\b\d+vh\b/);
+    const vp = readFileSync('src/web/viewport.ts', 'utf8');
+    expect(vp).toMatch(/keyboardUp\(h, window\.innerHeight\) \? '0px' : 'env\(safe-area-inset-bottom, 0px\)'/);
+  });
+});

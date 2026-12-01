@@ -23,5 +23,5 @@
       "@desk/*": ["src/*"]
     }
   },
-  "include": ["src", "server", "electron", "shared", "tests", "scripts", "vite.config.ts", "vitest.config.ts"]
+  "include": ["src", "server", "electron", "shared", "tests", "scripts", "vite.config.ts", "vitest.config.ts", "vite.web-desk.config.ts"]
 }
