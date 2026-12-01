@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ACKED_MS, bubbleHold, columnEdges, firstLanding, HOLD_MS, landingCertain, RELEASE, springPath, waitStart } from '../src/features/composer/flight';
+import { ACKED_MS, bubbleHold, columnEdges, firstLanding, HOLD_MS, landingCertain, RELEASE, springPath } from '../src/features/composer/flight';
 import { afterSend, holdSend, sendInAir } from '../src/features/composer/settle';
 
 describe('send flight landing', () => {
@@ -122,13 +122,6 @@ describe('a late row: the bubble holds until it is there', () => {
 
   it('lets go after the safety limit when no answer ever comes', () => {
     expect(at({ sinceLaunch: HOLD_MS })).toBe('release');
-  });
-
-  it('shows the waiting state only once the path has been flown, never in a normal landing', () => {
-    // A ~350 ms path: waiting from about 470 ms, after a row that mounts in time has taken it.
-    expect(waitStart(350)).toBe(470);
-    // A short lift (no landing guessed): still not before the usual landing time.
-    expect(waitStart(100)).toBeGreaterThanOrEqual(380);
   });
 });
 

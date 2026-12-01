@@ -6040,9 +6040,10 @@ export class App {
       if (rt.meta.spare) this.spare.poke();
     });
     // A slow start answers early (status "starting"): the UI opens the session and the first
-    // message shows at once, waiting in deliver() for the agent.
+    // message shows at once, waiting in deliver() for the agent. `early` (a first send from home):
+    // no wait at all, the window shows the chat and "Starting" from the press.
     let timer: NodeJS.Timeout | undefined;
-    if (!findingAgents) await Promise.race([opened, new Promise<void>((r) => (timer = setTimeout(r, 1500)))]);
+    if (!findingAgents && !p.early) await Promise.race([opened, new Promise<void>((r) => (timer = setTimeout(r, 1500)))]);
     clearTimeout(timer);
     this.persistSessions();
     return rt.snapshot();

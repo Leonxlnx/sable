@@ -17,7 +17,7 @@ import { REVEAL_EVENT, rootOf, type RevealDetail } from './reveal';
 import { foldedTurn } from './changes';
 import { Tail } from './Tail';
 import { TurnFoot } from './Turn';
-import { checkpointStart, earlyWords, liveBelowCards, runSpan, shapeIndex, turnsIndex, type Group, type Segment, type StepsChunk, type TurnGroup } from './turns';
+import { checkpointStart, earlyWords, liveBelowCards, runSpan, shapeIndex, startingTurn, turnsIndex, type Group, type Segment, type StepsChunk, type TurnGroup } from './turns';
 import { stabilize, type Kept } from './stabilize';
 import { leadTitle } from './lead-in';
 import { groupHeight } from './nav-model';
@@ -131,7 +131,7 @@ export const TurnList = memo(function TurnList({ ids }: { ids: string[] }) {
     // The turn a check belongs to never changes, so reading it here (once per shape) is enough.
     const items = useStore.getState().data[sessionId]?.items;
     const checkOf = (id: string) => (items?.[id] as ToolItem | undefined)?.check?.turn;
-    return stabilize(grouping(ids, shape, busy, checkOf), cache, kept);
+    return stabilize(startingTurn(grouping(ids, shape, busy, checkOf), ids, shape, busy), cache, kept);
   }, [grouping, cache, kept, ids, shape, busy, sessionId]);
   const groups = layout.groups;
   const running = busy && groups.some((g) => g.kind === 'turn' && g.state === 'running');

@@ -165,6 +165,8 @@ export interface NewSessionChoice {
   ultracode?: boolean;
   /** A chat without a folder: the bridge makes its folder, named after `text` (the first message). */
   chat?: { text?: string };
+  /** Answer at once, without waiting for the agent to start (a first send from home). */
+  early?: boolean;
 }
 
 /**
@@ -265,7 +267,8 @@ export async function startFromHome(
   }
   // Told before the chat opens: what belongs to it (the drop in the air, words typed on home
   // meanwhile) is bound to it before its view mounts.
-  const session = await createSession(choice.chat ? { ...choice, chat: { text } } : choice, opts.onCreated);
+  // Answered at once: the chat opens with its message and "Starting" while its agent starts.
+  const session = await createSession({ ...choice, ...(choice.chat ? { chat: { text } } : {}), early: true }, opts.onCreated);
   if (!session) return { ok: false };
   if (opts.checkpoint && !await opts.checkpoint()) return { ok: false, sessionId: session.id };
   const res = await sendMessage(session.id, text, attachments, opts.submitId ? { submitId: opts.submitId } : {});
