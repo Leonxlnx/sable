@@ -729,7 +729,8 @@ export async function runBrowserTool(rt: SessionRuntime, op: BrowserOp, input: u
     const now = a.url && isHttpUrl(a.url) ? a.url : url;
     if (item && rt.get(item.id) && (a.target || now !== url)) rt.patch<ToolItem>(item.id, { title: browserTitle(op, op === 'navigate' ? now : url, o, a.target) });
     if (!a.ok) return failWith(a, 'The Browser tab could not do that.');
-    return { ok: true, text: formatWork(op, o, a, now) };
+    // A wait that ran out did not get what it waited for: the step fails, and says what is still missing.
+    return { ok: !(op === 'wait' && a.timedOut), text: formatWork(op, o, a, now) };
   }
 
   if (op === 'read') {
