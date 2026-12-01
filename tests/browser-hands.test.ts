@@ -48,7 +48,7 @@ function page(id: string) {
   const gates: (() => void)[] = [];
   const c: PageController = {
     sessionId: id, tabId: activeTab(id), url: () => 'http://localhost:4599/a', guestId: () => view.id,
-    read: vi.fn(() => new Promise((r) => gates.push(() => r({ title: 'A page', text: 'Text.', length: 5 })))),
+    read: vi.fn(() => new Promise<{ title: string; text: string; length: number }>((r) => gates.push(() => r({ title: 'A page', text: 'Text.', length: 5 })))),
     capture: vi.fn(async () => ''), run: vi.fn(async () => null), key: vi.fn(async () => false), history: vi.fn(() => false),
   };
   setPage(c.tabId, { url: c.url(), title: 'A page', loading: false, viewDoc: 1, logDoc: 1, loadedLog: 1 });
