@@ -159,7 +159,7 @@ type WebviewEvent = Event & {
 /** Chromium's zoom steps. */
 const ZOOMS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 
-const DEVICE_ICON: Record<Device, IconName> = { desktop: 'monitor', tablet: 'tablet', phone: 'phone' };
+const DEVICE_ICON: Record<Device, IconName> = { desktop: 'monitor', laptop: 'laptop', tablet: 'tablet', phone: 'phone' };
 
 /** The device strip above a constrained page, and the margin around it. */
 const STRIP_H = 36;

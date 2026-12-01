@@ -529,7 +529,8 @@
   outline: 1px solid var(--line-2);
 }
 
-.bw-view[data-device='tablet'] .bw-host {
+.bw-view[data-device='tablet'] .bw-host,
+.bw-view[data-device='laptop'] .bw-host {
   animation: bw-stage-tablet var(--d-4) var(--ease-out);
 }
 

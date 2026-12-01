@@ -306,6 +306,8 @@ export interface BrowserRequest {
   url?: string;
   /** open: in a new tab rather than the one in front. Every other op works on the tab in front. */
   newTab?: boolean;
+  /** open: the size the page is laid out at (`desktop`: the panel's own width). Absent: as the tab is. */
+  device?: 'desktop' | 'laptop' | 'tablet' | 'phone';
   selector?: string;
   /** read and screenshot: refuse when the page moved to another origin since it was checked. */
   expectOrigin?: string;

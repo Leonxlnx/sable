@@ -59,6 +59,23 @@ describe('the address browser_open is given', () => {
   });
 });
 
+describe('the size a page is opened at', () => {
+  it('"laptop" asks the tab for a wide layout, "panel" for its own width; nothing asks for nothing', async () => {
+    const { rt, requests, serve } = makeRt();
+    serve(page({}));
+    await runBrowserTool(rt, 'open', { url: URL_A, view: 'laptop' });
+    expect(requests.at(-1)).toMatchObject({ op: 'open', device: 'laptop' });
+    await runBrowserTool(rt, 'open', { url: URL_A, view: 'panel' });
+    expect(requests.at(-1)).toMatchObject({ op: 'open', device: 'desktop' });
+    await runBrowserTool(rt, 'open', { url: URL_A });
+    expect(requests.at(-1)).not.toHaveProperty('device');
+    const before = requests.length;
+    expect(await runBrowserTool(rt, 'open', { url: URL_A, view: 'huge' })).toMatchObject({ ok: false, text: '`view` is "laptop", "tablet", "phone" or "panel".' });
+    expect(requests).toHaveLength(before);
+    expect(BROWSER_PARAMS.open.view.enum).toEqual(['panel', 'laptop', 'tablet', 'phone']);
+  });
+});
+
 describe('what happened beside the answer', () => {
   it('an open says the server\'s error status, the size of the view and a dialog it met', async () => {
     const { rt, serve } = makeRt();

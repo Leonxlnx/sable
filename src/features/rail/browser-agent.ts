@@ -384,6 +384,8 @@ async function serve(req: BrowserRequest, attest?: string): Promise<BrowserAnswe
       // tools work it all the same; it is in the chat's own Browser tab when the person comes back.
       const st = useStore.getState();
       const onScreen = st.ui.activeSessionId === sessionId;
+      // The size the agent asked for, before the page loads: it is laid out at that size from its first frame.
+      if (req.device && getPage(tab).device !== req.device) setPage(tab, { device: req.device });
       if (!onScreen && native) await ensureBackstage(sessionId);
       st.setUi(onScreen ? { railOpen: true, railTab: 'browser', browserUrl: url, browserFor: sessionId } : { browserUrl: url, browserFor: sessionId });
       let readyAt = 0;
@@ -435,7 +437,7 @@ async function serve(req: BrowserRequest, attest?: string): Promise<BrowserAnswe
       const sized = size ? `${size.w} x ${size.h}` : '';
       if (size && sizeTold.get(sessionId) !== sized) {
         sizeTold.set(sessionId, sized);
-        notes.push(`The view is ${sized} CSS pixels${size.w < 700 ? ', as narrow as the side panel: a page that adapts shows its narrow layout' : ''}.`);
+        notes.push(`The view is ${sized} CSS pixels${size.w < 700 && now.device === 'desktop' ? ', as narrow as the side panel: a page that adapts shows its narrow layout (browser_open with \`view\` "laptop" lays it out 1280 wide)' : ''}.`);
       }
       return { ok: true, url: c?.url() || now.url, title: now.title, ...(now.status && now.status >= 400 ? { status: now.status } : {}), ...(notes.length ? { notes } : {}), ...(happened.dialogs.length ? { dialogs: happened.dialogs } : {}) };
     });
