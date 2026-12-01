@@ -132,7 +132,7 @@ describe('stop one agent', () => {
     const note = personStoppedNote(['"Watch the build" (monitor, task m7bld03)', '"Fix it" (call toolu_1)']);
     expect(stripWrappers(`fix the test${note}`)).toBe('fix the test');
     expect(importedSteerText(`fix the test${note}`)).toBe('fix the test');
-    expect(userItemText({ id: 'u', ts: 1, type: 'user', text: `fix the test${note}` })).toBe('fix the test');
+    expect(userItemText({ type: 'user', text: `fix the test${note}` })).toBe('fix the test');
     // With a file after it, as a provider appends attachments.
     expect(stripWrappers(`fix the test${note}\n\n[Attached file: a.txt]`)).toBe('fix the test\n\n[Attached file: a.txt]');
     // Words of the person's own that merely begin like it stay theirs.

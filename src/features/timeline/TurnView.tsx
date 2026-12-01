@@ -7,7 +7,8 @@ import { standInLineRecent } from './stand-in';
 import { Collapse } from '@/components/Collapse';
 import { Icon } from '@/icons';
 import { plural } from '@/lib/format';
-import { reducedMotion } from '@/lib/motion';
+import { play, reducedMotion } from '@/lib/motion';
+import { glideMs, glideY } from '@/features/composer/stack-glide';
 import { sendMessage, showRailTab } from '@/state/actions';
 import { useStore, type Store } from '@/state/store';
 import { useFresh, useItem, useTimeline } from './ctx';
@@ -23,7 +24,7 @@ import { leadTitle } from './lead-in';
 import { groupHeight } from './nav-model';
 import { forgetLists, holdList, keptAt, listFor, rememberTurnSize, tailStart, TAIL, turnSizes, VIEWS } from './build-window';
 import { stallAt } from './stall';
-import { SWAP_OUT_MS, swapsAtOnce } from './live-title';
+import { SWAP_CROSS_MS, crossFrom, swapsAtOnce } from './live-title';
 import { shortDuration, thinkingHeadline, useHeld, useTick } from './util';
 
 /** How many more groups each step up builds (what an open builds: `build-window.ts`). */
@@ -1006,12 +1007,26 @@ function liveSelector(sessionId: string, seg: Segment, run: StepsChunk | null, h
  * (it stood 46 px under them: the slot's 38 and its own 8) and still never moves up. Where the words
  * come in, the slot gives way by the same amount in the same frame, so the card stays where it was
  * until the words are taller than the slot and then moves down with each line, as any content
- * pushes it; when the line comes back (a step begins) the slot opens again with it. Read and written
- * in a ResizeObserver of the turn (after layout, before paint), only while quiet: a margin on the
- * fold's own element, the line in it invisible meanwhile (timeline.css `.work-head[data-quiet]`).
- * scratch/day7/polish (quiet-*.json): the card's top per frame.
+ * pushes it. Read and written in a ResizeObserver of the turn (after layout, before paint), only
+ * while quiet: a margin on the fold's own element, the line in it invisible meanwhile (timeline.css
+ * `.work-head[data-quiet]`). scratch/day7/polish (quiet-*.json): the card's top per frame.
+ *
+ * When the line comes back (the words ended and a step begins) the slot opens again: the layout is
+ * final in that frame and nothing steps (`openSlot`; the card under it stepped 38 px in one frame,
+ * or with the view kept at its end the words above it did). A line that goes altogether (the agent
+ * took the steer: the turn is grouped again) gives the slot back in its own cleanup, inside the
+ * commit, where the card's own glide to the place it was taken reads the layout.
  */
-function useQuietSlot(head: RefObject<HTMLDivElement | null>, quiet: boolean) {
+function useQuietSlot(head: RefObject<HTMLDivElement | null>, quiet: boolean, steers: number) {
+  const refit = useRef<(() => void) | null>(null);
+  // Declared first, so on the line's way out it is told before the slot's own cleanup runs.
+  const gone = useRef(false);
+  useLayoutEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+    };
+  }, []);
   useLayoutEffect(() => {
     const fold = quiet ? head.current?.closest<HTMLElement>('.tl-fold') : null;
     const turn = fold?.closest<HTMLElement>('.tg');
@@ -1028,13 +1043,71 @@ function useQuietSlot(head: RefObject<HTMLDivElement | null>, quiet: boolean) {
       fold.style.marginTop = take ? `${-take}px` : '';
     };
     fit();
+    refit.current = fit;
     const ro = new ResizeObserver(fit);
     ro.observe(turn);
     return () => {
       ro.disconnect();
-      fold.style.marginTop = '';
+      refit.current = null;
+      if (gone.current) fold.style.marginTop = '';
+      else openSlot(fold, given);
     };
   }, [head, quiet]);
+  // A steer arrives under the quiet line: the slot gives way in the commit that adds its row, before
+  // that row reads where it stands (this line comes before the card, so its effect runs first). Left
+  // to the observer, which runs after every layout effect, the sent copy flew to a place 38 px too
+  // low, landed there, and the card then slid up under the words.
+  useLayoutEffect(() => {
+    refit.current?.();
+  }, [steers]);
+}
+
+/** How many steered messages stand at the end of a chat (waiting, or just taken and not yet moved): the cards a quiet line makes room over. */
+function steersAtEnd(s: Store, sessionId: string): number {
+  const d = s.data[sessionId];
+  if (!d?.roots) return 0;
+  let n = 0;
+  for (let i = d.roots.length - 1; i >= 0; i--) {
+    const it = d.items[d.roots[i]];
+    if (it?.type !== 'user' || !it.steered) break;
+    n++;
+  }
+  return n;
+}
+
+/**
+ * The quiet slot opens again (`take` px were given to the words): the margin goes, so the layout is
+ * final in this frame, and what moved is drawn where it stood and glides home on the dock's clock,
+ * by translate. What moved depends on the view: in a conversation shorter than the view the card
+ * under the slot (and whatever follows it in the turn) goes down; in a view kept at its end the end
+ * stays and everything above the slot goes up. Both are read after the conversation kept its end
+ * (a ResizeObserver made here runs after the timeline's own, before paint): the words' own move is
+ * the conversation's glide, and what stands under the slot gets the difference. The line returns
+ * into the slot once it has opened far enough to hold it (it would stand over the card before).
+ */
+function openSlot(fold: HTMLElement, take: number) {
+  const words = fold.previousElementSibling;
+  const inner = fold.closest<HTMLElement>('.tl-content');
+  const under: Element[] = [];
+  for (let n = fold.nextElementSibling; n; n = n.nextElementSibling) under.push(n);
+  if (take < 0.5 || !words || !inner || !under.length || reducedMotion()) {
+    fold.style.marginTop = '';
+    return;
+  }
+  const wordsAt = words.getBoundingClientRect().bottom;
+  const underAt = under[0].getBoundingClientRect().top;
+  fold.style.marginTop = '';
+  const ro = new ResizeObserver(() => {
+    ro.disconnect();
+    if (!fold.isConnected) return;
+    const above = wordsAt - words.getBoundingClientRect().bottom;
+    const below = underAt - under[0].getBoundingClientRect().top - above;
+    const ms = glideMs(Math.max(Math.abs(above), Math.abs(below)));
+    glideY(inner, above, undefined, { ms });
+    for (const el of under) glideY(el, below, undefined, { ms });
+    play(fold.querySelector('.work-head[data-live] > .work-live'), [{ opacity: 0 }, { opacity: 0, offset: 0.4 }, { opacity: 1 }], { duration: ms, easing: 'linear' });
+  });
+  ro.observe(inner);
 }
 
 /** How long the live line stays back after the agent stopped writing (ms). */
@@ -1051,31 +1124,46 @@ function useLinger(on: boolean, ms: number): boolean {
   return on || held;
 }
 
+/** One change of the live line's title: the title now, the one it replaces while the two cross (null: none), and which change it is. */
+interface Cross {
+  now: string;
+  old: string | null;
+  n: number;
+  /** The opacity the old title leaves from (below one when it was still coming in itself). */
+  from: number;
+  /** How wide the old title stood (layout px), read while it was still the line's own; -1 unknown. */
+  wide: number;
+}
+
 /**
- * A title that changes by fading through: the old one fades out, the new one fades in, and the
- * figures after it move only while neither is visible.
+ * A title that changes by crossing in place (live-title.ts): the new one is the line's own from
+ * the frame the old one starts to go, and the old one is a copy over it that fades out while it
+ * fades in. `widthNow`: the title's width on screen, read once as the change is noticed (after a
+ * paint, never in a commit).
  */
-function useSwap(value: string): [string, boolean] {
-  const [shown, setShown] = useState(value);
-  const [out, setOut] = useState(false);
+function useCross(value: string, widthNow: () => number): Cross {
+  const [st, set] = useState<Cross>({ now: value, old: null, n: 0, from: 1, wide: -1 });
   const [born] = useState(() => performance.now());
+  const at = useRef(0);
   useEffect(() => {
-    // Back to the title on screen before the old one had gone: it simply stays.
-    if (value === shown) return setOut(false);
-    // A line still arriving (its words fading in, `next-in`) takes its first real title at once: a
-    // fade through nothing right after it came read as the line going out at every checkpoint.
-    if (reducedMotion() || swapsAtOnce(born, performance.now())) {
-      setShown(value);
-      return;
-    }
-    setOut(true);
-    const t = window.setTimeout(() => {
-      setShown(value);
-      setOut(false);
-    }, SWAP_OUT_MS);
+    if (value === st.now) return;
+    const t = performance.now();
+    // A line still arriving (its words fading in, `next-in`) takes its first real title at once: the
+    // whole line is coming in, and a cross inside it read as the line going out at every checkpoint.
+    const cross = !(reducedMotion() || swapsAtOnce(born, t));
+    const from = at.current ? crossFrom(t - at.current) : 1;
+    at.current = cross ? t : 0;
+    const wide = widthNow();
+    set((s) => ({ now: value, old: cross ? s.now : null, n: s.n + 1, from, wide }));
+  }, [value, st.now]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The copy goes once it has faded.
+  useEffect(() => {
+    if (st.old === null) return;
+    const n = st.n;
+    const t = window.setTimeout(() => set((s) => (s.n === n ? { ...s, old: null } : s)), SWAP_CROSS_MS + 80);
     return () => window.clearTimeout(t);
-  }, [value, shown]);
-  return [shown, out];
+  }, [st.n, st.old]);
+  return st;
 }
 
 /**
@@ -1096,38 +1184,54 @@ function LiveLine({ seg, run, from, open, onToggle }: { seg: Segment; run: Steps
   // its answer (the usual end) never shows a line under it for a few frames.
   const quiet = useLinger(q === '1', QUIET_LINGER_MS);
   const head = useRef<HTMLDivElement>(null);
-  useQuietSlot(head, quiet);
+  const steers = useStore((s) => steersAtEnd(s, sessionId));
+  useQuietSlot(head, quiet, steers);
   const stall = Number(st) || 0;
   // A command past its own time limit: the line says so, so a hung step never just counts on.
   const stalled = !waiting && stall > 0 && now >= stall;
   // Quick steps in a row: each title holds a moment instead of flickering past (waiting shows at once).
   const held = useHeld(rest.join('|'), TITLE_HOLD_MS);
-  const [title, out] = useSwap(held);
+  const label = useRef<HTMLSpanElement>(null);
+  const ghost = useRef<HTMLSpanElement>(null);
+  const cross = useCross(held, () => label.current?.offsetWidth ?? -1);
+  const title = cross.now;
   const elapsed = since === undefined ? 0 : now - since;
   const steps = run?.count ?? 0;
   // The working tiles keep their own animation: the line's ticks and title changes leave them alone.
   const tiles = useMemo(() => <Tiles size={12} />, []);
-  // A new title of another width: the time and steps after it glide to their new place instead of
-  // jumping there. A longer title waits until they have made room, so no words ever cross. The old
-  // width is read as the old title fades out, the new one as it arrives: never at mount, where a
-  // sent message is still in the air.
-  const label = useRef<HTMLSpanElement>(null);
-  const width = useRef(-1);
+  // A new title: it is the line's own word from this frame, coming in while a copy of the old one
+  // goes out over it, the two on one linear clock, so the line never stands without a word. The copy
+  // lies where the old title stood, as wide as it stood (its sweep carries on where the title's own
+  // is, so the word does not change tone as it becomes the copy), and is cut where the new title
+  // ends: what stands after a shorter title is there at once. After a longer one the time and steps
+  // glide to their new place instead of jumping there. The old width was read when the change was
+  // noticed, the new one here as it arrives: never at mount, where a sent message is still in the air.
   useLayoutEffect(() => {
-    if (out && label.current) width.current = label.current.offsetWidth;
-  }, [out]);
-  useLayoutEffect(() => {
-    const was = width.current;
-    width.current = -1;
     const el = label.current;
-    if (!el || was < 0) return;
+    const was = cross.wide;
+    const g = ghost.current;
+    if (!el || !cross.n || was < 0) {
+      // No line to copy from (it said "Waiting for you" a moment ago): the new title simply stands.
+      if (g) g.style.display = 'none';
+      return;
+    }
     const wide = el.offsetWidth;
+    if (g && cross.old !== null) {
+      g.style.left = `${el.offsetLeft}px`;
+      g.style.top = `${el.offsetTop}px`;
+      g.style.width = `${was}px`;
+      g.style.clipPath = wide < was ? `inset(0 ${(was - wide).toFixed(1)}px 0 0)` : '';
+      const sweep = el.getAnimations().find((a) => (a as CSSAnimation).animationName === 'shimmer');
+      const phase = Number(sweep?.currentTime ?? 0);
+      for (const a of g.getAnimations()) if ((a as CSSAnimation).animationName === 'shimmer') a.currentTime = phase;
+      play(g, [{ opacity: cross.from }, { opacity: 0 }], { duration: SWAP_CROSS_MS, easing: 'linear', fill: 'forwards' });
+      play(el, [{ opacity: 1 - cross.from }, { opacity: 1 }], { duration: SWAP_CROSS_MS, easing: 'linear' });
+    }
     // A shorter title: the figures simply follow it (a glide from the old end left a hole after
-    // the words for 180 ms). Only a longer title needs them to make room first.
+    // the words for 180 ms). Only a longer title needs them to make room.
     if (wide < was || Math.abs(was - wide) < 1) return;
-    for (let n = el.nextElementSibling; n; n = n.nextElementSibling) n.animate([{ transform: `translateX(${was - wide}px)` }, { transform: 'translateX(0)' }], { duration: 180, easing: 'cubic-bezier(0.2, 0, 0, 1)', composite: 'add' });
-    if (wide > was) el.animate([{ opacity: 0 }, { opacity: 0, offset: 0.25 }, { opacity: 1 }], { duration: 240, easing: 'ease-out' });
-  }, [title, waiting]);
+    for (let n = el.nextElementSibling; n; n = n.nextElementSibling) if (n !== g) n.animate([{ transform: `translateX(${was - wide}px)` }, { transform: 'translateX(0)' }], { duration: 180, easing: 'cubic-bezier(0.2, 0, 0, 1)', composite: 'add' });
+  }, [cross.n]); // eslint-disable-line react-hooks/exhaustive-deps
   const body = (
     <>
       {waiting ? (
@@ -1142,8 +1246,14 @@ function LiveLine({ seg, run, from, open, onToggle }: { seg: Segment; run: Steps
           Waiting for you
         </span>
       ) : (
-        <span ref={label} className="work-label work-live-title shimmer truncate" data-out={out || undefined}>
+        <span ref={label} className="work-label work-live-title shimmer truncate">
           {title}
+        </span>
+      )}
+      {/* The title that was, going out over the new one (`useCross`): the line never stands without a word. */}
+      {!waiting && cross.old !== null && (
+        <span ref={ghost} key={cross.n} className="work-title-old shimmer truncate" aria-hidden>
+          {cross.old}
         </span>
       )}
       {elapsed >= 1000 && <span className="work-time num">{shortDuration(elapsed)}</span>}

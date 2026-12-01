@@ -2413,15 +2413,18 @@ button:hover > .row-caret {
   color: var(--amber);
 }
 
-/* A new title fades through: the old one out, then the new one in (TurnView `useSwap`). */
+/* A new title crosses in place (TurnView `useCross`): it is the line's own word at once, coming in
+   while a copy of the old one goes out over it. The copy lies where the old title stood (its place
+   and width are written with the change) and takes no room in the line. */
 .work-live-title {
   flex: 0 1 auto;
-  transition: opacity 150ms var(--ease);
 }
 
-.work-live-title[data-out] {
-  opacity: 0;
-  transition-duration: 80ms;
+.work-title-old {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
 }
 
 /* What the turn changed: a second, quiet control on the summary line that opens Changes. It stands
