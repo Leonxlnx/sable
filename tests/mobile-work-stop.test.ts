@@ -35,7 +35,7 @@ describe('what Stop all would stop', () => {
   it('leaves out what is already stopping, a turn check and a tracked job', () => {
     expect(count([agent('a', { stoppedBy: 'you' } as Partial<ToolItem>), command('c')])).toBe(1);
     expect(count([agent('a', { delegateReport: 'stopping' } as Partial<ToolItem>), command('c')])).toBe(1);
-    expect(count([agent('a', { check: true } as Partial<ToolItem>), command('c')])).toBe(1);
+    expect(count([agent('a', { check: { turn: 'u1', agent: 'codex' } }), command('c')])).toBe(1);
   });
 
   it('never counts a row it is not given (servers stand apart from the rows)', () => {

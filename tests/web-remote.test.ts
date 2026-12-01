@@ -431,7 +431,7 @@ it('resumes a held queue from the browser as a send is allowed, never in the Cus
   };
   // A chat that asks: Resume lets the queue go as the next turn.
   const ask = await held('default');
-  expect((await p.c.call('phone.tail', { sessionId: ask.id })).result.session.queuePaused).toBe('failed');
+  expect(((await p.c.call('phone.tail', { sessionId: ask.id })).result as PhoneTail).session.queuePaused).toBe('failed');
   expect(await p.c.call('queue.resume', { sessionId: ask.id })).toMatchObject({ ok: true, result: { ok: true } });
   expect(ask.meta.queuePaused).toBeUndefined();
   await vi.waitFor(() => expect(h.sent).toEqual(['then open a pull request']));
