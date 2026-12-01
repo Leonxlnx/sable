@@ -157,6 +157,7 @@ export class FileShare {
 export async function resolveFiles(cwd: string, names: string[]): Promise<Record<string, string>> {
   const out: Record<string, string> = {};
   const root = path.resolve(cwd);
+  let outputs: string[] | undefined;
   for (const raw of names.slice(0, MAX_NAMES)) {
     const name = raw.trim().replace(/^["'`(]+|["'`),.:;]+$/g, '');
     if (!name || name.length > 260 || /^[a-z][a-z0-9+.-]*:\/\//i.test(name)) continue;
@@ -179,7 +180,8 @@ export async function resolveFiles(cwd: string, names: string[]): Promise<Record
       /* not a folder we can search */
     }
     // The file index leaves build output out (dist, out, build): where rendered files often land.
-    const found = await findInOutput(root, want);
+    outputs ??= await outputDirs(root);
+    const found = await findInOutput(root, want, outputs);
     if (found) out[raw] = found;
   }
   return out;
@@ -187,8 +189,28 @@ export async function resolveFiles(cwd: string, names: string[]): Promise<Record
 
 const OUTPUT_DIRS = ['out', 'dist', 'build', 'output', 'outputs', 'renders', 'render', 'export', 'exports', 'public'];
 
+/**
+ * Which of the usual output folders the folder has, in `OUTPUT_DIRS` order: one listing of the folder per
+ * `fs.resolve`, where every name not found otherwise used to try all ten (a failed `readdir` each, with its
+ * error: about a thousand per answer that names files of another folder, 1.2 s of the bridge's loop in
+ * 15 s of opening chats, brief J).
+ */
+async function outputDirs(root: string): Promise<string[]> {
+  const { readdir } = await import('node:fs/promises');
+  let entries: import('node:fs').Dirent[];
+  try {
+    entries = await readdir(root, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  // As `path.join(root, d)` finds them: by any case where the file system ignores it.
+  const fold = process.platform === 'win32' || process.platform === 'darwin';
+  const here = new Set(entries.filter((e) => e.isDirectory() || e.isSymbolicLink()).map((e) => (fold ? e.name.toLowerCase() : e.name)));
+  return OUTPUT_DIRS.filter((d) => here.has(d));
+}
+
 /** A file named `want` (a name or a tail of a path) in the folder's usual output folders, two levels deep at most. */
-async function findInOutput(root: string, want: string): Promise<string | undefined> {
+async function findInOutput(root: string, want: string, dirs: string[] = OUTPUT_DIRS): Promise<string | undefined> {
   const { readdir } = await import('node:fs/promises');
   const hits: string[] = [];
   const walk = async (dir: string, depth: number) => {
@@ -206,7 +228,7 @@ async function findInOutput(root: string, want: string): Promise<string | undefi
       if (hits.length > 1) return;
     }
   };
-  for (const d of OUTPUT_DIRS) {
+  for (const d of dirs) {
     await walk(path.join(root, d), 0);
     if (hits.length > 1) return undefined;
   }
