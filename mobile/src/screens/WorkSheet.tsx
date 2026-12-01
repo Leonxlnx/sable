@@ -2,13 +2,13 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'reac
 import type { ProviderId, SessionMeta, TimelineItem, ToolItem } from '@shared/protocol';
 import { servingLabel, waited } from '@shared/work-label';
 import { jobAgent, progressIndex, readProgress } from '@desk/features/rail/now-model';
-import { agentModelName, agentModelProvider } from '@desk/features/rail/agent-model';
 import { canStop } from '@m/lib/chat-rules';
 import { conn } from '@m/lib/conn';
 import { clockOf, liveWords, useSecond } from '@m/lib/live-words';
 import { haptic } from '@m/lib/native';
 import { applyChildren, fetchItem, sessionData, setState, useStore } from '@m/lib/store';
-import { workKey, workNow } from '@m/lib/work-now';
+import { workHead, workKey, workNow } from '@m/lib/work-now';
+import { useAgentModel } from '@m/lib/agent-model';
 import { PROVIDER_NAME, ProviderMark, Tiles } from '@m/ui/marks';
 import { Sheet } from '@m/ui/Sheet';
 
@@ -56,10 +56,17 @@ export function WorkSheet({ id }: { id: string }) {
 
 function WorkList({ id }: { id: string }) {
   const s = useStore((st) => st.sessions[id]);
-  const key = useStore((st) => workKey(workNow(sessionData(st, id).items, st.sessions[id])));
+  // What works and the head's figures, as one string: the list renders when either changes. Read only while the sheet is open.
+  const key = useStore((st) => {
+    const d = sessionData(st, id);
+    const now = workNow(d.items, st.sessions[id]);
+    return `${workKey(now)}\u0002${workHead(d.items, d.roots, now)}`;
+  });
   const w = useMemo(() => {
-    const [rows, servers, unseen] = key.split('|');
+    const [list, head] = key.split('\u0002');
+    const [rows, servers, unseen] = list.split('|');
     return {
+      head,
       rows: rows ? rows.split(',').map((r) => ({ kind: r.slice(0, r.indexOf(':')) as 'agent' | 'job' | 'command', id: r.slice(r.indexOf(':') + 1) })) : [],
       servers: servers ? servers.split(',') : [],
       unseen: Number(unseen) || 0,
@@ -80,6 +87,8 @@ function WorkList({ id }: { id: string }) {
   const nothing = !own && !w.rows.length && !w.servers.length && !w.unseen;
   return (
     <div className="wn-list" role="list">
+      {/* The desktop Agents tab's head: what works, reports that wait, how the newest wave ended. */}
+      {w.head && <p className="wn-head num">{w.head}</p>}
       {own && <TurnRow s={s} now={now} />}
       {w.rows.map((r) => (r.kind === 'agent' ? <AgentRow key={r.id} sid={id} id={r.id} now={now} /> : r.kind === 'job' ? <JobRow key={r.id} sid={id} id={r.id} now={now} /> : <CommandRow key={r.id} sid={id} id={r.id} now={now} />))}
       {w.unseen > 0 && <p className="wn-more">{w.unseen === 1 ? '1 more in an older part of this chat.' : `${w.unseen} more in an older part of this chat.`}</p>}
@@ -164,22 +173,6 @@ function handedTo(it: ToolItem): ProviderId | undefined {
   if (n.endsWith('delegate_to_codex')) return 'codex';
   if (n.endsWith('delegate_to_claude')) return 'claude';
   return undefined;
-}
-
-/**
- * A sub-agent's model by name, with its version, as the desktop's Agents tab says it (`agentModelName`):
- * from the models of the agent that runs it, the chat's own or the other agent's for a handed-over task.
- * A string, so the row renders only when the name changes.
- */
-function useAgentModel(sid: string, it: ToolItem | undefined): string {
-  return useStore((st) => {
-    if (!it) return '';
-    const s = st.sessions[sid];
-    if (!s) return agentModelName(it);
-    const provider = agentModelProvider(it, s.provider);
-    const caps = (provider === s.provider ? sessionData(st, sid).caps : undefined) ?? st.caps[`${provider}:${s.cwd}`];
-    return agentModelName(it, caps?.models, caps?.agents);
-  });
 }
 
 function AgentRow({ sid, id, now }: { sid: string; id: string; now: number }) {

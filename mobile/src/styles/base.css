@@ -916,7 +916,8 @@ html[data-saver] .shimmer {
 .computer-act,
 .rc-copy,
 .wait-go,
-.steer-now {
+.steer-now,
+.queue-resume {
   position: relative;
 }
 
@@ -937,7 +938,8 @@ html[data-saver] .shimmer {
 .arch-go::after,
 .computer-act::after,
 .rc-copy::after,
-.steer-now::after {
+.steer-now::after,
+.queue-resume::after {
   content: '';
   position: absolute;
   inset: var(--hit, -4px 0);
@@ -981,7 +983,8 @@ html[data-saver] .shimmer {
   --hit: -3px 0;
 }
 
-/* "Send now" under a waiting steer (chat.css): 32 px drawn, 48 px to the finger */
-.steer-now {
+/* "Send now" under a waiting steer with a desktop before 0.2.45, and the paused queue's Resume (chat.css): 32 px drawn, 48 px to the finger */
+.steer-now,
+.queue-resume {
   --hit: -8px 0;
 }

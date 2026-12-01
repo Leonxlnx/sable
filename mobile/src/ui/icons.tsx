@@ -90,6 +90,7 @@ export const ICON_NAMES = {
   mic: 'Microphone',
   pulse: 'Pulse',
   sidebar: 'SidebarSimple',
+  play: 'Play',
 } as const;
 
 

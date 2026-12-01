@@ -461,6 +461,25 @@ function trailingNotices(o: Open): string[] {
 }
 
 /**
+ * A message sent at rest that the agent has not taken yet (shape `Q`: its agent still starts, or the
+ * bridge still hands it over) while the chat works: it already heads the turn it starts, as a running
+ * turn of its own at the end, so the turn's live line says "Starting" from the moment its row is there
+ * (the desktop's `startingTurn` in src/features/timeline/turns.ts, 0.2.48). Left as a loose row, the
+ * row was made again inside a new turn the moment it was taken. The turn this gives is the one
+ * `groupTurns` gives once the row is sent (the same key, the same single segment).
+ */
+export function startingTurn(layout: TurnLayout, ids: readonly string[], shape: string, busy: boolean): TurnLayout {
+  if (!busy || !layout.queued.length) return layout;
+  const last = layout.groups[layout.groups.length - 1];
+  if (last?.kind === 'turn' && last.state === 'running') return layout;
+  const head = layout.queued[0];
+  const at = ids.lastIndexOf(head);
+  if (at < 0 || shape[at] !== 'Q') return layout;
+  const turn = groupTurns([head], 'U', true).groups[0];
+  return { groups: [...layout.groups, turn], queued: layout.queued.slice(1) };
+}
+
+/**
  * Root items into turns. A turn runs from a sent message to its closing turn item (or the next
  * message); steered messages and notifications taken mid-turn split it into segments. Work the
  * agent began with no message before it is a turn too, with no message at its head. `busy`: the

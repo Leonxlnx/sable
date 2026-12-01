@@ -82,6 +82,7 @@ describe('a phone and the person’s stylesheet', () => {
       ['session.send', { sessionId: id, text: 'make the composer red' }],
       ['queue.update', { sessionId: id, id: 'q', text: 'x' }],
       ['queue.sendNow', { sessionId: id, id: 'q' }],
+      ['queue.resume', { sessionId: id }],
       ['queue.take', { sessionId: id, id: 'q', take: 't' }],
       ['permission.respond', { sessionId: id, requestId: 'r', optionId: 'allow' }],
       ['question.respond', { sessionId: id, requestId: 'r', answers: {} }],

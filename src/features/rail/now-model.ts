@@ -1,6 +1,7 @@
 import type { TimelineItem, ToolItem, TrackedWork } from '@shared/protocol';
 import { runsTask, tracksWork, worksInBackground } from '@shared/background';
-import { delegateEnded } from '../timeline/delegate-word';
+import { syntheticOf } from '@shared/synthetic';
+import { delegateEnded, delegateWord } from '../timeline/delegate-word';
 
 /**
  * What works in a chat now, and where a row of it stands: the pure part of the Agents tab's model
@@ -246,4 +247,63 @@ export function lastLine(output: string | undefined, max = 160): string {
     if (row) return row.length > max ? `${row.slice(0, max - 1).trimEnd()}…` : row;
   }
   return '';
+}
+
+// ── waves and the tab's head (agents-model.ts re-exports these; the phone's "Working now" reads them too) ──
+
+/**
+ * Whether a message is one the person sent (their words, or a command they ran): the only kind a
+ * wave of agents is named after. What the agent's harness wrote in their place (a notification that
+ * a background task finished, a command's output, a reminder) and Sable's own /until message never
+ * are: agents started in the turn such a message opened belong to the person's message before it.
+ */
+export function startsWave(it: TimelineItem | undefined): boolean {
+  if (it?.type !== 'user' || it.until) return false;
+  const s = syntheticOf(it);
+  return !s || s.role === 'command';
+}
+
+export type Outcome = 'done' | 'failed' | 'stopped' | 'interrupted' | 'denied' | 'unknown';
+
+/** How it ended. "unknown": sent to the background and never heard from again. */
+export function outcomeOf(item: ToolItem): Outcome {
+  const stats = item.result?.agent;
+  if (stats?.limit) return 'stopped';
+  if (item.workflow) {
+    if (item.status === 'error' || item.workflow.status === 'failed') return 'failed';
+    if (item.status === 'cancelled' || item.status === 'denied') return 'interrupted';
+    if (item.workflow.status === 'stopped') return 'stopped';
+    return 'done';
+  }
+  if (item.status === 'error' || stats?.background === 'failed') return 'failed';
+  if (item.status === 'denied') return 'denied';
+  if (item.status === 'cancelled') return 'interrupted';
+  if (stats?.background === 'stopped') return 'stopped';
+  if (!stats?.background && item.detail.background) return 'unknown';
+  return 'done';
+}
+
+/** A finished handed-over task whose report waits for the chat's agent ("Report pending", "With your next message"). */
+export function reportWaits(item: ToolItem): boolean {
+  const w = delegateWord(item);
+  return w === 'Report pending' || w === 'With your next message';
+}
+
+/**
+ * The tab's header answers "is anything working" at a glance, in the tail line's units: "3 working ·
+ * 1 report pending · 12 done". First everything that works (sub-agents, workflows, commands, jobs;
+ * the cards right under it say what each is), or "1 serving" when only servers run; then the reports
+ * that wait for the chat's agent (every wave); then how the newest wave ended (`done` and `failed`:
+ * the agents the person's latest message set going that have finished), never a total over the
+ * chat's whole life (26 Nov: "948 done · 27 failed"). Nothing when there is nothing of it.
+ */
+export function agentsHeader(n: { serving?: number; working: number; running: number; jobs?: number; pending?: number; done?: number; failed?: number }): string {
+  const parts: string[] = [];
+  const now = n.working + n.running + (n.jobs ?? 0);
+  if (now > 0) parts.push(`${now} working`);
+  else if (n.serving) parts.push(`${n.serving} serving`);
+  if (n.pending) parts.push(n.pending === 1 ? '1 report pending' : `${n.pending} reports pending`);
+  if (n.failed) parts.push(`${n.failed} failed`);
+  if (n.done) parts.push(`${n.done} done`);
+  return parts.join(' · ');
 }

@@ -2382,6 +2382,8 @@ export const PHONE_METHODS = [
   'queue.take',
   'queue.reorder',
   'queue.sendNow',
+  // A paused queue's one Resume (`SessionMeta.queuePaused`), as the desktop's tray has it (phone 2.23).
+  'queue.resume',
   'permission.respond',
   'question.respond',
   'provider.caps',

@@ -1069,8 +1069,8 @@ export function lanAddresses(): string[] {
 
 /**
  * `session.create` from the phone, built only from what a phone's new chat may choose: the agent,
- * its folder (or a chat of its own, `chat`), model, effort, mode, speed, account, a title and Remote
- * Control. Never `resume` (a transcript or a thread another chat holds), a handover, a lane or any
+ * its folder (or a chat of its own, `chat`), model, effort, mode, speed, account, a title, Remote
+ * Control and whether to answer at once (`early`). Never `resume` (a transcript or a thread another chat holds), a handover, a lane or any
  * other desktop-only field. A field of the wrong kind is refused.
  */
 export function phoneCreate(p: Record<string, unknown>): Record<string, unknown> {
@@ -1093,6 +1093,8 @@ export function phoneCreate(p: Record<string, unknown>): Record<string, unknown>
     if (!opts) throw new Error('Those options cannot start a chat.');
     if ('remoteControl' in opts) out.options = { remoteControl: !!opts.remoteControl };
   }
+  // Answer at once, the chat `starting` (phone 2.23: a first send shows its chat and "Starting" from the press).
+  if (p.early === true) out.early = true;
   if (p.chat !== undefined && p.chat !== null) {
     const chat = plainObject(p.chat);
     if (!chat || (chat.text !== undefined && typeof chat.text !== 'string')) throw new Error('That chat cannot be started.');

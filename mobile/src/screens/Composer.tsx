@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } fr
 import { STANDARD_SPEED, type Attachment, type ProviderId, type ProviderInfo, type QueuedMessage, type SessionMeta } from '@shared/protocol';
 import { offeredSpeeds, speedFor } from '@shared/speed';
 import { effortName, modelName, modelNameById, visibleModels } from '@desk/lib/models';
-import { rowActs, rowDelivery } from '@desk/features/composer/queue-rows';
+import { keepByHandWord, keptByHand, rowActs, rowDelivery, trayActs } from '@desk/features/composer/queue-rows';
 import { conn } from '@m/lib/conn';
 import { claimFlight, dropFlight, inFlight, launchFlight } from '@m/lib/flight';
 import { autoSized, fit } from '@m/lib/fit';
@@ -26,6 +26,7 @@ import { reduced, SNAP } from '@m/ui/motion';
 import { ModeChip, ModeSheet, ModelPhrase, ModelSheet, type SetupState } from './Setup';
 import { mayCall, WEB } from '../web/allow';
 import { knownMode } from '../web/modes';
+import { queueHead, twoStates } from '@m/lib/queue-rules';
 
 /** Words taken back from the queue: kept on the phone before the desktop lets the message go (lib/take.ts). */
 const takes: TakeDeps = {
@@ -291,7 +292,8 @@ export function Composer({ sid }: { sid: string }) {
 
   return (
     <div className="composer-dock">
-      <QueueTray sid={sid} queue={queue} />
+      {/* Caps not read yet: every agent but OpenCode takes a message mid-turn. */}
+      <QueueTray sid={sid} queue={queue} running={running} steerable={caps ? !!caps.features.steer : s.provider !== 'opencode'} />
       {!!rows.length && <div className="queue">{rows.map(row => (
         <QueueRow key={row.packet.submitId} sid={sid} entry={row} retry={() => void submit(row)} online={online} />
       ))}</div>}
@@ -378,15 +380,48 @@ export function Composer({ sid }: { sid: string }) {
   );
 }
 
-/** Messages sent while the agent works: they go out when the turn ends, or now with the arrow (steered in). */
-function QueueTray({ sid, queue }: { sid: string; queue: QueuedMessage[] }) {
+/**
+ * Messages sent while the agent works. Since desktop 0.2.45 (`twoStates`) a queued message goes by itself
+ * as the next turn: the tray says "Queued" once over its rows, or why the queue waits for the person
+ * ("Paused: the last turn failed") with one Resume for the whole tray (`queue.resume`, the desktop's call).
+ * An older desktop has neither: its rows stand as they always did.
+ */
+function QueueTray({ sid, queue, running, steerable }: { sid: string; queue: QueuedMessage[]; running: boolean; steerable: boolean }) {
   // A long queue comes as its first page: the rest is counted, and stays on the desktop in order.
   const total = useStore((st) => sessionData(st, sid).queueTotal ?? 0);
+  const two = useStore((st) => twoStates(st.version));
+  const paused = useStore((st) => st.sessions[sid]?.queuePaused);
+  const online = useStore((st) => st.conn === 'open');
+  const head = two ? queueHead({ queuePaused: paused }, queue.length) : null;
+  const [resuming, setResuming] = useState(false);
+  const resume = () => {
+    if (resuming) return;
+    haptic('tap');
+    setResuming(true);
+    const e = epoch();
+    void conn
+      .call('queue.resume', { sessionId: sid })
+      .catch((err: Error) => still(e) && toast(err.message, 'error'))
+      .finally(() => setResuming(false));
+  };
   return (
     <div className="queue">
+      {head && (
+        <div className="queue-head" data-paused={head.resume || undefined}>
+          <span className="queue-head-words" role={head.resume ? 'status' : undefined}>
+            {head.words}
+          </span>
+          {head.resume && mayCall('queue.resume') && (
+            <button type="button" className="queue-resume" disabled={!online || resuming} onClick={resume}>
+              <Icon name="play" size={12} />
+              Resume
+            </button>
+          )}
+        </div>
+      )}
       <AnimatePresence initial={false}>
         {queue.map((q) => (
-          <QueueRow key={q.id} sid={sid} q={q} />
+          <QueueRow key={q.id} sid={sid} q={q} two={two} running={running} steerable={steerable} />
         ))}
       </AnimatePresence>
       {total > queue.length && <p className="queue-more num">{total - queue.length} more queued on the desktop</p>}
@@ -398,10 +433,15 @@ function QueueTray({ sid, queue }: { sid: string; queue: QueuedMessage[] }) {
  * One waiting message; a row its words are flying into lands as liquid instead of rising in. A tap on
  * its words takes it back into the field to edit (`queue.take`; one with pictures stays: the phone does
  * not hold their data). A take the desktop refuses (too long to send back) says so and leaves it queued.
- * A message whose delivery is not known (the desktop's `rowDelivery`: it will not send it by itself)
- * says the desktop's reason under its words, and its two keys are "Send again" and "Discard".
+ *
+ * Its acts follow the desktop's tray (queue-rows.ts `trayActs`, desktop 0.2.45 on): the arrow steers it
+ * into the running turn (a turn runs and the agent takes a message mid-turn), a row kept by hand (a Spare
+ * row, with its hand mark) sends at rest, and the cross removes it; nothing sends again what was sent.
+ * With an older desktop (`two` false) a message whose delivery is not known says the desktop's reason
+ * under its words with "Send again" and "Discard", and every row has its arrow, as before.
+ * An entry of this phone's outbox the desktop never took ("Not sent") keeps "Send again" and "Discard".
  */
-function QueueRow(props: { sid: string } & ({ q: QueuedMessage } | { entry: Submission; retry(): void; online: boolean })) {
+function QueueRow(props: { sid: string } & ({ q: QueuedMessage; two: boolean; running: boolean; steerable: boolean } | { entry: Submission; retry(): void; online: boolean })) {
   const { sid } = props;
   const q = 'q' in props ? props.q : undefined;
   const local = 'entry' in props ? props : undefined;
@@ -415,9 +455,15 @@ function QueueRow(props: { sid: string } & ({ q: QueuedMessage } | { entry: Subm
   }, []);
   // A browser may not take a queued message back, send it now or remove it (web/allow.ts): its row only shows it.
   const editable = !!q && !q.attachments?.length && !!q.text && mayCall('queue.take');
+  const two = 'q' in props && props.two;
+  const tray = 'q' in props && two ? trayActs(props.q, props.running, props.steerable, editable) : null;
+  const hand = !!q && two && keptByHand(q);
   const mayAct = !q || (mayCall('queue.sendNow') && mayCall('queue.remove'));
-  const delivery = q ? rowDelivery(q) : { reason: 'Not sent', again: true };
-  const acts = rowActs(delivery, false);
+  // The desktop's reason under the words only with an older desktop: since 0.2.45 it sends such a message again by itself.
+  const delivery = q ? (two ? { reason: '', again: false, hand } : rowDelivery(q)) : { reason: 'Not sent', again: true };
+  const acts = tray ? { send: tray.includes('steer') ? 'Steer' : 'Send', remove: 'Remove' } : rowActs(delivery, false);
+  // The arrow: always with an older desktop and for an outbox entry; since 0.2.45 only where the tray has Steer or Send.
+  const arrow = mayAct && (!tray || tray.includes('steer') || tray.includes('send'));
   const words = delivery.reason ? (
     <>
       <span>{text}</span>
@@ -462,7 +508,13 @@ function QueueRow(props: { sid: string } & ({ q: QueuedMessage } | { entry: Subm
             ) : (
               <span className="queued-text" data-why={delivery.reason ? '' : undefined}>{words}</span>
             )}
-            {mayAct && <button
+            {/* Kept from a Spare wait: it goes out only when sent by hand, not when the turn ends. */}
+            {hand && (
+              <span className="queued-hand" role="img" aria-label={keepByHandWord}>
+                <Icon name="hand" size={14} />
+              </span>
+            )}
+            {arrow && <button
               type="button"
               className="icon-btn sm"
               aria-label={acts.send}
@@ -480,7 +532,7 @@ function QueueRow(props: { sid: string } & ({ q: QueuedMessage } | { entry: Subm
                 );
               }}
             >
-              <Icon name="steer" size={18} />
+              <Icon name={tray?.includes('send') ? 'up' : 'steer'} size={18} />
             </button>}
             {mayAct && <button
               type="button"

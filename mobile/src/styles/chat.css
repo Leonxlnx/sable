@@ -481,6 +481,11 @@ button.chat-work:active .chat-work-text {
   flex-shrink: 0;
 }
 
+/* desktop 0.2.45 on: "Steered · after Run the build"; the word stays whole, what it goes in after is cut */
+.steer-note-word {
+  flex-shrink: 0;
+}
+
 .steer-note-label {
   min-width: 0;
   overflow: hidden;
@@ -2278,6 +2283,64 @@ button.queued-text:focus-visible {
   border-radius: 6px;
 }
 button.queued-text[data-busy] {
+  color: var(--text-3);
+}
+
+/* the tray's head (desktop 0.2.45 on, screens/Composer.tsx `QueueTray`): "Queued" once over the rows,
+   or why the queue waits for the person with one Resume for the whole tray. Its words start where the
+   rows' words do (18 px in); the key ends where the rows' last key does */
+.queue-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  min-height: 32px;
+  padding: 0 4px 0 18px;
+}
+.queue-head-words {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--t-caption);
+  color: var(--text-3);
+}
+.queue-head[data-paused] .queue-head-words {
+  color: var(--text-2);
+}
+.queue-resume {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 var(--s-3);
+  border-radius: var(--r-pill);
+  font-size: var(--t-small);
+  font-weight: var(--w-medium);
+  color: var(--text);
+  background: var(--fill-1);
+  box-shadow: inset 0 0 0 1px var(--line);
+  transition: background-color 100ms, color 100ms, transform 100ms;
+}
+.queue-resume:active {
+  background: var(--fill-3);
+  transform: scale(0.96);
+}
+.queue-resume:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.queue-resume:disabled {
+  color: var(--text-4);
+  background: transparent;
+  transform: none;
+}
+/* a row kept by hand (a Spare row): its hand mark before the keys */
+.queued-hand {
+  display: inline-flex;
+  flex-shrink: 0;
+  padding: 0 6px;
   color: var(--text-3);
 }
 

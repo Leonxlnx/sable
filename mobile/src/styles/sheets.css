@@ -1507,6 +1507,13 @@ html[data-away] .sheet-body::before {
   text-overflow: ellipsis;
 }
 
+/* "Working now"'s head, the desktop Agents tab's: "3 working · 1 report pending · 2 done" */
+.wn-head {
+  margin: 0 8px 4px;
+  font-size: var(--t-small);
+  color: var(--text-3);
+}
+
 /* A sub-agent's model with its version, dim, after its title: the first to give way on a narrow row. */
 .wn-model {
   flex: 0 1 auto;

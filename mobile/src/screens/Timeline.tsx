@@ -5,7 +5,8 @@ import { noticeLevel } from '@shared/notice';
 import { syntheticOf, userItemText } from '@shared/synthetic';
 import { formatDuration, formatTokens, plural, resetIn } from '@desk/lib/format';
 import { leadTitle } from '@desk/features/timeline/lead-in';
-import { firstAutoAt, steerWaitLine, steerWaitSpoken, waitingOn, waitsAsSteer } from '@desk/features/timeline/steer-wait';
+import { firstAutoAt, steeredLine, steerWaitLine, steerWaitSpoken, waitingOn, waitsAsSteer } from '@desk/features/timeline/steer-wait';
+import { twoStates } from '@m/lib/queue-rules';
 import { DELEGATE_RETRY_LABEL, delegateRetry, delegateWord } from '@desk/features/timeline/delegate-word';
 import { STATE_MARK, isAgentLive, isJob, jobAgent, jobEndWord, jobRan, jobRowState } from '@desk/features/rail/now-model';
 import { epoch, still } from '@m/lib/epoch';
@@ -23,6 +24,7 @@ import { putDraft } from '@m/lib/put-draft';
 import { readReview, type PhoneReview } from '@m/lib/review';
 import { applyChildren, applyFull, fetchItem, getState, sessionData, setState, useStore, type State } from '@m/lib/store';
 import { claimFlight } from '@m/lib/flight';
+import { useAgentModel } from '@m/lib/agent-model';
 import { checkOpener, foldTarget, limitAction, limitProvider, showKind, turnChanges } from '@m/lib/chat-rules';
 import { foldKey, keepDetail, keepOpen, keptDetail, stepKey, wasOpen } from '@m/lib/folds';
 import { useChanges } from '@m/lib/changes';
@@ -756,7 +758,12 @@ function liveSelector(sid: string, seg: Segment, run: StepsChunk | null, held: {
       if (it?.type === 'text' && it.streaming) speaking = true;
       else if (!title && it?.type === 'tool' && (it.status === 'pending' || it.status === 'running')) title = it.title;
     }
-    if (!title) title = recent || (meta.status === 'starting' ? 'Starting' : meta.activity || 'Working');
+    // A running turn whose agent has not started, or that shows nothing yet after the person's message:
+    // starting, as the turn's stand-in said (never after a steered message: that turn works already).
+    const starting = meta.status === 'starting' || meta.status === 'idle';
+    const lead = seg.lead ? d.items[seg.lead] : undefined;
+    const fresh = lead?.type === 'user' && !lead.steered && !work.length && !pieces.length;
+    if (!title) title = recent || (!starting && meta.activity) || (starting || fresh ? 'Starting' : 'Working');
     held.title = title;
     return `${waiting ? 1 : 0}|${speaking && !waiting && !stepping ? 1 : 0}|${title}`;
   };
@@ -807,6 +814,52 @@ function LiveLine({ sid, seg, run, from, open, onToggle }: { sid: string; seg: S
   );
 }
 
+/**
+ * A message this phone sends at rest, from the press until the desktop's row for it is there (phone
+ * 2.23, the desktop's stand-in of 0.2.48): the bubble in its place at the conversation's end, the
+ * words in it, and under it the turn's live line saying "Starting", in the markup a running turn
+ * gives (`TurnView`), so the real turn takes its place in one commit with nothing moving. The send's
+ * liquid lands on it; when the real row replaces it in the same place the liquid goes on into that
+ * row (lib/flight.ts `handOver`). No loader, spinner or blank while the desktop answers.
+ */
+export function StandIn({ text, images }: { text: string; images: { id: string; name: string; dataUrl?: string }[] }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (ref.current) claimFlight(text, ref.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const tiles = useMemo(() => <Tiles size={13} />, []);
+  const pics = images.filter((a) => a.dataUrl);
+  return (
+    <section className="turn" data-live data-standin>
+      <div className="tp" data-k="lead">
+        <div className="user-row">
+          <div ref={ref} className="user-bubble">
+            {pics.length > 0 && (
+              <div className="user-images">
+                {pics.map((a) => (
+                  <img key={a.id} src={a.dataUrl} alt={a.name} />
+                ))}
+              </div>
+            )}
+            {text && <div className="user-text">{text}</div>}
+          </div>
+        </div>
+      </div>
+      <div className="tp" data-k="run">
+        <div className="seg-work">
+          <div className="work" data-live role="status" aria-live="off">
+            <button type="button" className="work-line" disabled>
+              <span className="work-ind">{tiles}</span>
+              <span className="work-title">Starting</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 /** A root item outside any turn (a /until loop's end, a queued message, a page that starts mid-turn). */
 export const ItemRow = memo(function ItemRow({ sid, id, queued }: { sid: string; id: string; queued?: boolean }) {
   const it = useItem<TimelineItem>(sid, id);
@@ -828,6 +881,7 @@ export const ItemRow = memo(function ItemRow({ sid, id, queued }: { sid: string;
 
 const UserBubble = memo(function UserBubble({ sid, id, steered, queued }: { sid: string; id: string; steered?: boolean; queued?: boolean }) {
   const got = useItem<TimelineItem>(sid, id);
+  const two = useStore((st) => twoStates(st.version));
   const it = got?.type === 'user' ? got : undefined;
   const ref = useRef<HTMLDivElement>(null);
   const [long, setLong] = useState(false);
@@ -859,6 +913,8 @@ const UserBubble = memo(function UserBubble({ sid, id, steered, queued }: { sid:
   const images = it.attachments?.filter((a) => a.dataUrl && a.kind === 'image') ?? [];
   const files = it.attachments?.filter((a) => !(a.dataUrl && a.kind === 'image')) ?? [];
   const waitingSteer = steered && it.state === 'queued';
+  // A message sent at rest that its agent has not read yet is sent, with no sign on it (desktop 0.2.45 on:
+  // the turn it heads says "Starting"); "Queued" only for one the desktop holds at a limit.
   // A card the person sent keeps every word, also a quoted note of Sable's (`userItemText`).
   const words = review ? review.lead : userItemText(it);
   return (
@@ -893,7 +949,7 @@ const UserBubble = memo(function UserBubble({ sid, id, steered, queued }: { sid:
       {waitingSteer && !queued ? (
         <SteerNote sid={sid} it={it} />
       ) : (
-        (steered || queued) && (
+        (steered || queued) && !(queued && two && !it.heldAtLimit) && (
           <span className="user-note">
             <Icon name="steer" size={12} /> {queued ? 'Queued' : 'Steered'}
           </span>
@@ -905,12 +961,49 @@ const UserBubble = memo(function UserBubble({ sid, id, steered, queued }: { sid:
 
 /**
  * Under a steered message that still waits, the desktop's line (src/features/timeline/steer-wait.ts,
- * one model for both): what the message waits on and for how long, or the time until the desktop
+ * one model for both), in the words of the desktop it talks to (`twoStates`).
+ */
+function SteerNote({ sid, it }: { sid: string; it: UserItem }) {
+  const two = useStore((st) => twoStates(st.version));
+  return two ? <SteeredNote sid={sid} it={it} /> : <SteerWaitNote sid={sid} it={it} />;
+}
+
+/**
+ * Desktop 0.2.45 on: the one line under a steered message the agent has not taken yet, the desktop's
+ * own (User.tsx `SteerWait`, steer-wait.ts `steeredLine`): that it is steered and what it goes in after
+ * ("Steered · after Run the build", "Steered · at the next step"). It goes into the running turn by
+ * itself, so there is nothing to press and no clock. The steps are read again as the named step changes
+ * and once a second, so a step that ended no longer names what it waits behind.
+ */
+function SteeredNote({ sid, it }: { sid: string; it: UserItem }) {
+  const stepId = it.steerWait?.stepId;
+  useSecond(true);
+  useStore((s) => {
+    const step = stepId ? sessionData(s, sid).items[stepId] : undefined;
+    return step?.type === 'tool' ? `${step.status}|${step.title}` : '';
+  });
+  const d = sessionData(getState(), sid);
+  const at = (id: string) => d.items[id];
+  const line = steeredLine(waitingOn(at, d.roots, stepId).filter((s) => s.status === 'running' || s.status === 'pending' || s.status === 'awaiting'));
+  return (
+    <div className="steer-note" data-phase="steered">
+      <span className="user-note steer-note-text" role="status" aria-live="off" aria-label={line.spoken}>
+        <Icon name="steer" size={12} />
+        <span className="steer-note-word">{line.word}</span>
+        <span aria-hidden>·</span>
+        <span className="steer-note-label">{line.after}</span>
+      </span>
+    </div>
+  );
+}
+
+/**
+ * A desktop before 0.2.45: what the message waits on and for how long, or the time until the desktop
  * sends it by itself, and "Send now" where the desktop can interrupt for it (`phone.steerNow`). The
  * clock waits while the app is off screen (`useSecond`). A refusal says why in the desktop's words
  * and the card is read again; the words are never sent a second time from here.
  */
-function SteerNote({ sid, it }: { sid: string; it: UserItem }) {
+function SteerWaitNote({ sid, it }: { sid: string; it: UserItem }) {
   const now = useSecond(true);
   const agent = useStore((s) => {
     const provider = s.sessions[sid]?.provider;
@@ -1339,6 +1432,8 @@ function AgentBlock({ sid, id, it, name, running, background, kids }: { sid: str
   // A task handed to the other agent (the desktop's `delegateWord`): "Stopping" while its child winds
   // down, and once it has ended where its report stands ("Report pending", "With your next message").
   const report = delegateWord(it);
+  // Its model with its version, as the desktop's Agents tab names it ("Demo Deep"; nothing when no model is known).
+  const model = useAgentModel(sid, it);
   const toggle = () => {
     haptic('select');
     // Its steps stay on the desktop until asked for (the last 40).
@@ -1355,7 +1450,7 @@ function AgentBlock({ sid, id, it, name, running, background, kids }: { sid: str
         </span>
         {it.detail?.description && it.detail.description !== name && <span className="block-desc">{it.detail.description}</span>}
         <span className="block-sub num">
-          {[report !== 'Stopping' && report, stats?.steps ? plural(stats.steps, 'step') : kids ? plural(kids, 'step') : '', stats?.tokens && `${formatTokens(stats.tokens)} tokens`, stats?.durationMs && formatDuration(stats.durationMs)].filter(Boolean).join(' · ')}
+          {[report !== 'Stopping' && report, model, stats?.steps ? plural(stats.steps, 'step') : kids ? plural(kids, 'step') : '', stats?.tokens && `${formatTokens(stats.tokens)} tokens`, stats?.durationMs && formatDuration(stats.durationMs)].filter(Boolean).join(' · ')}
           {kids > 0 && <Icon name="caretDown" size={12} weight="bold" className="block-caret" />}
         </span>
       </button>

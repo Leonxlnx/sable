@@ -212,11 +212,18 @@ export function inFlight(text: string): boolean {
  */
 export function claimFlight(text: string, el: HTMLElement, dest: Dest = 'bubble'): boolean {
   const f = current;
-  if (!f || f.target || !matches(f.key, norm(text)) || performance.now() - f.t0 > MAX_WAIT) return false;
+  if (!f) return calmHandOver(text, el, dest);
+  if (!matches(f.key, norm(text)) || performance.now() - f.t0 > MAX_WAIT) return false;
+  // The landing it had is gone from the page: the stand-in a send shows from the press (screens/Chat.tsx
+  // `StandIn`) made way for the real message in the same commit, in the same place. The liquid goes on
+  // into the real one on its own clock (the plan stays: the place is the same).
+  if (f.target && !f.target.isConnected && f.dest === dest) return handOver(f, el);
+  if (f.target) return false;
   f.target = el;
   f.dest = dest;
   if (f.calm) {
-    el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: 'ease-out' });
+    el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: CALM_MS, easing: 'ease-out' });
+    calm = { key: f.key, el, at: performance.now(), dest };
     current = null;
     return true;
   }
@@ -235,7 +242,33 @@ export function claimFlight(text: string, el: HTMLElement, dest: Dest = 'bubble'
   // A landing known before the break simply is the plan; one known later starts the rise now.
   f.lag = Math.max(0, t - plan.snap);
   f.real = plan;
-  // Hidden until the hand: no surface, the words unfold from the sheet.
+  hide(f, el);
+  return true;
+}
+
+/** The calm send (reduced motion, a browser): the message fades in over this long. */
+const CALM_MS = 220;
+/** The last calm landing, while its fade runs: a row that takes its place goes on with the fade. */
+let calm: { key: string; el: HTMLElement; at: number; dest: Dest } | null = null;
+
+/**
+ * A calm landing's element left the page mid-fade (the stand-in made way for the real message): the
+ * row that took its place goes on from where the fade stood, never from nothing and never at once.
+ */
+function calmHandOver(text: string, el: HTMLElement, dest: Dest): boolean {
+  const c = calm;
+  const t = c ? performance.now() - c.at : Infinity;
+  if (!c || t >= CALM_MS || c.dest !== dest || c.el.isConnected || !matches(c.key, norm(text))) return false;
+  calm = null;
+  // Where an ease-out fade stands after `t` (near enough to the curve the first one runs on).
+  const x = t / CALM_MS;
+  const from = 1 - (1 - x) * (1 - x);
+  el.animate([{ opacity: from }, { opacity: 1 }], { duration: CALM_MS - t, easing: 'ease-out' });
+  return true;
+}
+
+/** Hidden until the hand: no surface, the words unfold from the sheet. */
+function hide(f: Flight, el: HTMLElement) {
   const s = el.style;
   const prev = { background: s.background, boxShadow: s.boxShadow, transform: s.transform, transformOrigin: s.transformOrigin, opacity: s.opacity };
   s.background = 'transparent';
@@ -249,6 +282,17 @@ export function claimFlight(text: string, el: HTMLElement, dest: Dest = 'bubble'
     s.transformOrigin = prev.transformOrigin;
     s.opacity = prev.opacity;
   };
+}
+
+/**
+ * The flight's landing hands over to `el`, which took its place: the frames go on into it as they were
+ * (a landing that sits a few pixels off is followed as when the conversation settles under it).
+ */
+function handOver(f: Flight, el: HTMLElement): boolean {
+  if (f.handed) return false;
+  f.target = el;
+  if (f.dest === 'bubble') f.row = el.parentElement;
+  hide(f, el);
   return true;
 }
 
