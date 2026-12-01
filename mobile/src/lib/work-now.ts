@@ -101,3 +101,19 @@ export function workHead(items: Items, roots: readonly string[], w: WorkNow): st
   }
   return agentsHeader({ working: w.rows.length + w.unseen, running: 0, serving: w.servers.length, pending, done, failed });
 }
+
+/**
+ * How many of the rows "Stop all" would stop (the desktop's `session.stopAgents`): sub-agents and
+ * workflows still at work and not already stopping, and background commands and monitors. A tracked
+ * job is another program's, and a turn check has its own Stop: neither counts. "Stop all" shows above 1.
+ */
+export function stoppable(items: Items, rows: readonly Pick<NowRow, 'kind' | 'id'>[]): number {
+  let n = 0;
+  for (const r of rows) {
+    const it = items[r.id];
+    if (it?.type !== 'tool') continue;
+    if (r.kind === 'command') n++;
+    else if (r.kind === 'agent' && !it.check && !it.stoppedBy && it.delegateReport !== 'stopping') n++;
+  }
+  return n;
+}

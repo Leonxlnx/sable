@@ -106,9 +106,9 @@ describe('Resume from a phone', () => {
     for (const h of homes.splice(0)) rmSync(h, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
 
-  it('is on the phone’s allowlist (not a browser’s) and lets a paused queue go as the next turn', async () => {
+  it('is on the phone’s allowlist (and a browser’s since 2.24) and lets a paused queue go as the next turn', async () => {
     expect(PHONE_METHODS).toContain('queue.resume');
-    expect(WEB_METHODS as readonly string[]).not.toContain('queue.resume');
+    expect(WEB_METHODS as readonly string[]).toContain('queue.resume');
     const root = mkdtempSync(path.join(tmpdir(), 'sable-phone-resume-'));
     homes.push(root);
     const app = new App({ home: path.join(root, 'data'), userHome: root, quiet: true, providers: [(ctx) => new DemoProvider(ctx, { speed: 0 })] });

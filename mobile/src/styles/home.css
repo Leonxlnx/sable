@@ -458,6 +458,18 @@
   margin-top: 11px;
 }
 
+/* One line (nothing under the title): the mark, the title and the time on one centre line, the row's state beside its time. */
+.row[data-one] .row-mark {
+  align-self: center;
+  margin-top: 0;
+}
+
+.row[data-one] .row-end {
+  flex-direction: row-reverse;
+  align-items: center;
+  gap: 8px;
+}
+
 .row-mark .pmark {
   opacity: 0.8;
 }
