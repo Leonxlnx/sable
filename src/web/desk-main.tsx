@@ -8,13 +8,15 @@ import '../styles/base.css';
 import '../styles/ui.css';
 import './web.css';
 import { App } from '../app/App';
-import { startBridge } from '../state/store';
+import { startBridge, useStore } from '../state/store';
 import { startSpot } from '../ui/spot';
 import { startTouch } from './touch';
 import { setRemoteSettings } from '../lib/remote';
 import { DeviceSheet } from './DeviceSheet';
 import { startViewport } from './viewport';
 import { startDrawer } from './drawer';
+import { startPlace } from './place';
+import { openSession } from '../state/actions';
 
 // No shell, no custom stylesheet, no boot socket: the bridge client is the sealed channel (bridge-web.ts).
 // (no data-desktop: that is the Electron shell's, its drag regions and window controls)
@@ -23,6 +25,13 @@ setRemoteSettings(DeviceSheet);
 startViewport();
 startBridge();
 startDrawer();
+// Where the person was (the open chat, in the address): a reloaded page opens it again.
+startPlace({
+  active: () => useStore.getState().ui.activeSessionId,
+  known: (id) => (useStore.getState().ready ? !!useStore.getState().sessions[id] : undefined),
+  open: (id) => void openSession(id),
+  subscribe: (listener) => void useStore.subscribe((s, prev) => (s.ui.activeSessionId !== prev.ui.activeSessionId || s.ready !== prev.ready) && listener()),
+});
 startSpot();
 {
   const root = document.documentElement;

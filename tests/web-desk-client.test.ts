@@ -187,6 +187,60 @@ describe('the side panel in a paired browser', () => {
   });
 });
 
+// A tablet's browser loads a dropped tab again: the page opened on home and the person had lost their place.
+describe('the open chat across a reload', () => {
+  it('reads a chat id from the query of the address and nothing else, and writes it back the same', async () => {
+    const { chatInQuery, queryForChat } = await import('../src/web/place');
+    const id = '0dc9bb9b-7a72-4c50-8fa9-69a55c26296e';
+    expect(chatInQuery('?c=' + id)).toBe(id);
+    expect(queryForChat(id)).toBe('?c=' + id);
+    expect(queryForChat(null)).toBe('');
+    for (const bad of ['', '?', '?c=', '?c=short', '?c=' + 'a'.repeat(65), '?c=../../x', '?c=a b c d e f g h', '?phone', '?c=' + id + '&x=1', '?x=1&c=' + id, '?c=<script>'])
+      expect(chatInQuery(bad), bad).toBeNull();
+    expect(queryForChat('../../../etc')).toBe('');
+  });
+
+  it('keeps the address in step with the open chat by replaceState, never a navigation or the browser storage', async () => {
+    const calls: string[] = [];
+    vi.stubGlobal('location', { hash: '', pathname: '/desk/index.html', search: '' });
+    vi.stubGlobal('history', { state: null, replaceState: (_s: unknown, _t: string, url: string) => void calls.push(url) });
+    try {
+      const { startPlace } = await import('../src/web/place');
+      const win = { active: null as string | null, ready: false, chats: ['chat-0001-aaaa'], opened: [] as string[], tell: () => {} };
+      const host = { active: () => win.active, known: (id: string) => (win.ready ? win.chats.includes(id) : undefined), open: (id: string) => { win.opened.push(id); win.active = id; win.tell(); }, subscribe: (l: () => void) => void (win.tell = l) };
+      startPlace(host);
+      win.ready = true; win.tell();
+      win.active = 'chat-0001-aaaa'; win.tell();
+      win.tell();
+      win.active = null; win.tell();
+      expect(calls).toEqual(['/desk/index.html?c=chat-0001-aaaa', '/desk/index.html']);
+      expect(win.opened).toEqual([]);
+
+      // Loaded again with a chat in the address: nothing is written while the list is on its way, then that chat opens.
+      calls.length = 0;
+      (location as { search: string }).search = '?c=chat-0001-aaaa';
+      Object.assign(win, { active: null, ready: false, opened: [] });
+      startPlace(host);
+      win.tell();
+      expect([calls, win.opened]).toEqual([[], []]);
+      win.ready = true; win.tell();
+      expect(win.opened).toEqual(['chat-0001-aaaa']);
+      expect(calls).toEqual([]);
+      // A chat that is gone: the page stays on home, and nothing of the list's is asked for by that id.
+      (location as { search: string }).search = '?c=chat-9999-gone';
+      Object.assign(win, { active: null, ready: false, opened: [] });
+      startPlace(host);
+      win.ready = true; win.tell();
+      expect(win.opened).toEqual([]);
+      expect(calls).toEqual(['/desk/index.html']);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    const src = readFileSync('src/web/place.ts', 'utf8');
+    expect(src).not.toMatch(/window\.localStorage|sessionStorage|document\.cookie|indexedDB/);
+  });
+});
+
 describe('touch, the keyboard and the drawer', () => {
   it('reads an on-screen keyboard from the visible part of the page, and has the sidebar as a drawer below 900 px', async () => {
     const { keyboardUp } = await import('../src/web/viewport');

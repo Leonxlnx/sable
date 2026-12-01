@@ -66,6 +66,11 @@ html[data-web][data-touch] :is(.srow, .srow-in) {
 html[data-web][data-touch] :is(.menu-item, .cm-row, .mm-row) {
   min-height: 40px;
 }
+/* The model panel counts its list in rows (composer.css `--mx-rows`): the taller rows are counted too, or
+   the last model stood cut off under the speeds. */
+html[data-web][data-touch] .mx-list {
+  max-height: calc(var(--mx-rows, 5) * 40px);
+}
 /* Small controls keep their size and look; what answers a finger is 40 px round them. */
 html[data-web][data-touch] :is(.icon-btn, .srow-act, .sgroup-tool, .cq-act, .rail-tab, .chip, .tb-chip, .cmp-attach, .side-tool) {
   position: relative;
