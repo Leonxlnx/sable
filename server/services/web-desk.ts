@@ -376,11 +376,21 @@ export function deskSettings(s: AppSettings): AppSettings {
   } as AppSettings;
 }
 
-/** An agent without its accounts' emails, labels, folders and sign-in detail. */
+/** An account's id as a browser knows it: the built-in one as is, others by an opaque name (deskLimits uses the same). */
+export function deskAccountId(id: string): string {
+  return id === 'default' ? id : 'a' + createHash('sha256').update('sable-web-account\0' + id).digest('hex').slice(0, 12);
+}
+
+/**
+ * An agent without its accounts' emails, labels, folders and sign-in detail: each account by an opaque id,
+ * "Default" or "Account 2" for a name, signed in or not, its plan and its windows (the footer's meter).
+ */
 export function deskProvider(p: ProviderInfo): ProviderInfo {
+  const auth = (a: ProviderInfo['auth'] | undefined) => ({ loggedIn: !!a?.loggedIn, ...(a?.checking ? { checking: true } : {}), ...(a?.plan ? { plan: a.plan } : {}) });
   return {
-    id: p.id, name: p.name, installed: p.installed,
-    auth: { loggedIn: !!p.auth?.loggedIn, ...(p.auth?.checking ? { checking: true } : {}), ...(p.auth?.plan ? { plan: p.auth.plan } : {}) },
+    id: p.id, name: p.name, installed: p.installed, auth: auth(p.auth),
+    ...(p.accounts ? { accounts: p.accounts.map((a, i) => ({ id: deskAccountId(a.id), provider: a.provider, label: i === 0 ? 'Default' : `Account ${i + 1}`, isDefault: !!a.isDefault,
+      auth: auth(a.auth), ...(a.limits ? { limits: a.limits.map(deskWindow) } : {}) })) } : {}),
   } as ProviderInfo;
 }
 
@@ -413,8 +423,8 @@ export function deskHello(state: AppState): DeskHello {
     projects,
     sessions: state.sessions.map(deskSession),
     settings: deskSettings(state.settings),
-    // Nothing that waits across chats: a card reaches the link with its chat's own page, through the filter
-    // that remembers what this link was shown (stage c). The row's waiting mark comes from the chat's status.
+    // Filled by the link (phone.ts): every chat's waiting cards through deskPermission and deskQuestion,
+    // remembered as shown when the frame is sent.
     prompts: { permissions: [], questions: [] },
     ...(typeof state.snapshotThreshold === 'number' ? { snapshotThreshold: state.snapshotThreshold } : {}),
     remote: remoteCaps(state.settings),
@@ -461,7 +471,10 @@ export function deskEvent(e: BridgeEvent, watched: readonly string[], typeOf: (s
     case 'todos.updated': return watched.includes(e.sessionId) ? { type: e.type, sessionId: e.sessionId, todos: e.todos.map(t => ({ id: t.id, content: t.content, status: t.status, activeForm: t.activeForm })) } : null;
     case 'queue.updated': return watched.includes(e.sessionId) ? { type: e.type, sessionId: e.sessionId, queue: deskQueue(e.queue) as QueuedMessage[] } as BridgeEvent : null;
     case 'session.caps': return watched.includes(e.id) ? { type: e.type, id: e.id, caps: deskCaps(e.caps) } : null;
-    // A permission or a question reaches the link by its chat's page (stage c: projected and remembered there).
+    case 'provider.updated': return { type: e.type, provider: deskProvider(e.provider) };
+    case 'limits.updated': return { type: e.type, provider: e.provider, ...(e.accountId ? { accountId: deskAccountId(e.accountId) } : {}), limits: e.limits.map(deskWindow),
+      ...(e.meta && typeof e.meta.planLimits === 'boolean' ? { meta: { planLimits: e.meta.planLimits } } : {}) };
+    // Permissions and questions are projected and remembered by the link itself (phone.ts, deskPermission).
     default: return null;
   }
 }
@@ -579,13 +592,15 @@ async function listedFile(app: App, ctx: DeskContext, cwd: string, file: unknown
 }
 
 /** A window of a plan limit: its figures only. */
-const deskWindow = (w: RateLimit): RateLimit => ({ id: String(w.id).slice(0, 80), label: String(w.label).slice(0, 80), percent: w.percent,
-  ...(typeof w.resetsAt === 'number' ? { resetsAt: w.resetsAt } : {}), ...(typeof w.windowMins === 'number' ? { windowMins: w.windowMins } : {}) });
+function deskWindow(w: RateLimit): RateLimit {
+  return { id: String(w.id).slice(0, 80), label: String(w.label).slice(0, 80), percent: w.percent,
+  ...(typeof w.resetsAt === 'number' ? { resetsAt: w.resetsAt } : {}), ...(typeof w.windowMins === 'number' ? { windowMins: w.windowMins } : {}) };
+}
 
 /** Every account's limits, read-only: windows, when read, history and pace; nothing that names a person or a folder. */
 export function deskLimits(reports: readonly LimitsReport[]): LimitsReport[] {
   return reports.map((r) => ({
-    provider: r.provider, accountId: r.accountId, limits: r.limits.map(deskWindow),
+    provider: r.provider, accountId: deskAccountId(r.accountId), limits: r.limits.map(deskWindow),
     ...(typeof r.readAt === 'number' ? { readAt: r.readAt } : {}),
     ...(typeof r.planLimits === 'boolean' ? { planLimits: r.planLimits } : {}),
     ...(r.partial ? { partial: true } : {}),

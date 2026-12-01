@@ -117,8 +117,13 @@ describe('what a browser receives', () => {
       { type: 'settings.updated', settings: {} }, { type: 'auth.progress', provider: 'claude', state: 'url', url: 'https://x' },
       { type: 'toast', level: 'info', text: 'D:/work saved' }, { type: 'update.state', state: {} }, { type: 'custom.updated', state: {} },
       { type: 'web.updated', state: {} }, { type: 'term.data', termId: 't', data: 'x', stream: 'out' }, { type: 'projects.updated', projects: [] },
-      { type: 'provider.updated', provider: {} }, { type: 'limits.updated', provider: 'claude', limits: [] },
     ] as BridgeEvent[]) expect(deskEvent(e, ['s1'], typeOf), e.type).toBeNull();
+    // An agent and its limits: figures and sign-in state only, accounts by opaque ids.
+    const agent = deskEvent({ type: 'provider.updated', provider: { id: 'claude', name: 'Claude Code', installed: true, auth: { loggedIn: true, email: 'person@example.com', plan: 'Max' },
+      accounts: [{ id: 'default', provider: 'claude', label: 'Me', isDefault: true, auth: { loggedIn: true, email: 'person@example.com' } }, { id: 'acc-9', provider: 'claude', label: 'Work', isDefault: false, auth: { loggedIn: true }, dir: 'C:/x' }] } } as unknown as BridgeEvent, [], typeOf);
+    expect(JSON.stringify(agent)).not.toMatch(/example\.com|"Me"|Work|acc-9|C:\/x/);
+    const lim = deskEvent({ type: 'limits.updated', provider: 'claude', accountId: 'acc-9', limits: [{ id: 'w', label: 'Week', percent: 3 }] } as BridgeEvent, [], typeOf) as { accountId: string };
+    expect(lim.accountId).toBe((agent as { provider: { accounts: { id: string }[] } }).provider.accounts[1].id);
   });
 });
 
@@ -182,6 +187,7 @@ it('a web link that asks for the desk is served by the desk table, and a phone-s
 
   const hello = await c.call('app.hello', { ui: 'desk' });
   expect(hello.ok).toBe(true);
+  expect((hello.result as AppState).providers.find(p => p.id === 'demo')?.accounts?.[0]).toMatchObject({ id: 'default', label: 'Default' });
   const h = hello.result as ReturnType<typeof deskHello>;
   expect(h.remote).toBeDefined();
   expect(JSON.stringify(h)).not.toContain(home.replace(/\\/g, '/').split('/').pop()!);

@@ -2218,8 +2218,8 @@ export class PhoneService {
       if (this.web && desk) {
         if (!this.enabled) return;
         // What waits reaches the link only for a chat it opened, as far as a browser may answer it, and is remembered as sent.
+        // Every chat's (a browser may read any chat, and the triage deck and the rows' marks show what waits anywhere).
         if (event.type === 'permission.added' || event.type === 'question.added') {
-          if (!watching.includes(event.request.sessionId)) return;
           if (event.type === 'question.added') {
             const q = deskQuestion(event.request);
             if (q) this.sendFrame(link, { event: { type: 'question.added', request: q } });
@@ -2231,7 +2231,7 @@ export class PhoneService {
         }
         if (event.type === 'permission.removed' || event.type === 'question.removed') {
           if (event.type === 'permission.removed') displayed.delete(event.id);
-          if (watching.includes(event.sessionId)) this.sendFrame(link, { event: { type: event.type, sessionId: event.sessionId, id: event.id } });
+          this.sendFrame(link, { event: { type: event.type, sessionId: event.sessionId, id: event.id } });
           return;
         }
         // A chat made while this link is connected is followed from its start, as the desktop's window does
@@ -2309,6 +2309,17 @@ export class PhoneService {
         if (desk && !DESK_VIA_PHONE.has(req.method)) {
           result = await deskCall(this.app, own, raw, { allowed, watching, watch });
           act();
+          // Hello: what waits in every chat, as far as a browser may answer it (the triage deck, the rows' marks).
+          if (own === 'app.hello') {
+            const h = result as AppState;
+            const shown = [...this.app.sessions.keys()].map((id) => this.deskPrompts(id));
+            const permissions = shown.flatMap((x) => x.permissions);
+            h.prompts = { permissions: permissions.map((x) => x.view), questions: shown.flatMap((x) => x.questions) };
+            if (!connected()) return;
+            return void this.sendFrame(link, { id: req.id, ok: true, result }, (err) => {
+              if (!err) for (const x of permissions) displayed.set(x.view.id, x.revision);
+            });
+          }
           // A chat opened on this link: what waits in it, as far as a browser may answer it.
           if (own === 'session.snapshot') {
             const snap = result as SessionSnapshot;
