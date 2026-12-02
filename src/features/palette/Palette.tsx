@@ -9,11 +9,11 @@ import { refreshScripts, useScriptsVersion } from '@/features/rail/scripts-store
 import { savePrompt, useSavedPrompts } from '@/features/saved/prompts-store';
 import { Icon } from '@/icons';
 import { timeAgo } from '@/lib/format';
-import { fuzzy, wordPrefix } from '@/lib/fuzzy';
 import { useNow } from '@/lib/useNow';
 import { useStore } from '@/state/store';
 import { byKeys, Kbd, PathLabel, cx, useSlidePill } from '@/ui';
-import { Highlight, quietMarks } from './Highlight';
+import { Highlight } from './Highlight';
+import { rankRows } from './rank';
 import { buildItems, loadRecent, pushRecent, type PaletteGroup, type PaletteItem } from './items';
 import { openMessage } from './jump';
 import { takeRun } from './once';
@@ -155,37 +155,7 @@ function PaletteBody({ onRun }: { onRun: (item: PaletteItem) => void }) {
       return order(out, scope ? undefined : ['Recent', 'Sessions', 'Projects', 'Prompts', 'Actions', 'Panel', 'Settings', 'Commands', 'Skills']);
     }
 
-    const scored: (Row & { score: number })[] = [];
-    const words = q.trim().split(/\s+/).filter(Boolean).length;
-    for (const it of pool) {
-      const onTitle = fuzzy(q, it.title);
-      let score: number;
-      let indices: number[] | undefined;
-      if (onTitle) {
-        score = onTitle.score;
-        indices = quietMarks(onTitle.indices, words);
-      } else {
-        const wide = wordPrefix(q, [it.title, it.sub, it.keywords].filter(Boolean).join(' '));
-        if (wide === null) continue;
-        score = wide * 0.6;
-      }
-      if (recent.includes(it.id)) score += 6 - recent.indexOf(it.id) * 0.4;
-      if (it.session?.archived) score -= 8;
-      scored.push({ item: it, group: it.group, indices, score });
-    }
-    scored.sort((a, b) => b.score - a.score);
-    const counts: Partial<Record<PaletteGroup, number>> = {};
-    const best: Partial<Record<PaletteGroup, number>> = {};
-    const kept = scored.filter((r) => {
-      const n = counts[r.group] ?? 0;
-      if (n >= LIMITS[r.group]) return false;
-      counts[r.group] = n + 1;
-      best[r.group] ??= r.score;
-      return true;
-    });
-    // Groups ordered by their best match, so Enter always takes the strongest result.
-    const groupOrder = (Object.keys(best) as PaletteGroup[]).sort((a, b) => best[b]! - best[a]!);
-    return order(kept, groupOrder);
+    return rankRows(pool, q, recent, LIMITS).map(({ item, group, indices }) => ({ item, group, indices }));
   }, [items, q, scope, recent]);
 
   // Messages across chats, asked of the bridge as typing pauses. They come last: they arrive later,
