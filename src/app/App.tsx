@@ -126,12 +126,35 @@ function useNarrow(): boolean {
   const zoom = useStore((s) => s.settings.fontScale);
   const [narrow, setNarrow] = useState(isNarrow);
   useEffect(() => {
-    const on = () => setNarrow(isNarrow());
+    const on = () => {
+      const now = isNarrow();
+      if (lastNarrow !== null && now !== lastNarrow) snapSide();
+      lastNarrow = now;
+      setNarrow(now);
+    };
     on();
     window.addEventListener('resize', on);
     return () => window.removeEventListener('resize', on);
   }, [zoom]);
   return narrow;
+}
+
+let lastNarrow: boolean | null = null;
+let snapTimer = 0;
+
+/**
+ * The window crossed the line for three columns (a resize, the Interface size): the sidebar steps
+ * aside or comes back in the frame of the resize, with no transition of its own (`.app[data-snap]`,
+ * app.css). Eased, its column took a third of a second to go while the panel already had its wider
+ * width back: the conversation stood 330 px wide meanwhile. The window's own change is the motion.
+ */
+function snapSide() {
+  const app = document.querySelector<HTMLElement>('.app');
+  if (!app) return;
+  app.dataset.snap = '';
+  window.clearTimeout(snapTimer);
+  // Longer than the column's transition, so nothing eases after the commit lands.
+  snapTimer = window.setTimeout(() => delete app.dataset.snap, 600);
 }
 
 /** Whether the sidebar is shown: open, and not stepped aside for the panel in a narrow window. */

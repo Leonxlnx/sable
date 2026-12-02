@@ -10,8 +10,12 @@ const STAGE_KEEPS = 680;
 
 export const clampSideWidth = (w: number, max = SIDE_MAX_W) => Math.round(Math.max(SIDE_MIN_W, Math.min(Math.max(SIDE_MIN_W, max), w)));
 
-export function sideRange(width: number, viewport: number) {
-  const max = clampSideWidth(viewport - STAGE_KEEPS);
+/** What the stage and the side panel keep beside the sidebar while the panel shows (lib/narrow.ts `narrowAt`: the panel at its least, the conversation's room, the gaps). */
+const WITH_PANEL_KEEPS = 300 + 460 + 3 * 8 + 8;
+
+/** `panel`: the side panel shows, so a wider sidebar would leave the conversation too little room (the drag stops there). */
+export function sideRange(width: number, viewport: number, panel = false) {
+  const max = clampSideWidth(viewport - (panel ? WITH_PANEL_KEEPS : STAGE_KEEPS));
   return { now: clampSideWidth(width, max), max };
 }
 
@@ -25,6 +29,15 @@ export function keyWidth(key: string, shift: boolean, range: ReturnType<typeof s
   return undefined;
 }
 
+/** The width the person chose (or null for the default), read once and kept with every save. */
+let chosen: number | null | undefined;
+
+/** The sidebar's chosen width in CSS px (the default when none was chosen), for lib/narrow.ts. */
+export function chosenSideWidth(): number {
+  if (chosen === undefined) chosen = readWidth();
+  return chosen ?? SIDE_DEFAULT_W;
+}
+
 function readWidth(): number | null {
   try {
     const raw = localStorage.getItem(WIDTH_KEY);
@@ -36,6 +49,7 @@ function readWidth(): number | null {
 }
 
 function saveWidth(w: number | null) {
+  chosen = w === null ? null : clampSideWidth(w);
   try {
     if (w === null) localStorage.removeItem(WIDTH_KEY);
     else localStorage.setItem(WIDTH_KEY, String(w));
@@ -61,8 +75,10 @@ function renderedRange() {
   const z = zoom();
   const side = document.querySelector<HTMLElement>('.app-side');
   const width = side ? side.getBoundingClientRect().width / z : readWidth() ?? SIDE_DEFAULT_W;
-  return sideRange(width, window.innerWidth / z);
+  return sideRange(width, window.innerWidth / z, panelShown());
 }
+
+const panelShown = () => !!document.querySelector('.app-rail[data-open]');
 
 /**
  * Drag the sidebar's right edge to resize it (196 to 460 px), double-click or Enter for the
@@ -114,7 +130,7 @@ export function SideResize() {
       const z = zoom();
       const startW = side.getBoundingClientRect().width / z;
       const startX = e.clientX;
-      const { max } = sideRange(startW, window.innerWidth / z);
+      const { max } = sideRange(startW, window.innerWidth / z, panelShown());
       let w = startW;
       let moved = false;
       setDragging(true);
