@@ -212,6 +212,9 @@ export function titleModelOf(models: readonly ModelInfo[]): { id: string; effort
   return { id: m.id, ...(effort ? { effort } : {}) };
 }
 
+/** A Codex sub-agent's step under its spawn step: one id per receiver thread, turn and item. */
+export const receiverStepId = (spawn: string, tid: string, turnId: string | undefined, itemId: string) => `${spawn}>${tid}:${turnId ?? ''}:${itemId}`;
+
 /**
  * The thread a title is asked in: ephemeral (never written to the account's history), the title's
  * own instructions instead of Codex's, no environment (so no shell and no file of the folder read),
@@ -2680,6 +2683,7 @@ class CodexSession implements ProviderSession {
     if (this.receiverIdle.has(tid) && method.startsWith('item/') && (!currentTurn || p?.turnId === currentTurn)) {
       this.probeReceiverIdle(tid);
     }
+    if (method === 'item/started' || method === 'item/completed') this.receiverItem(tid, p as ItemNotification, method === 'item/completed');
     // The receiver's running turn, so a limit can stop it for real (`stopBackgroundWork`).
     if (method === 'turn/started' && typeof p?.turn?.id === 'string') this.receiverTurns.set(tid, p.turn.id);
     else if (method === 'turn/completed' || method === 'thread/closed') this.receiverTurns.delete(tid);
@@ -2695,10 +2699,52 @@ class CodexSession implements ProviderSession {
     }
   }
 
+  /**
+   * A sub-agent's own step (its command, edit, search, thinking, report), shown under the spawn step
+   * that started it, as a Claude Code sub-agent's steps stand under its Agent step: the Agents tab
+   * counts them and says what the agent does now ("Run the tests", "Editing 2 files"). Streamed
+   * words are not followed (a step at its start and its end), so a busy receiver costs two writes a step.
+   */
+  private receiverItem(tid: string, n: ItemNotification, completed: boolean) {
+    const spawn = this.receivers.get(tid);
+    const item = n?.item;
+    if (!spawn || !item || typeof item.id !== 'string' || this.rt.get(spawn)?.type !== 'tool') return;
+    const id = receiverStepId(spawn, tid, n.turnId, item.id);
+    const existing = this.rt.get(id);
+    const d = draftItem(item, { streaming: !completed });
+    if (!d) return;
+    const words = d.type === 'text' || d.type === 'thinking';
+    if (!existing) {
+      if (completed && words && !d.text.trim()) return;
+      if (d.type === 'tool' && d.kind === 'bash' && (d as ToolItem).output === undefined) (d as ToolItem).output = '';
+      this.rt.add({ ...d, id, parentId: spawn, ts: item.startedAtMs ?? Date.now() } as TimelineItem);
+      return;
+    }
+    if (completed && words && !d.text.trim() && !(existing as TextItem).text?.trim()) return void this.rt.remove(id);
+    const patch = { ...d } as Record<string, unknown>;
+    delete patch.type;
+    delete patch.ts;
+    if (words && !d.text) delete patch.text;
+    if (d.type === 'tool' && patch.output === undefined) delete patch.output;
+    if (d.type === 'tool' && existing.type === 'tool' && existing.status === 'awaiting' && !completed) delete patch.status;
+    this.rt.patch(id, patch as Partial<TimelineItem>);
+  }
+
+  /** A receiver that ended (or whose process went): its steps still in flight end with it. */
+  private settleReceiverSteps(spawn: string, tid?: string) {
+    const prefix = tid === undefined ? `${spawn}>` : `${spawn}>${tid}:`;
+    for (const i of this.rt.items) {
+      if (i.parentId !== spawn || !i.id.startsWith(prefix)) continue;
+      if ((i.type === 'text' || i.type === 'thinking') && i.streaming) this.rt.patch(i.id, { streaming: false } as Partial<TimelineItem>);
+      else if (i.type === 'tool' && (i.status === 'running' || i.status === 'pending' || i.status === 'awaiting')) this.rt.patch<ToolItem>(i.id, { status: 'cancelled', endedAt: Date.now() });
+    }
+  }
+
   /** `gone`: the receiver's thread closed or unloaded; nothing more comes of it. */
   private receiverState(tid: string, state: AgentBackground | undefined, gone = false) {
     const spawn = this.receivers.get(tid);
     if (!spawn || !state) return;
+    if (state !== 'running') this.settleReceiverSteps(spawn, tid);
     this.receiverIdle.delete(tid);
     clearTimeout(this.receiverProbes.get(tid));
     this.receiverProbes.delete(tid);
@@ -2817,6 +2863,7 @@ class CodexSession implements ProviderSession {
   /** The sub-agents' app-server is gone, or this chat lets go of them: their steps work no more here. */
   private dropReceivers(processEnded = false) {
     const spawns = new Set(this.receivers.values());
+    for (const spawn of spawns) this.settleReceiverSteps(spawn);
     for (const tid of this.receivers.keys()) if (this.provider.receivers.get(tid) === this) this.provider.receivers.delete(tid);
     this.receivers.clear();
     for (const timer of this.receiverProbes.values()) clearTimeout(timer);
