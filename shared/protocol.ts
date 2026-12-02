@@ -2007,6 +2007,12 @@ export interface PullStatus {
   branch?: string;
   /** Absent: nothing to show (no pull request, no gh or no sign-in, origin not on GitHub, a timeout). */
   pull?: PullRequestInfo;
+  /**
+   * Why no pull request can be made from this branch, known without asking GitHub: `origin` (no remote
+   * named origin), `base` (the branch is the repository's default branch, as origin's HEAD names it,
+   * else `main`). The Changes tab then offers no "Create pull request" (its dialog could only say so).
+   */
+  blocked?: 'origin' | 'base';
 }
 
 /** `pulls.failures`: the failed checks of a pull request as a message for the chat. */

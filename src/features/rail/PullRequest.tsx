@@ -18,20 +18,22 @@ const OFFER_AFTER_MS = 4000;
  * The clean working tree's next step: a pull request for the branch, opened from here. Offered for
  * a branch with none to work on (none at all, or one already merged or closed), and only once that
  * is known, so the button does not show just to make way for the pull request's row; an answer
- * that takes longer than a few seconds is not waited for.
+ * that takes longer than a few seconds is not waited for. Not on the repository's default branch or
+ * without origin (`PullStatus.blocked`).
  */
 export function PullRequestAction({ cwd }: { cwd: string }) {
   const [open, setOpen] = useState(false);
   const status = useRepo(cwd)?.status;
   const branch = status?.isRepo ? status.branch : undefined;
-  const { pull, known } = usePullRequest(cwd, branch);
+  const { pull, known, blocked } = usePullRequest(cwd, branch);
   const [waited, setWaited] = useState(false);
   useEffect(() => {
     setWaited(false);
     const t = window.setTimeout(() => setWaited(true), OFFER_AFTER_MS);
     return () => window.clearTimeout(t);
   }, [cwd, branch]);
-  const offer = (known || waited) && !(pull && isLive(pull));
+  // Never on the default branch or without origin: the dialog could only say so (N7).
+  const offer = (known || waited) && !blocked && !(pull && isLive(pull));
   // It came after the tab did (GitHub was asked first): it fades in instead of popping.
   const late = useRef(!offer).current;
   if (!offer && !open) return null;
