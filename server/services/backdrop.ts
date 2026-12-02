@@ -1,5 +1,6 @@
-import { randomBytes } from 'node:crypto';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { createHash, randomBytes } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { isBackdropImageId, normalizeBackdrop } from '../../shared/backdrop';
 import type { BackdropImage } from '../../shared/protocol';
@@ -59,6 +60,112 @@ export class BackdropImages {
   async remove(img: BackdropImage) {
     await rm(this.file(img), { force: true });
   }
+
+  /**
+   * The images in the folder that `listed` does not name, as entries to list again, oldest first.
+   * The list lives in state.json and the pictures beside it: a state.json restored from an older
+   * copy, or rebuilt after damage, lost the entries of pictures that are still on disk, and Settings
+   * showed none of them. Only files named as this class names them (a checked id and a fixed
+   * extension) whose bytes are that kind of image, no larger than an upload may be, older than
+   * `before` (an upload under way is the upload's own), and not the same bytes as a listed picture
+   * or one already taken (a picture added again after it went missing is listed once). Nothing is
+   * written, moved or deleted.
+   */
+  async unlisted(listed: readonly BackdropImage[], before: number): Promise<BackdropImage[]> {
+    let names: string[];
+    try {
+      names = await readdir(this.dir);
+    } catch {
+      return [];
+    }
+    const ext = new Map(Object.entries(EXT).map(([type, e]) => [e, type]));
+    const known = new Set(listed.map((i) => i.id));
+    const candidates = names.sort().flatMap((name) => {
+      const m = /^([a-f0-9]{8,64})\.([a-z]+)$/.exec(name);
+      const type = m && ext.get(m[2]!);
+      return m && type && !known.has(m[1]!) && isBackdropImageId(m[1]) ? [{ name, id: m[1]!, type }] : [];
+    });
+    // The common case, every picture listed: nothing more is read.
+    if (!candidates.length) return [];
+    const seen = new Set<string>();
+    const digest = (b: Uint8Array) => createHash('sha256').update(b).digest('hex');
+    for (const img of listed) {
+      try {
+        seen.add(digest(await readFile(this.file(img))));
+      } catch {
+        /* a listed picture whose file is gone has nothing to compare */
+      }
+    }
+    const found: BackdropImage[] = [];
+    for (const { name, id, type } of candidates) {
+      try {
+        const file = path.join(this.dir, name);
+        const info = await stat(file);
+        if (!info.isFile() || info.size > MAX_BACKDROP_BYTES || info.mtimeMs >= before) continue;
+        const bytes = await readFile(file);
+        if (sniffImage(bytes) !== type) continue;
+        const hash = digest(bytes);
+        if (seen.has(hash)) continue;
+        seen.add(hash);
+        const { width, height } = imageSize(bytes, type);
+        found.push({ id, type, width, height, bytes: bytes.length, addedAt: Math.round(info.mtimeMs) });
+      } catch {
+        /* unreadable now: left alone */
+      }
+    }
+    return found.sort((a, b) => a.addedAt - b.addedAt);
+  }
+
+  /** The listed pictures whose file is in the folder (under its id, any extension this writes), with the type that file has. */
+  present(listed: readonly BackdropImage[]): BackdropImage[] {
+    // No folder at all (never made, or not reachable now): nothing is known missing.
+    if (!existsSync(this.dir)) return [...listed];
+    const out: BackdropImage[] = [];
+    for (const img of listed) {
+      if (!isBackdropImageId(img.id)) continue;
+      if (EXT[img.type] && existsSync(this.file(img))) {
+        out.push(img);
+        continue;
+      }
+      const type = Object.keys(EXT).find((t) => existsSync(this.file({ id: img.id, type: t })));
+      if (type) out.push({ ...img, type });
+    }
+    return out;
+  }
+}
+
+/** Width and height from an image's header (PNG, GIF, WebP, JPEG); zeros when it does not say. */
+export function imageSize(b: Uint8Array, type: string): { width: number; height: number } {
+  const none = { width: 0, height: 0 };
+  const u16 = (i: number) => (b[i]! << 8) | b[i + 1]!;
+  const le16 = (i: number) => b[i]! | (b[i + 1]! << 8);
+  const u32 = (i: number) => ((b[i]! << 24) >>> 0) + (b[i + 1]! << 16) + (b[i + 2]! << 8) + b[i + 3]!;
+  try {
+    if (type === 'image/png' && b.length >= 24) return { width: u32(16), height: u32(20) };
+    if (type === 'image/gif' && b.length >= 10) return { width: le16(6), height: le16(8) };
+    if (type === 'image/webp' && b.length >= 30) {
+      const kind = String.fromCharCode(b[12]!, b[13]!, b[14]!, b[15]!);
+      if (kind === 'VP8X') return { width: 1 + (b[24]! | (b[25]! << 8) | (b[26]! << 16)), height: 1 + (b[27]! | (b[28]! << 8) | (b[29]! << 16)) };
+      if (kind === 'VP8 ') return { width: le16(26) & 0x3fff, height: le16(28) & 0x3fff };
+      if (kind === 'VP8L') {
+        const bits = b[21]! | (b[22]! << 8) | (b[23]! << 16) | (b[24]! << 24);
+        return { width: (bits & 0x3fff) + 1, height: ((bits >> 14) & 0x3fff) + 1 };
+      }
+      return none;
+    }
+    if (type === 'image/jpeg') {
+      let i = 2;
+      while (i + 9 < b.length) {
+        if (b[i] !== 0xff) return none;
+        const marker = b[i + 1]!;
+        if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) return { width: u16(i + 7), height: u16(i + 5) };
+        i += 2 + u16(i + 2);
+      }
+    }
+  } catch {
+    /* a short or odd header */
+  }
+  return none;
 }
 
 export function registerBackdrop(app: App) {
@@ -74,6 +181,28 @@ export function registerBackdrop(app: App) {
     app.emit({ type: 'settings.updated', settings: settings() });
   };
 
+  // Pictures on disk that the list lost come back once per start, off the start-up path.
+  const startedAt = Date.now();
+  const restore = async () => {
+    const found = await images.unlisted(settings().backdropImages, startedAt);
+    const s = settings();
+    const present = images.present(s.backdropImages);
+    const listedIds = new Set(present.map((i) => i.id));
+    // Read again now: an upload or a removal may have happened while the folder was read.
+    const back = found.filter((i) => !listedIds.has(i.id) && existsSync(path.join(images.dir, `${i.id}.${EXT[i.type]}`)));
+    const same = present.length === s.backdropImages.length && present.every((img, i) => img === s.backdropImages[i]);
+    if (!back.length && same) return;
+    s.backdropImages = [...back, ...present];
+    // An image backdrop whose picture was lost with the list shows the newest picture found again.
+    const cfg = s.backdropConfig;
+    const ids = s.backdropImages.map((i) => i.id);
+    const image = cfg.image && ids.includes(cfg.image) ? cfg.image : cfg.source === 'image' ? (ids[ids.length - 1] ?? null) : cfg.image;
+    s.backdropConfig = normalizeBackdrop({ ...cfg, image }, ids);
+    if (back.length) app.log(`backdrop: listed ${back.length} picture(s) again that were on disk but missing from the list`);
+    changed();
+  };
+  const restoring = restore().catch((err) => app.log('backdrop: could not look for unlisted pictures:', (err as Error).message));
+
   app.register('backdrop.add', async ({ data, width, height }) => {
     const img = await images.add(data, width, height);
     const s = settings();
@@ -83,6 +212,7 @@ export function registerBackdrop(app: App) {
   });
 
   app.register('backdrop.get', async ({ id }) => {
+    await restoring;
     const img = find(id);
     return { id: img.id, type: img.type, data: await images.read(img) };
   });
