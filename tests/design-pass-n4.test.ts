@@ -54,3 +54,15 @@ describe('the live line makes room for a longer title before its words come in',
     expect(read('src/features/timeline/TurnView.tsx')).not.toContain("composite: 'add'");
   });
 });
+
+describe('Settings › General shows a default agent even when the saved one is not installed', async () => {
+  const { homeAgent } = await import('../src/lib/sign-in');
+  it('the control shows the agent home starts on', () => {
+    const p = (id: string, installed: boolean) => ({ id, installed, auth: { loggedIn: false } }) as never;
+    expect(homeAgent([p('claude', false), p('codex', true), p('demo', true)], { current: 'claude', chosen: true })).toBe('codex');
+    expect(homeAgent([p('claude', false), p('demo', true)], { current: 'claude', chosen: true })).toBe('demo');
+    const general = read('src/features/settings/General.tsx');
+    expect(general).toContain('value={defaultShown}');
+    expect(general).toContain('installed.includes(settings.defaultProvider) ? settings.defaultProvider : homeAgent(');
+  });
+});
