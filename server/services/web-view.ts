@@ -27,14 +27,26 @@ function webLimitWait(w: SessionMeta['limitWait'] | null | undefined) {
 // no process id, no address, no account and nothing of the person's machine. A field not named below
 // never travels (tests/web-view-fields.test.ts fails when one does).
 
+/**
+ * How Sable's own sentences are rewritten for a browser: an account's label that is an email reads
+ * "another account" (web-desk.ts `deskNames`, the sidebar's rule in shared/account-word.ts). Absent: as they are.
+ */
+export type WebNames = (text: string) => string;
+
 /** Sable's own sentence on a waiting message (why it waits, a refusal in the bridge's words), cut short. */
 const REASON_MAX = 240;
 
 /** A steered or queued message's wait: the step it waits on (an id the browser already has), when it sends by itself, why. */
-export function webSteerWait(w: UserItem['steerWait']) {
+export function webSteerWait(w: UserItem['steerWait'], names?: WebNames) {
   if (!w) return w as undefined; // a cleared field travels as null, as queuePaused does
   return { ...(typeof w.stepId === 'string' ? { stepId: w.stepId.slice(0, 200) } : {}), ...(typeof w.autoAt === 'number' ? { autoAt: w.autoAt } : {}),
-    ...(typeof w.reason === 'string' ? { reason: w.reason.slice(0, REASON_MAX) } : {}) };
+    ...(typeof w.reason === 'string' ? { reason: (names ? names(w.reason) : w.reason).slice(0, REASON_MAX) } : {}) };
+}
+
+/** A message's attachments by name, kind, type and size: never a path on the computer, never their data. */
+export function webAttachments(list: readonly { id: string; kind: string; name: string; mime?: string; size?: number }[] | undefined) {
+  return list?.map((a) => ({ id: String(a.id).slice(0, 200), kind: a.kind, name: String(a.name ?? '').split(/[\\/]/).pop()!.slice(0, 120),
+    ...(typeof a.mime === 'string' ? { mime: a.mime.slice(0, 120) } : {}), ...(typeof a.size === 'number' ? { size: a.size } : {}) }));
 }
 
 /** A sub-agent's own figures (Working now): counts, a state word and the window it stopped at; never its task id. */
@@ -58,13 +70,14 @@ export function webSession(s: SessionMeta): SessionMeta {
 }
 // Transcript content was explicitly granted. Internal account, sender and native
 // delivery metadata from timeline rows are never part of that grant.
-export function webItem(i: PhoneItem) {
+export function webItem(i: PhoneItem, names?: WebNames) {
+  const said = (t: string | undefined) => (names && typeof t === 'string' ? names(t) : t);
   const row = { id: i.id, ts: i.ts, parentId: i.parentId, type: i.type, cut: i.cut, kids: i.kids, more: i.more };
   switch (i.type) {
     case 'text': case 'thinking': return { ...row, text: i.text, streaming: i.streaming };
-    case 'user': return { ...row, text: i.text, state: i.state, steered: i.steered, attachments: i.attachments, steerWait: webSteerWait(i.steerWait) };
-    case 'notice': return { ...row, variant: i.variant, text: i.text, detail: i.detail };
-    case 'turn': return { ...row, durationMs: i.durationMs, stopReason: i.stopReason, error: i.error };
+    case 'user': return { ...row, text: i.text, state: i.state, steered: i.steered, attachments: webAttachments(i.attachments), steerWait: webSteerWait(i.steerWait, names) };
+    case 'notice': return { ...row, variant: i.variant, text: said(i.text), detail: said(i.detail) };
+    case 'turn': return { ...row, durationMs: i.durationMs, stopReason: i.stopReason, error: said(i.error) };
     case 'tool': return { ...row, name: i.name, kind: i.kind, status: i.status, title: i.title, detail: i.detail,
       result: i.result && { text: i.result.text, stderr: i.result.stderr, diff: i.result.diff, isError: i.result.isError, agent: webAgentStats(i.result.agent) },
       // A tracked job's row as the phone has it (phone.ts phoneTracked: no process id, its log's line cut).
@@ -75,16 +88,16 @@ export function webItem(i: PhoneItem) {
       delegateReport: i.delegateReport, delegateWait: i.delegateWait, task: webTask(i.task) };
   }
 }
-export function webTail(t: PhoneTail) {
-  return { session: webSession(t.session), items: t.items.map(webItem), permissions: t.permissions, questions: t.questions,
-    queue: webQueue(t.queue), todos: t.todos.map(t => ({ id: t.id, content: t.content, status: t.status, activeForm: t.activeForm })), suggestion: t.suggestion, total: t.total, seq: t.seq,
+export function webTail(t: PhoneTail, names?: WebNames) {
+  return { session: webSession(t.session), items: t.items.map((i) => webItem(i, names)), permissions: t.permissions, questions: t.questions,
+    queue: webQueue(t.queue, names), todos: t.todos.map(t => ({ id: t.id, content: t.content, status: t.status, activeForm: t.activeForm })), suggestion: t.suggestion, total: t.total, seq: t.seq,
     cursor: t.cursor, next: t.next, at: t.at, queueTotal: t.queueTotal, promptsCursor: t.promptsCursor,
     permissionsTotal: t.permissionsTotal, questionsTotal: t.questionsTotal };
 }
-export function webQueue(rows: PhoneTail['queue']) {
+export function webQueue(rows: PhoneTail['queue'], names?: WebNames) {
   // `byHand`: kept from a Spare wait, sent only by hand (the row's Send again); `steerWait`: why it waits.
-  return rows.map(q => ({ id: q.id, text: q.text, createdAt: q.createdAt, attachments: q.attachments,
-    ...(q.byHand ? { byHand: true } : {}), ...(q.steerWait ? { steerWait: webSteerWait(q.steerWait) } : {}) }));
+  return rows.map(q => ({ id: q.id, text: q.text, createdAt: q.createdAt, attachments: webAttachments(q.attachments),
+    ...(q.byHand ? { byHand: true } : {}), ...(q.steerWait ? { steerWait: webSteerWait(q.steerWait, names) } : {}) }));
 }
 // Complex live changes invalidate the bounded page. Their raw payload never goes on the web wire.
 export function webEvent(e: BridgeEvent, watched: readonly string[]) {

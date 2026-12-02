@@ -8,7 +8,8 @@ import { registerPhone } from '../server/services/phone';
 import { registerGit } from '../server/services/git';
 import { registerSeen } from '../server/services/seen';
 import { registerUsage } from '../server/services/usage';
-import { DESK_REFUSED, WEB_DESK, deskEvent, deskHello, deskItem, deskSessionPatch, remoteCaps } from '../server/services/web-desk';
+import { DESK_REFUSED, WEB_DESK, deskEvent, deskHello, deskItem, deskNames, deskPatch, deskQueue, deskSession, deskSessionPatch, portLabel, remoteCaps } from '../server/services/web-desk';
+import { accountWord } from '../src/features/sidebar/status';
 import type { AppState, BridgeEvent, SessionMeta, TimelineItem } from '../shared/protocol';
 import { pskOfKey } from '../mobile/src/lib/secure';
 import { beside, handshake, wireClient } from './phone-wire';
@@ -73,7 +74,7 @@ describe('what a browser receives', () => {
   it('a chat by its folder name and an opaque id, never its path, account or native id', () => {
     const state = {
       version: '0.2.46', platform: 'win32', home: 'C:/Users/someone', dataDir: 'C:/Users/someone/.sable',
-      providers: [{ id: 'claude', name: 'Claude Code', installed: true, auth: { loggedIn: true, email: 'person@example.com' }, accounts: [{ id: 'acc-1', label: 'Work', dir: 'C:/x' }] }],
+      providers: [{ id: 'claude', name: 'Claude Code', installed: true, auth: { loggedIn: true, email: 'person@example.com' }, accounts: [{ id: 'acc-1', label: 'work@example.com', dir: 'C:/x' }] }],
       projects: [{ path: 'D:/work/private-client/relay-api', name: 'relay-api', lastOpened: 3 }],
       sessions: [session], settings: { sendWithEnter: true, chatsFolder: 'D:/chats', accountOrder: { claude: ['acc-1'] }, webSteerDanger: true, defaultModels: {}, defaultEfforts: {}, defaultModes: {} },
       prompts: { permissions: [{ id: 'p', sessionId: 's1', toolName: 'Bash', input: { command: 'cat D:/work/x' } }], questions: [] },
@@ -81,7 +82,7 @@ describe('what a browser receives', () => {
     } as unknown as AppState;
     const hello = deskHello(state);
     const text = JSON.stringify(hello);
-    for (const secret of ['D:/work', 'private-client', 'C:/Users', 'person@example.com', 'Work', 'acc-1', 'native-1', 'claude.ai/code', 'D:/chats', 'cat D:'])
+    for (const secret of ['D:/work', 'private-client', 'C:/Users', 'person@example.com', 'work@example.com', 'acc-1', 'native-1', 'claude.ai/code', 'D:/chats', 'cat D:'])
       expect(text, secret).not.toContain(secret);
     expect(hello.projects[0].name).toBe('relay-api');
     expect(hello.projects[0].path).toMatch(/^web:[0-9a-f]{12}\/relay-api$/);
@@ -102,9 +103,132 @@ describe('what a browser receives', () => {
     expect(JSON.stringify(notice)).not.toMatch(/acc-1|Work/);
   });
 
+  // The three items the review of the desk interface left open (0.2.50), each as a table of what goes in and what comes out.
+  it("a message's attachments: name, kind, type and size in a row or a queue row, never a path; the data only with the item asked for whole", () => {
+    const picture = 'data:image/png;base64,' + 'A'.repeat(4000);
+    const table: { name: string; item: Record<string, unknown>; row: unknown[]; whole: unknown[]; more?: true }[] = [
+      { name: 'a file attached by its path', item: { attachments: [{ id: 'a1', kind: 'file', name: 'notes.md', path: 'D:/work/private-client/notes.md', size: 12, mime: 'text/markdown' }] },
+        row: [{ id: 'a1', kind: 'file', name: 'notes.md', size: 12, mime: 'text/markdown' }], whole: [{ id: 'a1', kind: 'file', name: 'notes.md', size: 12, mime: 'text/markdown' }] },
+      { name: 'a pasted picture', item: { attachments: [{ id: 'a2', kind: 'image', name: 'shot.png', dataUrl: picture, size: 3000 }] }, more: true,
+        row: [{ id: 'a2', kind: 'image', name: 'shot.png', size: 3000, dataUrl: '' }], whole: [{ id: 'a2', kind: 'image', name: 'shot.png', size: 3000, dataUrl: picture }] },
+      { name: 'a picture attached by its path', item: { attachments: [{ id: 'a3', kind: 'image', name: 'C:\\Users\\someone\\Pictures\\cat.png', path: 'C:/Users/someone/Pictures/cat.png' }] },
+        row: [{ id: 'a3', kind: 'image', name: 'cat.png' }], whole: [{ id: 'a3', kind: 'image', name: 'cat.png' }] },
+      { name: 'pasted text', item: { attachments: [{ id: 'a4', kind: 'text', name: 'Pasted text', text: 'long words', size: 10 }] }, more: true,
+        row: [{ id: 'a4', kind: 'text', name: 'Pasted text', size: 10 }], whole: [{ id: 'a4', kind: 'text', name: 'Pasted text', size: 10, text: 'long words' }] },
+      { name: 'a picture the window cut already, and an address in place of data', item: { more: true, attachments: [{ id: 'a5', kind: 'image', name: 'old.png', dataUrl: '' }, { id: 'a6', kind: 'image', name: 'far.png', dataUrl: 'file:///D:/work/far.png' }] }, more: true,
+        row: [{ id: 'a5', kind: 'image', name: 'old.png', dataUrl: '' }, { id: 'a6', kind: 'image', name: 'far.png' }], whole: [{ id: 'a5', kind: 'image', name: 'old.png', dataUrl: '' }, { id: 'a6', kind: 'image', name: 'far.png' }] },
+    ];
+    for (const t of table) {
+      const item = { id: 'u', ts: 1, type: 'user', text: 'see', ...t.item } as unknown as TimelineItem;
+      const queued = deskQueue([{ id: 'q', text: 'see', createdAt: 1, ...t.item } as never]);
+      const row = deskItem(item) as { attachments?: unknown[]; more?: boolean };
+      expect(row.attachments, t.name).toEqual(t.row);
+      expect(row.more, t.name).toBe(t.more);
+      expect((deskItem(item, undefined, true) as { attachments?: unknown[] }).attachments, t.name + ' (whole)').toEqual(t.whole);
+      for (const out of [row, deskItem(item, undefined, true), queued, deskPatch('user', t.item)])
+        expect(JSON.stringify(out), t.name).not.toMatch(/D:\/work|C:\/Users|someone|private-client|file:\/\//);
+      // A queue row never carries data: an edit names its attachments by id and the bridge keeps them.
+      expect(JSON.stringify(queued), t.name).not.toMatch(/dataUrl|long words/);
+      // A patch that brings attachments marks the row as a page's row is marked.
+      expect(deskPatch('user', { attachments: t.item.attachments })?.more, t.name).toBe(t.more && !t.item.more ? true : undefined);
+    }
+  });
+
+  it('an account in a sentence of Sable\'s: its label when it is a plain word, "another account" when it is an email', () => {
+    const names = deskNames(['Default', 'Ultra1', 'person@example.com', 'second.person@example.com', undefined]);
+    const table: [string, string][] = [
+      ['Moved to person@example.com', 'Moved to another account'],
+      ['Back on Ultra1', 'Back on Ultra1'],
+      ['Started with second.person@example.com: person@example.com reached its cap', 'Started with another account: another account reached its cap'],
+      ['Could not continue with person@example.com', 'Could not continue with another account'],
+      ['The build failed.', 'The build failed.'],
+    ];
+    for (const [said, sent] of table) {
+      expect((deskItem({ id: 'n', ts: 1, type: 'notice', variant: 'info', text: said, detail: said } as TimelineItem, names) as { text: string; detail: string }), said).toMatchObject({ text: sent, detail: sent });
+      expect((deskItem({ id: 't', ts: 1, type: 'turn', error: said } as unknown as TimelineItem, names) as { error: string }).error, said).toBe(sent);
+      expect((deskItem({ id: 'u', ts: 1, type: 'user', text: 'x', steerWait: { reason: said } } as unknown as TimelineItem, names) as { steerWait: { reason: string } }).steerWait.reason, said).toBe(sent);
+      expect(deskQueue([{ id: 'q', text: 'x', createdAt: 1, steerWait: { reason: said } } as never], names)[0].steerWait?.reason, said).toBe(sent);
+      expect(deskPatch('notice', { text: said }, names), said).toEqual({ text: sent });
+      const added = deskEvent({ type: 'item.added', sessionId: 's1', seq: 1, item: { id: 'n', ts: 1, type: 'notice', variant: 'info', text: said } } as unknown as BridgeEvent, ['s1'], () => 'notice', names) as unknown as { item: { text: string } };
+      expect(added.item.text, said).toBe(sent);
+    }
+    // What the person wrote themselves is theirs: a message's own words are never rewritten.
+    expect((deskItem({ id: 'u', ts: 1, type: 'user', text: 'mail person@example.com' } as TimelineItem, names) as { text: string }).text).toBe('mail person@example.com');
+    // The sidebar's row follows the same rule.
+    const accounts = [{ id: 'default', label: 'Default' }, { id: 'a', label: 'person@example.com' }, { id: 'b', label: 'Ultra1' }];
+    expect(accountWord(accounts, 'a')).toBeNull();
+    expect(accountWord(accounts, 'b')).toBe('Ultra1');
+  });
+
+  it("what a command serves: its port alone, in the step's mark and on the chat; never a host name, a path or a command line", () => {
+    const table: [unknown, unknown][] = [
+      [true, true],
+      ['localhost:3311', 'localhost:3311'],
+      ['app.localhost:5173', 'localhost:5173'],
+      ['studio-machine.lan:8080', 'localhost:8080'],
+      ['localhost:3311/admin?key', true],
+      ['node D:/work/private-client/server.js --port 3000', true],
+      ['localhost:99999', true],
+      ['person@host:22', true],
+    ];
+    for (const [serving, sent] of table) {
+      const tool = deskItem({ id: 't', ts: 1, type: 'tool', name: 'Bash', kind: 'exec', title: 'Run', status: 'done', detail: {},
+        task: { id: 'k', kind: 'command', state: 'running', since: 1, serving, pid: 77, log: 'D:/tmp/log', command: 'node D:/work/server.js' } } as unknown as TimelineItem) as unknown as { task: Record<string, unknown> };
+      expect(tool.task, String(serving)).toEqual({ id: 'k', kind: 'command', state: 'running', since: 1, serving: sent });
+      expect(deskPatch('tool', { task: { id: 'k', kind: 'command', state: 'running', since: 1, serving, pid: 77 } }), String(serving)).toEqual({ task: { id: 'k', kind: 'command', state: 'running', since: 1, serving: sent } });
+      const chat = deskSession({ ...session, serving: 1, servingSince: 5, servingAddress: serving } as unknown as SessionMeta);
+      expect(chat.servingAddress, String(serving)).toBe(typeof sent === 'string' ? sent : undefined);
+      expect(chat).toMatchObject({ serving: 1, servingSince: 5 });
+      expect(deskSessionPatch({ servingAddress: serving } as never).servingAddress ?? null, String(serving)).toBe(typeof sent === 'string' ? sent : null);
+    }
+    expect(deskSessionPatch({ servingAddress: undefined, serving: undefined } as Partial<SessionMeta>)).toEqual({ servingAddress: null, serving: null });
+    expect(portLabel('localhost:3311')).toBe('localhost:3311');
+  });
+
+  it('the account a chat runs on, the accounts of a limit card, the line of a move, who works and "After this turn": by opaque ids and plain words', () => {
+    const provider = deskEvent({ type: 'provider.updated', provider: { id: 'claude', name: 'Claude Code', installed: true, auth: { loggedIn: true },
+      accounts: [{ id: 'default', provider: 'claude', label: 'Main', isDefault: true, auth: { loggedIn: true } }, { id: 'acc-1', provider: 'claude', label: 'Night', isDefault: false, auth: { loggedIn: true } }] } } as unknown as BridgeEvent, [], () => undefined) as unknown as { provider: { accounts: { id: string }[] } };
+    const night = provider.provider.accounts[1].id;
+    expect(night).toMatch(/^a[0-9a-f]{12}$/);
+    // The chat names its account by the id the filtered providers list it under; the built-in one stays "default".
+    const table: [Partial<SessionMeta>, Record<string, unknown>][] = [
+      [{ accountId: 'acc-1' }, { accountId: night }],
+      [{ accountId: 'default' }, { accountId: 'default' }],
+      [{ accountId: undefined }, { accountId: null }],
+      [{ switchDue: { kind: 'account', accountId: 'acc-1' } }, { switchDue: { kind: 'account', accountId: night } }],
+      [{ switchDue: { kind: 'agent', provider: 'codex', model: 'gpt-5.1', effort: 'high', accountId: 'acc-1' } }, { switchDue: { kind: 'agent', provider: 'codex', model: 'gpt-5.1', effort: 'high' } }],
+      [{ switchDue: undefined, moving: undefined }, { switchDue: null, moving: null }],
+      [{ moving: true }, { moving: true }],
+    ];
+    for (const [patch, sent] of table) expect(deskSessionPatch(patch), JSON.stringify(patch)).toEqual(sent);
+    expect(deskSession(session).accountId).toBe(night);
+    // A limit card: the account it is on, the one the bridge goes on with and the one it went on with; never the others on offer.
+    const card = deskItem({ id: 'n', ts: 1, type: 'notice', variant: 'error', text: 'Limit', limit: { provider: 'claude', accountId: 'acc-1', next: 'default', others: ['acc-7'], continuedWith: 'acc-1', continuedModel: 'opus',
+      atReset: true, moving: true, resetsAt: 5, window: '5-hour limit', origin: 'user', userItemId: 'u-secret', wakeWindow: 'w' } } as unknown as TimelineItem) as unknown as { limit: Record<string, unknown> };
+    expect(card.limit).toEqual({ provider: 'claude', accountId: night, next: 'default', continuedWith: night, continuedModel: 'opus', atReset: true, moving: true, resetsAt: 5, window: '5-hour limit', origin: 'user' });
+    // A move's line: where to and what it did to the context; a label that is an email unnamed; never where the conversation stayed.
+    const names = deskNames(['Night', 'person@example.com']);
+    const moves: [Record<string, unknown>, Record<string, unknown>][] = [
+      [{ to: 'Night', context: 'from a summary', tookMs: 900, whole: { from: 'acc-1', conversation: 'native-1' } }, { to: 'Night', context: 'from a summary', tookMs: 900 }],
+      [{ to: 'person@example.com', live: true }, { to: 'another account', live: true }],
+    ];
+    for (const [move, sent] of moves) {
+      const line = deskItem({ id: 'm', ts: 1, type: 'notice', variant: 'info', text: 'Moved', move } as unknown as TimelineItem, names) as { move: unknown };
+      expect(line.move).toEqual(sent);
+      expect(JSON.stringify(line)).not.toMatch(/acc-1|native-1|example\.com/);
+      expect(deskPatch('notice', { move }, names)).toEqual({ move: sent });
+    }
+    // Who works: a sub-agent's model by name and a Stop of the person's, as the Agents tab's rows say them.
+    const step = deskItem({ id: 't', ts: 1, type: 'tool', name: 'Agent', kind: 'agent', title: 'Explore', status: 'done', detail: {}, model: 'claude-opus-5-5', stoppedBy: 'you', delegateAttempt: { account: 'acc-1' } } as unknown as TimelineItem);
+    expect(step).toMatchObject({ model: 'claude-opus-5-5', stoppedBy: 'you' });
+    // A message the bridge holds at a limit says so, as on the desktop (it never reads as sent).
+    expect(deskItem({ id: 'u', ts: 1, type: 'user', text: 'go on', state: 'queued', heldAtLimit: true, issuedUuid: 'x' } as unknown as TimelineItem)).toEqual({ id: 'u', ts: 1, type: 'user', text: 'go on', state: 'queued', heldAtLimit: true });
+    expect(JSON.stringify(step)).not.toContain('acc-1');
+  });
+
   it('a session patch keeps only fields a browser may read, a clear as null', () => {
     expect(deskSessionPatch({ title: 'New', accountId: 'acc-2', unread: undefined, cwd: 'D:/a/b' } as Partial<SessionMeta>))
-      .toEqual({ title: 'New', unread: null, cwd: expect.stringMatching(/^web:[0-9a-f]{12}\/b$/) });
+      .toEqual({ title: 'New', unread: null, accountId: expect.stringMatching(/^a[0-9a-f]{12}$/), cwd: expect.stringMatching(/^web:[0-9a-f]{12}\/b$/) });
   });
 
   it('events: only watched chats, projected; nothing of settings, sign-in, updates, toasts or the shell', () => {
@@ -123,7 +247,12 @@ describe('what a browser receives', () => {
     // An agent and its limits: figures and sign-in state only, accounts by opaque ids.
     const agent = deskEvent({ type: 'provider.updated', provider: { id: 'claude', name: 'Claude Code', installed: true, auth: { loggedIn: true, email: 'person@example.com', plan: 'Max' },
       accounts: [{ id: 'default', provider: 'claude', label: 'Me', isDefault: true, auth: { loggedIn: true, email: 'person@example.com' } }, { id: 'acc-9', provider: 'claude', label: 'Work', isDefault: false, auth: { loggedIn: true }, dir: 'C:/x' }] } } as unknown as BridgeEvent, [], typeOf);
-    expect(JSON.stringify(agent)).not.toMatch(/example\.com|"Me"|Work|acc-9|C:\/x/);
+    // A label that is a plain word is the account's name there too (the sidebar's rule); never an email, an id or a folder.
+    expect(JSON.stringify(agent)).not.toMatch(/example\.com|acc-9|C:\/x/);
+    expect((agent as unknown as { provider: { accounts: { label: string }[] } }).provider.accounts.map((a) => a.label)).toEqual(['Me', 'Work']);
+    const mailed = deskEvent({ type: 'provider.updated', provider: { id: 'claude', name: 'Claude Code', installed: true, auth: { loggedIn: true },
+      accounts: [{ id: 'default', provider: 'claude', label: 'person@example.com', isDefault: true, auth: { loggedIn: true } }, { id: 'acc-9', provider: 'claude', label: ' second@example.com ', isDefault: false, auth: { loggedIn: true } }] } } as unknown as BridgeEvent, [], typeOf);
+    expect((mailed as unknown as { provider: { accounts: { label: string }[] } }).provider.accounts.map((a) => a.label)).toEqual(['Default', 'Account 2']);
     const lim = deskEvent({ type: 'limits.updated', provider: 'claude', accountId: 'acc-9', limits: [{ id: 'w', label: 'Week', percent: 3 }] } as BridgeEvent, [], typeOf) as { accountId: string };
     expect(lim.accountId).toBe((agent as { provider: { accounts: { id: string }[] } }).provider.accounts[1].id);
   });
@@ -189,7 +318,7 @@ it('a web link that asks for the desk is served by the desk table, and a phone-s
 
   const hello = await c.call('app.hello', { ui: 'desk' });
   expect(hello.ok).toBe(true);
-  expect((hello.result as AppState).providers.find(p => p.id === 'demo')?.accounts?.[0]).toMatchObject({ id: 'default', label: 'Default' });
+  expect((hello.result as AppState).providers.find(p => p.id === 'demo')?.accounts?.[0]).toMatchObject({ id: 'default', label: 'Main' });
   const h = hello.result as ReturnType<typeof deskHello>;
   expect(h.remote).toBeDefined();
   expect(JSON.stringify(h)).not.toContain(home.replace(/\\/g, '/').split('/').pop()!);

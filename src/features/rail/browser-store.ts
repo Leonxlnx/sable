@@ -3,6 +3,7 @@ import type { BrowserConsoleLine, BrowserFailedRequest, BrowserLogEntry, Timelin
 import { previewTargets } from '@/lib/links';
 import { useStore } from '@/state/store';
 import { getRuns, useTermVersion } from './term-store';
+import type { PageNav } from './page-nav';
 
 /**
  * The panel browser's tabs and pages per session, kept outside React like the terminal transcript
@@ -30,6 +31,8 @@ export interface PageState {
   phase: 1 | 2 | 3;
   /** The same main-frame commits counted by the webview and by the shell's ordered log channel. */
   viewDoc?: number;
+  /** The agent's last `browser_open` this tab's view was told to load, and how far its navigation is (page-nav.ts). */
+  nav?: PageNav;
   logDoc?: number;
   /** The document whose load batch has arrived in full. */
   loadedLog?: number;
@@ -386,6 +389,53 @@ export function getTabs(sessionId: string): Tabs {
  */
 export function wantedHere(url: string | undefined, forId: string | null | undefined, sessionId: string): boolean {
   return !!url && (forId == null || forId === sessionId);
+}
+
+/* ── pages an agent asked for (`browser_open`) ── */
+
+/** One `browser_open`: the tab it is for and its number, by which its own document is known (page-nav.ts). */
+export interface PageAsk {
+  seq: number;
+  sessionId: string;
+  tab: string;
+  url: string;
+}
+
+/**
+ * The asks no tab has taken yet, one per tab (a later ask for the same tab replaces the earlier one,
+ * whose open is told so). Each chat's asks are its own: two chats that ask in the same moment never
+ * share a slot, which `ui.browserUrl`, one address for the whole window, was.
+ */
+const asks = new Map<string, PageAsk>();
+let askSeq = 0;
+let askRev = 0;
+
+/** An agent's tool asks tab `tab` of chat `sessionId` for `url`; the number its open waits on. */
+export function askPage(sessionId: string, tab: string, url: string): number {
+  const seq = ++askSeq;
+  asks.set(tab, { seq, sessionId, tab, url });
+  askRev++;
+  emit();
+  return seq;
+}
+
+/** The asks waiting for chat `sessionId`'s Browser tab, oldest first; taken by reading them. */
+export function takeAsks(sessionId: string): PageAsk[] {
+  const mine = [...asks.values()].filter((a) => a.sessionId === sessionId).sort((a, b) => a.seq - b.seq);
+  for (const a of mine) asks.delete(a.tab);
+  return mine;
+}
+
+/** Withdraws an ask no tab took (its open gave up): it must not load after the agent was told it did not. True when it was still waiting. */
+export function dropAsk(tab: string, seq: number): boolean {
+  if (asks.get(tab)?.seq !== seq) return false;
+  asks.delete(tab);
+  return true;
+}
+
+/** Changes whenever an ask is made: a Browser tab takes its chat's asks when this moves. */
+export function useAskRev(): number {
+  return useSyncExternalStore(subscribe, () => askRev);
 }
 
 /** The tab the session's Browser tab shows, which is the one the agent's tools act on. */

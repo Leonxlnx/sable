@@ -13,6 +13,7 @@ import { offersText, useResetOffers, useResets } from '@/features/usage/LimitRes
 import { ResetInAgentAction, resetRunLine, useResetInAgent } from '@/features/usage/ResetInAgent';
 import { accountName } from '@/state/hooks';
 import { useStore } from '@/state/store';
+import { mayCall } from '@/lib/remote';
 import { Spinner } from '@/ui';
 import { resetsLine } from '@/features/usage/words';
 import { limitTitle } from '@/features/usage/scope';
@@ -59,7 +60,10 @@ export const LimitNotice = memo(function LimitNotice({ item, sessionId }: { item
   // Spare: with no other account to go on with, the chat can wait for this window's reset and carry on then.
   const waiting = useStore((s) => (sid ? !!s.sessions[sid]?.spare : false));
   const [pinning, setPinning] = useState(false);
-  const canWait = !offer && !auto && !limit.continuedWith && !!sid && !waiting && !!limit.resetsAt;
+  // A paired browser decides nothing about a limit (the desk table refuses moves, resets and Spare): its
+  // card says what happened and where the decision is made, and offers no act that could only be refused.
+  const decides = mayCall('session.switchAccount');
+  const canWait = decides && !offer && !auto && !limit.continuedWith && !!sid && !waiting && !!limit.resetsAt;
   const waitButton = canWait && (
     <button
       type="button"
@@ -139,7 +143,7 @@ export const LimitNotice = memo(function LimitNotice({ item, sessionId }: { item
       c.kind === 'model' ? continueRefused(sid, accountId, item.id, { model: c.id }) : c.context ? continueRefused(sid, c.id, item.id, { context: c.context }) : switchSessionAccount(sid, c.id, true, item.id);
     void run.finally(() => setMoving(false));
   };
-  const moveButton = sid && choices.length > 0 && <ContinueWith choices={choices} other={other} disabled={moving || busy} moving={moving} onPick={go} />;
+  const moveButton = decides && sid && choices.length > 0 && <ContinueWith choices={choices} other={other} disabled={moving || busy} moving={moving} onPick={go} />;
   const agentAction = viaAgent && inAgent.via === 'console' && (
     <ResetInAgentAction provider={provider} accountId={accountId} state={inAgent} buttonClass={agentOffers && !agentBusy ? 'btn-primary' : 'lim-reset'} onError={setAgentError} disabled={busy} />
   );
@@ -172,7 +176,8 @@ export const LimitNotice = memo(function LimitNotice({ item, sessionId }: { item
           {limitTitle(limit.window)} reached on {who}
         </div>
         {(resetNote || agentLine || reset || item.detail) && <div className="lim-detail">{resetNote ?? agentLine ?? (reset && offersLine ? `${reset} · ${offersLine}` : reset) ?? item.detail}</div>}
-        {item.limit?.provider && !limit.next && !limit.continuedWith && !limit.moving && <div className="lim-detail">No other account has room</div>}
+        {decides && item.limit?.provider && !limit.next && !limit.continuedWith && !limit.moving && <div className="lim-detail">No other account has room</div>}
+        {!decides && !limit.continuedWith && !limit.moving && !limit.atReset && !waiting && <div className="lim-detail">Choose how to go on at the desktop</div>}
         {viaAgent && inAgent.via === 'terminal' && !agentRun && <div className="lim-detail">Run {inAgent.command} in a terminal to use a reset</div>}
       </div>
       {ask === 'done' ? (

@@ -10,7 +10,7 @@ import type { BrowserAnswer, SessionMeta } from '@shared/protocol';
 import { SessionRuntime } from '../server/core/runtime';
 import { runBrowserTool } from '../server/providers/browser-tool';
 import { useStore } from '@/state/store';
-import { activeTab, getTabs, setPage, wantedHere } from '@/features/rail/browser-store';
+import { activeTab, getTabs, setPage, takeAsks, wantedHere } from '@/features/rail/browser-store';
 import type { PageController } from '@/features/rail/browser-agent';
 
 const actions = vi.hoisted(() => ({ respondBrowser: vi.fn(), reportBrowserPage: vi.fn(), listSignIns: vi.fn() }));
@@ -118,14 +118,18 @@ describe('the Browser tab per chat', () => {
     const opened = runBrowserTool(a.rt, 'open', { url: 'http://localhost:4599/x' });
     await vi.advanceTimersByTimeAsync(0);
     // A's panel opened on its Browser tab for the page; then the person goes to B.
-    expect(useStore.getState().ui).toMatchObject({ railOpen: true, railTab: 'browser', browserFor: a.id });
+    expect(useStore.getState().ui).toMatchObject({ railOpen: true, railTab: 'browser' });
     useStore.getState().setUi({ activeSessionId: b.id });
     expect(useStore.getState().ui.railOpen).toBe(false);
-    expect(wantedHere(useStore.getState().ui.browserUrl, useStore.getState().ui.browserFor, b.id)).toBe(false);
+    // The page is asked of A's own tab (browser-store.ts `askPage`): B's Browser tab finds nothing to take,
+    // and the window's one slot for a wanted address (the person's links) is not used.
+    expect(takeAsks(b.id)).toEqual([]);
+    expect(useStore.getState().ui.browserUrl).toBeUndefined();
     await vi.advanceTimersByTimeAsync(40_000);
     const r = await opened;
     expect(r.ok).toBe(false);
+    // Given up, the ask is withdrawn: it does not load later behind the answer.
+    expect(takeAsks(a.id)).toEqual([]);
     vi.useRealTimers();
-    useStore.getState().setUi({ browserUrl: undefined, browserFor: undefined });
   });
 });

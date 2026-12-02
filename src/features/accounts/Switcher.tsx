@@ -102,7 +102,9 @@ export function AccountSwitcher() {
   const chatAccount = useStore((s) => (chatId ? (s.sessions[chatId]?.accountId ?? DEFAULT_ACCOUNT) : undefined));
   const chatIsBusy = useStore((s) => (chatId ? chatBusy(s.sessions[chatId]) : false));
   const pending = useStore((s) => (chatId ? pendingMove(s.sessions[chatId]) : undefined));
-  const chat: ChatPick | undefined = chatId && chatProvider && chatAccount && mayCall('session.switchAccount') ? { id: chatId, provider: chatProvider, accountId: chatAccount, busy: chatIsBusy, pending } : undefined;
+  // Where a pick cannot move the chat (a paired browser), a move the desktop already holds for the turn's
+  // end is still said on its row ("After this turn"); no other row offers anything.
+  const chat: ChatPick | undefined = chatId && chatProvider && chatAccount && (mayCall('session.switchAccount') || pending) ? { id: chatId, provider: chatProvider, accountId: chatAccount, busy: chatIsBusy, pending, ...(mayCall('session.switchAccount') ? {} : { readOnly: true }) } : undefined;
 
   const pool = usePool(focus, providers[focus]);
   const on = !!current?.auth.loggedIn;

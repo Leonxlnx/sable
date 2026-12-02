@@ -54,6 +54,8 @@ export interface ChatPick {
   busy: boolean;
   /** The account it moves to once its turn ends. */
   pending?: string;
+  /** This window cannot move the chat (a paired browser): only a move already held is said. */
+  readOnly?: boolean;
 }
 
 /**
@@ -63,5 +65,6 @@ export interface ChatPick {
 export function rowAct(chat: ChatPick | undefined, provider: ProviderId, accountId: string): { words: string; pending: boolean } | undefined {
   if (!chat || chat.provider !== provider || chat.accountId === accountId) return undefined;
   if (chat.pending === accountId) return { words: 'After this turn', pending: true };
+  if (chat.readOnly) return undefined;
   return { words: chat.busy ? 'After this turn' : 'Move this chat', pending: false };
 }

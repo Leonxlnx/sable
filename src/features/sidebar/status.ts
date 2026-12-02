@@ -1,5 +1,6 @@
 import type { SessionMeta } from '@shared/protocol';
 import { hasWork, workLabel } from '@shared/work-label';
+import { labelWord } from '@shared/account-word';
 import type { StatusTone } from '@/art/Logo';
 
 /** The fields a row shows. Anything else changing on a session (usage, model, options) must not re-render it. */
@@ -67,6 +68,5 @@ function limitWords(window: string | undefined): string {
  */
 export function accountWord(accounts: readonly { id: string; label: string }[] | undefined, accountId: string | undefined): string | null {
   if (!accounts || accounts.length < 2) return null;
-  const label = accounts.find((a) => a.id === (accountId ?? 'default'))?.label.trim();
-  return label && !label.includes('@') ? label : null;
+  return labelWord(accounts.find((a) => a.id === (accountId ?? 'default'))?.label);
 }

@@ -1,7 +1,8 @@
 import type { BrowserAnswer, BrowserDialog, BrowserRequest } from '@shared/protocol';
 import { listSignIns, reportBrowserPage, respondBrowser } from '@/state/actions';
 import { useStore } from '@/state/store';
-import { activeTab, getLog, getPage, getTabs, isTabOpen, onPages, openTab, setPage, type AgentWork } from './browser-store';
+import { activeTab, askPage, dropAsk, getLog, getPage, getTabs, isTabOpen, onPages, openTab, setPage, type AgentWork } from './browser-store';
+import { historyStep, openStep } from './page-nav';
 import { ensureBackstage, inBackstage, touchBackstage } from './browser-backstage';
 import { clickScript, evalCheckScript, evalScript, focusedScript, locateScript, pickCancelScript, keyProbeRead, keyProbeScript, pressScript, requestsScript, scrollScript, signInProbeScript, snapshotScript, typeScript, userIdleScript, waitScript } from './browser-scripts';
 import { askSignIn, type SignInChoice } from './sign-in';
@@ -396,9 +397,6 @@ async function serve(req: BrowserRequest, attest?: string): Promise<BrowserAnswe
     // A new tab when the agent asks for one and the tab in front already shows a page; else the tab in front.
     const tab = req.newTab && getPage(activeTab(sessionId)).url ? (openTab(sessionId) ?? activeTab(sessionId)) : activeTab(sessionId);
     return marked(tab, 'open', async () => {
-      let sawLoad = false;
-      const docBefore = getPage(tab).viewDoc ?? 0;
-      const bornBefore = born.get(tab) ?? 0;
       takeHappened(tab);
       // The page view may not exist yet (panel closed, or another pane in front): open the panel on it.
       // The page is this chat's: a person who went to another chat meanwhile keeps that chat's panel
@@ -409,38 +407,48 @@ async function serve(req: BrowserRequest, attest?: string): Promise<BrowserAnswe
       // The size the agent asked for, before the page loads: it is laid out at that size from its first frame.
       if (req.device && getPage(tab).device !== req.device) setPage(tab, { device: req.device });
       if (!onScreen && native) await ensureBackstage(sessionId);
-      st.setUi(onScreen ? { railOpen: true, railTab: 'browser', browserUrl: url, browserFor: sessionId } : { browserUrl: url, browserFor: sessionId });
+      // The ask is this chat's and this tab's own, with a number: the open is answered by the document
+      // that number's navigation brings (page-nav.ts), never by a load that was in flight before it or
+      // by another chat's page asked for in the same moment.
+      const ask = askPage(sessionId, tab, url);
+      if (onScreen) st.setUi({ railOpen: true, railTab: 'browser' });
       let readyAt = 0;
       const settled = await waitFor(
         tab,
         () => {
-          const p = getPage(tab);
-          if (p.loading) sawLoad = true;
-          if (!(devFrames || !!controllers.get(tab)) || !sawLoad || !p.url) return false;
-          if (!p.loading) return true;
+          const step = openStep(getPage(tab), ask);
+          if (step === 'wait') {
+            readyAt = 0;
+            return false;
+          }
+          if (step === 'replaced' || step === 'failed' || step === 'nothing') return true;
+          if (!(devFrames || !!controllers.get(tab))) return false;
+          if (step === 'done') return true;
           // The document is there: what still loads in it gets a moment, not the whole time limit.
-          if (p.phase !== 3 || (p.viewDoc ?? 0) === docBefore) return false;
           readyAt ||= Date.now();
           return Date.now() - readyAt >= OPEN_REST_MS;
         },
         35_000,
       );
+      const step = openStep(getPage(tab), ask);
       // A dev frame registers once its page answered (dev-frame.ts); a page that never does is not worked.
       if (devFrames && settled) await waitFor(tab, () => !!controllers.get(tab), 1_500);
       const p = getPage(tab);
       if (!getTabs(sessionId).ids.includes(tab)) return { ok: false, error: 'The user closed the tab before the page loaded.' };
+      // Another browser_open took this tab before this one's page was there: its journal is that open's to tell.
+      if (step === 'replaced') return { ok: false, error: `A later browser_open took this tab before ${url} had loaded. The tab is on ${getPage(tab).nav?.url || p.url || 'that other address'}.` };
       const happened = takeHappened(tab);
       if (!settled) {
-        return p.loading
-          ? { ok: false, url: p.url, error: `Nothing came back from ${p.url || url} in 35 seconds: the server accepted the connection and has not answered. Is it still starting?` }
-          : { ok: false, error: 'The Browser tab did not open the page.' };
+        // An ask no tab took never loads later, behind an answer that said it did not open.
+        if (dropAsk(tab, ask)) return { ok: false, error: 'The Browser tab did not open the page.' };
+        return p.nav?.ask === ask && p.nav.state !== 'committed'
+          ? { ok: false, url, error: `Nothing came back from ${url} in 35 seconds: the server accepted the connection and has not answered. Is it still starting?` }
+          : { ok: false, url: p.url, error: `The page at ${p.url || url} had not finished arriving after 35 seconds. browser_read shows what is there.` };
       }
-      if (p.error) return { ok: false, url: p.url, error: `The page did not load: ${loadFailure(p.errorCode, p.url)} (${p.error}).` };
-      // No new document came of it: a download, or an address the tab refused. The tab shows what it showed.
-      const fresh = (born.get(tab) ?? 0) !== bornBefore;
-      const shows = controllers.get(tab)?.url() || p.url;
-      // (A step inside the document it already shows, to a place on the page, brings none either.)
-      if (native && !fresh && (p.viewDoc ?? 0) === docBefore && shows.split('#')[0] !== url.split('#')[0]) {
+      if (step === 'failed' || p.error) return { ok: false, url: p.error ? p.url : url, error: p.error ? `The page did not load: ${loadFailure(p.errorCode, p.url)} (${p.error}).` : `The page did not load: nothing came back from ${url}.` };
+      // No document came of it: a download, or an address the tab refused. The tab shows what it showed.
+      if (step === 'nothing') {
+        const shows = controllers.get(tab)?.url() || '';
         // Why, when the shell says: a download is reported a moment after the load gave up.
         await sleep(350);
         const why = [...happened.notes, ...takeHappened(tab).notes].find((n) => /download/i.test(n));
@@ -804,18 +812,25 @@ async function work(req: BrowserRequest, c: PageController, url: string): Promis
     }
     case 'navigate': {
       const action = req.action ?? 'reload';
+      const viewBefore = born.get(tab) ?? 0;
       let sawLoad = false;
       if (!c.history(action)) return { ok: false, url: before, error: action === 'reload' ? 'The page could not be reloaded.' : `There is no page to go ${action} to.` };
       // A step inside one document (a hash, pushState) never loads: a short wait tells the two apart.
       await waitFor(tab, () => (sawLoad ||= getPage(tab).loading), 1_200);
       let readyAt = 0;
+      // The page may still have been loading when this was asked: only another document than that one
+      // (or another place in it) is this step's answer, never the old page being ready (page-nav.ts).
+      const where = () => historyStep(getPage(tab), docBefore, before, controllers.get(tab)?.url() || getPage(tab).url, (born.get(tab) ?? 0) !== viewBefore);
       if (sawLoad) {
         await waitFor(
           tab,
           () => {
-            const p = getPage(tab);
-            if (!p.loading) return true;
-            if (p.phase !== 3) return false;
+            const step = where();
+            if (step === 'done') return true;
+            if (step === 'wait') {
+              readyAt = 0;
+              return false;
+            }
             readyAt ||= Date.now();
             return Date.now() - readyAt >= OPEN_REST_MS;
           },
@@ -824,7 +839,7 @@ async function work(req: BrowserRequest, c: PageController, url: string): Promis
       }
       const p = getPage(tab);
       if (p.error) return { ok: false, url: p.url, error: `The page did not load: ${loadFailure(p.errorCode, p.url)} (${p.error}).` };
-      if (p.loading && p.phase !== 3) return { ok: false, url: p.url, error: `Nothing came back from ${p.url} in 30 seconds.` };
+      if (sawLoad && where() === 'wait') return { ok: false, url: p.url, error: `Nothing came back from ${p.url} in 30 seconds.` };
       // The title often arrives just after the load.
       if (sawLoad && !p.title) await waitFor(tab, () => !!getPage(tab).title, 800);
       // A page that hung or crashed started over in a new view.

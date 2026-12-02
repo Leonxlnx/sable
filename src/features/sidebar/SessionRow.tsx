@@ -466,7 +466,18 @@ export const SessionRow = memo(function SessionRow({ id, enter, mix }: { id: str
       onPointerDown={(e) => e.button === 0 && prefetchSession(id)}
     >
       {active && <ActivePill />}
-      <div className="srow-in">
+      {/* The hover strip takes the pointer while it shows (its fade and the account's word lie over the
+          title: up to half the row with several accounts), and a press that began on the title can end
+          on the strip as it appears. A click in the row that is on no control of it is a click on the
+          row: it opens the chat. */}
+      <div
+        className="srow-in"
+        onClick={(e) => {
+          if (renaming || (e.target as Element).closest('button, input, [role="menu"]')) return;
+          cueOpen(session.id);
+          openSession(session.id);
+        }}
+      >
         <span className="srow-mark">
           <ProviderMark provider={session.provider} size={12} className="srow-agent" />
         </span>

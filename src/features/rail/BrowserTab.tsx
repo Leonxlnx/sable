@@ -37,6 +37,8 @@ import {
   SOON_MS,
   stepHistory,
   TABS_MAX,
+  takeAsks,
+  useAskRev,
   touchVisit,
   useLogVersion,
   usePage,
@@ -49,6 +51,7 @@ import {
   type FeedEntry,
   type PageLogEvent,
 } from './browser-store';
+import { navAsked, navBegan, navCommitted, navFailed, navInPage, navLeft, navStopped } from './page-nav';
 import { useRememberedUrl } from './dev-urls';
 import './browser.css';
 import { Sweep } from '@/components/Sweep';
@@ -147,6 +150,7 @@ function within<T>(p: Promise<T>, ms = PAGE_MS): Promise<T> {
 type WebviewEvent = Event & {
   url?: string;
   isMainFrame?: boolean;
+  isInPlace?: boolean;
   title?: string;
   favicons?: string[];
   errorCode?: number;
@@ -389,8 +393,13 @@ export function BrowserTab({ sessionId, active }: { sessionId: string; active: b
         setPage(tid, { loading: true, phase: 1, crashed: undefined, flooded: undefined });
       });
       on('did-stop-loading', () => {
-        setPage(tid, { loading: false });
+        setPage(tid, { loading: false, nav: navStopped(getPage(tid)) });
         refreshNav(v);
+      });
+      // The agent's browser_open knows its own navigation by these (page-nav.ts).
+      on('did-start-navigation', (e) => {
+        if (!e.isMainFrame || e.isInPlace || !e.url) return;
+        setPage(tid, { nav: navBegan(getPage(tid)) });
       });
       // A failed load keeps its view until a load succeeds, so Retry does not flash the engine's own error page.
       on('did-finish-load', () => {
@@ -407,7 +416,7 @@ export function BrowserTab({ sessionId, active }: { sessionId: string; active: b
         // The log starts empty once, on the shell's own `doc` event, in order with the batches.
         // A reload of the same address keeps its title and icon: the engine reports them again only when they change.
         const p = getPage(tid);
-        setPage(tid, { viewDoc: (p.viewDoc ?? 0) + 1, url: e.url, ...(p.url === e.url ? {} : { title: '', favicon: undefined }), phase: 2, status: typeof e.httpResponseCode === 'number' && e.httpResponseCode >= 400 ? e.httpResponseCode : undefined });
+        setPage(tid, { viewDoc: (p.viewDoc ?? 0) + 1, nav: navCommitted(p, e.url, (p.viewDoc ?? 0) + 1), url: e.url, ...(p.url === e.url ? {} : { title: '', favicon: undefined }), phase: 2, status: typeof e.httpResponseCode === 'number' && e.httpResponseCode >= 400 ? e.httpResponseCode : undefined });
         refreshNav(v);
         if (tid === activeTab(sessionId)) setFound(null);
       });
@@ -415,6 +424,7 @@ export function BrowserTab({ sessionId, active }: { sessionId: string; active: b
       on('did-navigate-in-page', (e) => {
         if (!e.isMainFrame || !e.url) return;
         setPageSoon(tid, { url: e.url });
+        setPage(tid, { nav: navInPage(getPage(tid), e.url) });
         refreshNav(v);
       });
       on('page-title-updated', (e) => {
@@ -430,7 +440,7 @@ export function BrowserTab({ sessionId, active }: { sessionId: string; active: b
         if (!e.isMainFrame || e.errorCode === -3) return;
         failed = true;
         flushSoon();
-        setPage(tid, { loading: false, error: e.errorDescription || 'ERR_FAILED', errorCode: e.errorCode, url: e.validatedURL || getPage(tid).url });
+        setPage(tid, { loading: false, error: e.errorDescription || 'ERR_FAILED', errorCode: e.errorCode, url: e.validatedURL || getPage(tid).url, nav: navFailed(getPage(tid), e.validatedURL || getPage(tid).url) });
         refreshNav(v);
       });
       on('render-process-gone', () => {
@@ -637,22 +647,27 @@ export function BrowserTab({ sessionId, active }: { sessionId: string; active: b
   /* ── navigation ── */
 
   const go = useCallback(
-    (raw: string) => {
+    (raw: string, ask?: { tab: string; seq: number }) => {
       const url = normalizeAddress(raw);
       if (!url) {
         toast('Only web addresses open here');
         return false;
       }
-      const tid = activeTab(sessionId);
+      // An agent's ask names its own tab (another may have come to the front since it asked).
+      const tid = ask ? ask.tab : activeTab(sessionId);
       if (native) {
         if (isAppOrigin(url)) {
           toast('Sable itself does not open in the panel browser');
           return false;
         }
-        setPage(tid, { url, title: '', favicon: undefined, error: undefined, errorCode: undefined, crashed: undefined, hung: undefined, loading: true, phase: 1 });
+        // An address the person gives while an ask's page is still on its way ends that ask.
+        const nav = ask ? navAsked(url, ask.seq) : navLeft(getPage(tid));
+        setPage(tid, { url, title: '', favicon: undefined, error: undefined, errorCode: undefined, crashed: undefined, hung: undefined, loading: true, phase: 1, nav });
         if (!ensureView(tid, url)) load(tid, url);
       } else {
         pushHistory(tid, url);
+        // A framed page reports no navigation of its own: its load's end is the document.
+        if (ask) setPage(tid, { nav: { ask: ask.seq, url, state: 'committed', doc: getPage(tid).viewDoc ?? 0 } });
       }
       // A page asked for from elsewhere replaces whatever was half-typed in the address field.
       input.current?.blur();
@@ -784,6 +799,18 @@ export function BrowserTab({ sessionId, active }: { sessionId: string; active: b
     useStore.getState().setUi({ browserUrl: undefined, browserFor: undefined });
     go(wanted);
   }, [wanted, go, sessionId]);
+
+  // Pages this chat's agent asked for (browser_open): each chat's asks are its own, each for its own tab.
+  const askRev = useAskRev();
+  useEffect(() => {
+    for (const a of takeAsks(sessionId)) {
+      // A tab closed since it was asked for: its open says so.
+      if (!getTabs(sessionId).ids.includes(a.tab)) continue;
+      if (go(a.url, a)) continue;
+      // An address the tab refuses: the open hears that nothing came of it.
+      setPage(a.tab, { nav: { ask: a.seq, url: a.url, state: 'stopped' } });
+    }
+  }, [askRev, go, sessionId]);
 
   useEffect(() => {
     if (!active || getPage(tabId).url) return;

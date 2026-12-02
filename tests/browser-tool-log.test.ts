@@ -6,6 +6,7 @@ import { runBrowserTool } from '../server/providers/browser-tool';
 import { useStore } from '@/state/store';
 import { getLog, receivePageLog, setPage } from '@/features/rail/browser-store';
 import type { PageController } from '@/features/rail/browser-agent';
+import { fakeView } from './browser-view-fake';
 
 const actions = vi.hoisted(() => ({ respondBrowser: vi.fn(), reportBrowserPage: vi.fn(), listSignIns: vi.fn() }));
 vi.mock('@/state/actions', () => actions);
@@ -57,12 +58,16 @@ describe('the load log in the first browser_read', () => {
     const shell = new GuestLog();
     const opened = runBrowserTool(rt, 'open', { url });
     await vi.advanceTimersByTimeAsync(0);
-    setPage(id, { url, loading: true, title: 'Page A', viewDoc: 1 });
+    const view = fakeView(id);
+    view.startLoading(id);
+    view.start(id);
+    view.commit(id, url, 'Page A');
     deliver(shell.commit(7));
     await vi.advanceTimersByTimeAsync(800);
     shell.console(7, { level: 'error', text: 'A-ERR-MARK' });
     shell.begin(7, 10);
-    setPage(id, { loading: false });
+    view.stop(id);
+    view.off();
     expect((await opened).ok).toBe(true);
 
     const first = runBrowserTool(rt, 'read', {});
