@@ -58,6 +58,11 @@
 }
 
 /* Many at once: the block takes at most a good half of the pane and scrolls by itself. */
+/* Nothing works and history stands under it: the block takes no room. */
+.agx-working[data-empty] {
+  padding-bottom: 0;
+}
+
 .agx-working[data-many] {
   max-height: 58cqh;
 }

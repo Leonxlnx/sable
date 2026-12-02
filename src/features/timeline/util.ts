@@ -74,6 +74,12 @@ export function shortDuration(ms: number): string {
   return `${Math.floor(m / 60)}h ${m % 60}m`;
 }
 
+/** A finished row's time: "<1s" for one that took under a second, nothing when its time is not known. */
+export function rowTime(ms: number | undefined): string | null {
+  if (!ms || ms <= 0) return null;
+  return ms < 1000 ? '<1s' : shortDuration(ms);
+}
+
 // English day and month names with the computer's own clock style, as the shell writes dates
 // (features/usage/format.ts, lib/format.ts): a German system must not put "Nov." or "Sa" into English copy.
 const DATE_LOCALE = 'en-GB';
