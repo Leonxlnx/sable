@@ -212,6 +212,9 @@ export function titleModelOf(models: readonly ModelInfo[]): { id: string; effort
   return { id: m.id, ...(effort ? { effort } : {}) };
 }
 
+/** A Codex sub-agent's step under its spawn step: one id per receiver thread, turn and item. */
+export const receiverStepId = (spawn: string, tid: string, turnId: string | undefined, itemId: string) => `${spawn}>${tid}:${turnId ?? ''}:${itemId}`;
+
 /**
  * The thread a title is asked in: ephemeral (never written to the account's history), the title's
  * own instructions instead of Codex's, no environment (so no shell and no file of the folder read),
@@ -1270,6 +1273,8 @@ class CodexSession implements ProviderSession {
   threadId = '';
   /** The thread is loaded in the current app-server process. */
   private loaded = false;
+  /** The Browser tab's and the device's tools of the thread in hand, as it was started with them in this run (or first resumed). */
+  private threadTools?: { thread: string; browser: boolean; device: boolean };
   private closed = false;
   private turnId?: string;
   private turnUserId?: string;
@@ -1464,8 +1469,14 @@ class CodexSession implements ProviderSession {
     const p = preset(rt.workMode);
     const rev = this.policyRev;
     const config = this.threadConfig();
-    const developerInstructions = await this.provider.developerInstructions(rt.meta.cwd, rt.meta);
-    const params = {
+    // The tools a thread has are the ones it was started with (dynamic tools exist only on thread/start), so its
+    // instructions name the Browser tab and the device as it has them: a switch toggled since never tells the agent
+    // of tools it lacks, and the instructions stay the same bytes from one resume to the next (the prompt cache).
+    const now = { browser: browserTabEnabled(rt.meta), device: deviceEnabled(rt.meta) };
+    let tools = threadId && this.threadTools?.thread === threadId ? this.threadTools : now;
+    const withTools = (t: { browser: boolean; device: boolean }) => ({ ...rt.meta, options: { ...rt.meta.options, browserTab: t.browser, device: t.device } });
+    const developerInstructions = await this.provider.developerInstructions(rt.meta.cwd, withTools(tools));
+    let params: Record<string, unknown> = {
       cwd: rt.meta.cwd,
       approvalPolicy: p.approval,
       sandbox: p.sandbox,
@@ -1489,8 +1500,17 @@ class CodexSession implements ProviderSession {
       }
     }
     // Dynamic tools exist only on thread/start (a resumed thread keeps what it was started with).
-    const dynamicTools = this.provider.dynamicTools(rt.meta);
-    resp ??= await rpc.request<ThreadStartResponse>('thread/start', dynamicTools ? { ...params, dynamicTools } : params, THREAD_TIMEOUT);
+    if (!resp) {
+      if (tools.browser !== now.browser || tools.device !== now.device) {
+        tools = now;
+        const fresh = await this.provider.developerInstructions(rt.meta.cwd, withTools(now));
+        const { developerInstructions: _old, ...rest } = params;
+        params = { ...rest, ...(fresh ? { developerInstructions: fresh } : {}) };
+        this.sentParams = params;
+      }
+      const dynamicTools = this.provider.dynamicTools(rt.meta);
+      resp = await rpc.request<ThreadStartResponse>('thread/start', dynamicTools ? { ...params, dynamicTools } : params, THREAD_TIMEOUT);
+    }
     this.provider.threadWriters.set(resp.thread.id, rpc);
     // Still wanted? Only then is anything of it committed.
     if (epoch !== undefined && (this.closed || epoch !== this.loadEpoch)) {
@@ -1500,6 +1520,7 @@ class CodexSession implements ProviderSession {
     }
     if (this.threadId && this.threadId !== resp.thread.id && this.provider.sessions.get(this.threadId) === this) this.provider.sessions.delete(this.threadId);
     this.threadId = resp.thread.id;
+    this.threadTools = { thread: resp.thread.id, ...tools };
     this.loaded = true;
     if (rev === this.policyRev) this.policyDirty = false;
     this.provider.sessions.set(this.threadId, this);
@@ -1734,7 +1755,10 @@ class CodexSession implements ProviderSession {
 
   private async startTurn(items: UserItem[], input: UserInput[], check?: () => void) {
     const rt = this.rt;
-    rt.beginTurn('Thinking');
+    // While the app-server starts or the thread is read again the live line says so, as Claude Code's
+    // does while its process boots; it thinks once the thread is there.
+    const cold = !(this.loaded && this.provider.sessions.get(this.threadId) === this && this.provider.attached.get(this)?.alive !== false);
+    rt.beginTurn(cold ? 'Starting' : 'Thinking');
     // Queued messages move down to where the agent picks them up (steered ones stay where they were sent).
     const cards = items.map(it => rt.get<UserItem>(it.id));
     const received = () => {
@@ -1750,6 +1774,7 @@ class CodexSession implements ProviderSession {
       rt.returnUnwritten(items.map(it => it.id), 'The turn ended before Codex loaded this input.');
       return;
     }
+    if (rt.turnActive && rt.meta.activity === 'Starting') rt.update({ activity: 'Thinking' });
     const params: TurnStartParams = { threadId: this.threadId, input };
     if (rt.meta.model) params.model = rt.meta.model;
     const effort = this.effortFor();
@@ -2641,6 +2666,7 @@ class CodexSession implements ProviderSession {
 
   /** A finished call of Codex's own sub-agent tools: what it says of each receiver goes to the spawn step that shows it. */
   private noteReceivers(item: Extract<ThreadItem, { type: 'collabAgentToolCall' }>, id: string) {
+    this.adoptReceivers(item);
     if (item.tool === 'spawnAgent' && item.status === 'completed') {
       for (const tid of item.receiverThreadIds ?? []) {
         this.receivers.set(tid, id);
@@ -2655,6 +2681,30 @@ class CodexSession implements ProviderSession {
       }
     }
     for (const [tid, state] of Object.entries(item.agentsStates ?? {})) if (state) this.receiverState(tid, receiverStatus(state.status));
+  }
+
+  /**
+   * A message to, or a resume of, a sub-agent this run does not know (its spawn was before Sable or the
+   * app-server restarted, so its tie to its step was lost and the step reads Stopped): the thread is tied
+   * to its spawn step again, found by the receivers the step recorded, so the row works again while it
+   * does, as a Claude Code sub-agent resumed under a new task finds its old row.
+   */
+  private adoptReceivers(item: Extract<ThreadItem, { type: 'collabAgentToolCall' }>) {
+    if (item.tool === 'spawnAgent') return;
+    for (const tid of item.receiverThreadIds ?? []) {
+      if (this.receivers.has(tid) || this.provider.receivers.has(tid)) continue;
+      const step = this.rt.items.findLast((i): i is ToolItem => i.type === 'tool' && i.name === 'spawnAgent' && i.kind === 'agent' && i.status === 'done'
+        && Array.isArray((i.input as { receivers?: unknown } | undefined)?.receivers) && ((i.input as { receivers: unknown[] }).receivers).includes(tid));
+      if (!step) continue;
+      this.receivers.set(tid, step.id);
+      this.provider.receivers.set(tid, this);
+      const early = this.provider.earlyTurns.get(tid);
+      if (early) {
+        this.receiverTurns.set(tid, early);
+        this.provider.earlyTurns.delete(tid);
+        this.receiverState(tid, 'running');
+      }
+    }
   }
 
   /**
@@ -2680,6 +2730,7 @@ class CodexSession implements ProviderSession {
     if (this.receiverIdle.has(tid) && method.startsWith('item/') && (!currentTurn || p?.turnId === currentTurn)) {
       this.probeReceiverIdle(tid);
     }
+    if (method === 'item/started' || method === 'item/completed') this.receiverItem(tid, p as ItemNotification, method === 'item/completed');
     // The receiver's running turn, so a limit can stop it for real (`stopBackgroundWork`).
     if (method === 'turn/started' && typeof p?.turn?.id === 'string') this.receiverTurns.set(tid, p.turn.id);
     else if (method === 'turn/completed' || method === 'thread/closed') this.receiverTurns.delete(tid);
@@ -2695,10 +2746,52 @@ class CodexSession implements ProviderSession {
     }
   }
 
+  /**
+   * A sub-agent's own step (its command, edit, search, thinking, report), shown under the spawn step
+   * that started it, as a Claude Code sub-agent's steps stand under its Agent step: the Agents tab
+   * counts them and says what the agent does now ("Run the tests", "Editing 2 files"). Streamed
+   * words are not followed (a step at its start and its end), so a busy receiver costs two writes a step.
+   */
+  private receiverItem(tid: string, n: ItemNotification, completed: boolean) {
+    const spawn = this.receivers.get(tid);
+    const item = n?.item;
+    if (!spawn || !item || typeof item.id !== 'string' || this.rt.get(spawn)?.type !== 'tool') return;
+    const id = receiverStepId(spawn, tid, n.turnId, item.id);
+    const existing = this.rt.get(id);
+    const d = draftItem(item, { streaming: !completed });
+    if (!d) return;
+    const words = d.type === 'text' || d.type === 'thinking';
+    if (!existing) {
+      if (completed && words && !d.text.trim()) return;
+      if (d.type === 'tool' && d.kind === 'bash' && (d as ToolItem).output === undefined) (d as ToolItem).output = '';
+      this.rt.add({ ...d, id, parentId: spawn, ts: item.startedAtMs ?? Date.now() } as TimelineItem);
+      return;
+    }
+    if (completed && words && !d.text.trim() && !(existing as TextItem).text?.trim()) return void this.rt.remove(id);
+    const patch = { ...d } as Record<string, unknown>;
+    delete patch.type;
+    delete patch.ts;
+    if (words && !d.text) delete patch.text;
+    if (d.type === 'tool' && patch.output === undefined) delete patch.output;
+    if (d.type === 'tool' && existing.type === 'tool' && existing.status === 'awaiting' && !completed) delete patch.status;
+    this.rt.patch(id, patch as Partial<TimelineItem>);
+  }
+
+  /** A receiver that ended (or whose process went): its steps still in flight end with it. */
+  private settleReceiverSteps(spawn: string, tid?: string) {
+    const prefix = tid === undefined ? `${spawn}>` : `${spawn}>${tid}:`;
+    for (const i of this.rt.items) {
+      if (i.parentId !== spawn || !i.id.startsWith(prefix)) continue;
+      if ((i.type === 'text' || i.type === 'thinking') && i.streaming) this.rt.patch(i.id, { streaming: false } as Partial<TimelineItem>);
+      else if (i.type === 'tool' && (i.status === 'running' || i.status === 'pending' || i.status === 'awaiting')) this.rt.patch<ToolItem>(i.id, { status: 'cancelled', endedAt: Date.now() });
+    }
+  }
+
   /** `gone`: the receiver's thread closed or unloaded; nothing more comes of it. */
   private receiverState(tid: string, state: AgentBackground | undefined, gone = false) {
     const spawn = this.receivers.get(tid);
     if (!spawn || !state) return;
+    if (state !== 'running') this.settleReceiverSteps(spawn, tid);
     this.receiverIdle.delete(tid);
     clearTimeout(this.receiverProbes.get(tid));
     this.receiverProbes.delete(tid);
@@ -2817,6 +2910,7 @@ class CodexSession implements ProviderSession {
   /** The sub-agents' app-server is gone, or this chat lets go of them: their steps work no more here. */
   private dropReceivers(processEnded = false) {
     const spawns = new Set(this.receivers.values());
+    for (const spawn of spawns) this.settleReceiverSteps(spawn);
     for (const tid of this.receivers.keys()) if (this.provider.receivers.get(tid) === this) this.provider.receivers.delete(tid);
     this.receivers.clear();
     for (const timer of this.receiverProbes.values()) clearTimeout(timer);
@@ -2851,6 +2945,7 @@ class CodexSession implements ProviderSession {
     if (!completed) {
       const act = activityFor(item);
       if (act) rt.update({ activity: act });
+      if (item.type === 'collabAgentToolCall') this.adoptReceivers(item);
       const d = draftItem(item, { streaming: true });
       if (!d) return;
       if (!existing) {
