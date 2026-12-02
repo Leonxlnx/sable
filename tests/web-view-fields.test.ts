@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { webEvent, webItem, webQueue, webSession } from '../server/services/web-view';
+import { webEvent, webItem, webQueue, webSession, webTail } from '../server/services/web-view';
+import { deskNames } from '../server/services/web-desk';
 import type { BridgeEvent, PhoneItem, QueuedMessage, SessionMeta } from '../shared/protocol';
 
 // The phone interface in a browser (web access at phone width): what `services/web-view.ts` sends is a
@@ -65,6 +66,25 @@ describe('the phone interface in a browser gets only reviewed fields', () => {
     expect(leaves(tool, TOOL)).toEqual([]);
     expect(JSON.stringify(tool)).not.toContain('SECRET');
     expect(tool).toMatchObject({ model: 'claude-opus-5-5', result: { agent: { steps: 2, background: 'running' } }, task: { serving: true } });
+  });
+
+  it('attachments by name, kind, type and size; an account that is an email reads "another account" in Sable\'s sentences', () => {
+    const table = [
+      { in: { id: 'a', kind: 'file', name: 'D:\\work\\private\\notes.md', path: SECRET, size: 3, mime: 'text/markdown' }, out: { id: 'a', kind: 'file', name: 'notes.md', size: 3, mime: 'text/markdown' } },
+      { in: { id: 'b', kind: 'image', name: 'shot.png', dataUrl: 'data:image/png;base64,' + SECRET, text: SECRET }, out: { id: 'b', kind: 'image', name: 'shot.png' } },
+    ];
+    for (const t of table) {
+      expect((webItem({ id: 'u', ts: 1, type: 'user', text: 'hi', attachments: [t.in] } as unknown as PhoneItem) as { attachments: unknown[] }).attachments).toEqual([t.out]);
+      expect(webQueue([{ id: 'q', text: 'later', createdAt: 1, attachments: [t.in] } as unknown as QueuedMessage])[0].attachments).toEqual([t.out]);
+    }
+    const names = deskNames(['Ultra1', 'person@example.com']);
+    const said: [string, string][] = [['Moved to person@example.com', 'Moved to another account'], ['Back on Ultra1', 'Back on Ultra1']];
+    for (const [text, sent] of said) {
+      expect(webItem({ id: 'n', ts: 1, type: 'notice', variant: 'info', text, detail: text } as unknown as PhoneItem, names)).toMatchObject({ text: sent, detail: sent });
+      expect(webItem({ id: 't', ts: 1, type: 'turn', error: text } as unknown as PhoneItem, names)).toMatchObject({ error: sent });
+      expect(webQueue([{ id: 'q', text: 'later', createdAt: 1, steerWait: { reason: text } } as unknown as QueuedMessage], names)[0]).toMatchObject({ steerWait: { reason: sent } });
+      expect(webTail({ session, items: [{ id: 'n', ts: 1, type: 'notice', variant: 'info', text }], permissions: [], questions: [], queue: [], todos: [] } as never, names).items[0]).toMatchObject({ text: sent });
+    }
   });
 
   it('a queue: kept-by-hand and the reason a row waits, nothing of its delivery', () => {

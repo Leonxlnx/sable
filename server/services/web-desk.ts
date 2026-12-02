@@ -3,6 +3,7 @@ import path from 'node:path';
 import {
   DEFAULT_SETTINGS,
   type AppSettings,
+  type Attachment,
   type AppState,
   type BridgeEvent,
   type Capabilities,
@@ -24,6 +25,7 @@ import { resultForWindow } from '../core/trim';
 import { chatMarkdown, markdownFileName } from '../core/chat-markdown';
 import { webSession } from './web-view';
 import { DESK_REFUSED, type RemoteCaps } from '../../shared/remote';
+import { hideLabels } from '../../shared/account-word';
 
 /**
  * The desktop's own interface in a paired browser (brief F, scratch/day9/PLAN-web-desk.md): the DESK dialect
@@ -298,6 +300,8 @@ export function deskSession(s: SessionMeta): SessionMeta {
     effort: s.effort, speed: s.speed, fast: s.fast, ultracode: s.ultracode,
     queuePaused: s.queuePaused, muted: s.muted, review: s.review, reviewMany: s.reviewMany,
     serving: s.serving, servingSince: s.servingSince, chat: s.chat,
+    // The sole server's address by its port alone ("localhost:5173"), so the chat's last line reads as on the desktop.
+    servingAddress: typeof s.servingAddress === 'string' ? portLabel(s.servingAddress) : undefined,
     usage: { inputTokens: s.usage.inputTokens, outputTokens: s.usage.outputTokens, turns: s.usage.turns,
       ...(typeof s.usage.contextTokens === 'number' ? { contextTokens: s.usage.contextTokens } : {}),
       ...(typeof s.usage.contextWindow === 'number' ? { contextWindow: s.usage.contextWindow } : {}) },
@@ -333,18 +337,70 @@ const TOOL = [...BASE, 'name', 'kind', 'title', 'status', 'detail', 'input', 'in
 const NOTICE = [...BASE, 'variant', 'text', 'detail', 'level', 'until', 'agentSwitch', 'early'] as const;
 const TURN = [...BASE, 'durationMs', 'costUsd', 'inputTokens', 'outputTokens', 'stopReason', 'error'] as const;
 
-/** A background command's mark without its process id or log path. */
-function deskTask(t: NonNullable<ToolItem['task']>) {
-  return pick(t, ['id', 'kind', 'serving', 'state', 'since', 'endedAt', 'why'] as (keyof typeof t)[]);
+/**
+ * A served address as a browser may read it: "localhost:<port>", from a label that ends in a port and
+ * nothing else of it (no host name of the machine or the network, no path, no query, no command line).
+ */
+export function portLabel(label: string): string | undefined {
+  const m = /^[^\s/?#@]{1,253}:(\d{1,5})$/.exec(label.trim());
+  const port = m ? Number(m[1]) : 0;
+  return port > 0 && port < 65536 ? `localhost:${port}` : undefined;
 }
+
+/** A background command's mark without its process id or log path; what it serves by its port alone. */
+function deskTask(t: NonNullable<ToolItem['task']>) {
+  const out = pick(t, ['id', 'kind', 'state', 'since', 'endedAt', 'why'] as (keyof typeof t)[]);
+  if (t.serving) out.serving = (typeof t.serving === 'string' && portLabel(t.serving)) || true;
+  return out;
+}
+
+/** How Sable's own sentences are rewritten for a browser (`deskNames`); absent: as they are. */
+export type DeskNames = (text: string) => string;
+
+/**
+ * The rewriter for a desk link: an account's label that is an email reads "another account" in every
+ * sentence of Sable's a browser is sent (a move's line, a limit card, a failed move, why a message waits);
+ * a label that is a plain word stays. One rule with the sidebar's row (shared/account-word.ts).
+ */
+export function deskNames(labels: readonly (string | undefined)[]): DeskNames {
+  return hideLabels(labels);
+}
+
+/**
+ * A message's attachment as a row carries it: its name (the last segment, should a name ever hold a path),
+ * kind, type and size. Never its path on the computer. Its data (a picture, pasted text) travels only with
+ * the item asked for whole (`session.item`, the guarded path: a chat this link opened): a row says a
+ * picture is there with an empty `dataUrl`, the window's own sign for "ask for it" (core/trim.ts).
+ */
+export function deskAttachment(a: Attachment, whole = false): Attachment {
+  const name = String(a.name ?? '').split(/[\\/]/).pop()!.slice(0, 200) || 'File';
+  const picture = typeof a.dataUrl === 'string' && (a.dataUrl === '' || a.dataUrl.startsWith('data:'));
+  return {
+    id: String(a.id).slice(0, 200), kind: a.kind, name,
+    ...(typeof a.mime === 'string' ? { mime: a.mime.slice(0, 120) } : {}),
+    ...(typeof a.size === 'number' ? { size: a.size } : {}),
+    ...(picture ? { dataUrl: whole ? a.dataUrl : '' } : {}),
+    ...(whole && typeof a.text === 'string' ? { text: a.text } : {}),
+  };
+}
+const heldBack = (a: Attachment) => !!a.dataUrl?.startsWith('data:') || typeof a.text === 'string';
+const waitWords = <T extends { reason?: string }>(w: T, names?: DeskNames): T => (names && typeof w?.reason === 'string' ? { ...w, reason: names(w.reason) } : w);
 /** A tracked job without its process id or log path (its last line as the phone gets it). */
 function deskTracked(t: NonNullable<ToolItem['tracked']>) {
   return pick(t, ['by', 'line', 'state', 'since', 'endedAt'] as (keyof typeof t)[]);
 }
 
-export function deskItem(i: TimelineItem): TimelineItem {
+export function deskItem(i: TimelineItem, names?: DeskNames, whole = false): TimelineItem {
   switch (i.type) {
-    case 'user': return pick(i as UserItem, USER as unknown as (keyof UserItem)[]) as TimelineItem;
+    case 'user': {
+      const u = pick(i as UserItem, USER as unknown as (keyof UserItem)[]) as UserItem;
+      if (Array.isArray(i.attachments)) {
+        u.attachments = i.attachments.map((a) => deskAttachment(a, whole));
+        if (!whole && i.attachments.some(heldBack)) u.more = true;
+      }
+      if (u.steerWait) u.steerWait = waitWords(u.steerWait, names);
+      return u;
+    }
     case 'text': case 'thinking': return pick(i, TEXT as unknown as (keyof typeof i)[]) as TimelineItem;
     case 'tool': {
       const t = pick(i, TOOL as unknown as (keyof ToolItem)[]) as ToolItem;
@@ -357,24 +413,37 @@ export function deskItem(i: TimelineItem): TimelineItem {
       // A limit card and a sign-in card without the account they name (provider, window and reset stay).
       if (i.limit) n.limit = pick(i.limit, ['provider', 'resetsAt', 'window', 'origin'] as (keyof typeof i.limit)[]) as NoticeItem['limit'];
       if (i.auth) n.auth = pick(i.auth, ['state', 'provider'] as (keyof typeof i.auth)[]) as NoticeItem['auth'];
+      if (names) {
+        if (typeof n.text === 'string') n.text = names(n.text);
+        if (typeof n.detail === 'string') n.detail = names(n.detail);
+      }
       return n;
     }
-    case 'turn': return pick(i, TURN as unknown as (keyof typeof i)[]) as TimelineItem;
+    case 'turn': {
+      const t = pick(i, TURN as unknown as (keyof typeof i)[]) as Extract<TimelineItem, { type: 'turn' }>;
+      if (names && typeof t.error === 'string') t.error = names(t.error);
+      return t;
+    }
   }
 }
 
 /** An item patch: only keys deskItem would send for that item's type. */
-export function deskPatch(type: TimelineItem['type'] | undefined, patch: Record<string, unknown>): Record<string, unknown> | null {
+export function deskPatch(type: TimelineItem['type'] | undefined, patch: Record<string, unknown>, names?: DeskNames): Record<string, unknown> | null {
   if (!type) return null;
   const keys: readonly string[] = type === 'user' ? USER : type === 'text' || type === 'thinking' ? TEXT : type === 'tool' ? [...TOOL, 'task', 'tracked'] : type === 'notice' ? [...NOTICE, 'limit', 'auth'] : TURN;
-  const shaped = deskItem({ ...patch, id: 'x', ts: 0, type } as TimelineItem) as unknown as Record<string, unknown>;
+  const shaped = deskItem({ ...patch, id: 'x', ts: 0, type } as TimelineItem, names) as unknown as Record<string, unknown>;
   const out: Record<string, unknown> = {};
   for (const k of Object.keys(patch)) if (keys.includes(k) && !['id', 'ts', 'type'].includes(k)) out[k] = patch[k] === undefined ? null : shaped[k] ?? null;
+  // Attachments whose data was held back: the row says so, as a page's row does.
+  if (type === 'user' && shaped.more === true && 'attachments' in out) out.more = true;
   return Object.keys(out).length ? out : null;
 }
 
-export function deskQueue(rows: readonly QueuedMessage[]) {
-  return rows.map(q => ({ id: q.id, text: q.text, createdAt: q.createdAt, attachments: q.attachments, ...(q.steerWait ? { steerWait: q.steerWait } : {}) }));
+/** A queued row: its words and time, its attachments by name, kind and size only (their data stays with the bridge, which a queue edit names by id). */
+export function deskQueue(rows: readonly QueuedMessage[], names?: DeskNames) {
+  return rows.map(q => ({ id: q.id, text: q.text, createdAt: q.createdAt,
+    ...(q.attachments ? { attachments: q.attachments.map((a) => { const { dataUrl: _data, ...row } = deskAttachment(a); return row; }) } : {}),
+    ...(q.steerWait ? { steerWait: waitWords(q.steerWait, names) } : {}) }));
 }
 
 // ── settings and providers ──
@@ -454,18 +523,18 @@ export function deskHello(state: AppState): DeskHello {
 }
 
 /** A page of a chat as the window reads it. Prompts are added by the caller after the link's own filter. */
-export function deskSnapshot(s: SessionSnapshot): SessionSnapshot {
+export function deskSnapshot(s: SessionSnapshot, names?: DeskNames): SessionSnapshot {
   return {
     ...(s.seq !== undefined ? { seq: s.seq } : {}),
     ...(s.page ? { page: s.page } : {}),
     session: deskSession(s.session),
-    items: s.items.map(deskItem),
+    items: s.items.map((i) => deskItem(i, names)),
     ...(s.caps ? { caps: deskCaps(s.caps) } : {}),
     permissions: [],
     questions: [],
     todos: s.todos.map(t => ({ id: t.id, content: t.content, status: t.status, activeForm: t.activeForm })),
     ...(s.suggestion ? { suggestion: s.suggestion } : {}),
-    queue: deskQueue(s.queue) as QueuedMessage[],
+    queue: deskQueue(s.queue, names) as QueuedMessage[],
   };
 }
 
@@ -475,23 +544,23 @@ export function deskSnapshot(s: SessionSnapshot): SessionSnapshot {
  * A bridge event for a desk link, or null. `watched`: the chats this link opened; `kinds`: an item's type
  * by id for those chats (a patch carries no type), kept by the caller from what it sent.
  */
-export function deskEvent(e: BridgeEvent, watched: readonly string[], typeOf: (sessionId: string, id: string) => TimelineItem['type'] | undefined): BridgeEvent | null {
+export function deskEvent(e: BridgeEvent, watched: readonly string[], typeOf: (sessionId: string, id: string) => TimelineItem['type'] | undefined, names?: DeskNames): BridgeEvent | null {
   switch (e.type) {
     case 'session.added': return { type: e.type, session: deskSession(e.session) };
     case 'session.updated': return { type: e.type, id: e.id, patch: deskSessionPatch(e.patch) as Partial<SessionMeta> };
     case 'session.removed': return { type: e.type, id: e.id };
-    case 'item.added': return watched.includes(e.sessionId) ? { ...e, item: deskItem(e.item) } : null;
+    case 'item.added': return watched.includes(e.sessionId) ? { ...e, item: deskItem(e.item, names) } : null;
     case 'item.delta': return watched.includes(e.sessionId) && (e.field === 'text' || e.field === 'output')
       ? { type: e.type, sessionId: e.sessionId, id: e.id, seq: e.seq, field: e.field, delta: e.delta } as BridgeEvent : null;
     case 'item.patch': {
       if (!watched.includes(e.sessionId)) return null;
-      const patch = deskPatch(typeOf(e.sessionId, e.id), e.patch as Record<string, unknown>);
+      const patch = deskPatch(typeOf(e.sessionId, e.id), e.patch as Record<string, unknown>, names);
       return patch ? { ...e, patch } as BridgeEvent : null;
     }
     case 'item.removed': return watched.includes(e.sessionId) ? { type: e.type, sessionId: e.sessionId, id: e.id, ...(e.moving ? { moving: e.moving } : {}) } as BridgeEvent : null;
-    case 'timeline.reset': return watched.includes(e.sessionId) ? { type: e.type, sessionId: e.sessionId, items: e.items.map(deskItem) } as BridgeEvent : null;
+    case 'timeline.reset': return watched.includes(e.sessionId) ? { type: e.type, sessionId: e.sessionId, items: e.items.map((i) => deskItem(i, names)) } as BridgeEvent : null;
     case 'todos.updated': return watched.includes(e.sessionId) ? { type: e.type, sessionId: e.sessionId, todos: e.todos.map(t => ({ id: t.id, content: t.content, status: t.status, activeForm: t.activeForm })) } : null;
-    case 'queue.updated': return watched.includes(e.sessionId) ? { type: e.type, sessionId: e.sessionId, queue: deskQueue(e.queue) as QueuedMessage[] } as BridgeEvent : null;
+    case 'queue.updated': return watched.includes(e.sessionId) ? { type: e.type, sessionId: e.sessionId, queue: deskQueue(e.queue, names) as QueuedMessage[] } as BridgeEvent : null;
     case 'session.caps': return watched.includes(e.id) ? { type: e.type, id: e.id, caps: deskCaps(e.caps) } : null;
     case 'provider.updated': return { type: e.type, provider: deskProvider(e.provider) };
     case 'limits.updated': return { type: e.type, provider: e.provider, ...(e.accountId ? { accountId: deskAccountId(e.accountId) } : {}), limits: e.limits.map(deskWindow),
@@ -528,6 +597,7 @@ function pageOf(v: unknown): RpcMethods['session.snapshot']['params']['page'] {
 export async function deskCall(app: App, method: string, raw: Record<string, unknown>, ctx: DeskContext): Promise<unknown> {
   if (!deskAllows(method)) throw new Error(DESK_REFUSED);
   const whole = app.store.wholeItem.bind(app.store);
+  const names = deskNamesOf(app);
   switch (method as RpcName) {
     case 'app.hello':
       return deskHello(await app.call('app.hello', {}, { allowed: ctx.allowed, settled: true }));
@@ -544,14 +614,15 @@ export async function deskCall(app: App, method: string, raw: Record<string, unk
       if (!ctx.allowed()) throw new Error('This browser was removed on the desktop.');
       // A look ahead (`peek`: the pointer rests on its row) is the chat's page all the same: its events follow it.
       ctx.watch(sessionId);
-      return deskSnapshot(view);
+      return deskSnapshot(view, names);
     }
     case 'session.item': {
       const sessionId = sessionIdOf(raw);
       if (!ctx.watching.includes(sessionId)) throw new Error('Open the chat first.');
       if (typeof raw.itemId !== 'string' || !raw.itemId) throw new Error('Choose a step.');
       const result = await app.call('session.item', { sessionId, itemId: raw.itemId }, { allowed: ctx.allowed });
-      return { item: deskItem((resultForWindow(result, whole, false) as typeof result).item) };
+      // The one place an attachment's data travels: the item asked for whole, of a chat this link opened.
+      return { item: deskItem((resultForWindow(result, whole, false) as typeof result).item, names, true) };
     }
     case 'provider.caps': {
       const p = typeof raw.provider === 'string' ? raw.provider : '';
@@ -617,7 +688,7 @@ export async function deskCall(app: App, method: string, raw: Record<string, unk
       const made = await app.call('session.fork', { sessionId, itemId: raw.itemId }, { allowed: ctx.allowed });
       if (!ctx.allowed()) throw new Error('This browser was removed on the desktop.');
       ctx.watch(made.session.id);
-      return deskSnapshot(resultForWindow(made, whole, true) as SessionSnapshot);
+      return deskSnapshot(resultForWindow(made, whole, true) as SessionSnapshot, names);
     }
     case 'seen.mark': {
       const sessionId = opened(ctx, raw);
@@ -634,7 +705,7 @@ export async function deskCall(app: App, method: string, raw: Record<string, unk
       const snap = await app.call('session.snapshot', { sessionId, peek: true }, { allowed: ctx.allowed });
       const shown = deskSession(snap.session);
       const markdown = chatMarkdown({ title: shown.title, provider: shown.provider, cwd: snap.session.cwd, chat: shown.chat, createdAt: shown.createdAt }, snap.items,
-        { whole: (item) => deskItem(app.store.wholeItem(sessionId, item)), agentName: (p) => app.providers.get(p)?.name ?? p });
+        { whole: (item) => deskItem(app.store.wholeItem(sessionId, item), names, true), agentName: (p) => app.providers.get(p)?.name ?? p });
       if (!ctx.allowed()) throw new Error('This browser was removed on the desktop.');
       if (markdown.length > MARKDOWN_MAX) throw new Error('This chat is too long to copy here. Export it on the desktop.');
       return { markdown, fileName: markdownFileName(shown.title) };
@@ -642,6 +713,11 @@ export async function deskCall(app: App, method: string, raw: Record<string, unk
     default:
       throw new Error(DESK_REFUSED);
   }
+}
+
+/** The rewriter for this desktop's accounts (their labels as saved; the built-in one has none of the person's). */
+export function deskNamesOf(app: App): DeskNames {
+  return deskNames(app.store.state.accounts.map((a) => a.label));
 }
 
 /** The most of a chat as Markdown a browser is sent in one answer. */

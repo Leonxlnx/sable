@@ -8,7 +8,8 @@ import { registerPhone } from '../server/services/phone';
 import { registerGit } from '../server/services/git';
 import { registerSeen } from '../server/services/seen';
 import { registerUsage } from '../server/services/usage';
-import { DESK_REFUSED, WEB_DESK, deskEvent, deskHello, deskItem, deskSessionPatch, remoteCaps } from '../server/services/web-desk';
+import { DESK_REFUSED, WEB_DESK, deskEvent, deskHello, deskItem, deskNames, deskPatch, deskQueue, deskSession, deskSessionPatch, portLabel, remoteCaps } from '../server/services/web-desk';
+import { accountWord } from '../src/features/sidebar/status';
 import type { AppState, BridgeEvent, SessionMeta, TimelineItem } from '../shared/protocol';
 import { pskOfKey } from '../mobile/src/lib/secure';
 import { beside, handshake, wireClient } from './phone-wire';
@@ -100,6 +101,88 @@ describe('what a browser receives', () => {
     expect((tool as { input?: unknown }).input).toEqual({ command: 'ls' });
     const notice = deskItem({ id: 'n', ts: 1, type: 'notice', variant: 'limit', text: 'Limit', limit: { provider: 'claude', accountId: 'acc-1', resetsAt: 5 }, auth: { state: 'signedOut', accountId: 'acc-1', label: 'Work' } } as unknown as TimelineItem);
     expect(JSON.stringify(notice)).not.toMatch(/acc-1|Work/);
+  });
+
+  // The three items the review of the desk interface left open (0.2.50), each as a table of what goes in and what comes out.
+  it("a message's attachments: name, kind, type and size in a row or a queue row, never a path; the data only with the item asked for whole", () => {
+    const picture = 'data:image/png;base64,' + 'A'.repeat(4000);
+    const table: { name: string; item: Record<string, unknown>; row: unknown[]; whole: unknown[]; more?: true }[] = [
+      { name: 'a file attached by its path', item: { attachments: [{ id: 'a1', kind: 'file', name: 'notes.md', path: 'D:/work/private-client/notes.md', size: 12, mime: 'text/markdown' }] },
+        row: [{ id: 'a1', kind: 'file', name: 'notes.md', size: 12, mime: 'text/markdown' }], whole: [{ id: 'a1', kind: 'file', name: 'notes.md', size: 12, mime: 'text/markdown' }] },
+      { name: 'a pasted picture', item: { attachments: [{ id: 'a2', kind: 'image', name: 'shot.png', dataUrl: picture, size: 3000 }] }, more: true,
+        row: [{ id: 'a2', kind: 'image', name: 'shot.png', size: 3000, dataUrl: '' }], whole: [{ id: 'a2', kind: 'image', name: 'shot.png', size: 3000, dataUrl: picture }] },
+      { name: 'a picture attached by its path', item: { attachments: [{ id: 'a3', kind: 'image', name: 'C:\\Users\\someone\\Pictures\\cat.png', path: 'C:/Users/someone/Pictures/cat.png' }] },
+        row: [{ id: 'a3', kind: 'image', name: 'cat.png' }], whole: [{ id: 'a3', kind: 'image', name: 'cat.png' }] },
+      { name: 'pasted text', item: { attachments: [{ id: 'a4', kind: 'text', name: 'Pasted text', text: 'long words', size: 10 }] }, more: true,
+        row: [{ id: 'a4', kind: 'text', name: 'Pasted text', size: 10 }], whole: [{ id: 'a4', kind: 'text', name: 'Pasted text', size: 10, text: 'long words' }] },
+      { name: 'a picture the window cut already, and an address in place of data', item: { more: true, attachments: [{ id: 'a5', kind: 'image', name: 'old.png', dataUrl: '' }, { id: 'a6', kind: 'image', name: 'far.png', dataUrl: 'file:///D:/work/far.png' }] }, more: true,
+        row: [{ id: 'a5', kind: 'image', name: 'old.png', dataUrl: '' }, { id: 'a6', kind: 'image', name: 'far.png' }], whole: [{ id: 'a5', kind: 'image', name: 'old.png', dataUrl: '' }, { id: 'a6', kind: 'image', name: 'far.png' }] },
+    ];
+    for (const t of table) {
+      const item = { id: 'u', ts: 1, type: 'user', text: 'see', ...t.item } as unknown as TimelineItem;
+      const queued = deskQueue([{ id: 'q', text: 'see', createdAt: 1, ...t.item } as never]);
+      const row = deskItem(item) as { attachments?: unknown[]; more?: boolean };
+      expect(row.attachments, t.name).toEqual(t.row);
+      expect(row.more, t.name).toBe(t.more);
+      expect((deskItem(item, undefined, true) as { attachments?: unknown[] }).attachments, t.name + ' (whole)').toEqual(t.whole);
+      for (const out of [row, deskItem(item, undefined, true), queued, deskPatch('user', t.item)])
+        expect(JSON.stringify(out), t.name).not.toMatch(/D:\/work|C:\/Users|someone|private-client|file:\/\//);
+      // A queue row never carries data: an edit names its attachments by id and the bridge keeps them.
+      expect(JSON.stringify(queued), t.name).not.toMatch(/dataUrl|long words/);
+      // A patch that brings attachments marks the row as a page's row is marked.
+      expect(deskPatch('user', { attachments: t.item.attachments })?.more, t.name).toBe(t.more && !t.item.more ? true : undefined);
+    }
+  });
+
+  it('an account in a sentence of Sable\'s: its label when it is a plain word, "another account" when it is an email', () => {
+    const names = deskNames(['Default', 'Ultra1', 'person@example.com', 'second.person@example.com', undefined]);
+    const table: [string, string][] = [
+      ['Moved to person@example.com', 'Moved to another account'],
+      ['Back on Ultra1', 'Back on Ultra1'],
+      ['Started with second.person@example.com: person@example.com reached its cap', 'Started with another account: another account reached its cap'],
+      ['Could not continue with person@example.com', 'Could not continue with another account'],
+      ['The build failed.', 'The build failed.'],
+    ];
+    for (const [said, sent] of table) {
+      expect((deskItem({ id: 'n', ts: 1, type: 'notice', variant: 'info', text: said, detail: said } as TimelineItem, names) as { text: string; detail: string }), said).toMatchObject({ text: sent, detail: sent });
+      expect((deskItem({ id: 't', ts: 1, type: 'turn', error: said } as unknown as TimelineItem, names) as { error: string }).error, said).toBe(sent);
+      expect((deskItem({ id: 'u', ts: 1, type: 'user', text: 'x', steerWait: { reason: said } } as unknown as TimelineItem, names) as { steerWait: { reason: string } }).steerWait.reason, said).toBe(sent);
+      expect(deskQueue([{ id: 'q', text: 'x', createdAt: 1, steerWait: { reason: said } } as never], names)[0].steerWait?.reason, said).toBe(sent);
+      expect(deskPatch('notice', { text: said }, names), said).toEqual({ text: sent });
+      const added = deskEvent({ type: 'item.added', sessionId: 's1', seq: 1, item: { id: 'n', ts: 1, type: 'notice', variant: 'info', text: said } } as unknown as BridgeEvent, ['s1'], () => 'notice', names) as unknown as { item: { text: string } };
+      expect(added.item.text, said).toBe(sent);
+    }
+    // What the person wrote themselves is theirs: a message's own words are never rewritten.
+    expect((deskItem({ id: 'u', ts: 1, type: 'user', text: 'mail person@example.com' } as TimelineItem, names) as { text: string }).text).toBe('mail person@example.com');
+    // The sidebar's row follows the same rule.
+    const accounts = [{ id: 'default', label: 'Default' }, { id: 'a', label: 'person@example.com' }, { id: 'b', label: 'Ultra1' }];
+    expect(accountWord(accounts, 'a')).toBeNull();
+    expect(accountWord(accounts, 'b')).toBe('Ultra1');
+  });
+
+  it("what a command serves: its port alone, in the step's mark and on the chat; never a host name, a path or a command line", () => {
+    const table: [unknown, unknown][] = [
+      [true, true],
+      ['localhost:3311', 'localhost:3311'],
+      ['app.localhost:5173', 'localhost:5173'],
+      ['studio-machine.lan:8080', 'localhost:8080'],
+      ['localhost:3311/admin?key', true],
+      ['node D:/work/private-client/server.js --port 3000', true],
+      ['localhost:99999', true],
+      ['person@host:22', true],
+    ];
+    for (const [serving, sent] of table) {
+      const tool = deskItem({ id: 't', ts: 1, type: 'tool', name: 'Bash', kind: 'exec', title: 'Run', status: 'done', detail: {},
+        task: { id: 'k', kind: 'command', state: 'running', since: 1, serving, pid: 77, log: 'D:/tmp/log', command: 'node D:/work/server.js' } } as unknown as TimelineItem) as unknown as { task: Record<string, unknown> };
+      expect(tool.task, String(serving)).toEqual({ id: 'k', kind: 'command', state: 'running', since: 1, serving: sent });
+      expect(deskPatch('tool', { task: { id: 'k', kind: 'command', state: 'running', since: 1, serving, pid: 77 } }), String(serving)).toEqual({ task: { id: 'k', kind: 'command', state: 'running', since: 1, serving: sent } });
+      const chat = deskSession({ ...session, serving: 1, servingSince: 5, servingAddress: serving } as unknown as SessionMeta);
+      expect(chat.servingAddress, String(serving)).toBe(typeof sent === 'string' ? sent : undefined);
+      expect(chat).toMatchObject({ serving: 1, servingSince: 5 });
+      expect(deskSessionPatch({ servingAddress: serving } as never).servingAddress ?? null, String(serving)).toBe(typeof sent === 'string' ? sent : null);
+    }
+    expect(deskSessionPatch({ servingAddress: undefined, serving: undefined } as Partial<SessionMeta>)).toEqual({ servingAddress: null, serving: null });
+    expect(portLabel('localhost:3311')).toBe('localhost:3311');
   });
 
   it('a session patch keeps only fields a browser may read, a clear as null', () => {

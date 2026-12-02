@@ -1,5 +1,5 @@
 import { webEvent, webItem, webQueue, webSession, webTail } from './web-view';
-import { DESK_REFUSED, deskAllows, deskCall, deskEvent, deskFolder, deskQueue, deskSnapshot } from './web-desk';
+import { DESK_REFUSED, deskAllows, deskCall, deskEvent, deskFolder, deskNamesOf, deskQueue, deskSnapshot } from './web-desk';
 import { registerWeb, type WebChannel, type WebOptions } from './web-remote';
 import { requireWebMessage, webSteerRefusal } from './web-policy';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
@@ -1966,14 +1966,14 @@ export class PhoneService {
     const row = rt.queue.find((q) => q.id === qid);
     const expected = raw.expected && typeof raw.expected === 'object' ? (raw.expected as { text?: unknown; attachments?: unknown }) : undefined;
     if (row && expected && (row.text !== expected.text || (row.attachments?.length ?? 0) !== (Array.isArray(expected.attachments) ? expected.attachments.length : 0)))
-      return this.sendFrame(link, { id, ok: true, result: { current: deskQueue([row])[0] } });
+      return this.sendFrame(link, { id, ok: true, result: { current: deskQueue([row], deskNamesOf(this.app))[0] } });
     const held = rt.reserveQueued(qid);
     if (!held) return this.sendFrame(link, { id, ok: true, result: {} });
     if (held.message.attachments?.length) {
       rt.rollbackReserved(qid);
       throw new Error('This message has attachments. Take it back on the desktop.');
     }
-    const message = deskQueue([held.message])[0] as QueuedMessage;
+    const message = deskQueue([held.message], deskNamesOf(this.app))[0] as QueuedMessage;
     const json = this.deliverable(link, { id, ok: true, result: { message } });
     if (!json) {
       rt.rollbackReserved(qid);
@@ -2289,7 +2289,7 @@ export class PhoneService {
         // A chat made while this link is connected is followed from its start, as the desktop's window does
         // (the window shows it from its events and never asks for its page).
         if (event.type === 'session.added') watch(event.session.id);
-        const projected = deskEvent(eventForWindow(event, this.app.store.wholeItem.bind(this.app.store)), watching, typeOf);
+        const projected = deskEvent(eventForWindow(event, this.app.store.wholeItem.bind(this.app.store)), watching, typeOf, deskNamesOf(this.app));
         if (projected) this.sendFrame(link, { event: projected });
         return;
       }
@@ -2413,7 +2413,7 @@ export class PhoneService {
           await this.app.call('session.snapshot', { sessionId });
           const q = this.app.sessions.get(sessionId)?.queue ?? [];
           const from = typeof raw.from === 'number' && Number.isInteger(raw.from) && raw.from >= 0 ? raw.from : 0;
-          result = { queue: this.web ? webQueue(trimQueue(q.slice(from, from + QUEUE_PAGE))) : trimQueue(q.slice(from, from + QUEUE_PAGE)), from, total: q.length };
+          result = { queue: this.web ? webQueue(trimQueue(q.slice(from, from + QUEUE_PAGE)), deskNamesOf(this.app)) : trimQueue(q.slice(from, from + QUEUE_PAGE)), from, total: q.length };
         } else if (this.web && own === 'app.hello') {
           const state = await this.app.call('app.hello', {});
           const list = sessionsPage(state.sessions.map(webSession), 0, PHONE_BYTES.helloSessions);
@@ -2487,7 +2487,7 @@ export class PhoneService {
             result = phoneTail(snap, { before: str('before'), limit, to: str('to'), around: str('around'), after: str('after') });
           } else {
             const detail = phoneDetail(snap.items, String(raw.itemId ?? ''), item => this.app.store.wholeItem(sessionId, item));
-            result = this.web ? { item: webItem(detail.item), children: detail.children.map(webItem) } : detail;
+            result = this.web ? { item: webItem(detail.item, deskNamesOf(this.app)), children: detail.children.map((c) => webItem(c, deskNamesOf(this.app))) } : detail;
           }
         } else if (own === 'phone.steerNow') {
           const { sessionId, itemId } = raw;
@@ -2581,10 +2581,10 @@ export class PhoneService {
           // A conversation (opened, created, carried to another account): its newest page, never all of it.
           if (isSnapshot(result)) {
             watch(result.session.id);
-            result = desk ? deskSnapshot(resultForWindow(result, this.app.store.wholeItem.bind(this.app.store), true) as SessionSnapshot) : phoneTail(result);
+            result = desk ? deskSnapshot(resultForWindow(result, this.app.store.wholeItem.bind(this.app.store), true) as SessionSnapshot, deskNamesOf(this.app)) : phoneTail(result);
           }
         }
-        if (this.web && !desk && (own === 'session.snapshot' || own === 'phone.tail')) result = webTail(result as PhoneTail);
+        if (this.web && !desk && (own === 'session.snapshot' || own === 'phone.tail')) result = webTail(result as PhoneTail, deskNamesOf(this.app));
         if (!connected()) return;
         const page = result as { permissions?: PhonePermission[]; prompts?: { permissions?: PhonePermission[] } } | undefined;
         const prompts = page?.permissions ?? page?.prompts?.permissions;
