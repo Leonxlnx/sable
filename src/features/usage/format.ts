@@ -1,21 +1,15 @@
 import type { AuthState, LimitPace, RateLimit } from '@shared/protocol';
 import { planLabel } from '@/features/connect/plan';
 import { livePercent } from './room';
+import { clockTime } from '@/lib/clock';
 
 /**
  * Dates read in the interface's language (English day and month names), with the computer's own
  * clock style (24-hour or not): a German system must not put "Sa" or "Do., 12. Nov." into English copy.
  */
 export const DATE_LOCALE = 'en-GB';
-const HOUR12 = (() => {
-  try {
-    return new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hour12 ?? false;
-  } catch {
-    return false;
-  }
-})();
-const TIME: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit', hour12: HOUR12 };
-export const timeOf = (ts: number) => new Date(ts).toLocaleTimeString(DATE_LOCALE, TIME);
+/** "07:00" or "7:00 AM", by the computer's clock style (`lib/clock.ts`). */
+export const timeOf = (ts: number) => clockTime(ts);
 /** Numbers in the interface's language: "43,106.95". */
 export const NUMBER_LOCALE = 'en-US';
 
