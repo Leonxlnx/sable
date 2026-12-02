@@ -66,6 +66,8 @@ function watchTurns() {
   let prev = getState().sessions;
   let seeded = getState().listAt !== undefined;
   let listAt = getState().listAt;
+  // The limit card each chat's notification already said (its item id), so a card is said once.
+  const limitSaid = new Map<string, string>();
   return () => {
     const { sessions } = getState();
     if (sessions === prev) return;
@@ -87,7 +89,9 @@ function watchTurns() {
       if (prior.unread && !s.unread) clearNotification(s.id);
       const ended = workEnded(prior, s);
       // Starts waiting on you: a prompt, or a limit card that owes a decision (desktop 0.2.53).
-      const change = waitChange(prior, s);
+      const change = waitChange(prior, s, limitSaid.get(s.id));
+      if (s.limitWait && limitWaits(s)) limitSaid.set(s.id, s.limitWait.id);
+      else if (!s.limitWait) limitSaid.delete(s.id);
       const waits = change.starts;
       // Answered or decided on the desktop (the turn goes on, the card was decided): "Waiting" is no longer true.
       if (change.ends && (s.status === 'running' || s.status === 'starting' || (was !== 'awaiting' && !ended))) clearNotification(s.id);
