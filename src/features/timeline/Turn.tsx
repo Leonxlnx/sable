@@ -20,6 +20,7 @@ import { canCheckWith, checkedAlready, checkerOf } from './check-turn';
 import { useItem, useTimeline } from './ctx';
 import { responseText, turnShows, type TurnGroup } from './turns';
 import { endedParts } from './util';
+import { goneAddresses, previewGone, servingSteps } from './preview-live';
 
 const textOf = (it: TimelineItem | undefined) => (it?.type === 'text' ? it.text.trim() : '');
 
@@ -67,7 +68,11 @@ export const TurnFoot = memo(function TurnFoot({ turn }: { turn: TurnGroup }) {
   const end = useItem<TurnItem>(turn.end ?? '');
   const settled = turn.state !== 'running';
   // Preview opens the Browser tab, forking and checking start work on the desktop: each offered only where it can run (src/lib/remote.ts).
-  const previews = useMemo(() => (settled && tabOffered('browser') ? previewsOf(useStore.getState().data[sessionId]?.items ?? emptyIndex, turn) : []), [settled, sessionId, turn]);
+  const found = useMemo(() => (settled && tabOffered('browser') ? previewsOf(useStore.getState().data[sessionId]?.items ?? emptyIndex, turn) : []), [settled, sessionId, turn]);
+  // A page whose server (a background command of this turn) no longer runs is not offered: it would open a dead page.
+  const steps = useMemo(() => (found.length ? servingSteps(useStore.getState().data[sessionId]?.items ?? emptyIndex, turn.ids) : []), [found, sessionId, turn]);
+  const gone = useStore((s) => (steps.length ? goneAddresses(s.data[sessionId]?.items ?? emptyIndex, steps, s.sessions[sessionId]?.servingAddress) : ''));
+  const previews = useMemo(() => (gone ? found.filter((p) => !previewGone(p.url, gone)) : found), [found, gone]);
   const [forking, setForking] = useState(false);
   // "Check with Codex": a settled turn that changed files, while the other agent can check.
   const checker = useStore((s) => checkerOf(s.sessions[sessionId]?.provider));
