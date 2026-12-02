@@ -2796,6 +2796,8 @@ export interface QueuedMessage {
 export interface RpcMethods {
   'app.hello': { params: Record<string, never>; result: AppState };
   'app.setSettings': { params: { patch: Partial<AppSettings> }; result: AppSettings };
+  /** The chats this window shows now (the open one, or both of a race); forgotten when its socket closes. */
+  'app.onScreen': { params: { sessionIds: string[] }; result: { ok: boolean } };
 
   'auth.journal': { params: { limit?: number }; result: string[] };
   /**

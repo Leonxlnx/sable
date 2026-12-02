@@ -85,7 +85,7 @@ export function attachBridge(http: Server, opts: Partial<AppOptions> = {}) {
             pageRequest = previous.request;
           }
         }
-        const result = await app.call(req.method, (pageRequest ?? req.params) as never);
+        const result = await app.call(req.method, (pageRequest ?? req.params) as never, { viewer: ws });
         const cut = stallMark('socket.cut');
         let view = resultForWindow(result, wholeItem, !!(pageRequest?.page || pageRequest?.peek));
         cut();
@@ -106,8 +106,12 @@ export function attachBridge(http: Server, opts: Partial<AppOptions> = {}) {
         send({ id: req.id, ok: false, error: (err as Error).message ?? String(err) });
       }
     });
-    ws.on('close', unsubscribe);
-    ws.on('error', unsubscribe);
+    const gone = () => {
+      unsubscribe();
+      app.setScreen(ws);
+    };
+    ws.on('close', gone);
+    ws.on('error', gone);
   });
 
   return {
