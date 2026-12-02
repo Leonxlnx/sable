@@ -134,6 +134,8 @@ export interface ModelInfo {
   id: string;
   name: string;
   description?: string;
+  /** The exact model an alias row runs (Claude Code's `resolvedModel`: 'opus' → 'claude-opus-5-5'), when the agent says. */
+  resolved?: string;
   efforts?: Effort[];
   defaultEffort?: Effort;
   supportsFast?: boolean;

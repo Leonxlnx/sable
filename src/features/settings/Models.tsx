@@ -1,15 +1,17 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { DropdownMenu as RM } from 'radix-ui';
-import type { Effort, ProviderId } from '@shared/protocol';
+import type { Effort, ModelInfo, ProviderId } from '@shared/protocol';
 import { PROVIDER_NAME } from '@/art/Logo';
 import { Icon, MODE_ICON } from '@/icons';
-import { aliasTarget, currentGeneration, defaultableSpeeds, effortName, modelName, visibilityKey, visibleModels } from '@/lib/models';
+import { aliasTarget, currentGeneration, defaultableSpeeds, effortName, findModel, inMenuOrder, modelName, visibilityKey, visibleModels } from '@/lib/models';
 import { setSettings } from '@/state/actions';
 import { useActiveProvider } from '@/state/hooks';
 import { useStore } from '@/state/store';
 import { Segmented, Switch, Tip } from '@/ui';
 import { Card, Empty, ProviderPicker, Row, Skeleton, useInstalled, useProviderCaps } from './parts';
 import './models.css';
+
+const NO_MODELS: ModelInfo[] = [];
 
 /** The provider a page starts on: the one in focus, if installed. */
 export function useInitialProvider(): ProviderId {
@@ -52,12 +54,14 @@ export function Models() {
   const settings = useStore((s) => s.settings);
   const overrides = settings.modelVisibility ?? {};
 
-  const models = caps?.models ?? [];
+  const listed = caps?.models ?? NO_MODELS;
+  // Every model in the menus' one order (newest generation first, then by family).
+  const models = useMemo(() => inMenuOrder(listed), [listed]);
   const base = currentGeneration(models);
   const shownFor = (id: string) => overrides[visibilityKey(provider, id)] ?? base.has(id);
   const mine = Object.keys(overrides).filter((k) => k.startsWith(`${provider}:`) && models.some((m) => visibilityKey(provider, m.id) === k));
   const modelId = settings.defaultModels[provider] ?? models.find((m) => m.isDefault)?.id ?? models[0]?.id;
-  const model = models.find((m) => m.id === modelId);
+  const model = findModel(models, modelId);
   const visible = visibleModels(provider, models, overrides, modelId);
   const effort = settings.defaultEfforts[provider];
   // A saved effort the model does not list stays shown as chosen (a turn that needs it falls back
@@ -163,7 +167,7 @@ export function Models() {
           <>
             {visible.length > 0 && (
               <Row label="Model">
-                <Pick label="Model" value={modelId} options={visible.map((m) => ({ value: m.id, label: modelName(m, visible) ?? m.id }))} onChange={(id) => patch('defaultModels', id)} />
+                <Pick label="Model" value={model?.id ?? modelId} options={visible.map((m) => ({ value: m.id, label: modelName(m, visible) ?? m.id }))} onChange={(id) => patch('defaultModels', id)} />
               </Row>
             )}
             {efforts.length > 0 && (

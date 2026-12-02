@@ -92,8 +92,9 @@ describe('model names', () => {
 
 describe('visibleModels', () => {
   it('lists the current generation by default', () => {
-    expect(ids(visibleModels('claude', CLAUDE, {}))).toEqual(['opus', 'claude-fable-5-2[1m]', 'sonnet', 'haiku']);
-    expect(ids(visibleModels('claude', CLAUDE_B, {}))).toEqual(['opus', 'fable', 'sonnet', 'haiku']);
+    // One order for Claude's families (model-menu-order.test.ts): Fable, Opus, Sonnet, Haiku.
+    expect(ids(visibleModels('claude', CLAUDE, {}))).toEqual(['claude-fable-5-2[1m]', 'opus', 'sonnet', 'haiku']);
+    expect(ids(visibleModels('claude', CLAUDE_B, {}))).toEqual(['fable', 'opus', 'sonnet', 'haiku']);
     expect(ids(visibleModels('claude', CLAUDE_B, {}, 'default'))).toEqual(['default', 'opus', 'sonnet', 'haiku']);
     expect(ids(visibleModels('codex', CODEX, {}))).toEqual(['gpt-6.1-sol', 'gpt-6-astra', 'gpt-6.1-terra', 'gpt-6-luna']);
     expect(currentGeneration([{ id: 'a', name: 'Demo Large' }, { id: 'b', name: 'Demo Fast' }])).toEqual(new Set(['a', 'b']));
@@ -113,7 +114,7 @@ describe('visibleModels', () => {
     expect(ids(visibleModels('codex', CODEX, { 'codex:gpt-6-sol': false }, 'gpt-6-sol'))).toContain('gpt-6-sol');
     // An alias in use stands in for the model it names, so the name is not listed twice.
     const withAlias = visibleModels('claude', CLAUDE, {}, 'default');
-    expect(ids(withAlias)).toEqual(['default', 'claude-fable-5-2[1m]', 'sonnet', 'haiku']);
+    expect(ids(withAlias)).toEqual(['claude-fable-5-2[1m]', 'default', 'sonnet', 'haiku']);
   });
 
   it('never returns an empty menu', () => {
