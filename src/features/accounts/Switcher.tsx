@@ -16,7 +16,7 @@ import { accountKey, useStore } from '@/state/store';
 import { ManyAccounts, MANY_ACCOUNTS, MarkCell, planOf, AccountStatus, usePool } from './ManyAccounts';
 import { useAccountOrder } from './order';
 import { Figures, FiguresHead, figuresWords, useModelInUse, useWindows } from './Figures';
-import { chatBusy, pickForChat, rowAct, usePendingMoves, type ChatPick } from './move-pick';
+import { chatBusy, pendingMove, pickForChat, rowAct, type ChatPick } from './move-pick';
 import { poolUsedPercent } from '@/features/usage/plans';
 import { planBeside } from '@/features/connect/plan';
 import { resetsText, usedForModel, usedPercent, usedText } from '@/features/usage/words';
@@ -101,7 +101,7 @@ export function AccountSwitcher() {
   const chatProvider = useStore((s) => (chatId ? s.sessions[chatId]?.provider : undefined));
   const chatAccount = useStore((s) => (chatId ? (s.sessions[chatId]?.accountId ?? DEFAULT_ACCOUNT) : undefined));
   const chatIsBusy = useStore((s) => (chatId ? chatBusy(s.sessions[chatId]) : false));
-  const pending = usePendingMoves((s) => (chatId ? s.moves[chatId] : undefined));
+  const pending = useStore((s) => (chatId ? pendingMove(s.sessions[chatId]) : undefined));
   const chat: ChatPick | undefined = chatId && chatProvider && chatAccount && mayCall('session.switchAccount') ? { id: chatId, provider: chatProvider, accountId: chatAccount, busy: chatIsBusy, pending } : undefined;
 
   const pool = usePool(focus, providers[focus]);

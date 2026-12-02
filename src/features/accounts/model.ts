@@ -1,5 +1,6 @@
 import { create } from 'zustand';
-import { DEFAULT_ACCOUNT, type AccountInfo, type ProviderId, type ProviderInfo } from '@shared/protocol';
+import { DEFAULT_ACCOUNT, type AccountInfo, type ModelInfo, type ProviderId, type ProviderInfo } from '@shared/protocol';
+import { modelNameById } from '@/lib/models';
 import { connectableAgents, planLabel } from '@/features/connect/plan';
 
 /** The plan as a short word for rows ("Max", "Pro", "API key"); undefined when signed out or unknown. */
@@ -21,6 +22,17 @@ export function accountsOf(info: ProviderInfo | undefined): AccountInfo[] {
  */
 export function accountAgents(providers: Partial<Record<ProviderId, ProviderInfo>>, limited: (id: ProviderId) => boolean = () => false): ProviderId[] {
   return connectableAgents(providers).filter((id) => providers[id]?.installed && (id !== 'opencode' || limited(id)));
+}
+
+/**
+ * The model whose windows count for an account's one figure: the chat's own model, else the agent's
+ * default for new chats, else the model the agent itself starts with. Pure, one rule for the desktop's
+ * footer and switcher and the phone's account meters. Undefined when nothing is known (every window counts).
+ */
+export function modelInUse(chatModel: string | undefined, defaultModel: string | undefined, models: readonly ModelInfo[] | undefined): { id: string; name?: string } | undefined {
+  const id = chatModel || defaultModel || models?.find((m) => m.isDefault)?.id;
+  if (!id) return undefined;
+  return { id, name: modelNameById(id, models as ModelInfo[] | undefined) };
 }
 
 // ── what the switcher says about an account ──

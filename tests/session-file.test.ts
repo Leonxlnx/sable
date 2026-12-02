@@ -153,7 +153,8 @@ describe('session files: a base and a small tail', () => {
 
   it('ignores a tail left from another base (a crash between a new base and removing the tail)', async () => {
     const { files, pathOf, tail } = setup();
-    const items = big();
+    // A first item bigger than the changes a tail carries (`OVER_MAX`): its change below has the base written again.
+    const items = [text('x'.repeat(Math.max(SMALL_BASE, OVER_MAX.chars) + 1024), 'big'), text('a', 'a'), text('b', 'b'), turn('t0')];
     await files.save('s', save(items, 'all'));
     items.push(text('t1', 't1'));
     await files.save('s', save(items, new Set(['t1'])));

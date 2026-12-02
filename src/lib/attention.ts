@@ -217,6 +217,8 @@ export class Attention {
     if (patch.spare || patch.moving) c.limits.clear();
     // The bridge says no card owes a decision any more (null on the wire: cleared).
     if ('limitWait' in patch && !patch.limitWait) c.limits.clear();
+    // Owed again (a "Continue at reset" wait cancelled): the card waits on the person once more.
+    else if (patch.limitWait && !patch.spare) c.limits.add(patch.limitWait.id);
     const status = patch.status;
     if (!status || status === prev) return out;
     c.status = status;
@@ -228,6 +230,9 @@ export class Attention {
     }
     const ended = (prev === 'running' || prev === 'awaiting') && (status === 'idle' || status === 'error');
     if (!ended) return out;
+    // A turn the agent began by itself left the card owed (the bridge kept `limitWait`): it waits on the person again.
+    const owed = 'limitWait' in patch ? patch.limitWait : before?.limitWait;
+    if (owed) c.limits.add(owed.id);
     const byPerson = c.byPerson || !c.sawStart;
     const changed = c.changed;
     const texts = c.texts;

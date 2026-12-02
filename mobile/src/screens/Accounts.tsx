@@ -13,6 +13,7 @@ import { PROVIDER_NAME, ProviderMark, StatusMark, Tiles } from '@m/ui/marks';
 import { Pull } from '@m/ui/Pull';
 import { Sheet } from '@m/ui/Sheet';
 import { readAll } from './Limits';
+import { meterWindow, phoneModelInUse } from '@m/lib/account-order';
 
 const AGENTS: ProviderId[] = ['claude', 'codex', 'opencode', 'demo'];
 /** How many of an account's chats are listed under it before "and N more". */
@@ -28,12 +29,8 @@ function planOf(provider: ProviderId, a: AccountInfo): string | undefined {
   return named && named !== PROVIDER_NAME[provider] && named !== a.label ? named : undefined;
 }
 
-/** The window an account is nearest its limit in: the one its meter shows. */
-function topWindow(list: RateLimit[], now: number): RateLimit | undefined {
-  let top: RateLimit | undefined;
-  for (const l of list) if (l.percent >= 0 && (!top || usedPercent(l, now) > usedPercent(top, now))) top = l;
-  return top;
-}
+/** The window an account's meter shows: the one used most among those that hold back `model`. */
+const topWindow = (list: RateLimit[], now: number, model: { id?: string; name?: string } | undefined) => meterWindow(list, model, (l) => usedPercent(l, now));
 
 /**
  * Where new chats start: the bridge's `phone.setDefaultAccount` (not on the phone's list in 0.2.38).
@@ -66,6 +63,8 @@ export function AccountsScreen() {
   const providers = useStore((s) => s.providers);
   const limits = useStore((s) => s.limits);
   const sessions = useStore((s) => s.sessions);
+  const settings = useStore((s) => s.settings);
+  const caps = useStore((s) => s.caps);
   const connState = useStore((s) => s.conn);
   const desktop = useStore((s) => s.desktop);
   const [moving, setMoving] = useState<string | null>(null);
@@ -122,7 +121,7 @@ export function AccountsScreen() {
                 {accounts.map((a) => {
                   const chats = byAccount.get(`${id}:${a.id}`) ?? [];
                   const windows = limits[`${id}:${a.id}`]?.limits ?? a.limits ?? [];
-                  const top = topWindow(windows, now);
+                  const top = topWindow(windows, now, phoneModelInUse(id, settings, caps));
                   const pct = top ? usedPercent(top, now) : undefined;
                   const plan = planOf(id, a);
                   const several = accounts.length > 1;
@@ -222,18 +221,23 @@ function MoveSheet({ chat, onClose }: { chat?: SessionMeta; onClose: () => void 
   const now = useNow();
   const providers = useStore((s) => s.providers);
   const limits = useStore((s) => s.limits);
+  const settings = useStore((s) => s.settings);
+  const caps = useStore((s) => s.caps);
   const [busy, setBusy] = useState<string | null>(null);
   const [shown, setShown] = useState<SessionMeta | undefined>(chat);
   if (chat && chat !== shown) setShown(chat);
   const s = chat ?? shown;
   const accounts = s ? (providers[s.provider]?.accounts ?? []).filter((a) => a.auth.loggedIn) : [];
   const on = s ? accountOf(s) : '';
+  const chatModels = useStore((st) => (s ? st.data[s.id]?.caps?.models : undefined));
+  // The chat moves with its own model: each account's meter reads the windows that hold that model back.
+  const model = s ? phoneModelInUse(s.provider, settings, caps, { model: s.model, models: chatModels }) : undefined;
   return (
     <Sheet open={!!chat} onClose={onClose} label="Move to another account" title={<span className="mp-title">Move to</span>}>
       <div className="mp">
         <div className="mp-models" role="radiogroup" aria-label="Accounts">
           {accounts.map((a) => {
-            const top = topWindow(limits[`${s!.provider}:${a.id}`]?.limits ?? a.limits ?? [], now);
+            const top = topWindow(limits[`${s!.provider}:${a.id}`]?.limits ?? a.limits ?? [], now, model);
             const pct = top ? usedPercent(top, now) : undefined;
             const here = a.id === on;
             return (
@@ -269,7 +273,12 @@ function MoveSheet({ chat, onClose }: { chat?: SessionMeta; onClose: () => void 
               >
                 <ProviderMark provider={s!.provider} size={18} />
                 <span className="mp-name">{a.label}</span>
-                {pct !== undefined && <span className="ac-pick-use num" data-level={top ? windowLevel(top, now) : undefined}>{usedWords(pct)}</span>}
+                {s?.switchDue?.kind === 'account' && s.switchDue.accountId === a.id ? (
+                  // A move picked "after this turn" (on the desktop): the bridge makes it once the chat rests.
+                  <span className="ac-pick-use">After this turn</span>
+                ) : (
+                  pct !== undefined && <span className="ac-pick-use num" data-level={top ? windowLevel(top, now) : undefined}>{usedWords(pct)}</span>
+                )}
                 {here && <Icon name="check" size={17} weight="bold" className="mp-check" />}
               </button>
             );

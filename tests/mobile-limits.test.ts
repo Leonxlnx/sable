@@ -9,6 +9,7 @@ import type { AccountInfo, LimitsReport, RateLimit } from '@shared/protocol';
 
 vi.mock('@desk/features/connect/plan', async () => await import('../src/features/connect/plan'));
 vi.mock('@desk/features/usage/plans', async () => await import('../src/features/usage/plans'));
+vi.mock('@desk/features/accounts/model', async () => await import('../src/features/accounts/model'));
 
 const { accountOrder, roomWords } = await import('../mobile/src/lib/account-order');
 

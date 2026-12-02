@@ -138,9 +138,11 @@ export function waitingNote(sessionId: string, pending: { permissions: Permissio
  * limit card that owes a decision: desktop 0.2.53's `limitWait`), or it `ends` (answered or decided on the
  * computer, a turn began): its notification goes. A desktop before 0.2.53 sends no limit wait: only prompts.
  */
-export function waitChange(previous: Pick<SessionMeta, 'status' | 'limitWait'>, current: Pick<SessionMeta, 'status' | 'limitWait'>): { starts: boolean; ends: boolean } {
+export function waitChange(previous: Pick<SessionMeta, 'status' | 'limitWait'>, current: Pick<SessionMeta, 'status' | 'limitWait'>, saidLimit?: string): { starts: boolean; ends: boolean } {
   const prompt = current.status === 'awaiting' && previous.status !== 'awaiting';
-  const limit = limitWaits(current) && !limitWaits(previous);
+  // A card is said once: a turn the agent began by itself while the card was owed (desktop 0.2.56 keeps
+  // `limitWait` through it) does not say the same card again when it ends.
+  const limit = limitWaits(current) && !limitWaits(previous) && current.limitWait?.id !== saidLimit;
   const ends = waitsOnYou(previous) && !waitsOnYou(current);
   return { starts: prompt || limit, ends };
 }

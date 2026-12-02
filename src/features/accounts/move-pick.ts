@@ -1,14 +1,13 @@
-import { create } from 'zustand';
-import { DEFAULT_ACCOUNT, type ProviderId, type SessionMeta } from '@shared/protocol';
-import { switchSessionAccount } from '@/state/actions';
+import type { ProviderId, SessionMeta } from '@shared/protocol';
+import { setSwitchDue, switchSessionAccount } from '@/state/actions';
 import { useStore } from '@/state/store';
 
 /**
  * Moving the open chat from the account switcher: a pick of another account of the chat's agent is
  * one act. While the chat works (a turn, a start, a question to the person, sub-agents in the
  * background, a move already under way) the bridge refuses a move, so the pick waits: the row says
- * "After this turn", and the move goes once the chat is at rest, once. Picking another account
- * replaces the wait; picking the account the chat is on cancels it.
+ * "After this turn", and the bridge makes the move once the chat is at rest, once. Picking another
+ * account replaces the wait; picking the account the chat is on cancels it.
  */
 
 /** The chat cannot move now; a pick waits for it to rest. Background commands do not hold a move the person asks for. */
@@ -23,70 +22,27 @@ export function pickAct(m: Pick<SessionMeta, 'status' | 'background' | 'moving' 
   return chatBusy(m) ? 'later' : 'now';
 }
 
-interface Pending {
-  /** Per chat: the account it moves to once it rests. */
-  moves: Record<string, string>;
-}
-
-export const usePendingMoves = create<Pending>(() => ({ moves: {} }));
-
-let unsubscribe: (() => void) | undefined;
-
-function setMove(sessionId: string, accountId: string | undefined) {
-  usePendingMoves.setState((s) => {
-    const moves = { ...s.moves };
-    if (accountId) moves[sessionId] = accountId;
-    else delete moves[sessionId];
-    return { moves };
-  });
-  watch();
-}
-
-/** Starts (or stops) the one watcher: on every store write, a chat with a pending move that rests now moves, once. */
-function watch() {
-  const any = Object.keys(usePendingMoves.getState().moves).length > 0;
-  if (!any) {
-    unsubscribe?.();
-    unsubscribe = undefined;
-    return;
-  }
-  if (unsubscribe) return;
-  unsubscribe = useStore.subscribe((s) => {
-    const { moves } = usePendingMoves.getState();
-    for (const [sid, to] of Object.entries(moves)) {
-      const m = s.sessions[sid];
-      // The chat is gone, or was moved there meanwhile: nothing left to do.
-      if (!m || (m.accountId ?? DEFAULT_ACCOUNT) === to) {
-        setMove(sid, undefined);
-        continue;
-      }
-      if (chatBusy(m)) continue;
-      setMove(sid, undefined);
-      void switchSessionAccount(sid, to);
-    }
-  });
+/** The account a chat waits to move to once it rests (the bridge's `SessionMeta.switchDue`), if any. */
+export function pendingMove(m: Pick<SessionMeta, 'switchDue'> | undefined): string | undefined {
+  return m?.switchDue?.kind === 'account' ? m.switchDue.accountId : undefined;
 }
 
 /**
  * A pick in the switcher while a chat is open: move it now, or after its turn. `own` is the chat's
- * account. Returns what was done.
+ * account. The wait is the bridge's (`session.setSwitchDue`), so a reload, a second window, the phone
+ * and a restart keep it. Returns what was done.
  */
 export function pickForChat(sessionId: string, accountId: string, own: string): 'none' | 'now' | 'later' {
   const m = useStore.getState().sessions[sessionId];
   const act = pickAct(m, accountId, own);
-  if (act === 'none') setMove(sessionId, undefined);
-  else if (act === 'later') setMove(sessionId, accountId);
+  if (act === 'none') {
+    if (m?.switchDue?.kind === 'account') void setSwitchDue(sessionId, null);
+  } else if (act === 'later') void setSwitchDue(sessionId, { kind: 'account', accountId });
   else {
-    setMove(sessionId, undefined);
+    if (m?.switchDue) void setSwitchDue(sessionId, null);
     void switchSessionAccount(sessionId, accountId);
   }
   return act;
-}
-
-/** Test seam: drops every pending move and the watcher. */
-export function resetPendingMoves() {
-  usePendingMoves.setState({ moves: {} });
-  watch();
 }
 
 /** The open chat, for what a pick in the switcher does to it. */

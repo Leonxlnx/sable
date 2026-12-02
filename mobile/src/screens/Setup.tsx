@@ -33,6 +33,8 @@ export interface SetupState {
   others?: { provider: ProviderId; models: { id: string; name: string }[] | null }[];
   onOther?: (provider: ProviderId, id: string) => void;
   othersOff?: boolean;
+  /** The other agent's model the chat switches to once its turn ends (`SessionMeta.switchDue`), as `provider:model`. */
+  otherDue?: string;
 }
 
 /**
@@ -296,6 +298,7 @@ export function ModelSheet({ open, onClose, s }: { open: boolean; onClose: () =>
                   >
                     <ProviderMark provider={o.provider} size={18} />
                     <span className="mp-name">{m.name}</span>
+                    {s.otherDue === `${o.provider}:${m.id}` && <span className="mp-due">After this turn</span>}
                   </button>
                 ))
               ) : (

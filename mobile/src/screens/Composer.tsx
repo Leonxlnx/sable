@@ -202,6 +202,8 @@ export function Composer({ sid }: { sid: string }) {
       return { provider: p, models: c ? visibleModels(p, c.models, visibility).map((m) => ({ id: m.id, name: modelName(m, c.models) ?? m.name })) : null };
     }),
     othersOff: running || !online,
+    // A switch picked "after this turn" (on the desktop): the bridge keeps it, the sheet shows it.
+    otherDue: s.switchDue?.kind === 'agent' ? `${s.switchDue.provider}:${s.switchDue.model ?? ''}` : undefined,
     onOther: (provider, id) => {
       setSheet(null);
       void conn.call('session.switchAgent', { sessionId: sid, provider, model: id }).catch((err) => {

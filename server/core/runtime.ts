@@ -1505,9 +1505,24 @@ export class SessionRuntime {
    * card is decided. A turn's start and the card's removal clear it too (`beginTurn`, `remove`, `reset`).
    */
   private limitWaitFor(item: NoticeItem, owedBefore: boolean) {
-    const owed = limitOwed(item);
+    // A "Continue at reset" wait carries this card on by itself: decided, nobody is waited on.
+    const spare = this.meta.spare;
+    const owed = limitOwed(item) && !(spare?.reason === 'reset' && (!spare.refusalId || spare.refusalId === item.id));
     if (owed && !owedBefore) this.update({ limitWait: { id: item.id, ...(item.limit?.window ? { window: item.limit.window } : {}) } });
     else if (!owed && this.meta.limitWait?.id === item.id) this.update({ limitWait: undefined });
+  }
+
+  /**
+   * `limitWait` read again from the cards: the newest top-level limit card still owed, unless a
+   * "Continue at reset" wait carries that card on by itself (`SessionMeta.spare` with its `refusalId`).
+   */
+  rederiveLimitWait() {
+    const card = this.items.findLast((i): i is NoticeItem => i.type === 'notice' && !i.parentId && !!i.limit);
+    const spare = this.meta.spare;
+    const carried = !!card && spare?.reason === 'reset' && (!spare.refusalId || spare.refusalId === card.id);
+    if (card && limitOwed(card) && !carried) {
+      if (this.meta.limitWait?.id !== card.id) this.update({ limitWait: { id: card.id, ...(card.limit?.window ? { window: card.limit.window } : {}) } });
+    } else if (this.meta.limitWait) this.update({ limitWait: undefined });
   }
 
   reset(items: TimelineItem[]) {
@@ -1553,7 +1568,7 @@ export class SessionRuntime {
       }
     }
     if (!Object.keys(changed).length) return;
-    if ('commands' in changed || 'background' in changed || 'spare' in changed || 'accountId' in changed || 'status' in changed || 'lossWake' in changed) this.onWakeEligibilityChanged?.();
+    if ('commands' in changed || 'background' in changed || 'spare' in changed || 'accountId' in changed || 'status' in changed || 'lossWake' in changed || 'until' in changed) this.onWakeEligibilityChanged?.();
     this.emit({ type: 'session.updated', id: this.id, patch: changed });
     this.onDirty(this, 'meta');
   }
@@ -1660,7 +1675,9 @@ export class SessionRuntime {
       if (!limit || limit.provider || limit.continuedWith) this.limitCard = undefined;
     }
     this.setSuggestion(undefined);
-    this.update({ status: 'running', lastError: undefined, limitWait: undefined, activity, updatedAt: Date.now() });
+    // The person's turn leaves a card above it behind; a turn the agent begins by itself (a wake, a
+    // notification) does not decide it: a card still owed keeps the chat waiting on the person.
+    this.update({ status: 'running', lastError: undefined, ...(opts.keepHold ? {} : { limitWait: undefined }), activity, updatedAt: Date.now() });
     this.refreshLive();
     this.onTurnStart?.(this);
   }

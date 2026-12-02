@@ -98,9 +98,10 @@ describe('nothing holds the bridge for long', () => {
     const leave = read('src/features/rail/leave.tsx');
     expect(leave).toMatch(/if \(items\.length > LONG\) return null;/);
     expect(leave).not.toMatch(/\.getAnimations\(\)/);
-    // The tab row: a changed figure (the live count) reads the boxes at the next frame, not in the commit.
+    // The tab row: a changed figure (the live count) or a change of tab reads the boxes at the next frame, not in the commit.
     const rail = read('src/features/rail/Rail.tsx');
-    expect(rail).toMatch(/if \(last\.current && last\.current\.tab === tab\) \{\s*const raf = requestAnimationFrame/);
+    expect(rail).toMatch(/const raf = requestAnimationFrame\(\(\) => \{\s*if \(last\.current\?\.tab !== tab\) return;\s*const seats = seatsOf\(\);\s*const boxes = read\(seats\);/);
+    expect(rail).not.toMatch(/const boxes = read\(\);/);
   });
 
   it('a burst of sub-agents measures nothing per change (the fleet)', () => {

@@ -140,6 +140,9 @@ import type {
 const CLIENT_VERSION = VERSION;
 const CAPS_TTL = 60_000;
 const THREAD_TIMEOUT = 120_000;
+/** A Browser tab or device switch turned on after the Codex thread started: Codex adds tools only to a new thread. */
+export const NEW_THREAD_TOOLS = 'Codex gets it in a new chat';
+
 /** The Codex app's plugin behind browser and computer use, when the app-server does not name it. */
 const CUA_PLUGIN = 'unified-computer-use@openai-bundled';
 const MCP_TTL = 10 * 60_000;
@@ -1522,6 +1525,7 @@ class CodexSession implements ProviderSession {
     this.threadId = resp.thread.id;
     this.threadTools = { thread: resp.thread.id, ...tools };
     this.loaded = true;
+    this.showCuaState();
     if (rev === this.policyRev) this.policyDirty = false;
     this.provider.sessions.set(this.threadId, this);
     return { resp, resumed };
@@ -1689,8 +1693,18 @@ class CodexSession implements ProviderSession {
     const has = !!this.provider.computerUsePlugin();
     const on = has && (o.browser !== false || o.computerUse !== false);
     const state = on ? { status: 'Runs through the Codex app, which must be open', tone: 'ok' as const } : undefined;
-    const next = state ? { browser: state, computerUse: state } : undefined;
-    if (JSON.stringify(this.rt.meta.capState) !== JSON.stringify(next)) this.rt.update({ capState: next });
+    // Codex fixes a thread's tools when it starts (dynamic tools exist only on thread/start; a resume
+    // keeps what it began with): a Browser tab or device switch turned on since then gives this
+    // conversation nothing, and the switch says so. Switched off, the tools refuse (browser-tool.ts).
+    const t = this.threadId && this.threadTools?.thread === this.threadId ? this.threadTools : undefined;
+    const later = { status: NEW_THREAD_TOOLS, tone: 'waiting' as const };
+    const next = {
+      ...(state ? { browser: state, computerUse: state } : {}),
+      ...(t && !t.browser && browserTabEnabled(this.rt.meta) ? { browserTab: later } : {}),
+      ...(t && !t.device && deviceEnabled(this.rt.meta) ? { device: later } : {}),
+    };
+    const value = Object.keys(next).length ? next : undefined;
+    if (JSON.stringify(this.rt.meta.capState) !== JSON.stringify(value)) this.rt.update({ capState: value });
   }
 
   setRemoteState(state: SessionMeta['remote']) {

@@ -1,6 +1,6 @@
 import type { RateLimit } from '@shared/protocol';
 import { clock, duration } from './format';
-import { windowForModel } from '@shared/limit-windows';
+import { windowsForModel } from '@shared/limit-windows';
 import { livePercent, tightest } from './room';
 
 /**
@@ -37,7 +37,7 @@ export function accountUsed(limits: RateLimit[] | undefined, now: number): { lim
  * Demo Deep week turned the footer red while the chat ran on). With no model known, every window counts.
  */
 export function usedForModel(limits: RateLimit[] | undefined, model: { id?: string; name?: string } | undefined, now: number) {
-  return accountUsed(model ? limits?.filter((l) => windowForModel(l, model)) : limits, now);
+  return accountUsed(limits && windowsForModel(limits, model), now);
 }
 
 /** "resets in 3h 20m" within a day, "resets Tue 14:00" or "resets 2 Dec, 09:00" further out; undefined when no reset is ahead. */

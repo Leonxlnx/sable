@@ -442,6 +442,13 @@
   text-overflow: ellipsis;
 }
 
+/* An agent switch that waits for the chat's turn to end. */
+.mp-due {
+  flex-shrink: 0;
+  font-size: var(--t-small);
+  color: var(--text-2);
+}
+
 .mp-icon {
   flex-shrink: 0;
   color: var(--text-3);

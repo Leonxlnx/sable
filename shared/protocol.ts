@@ -125,6 +125,9 @@ export interface LimitHit {
 }
 
 /** Reasoning effort, lowest first. `ultra` is Codex's level above `max` (the model may delegate to sub-agents). */
+/** What waits for a chat's turn to end (`SessionMeta.switchDue`): a move to another account of its agent, or a switch to another agent (and its model). */
+export type SwitchDue = { kind: 'account'; accountId: string } | { kind: 'agent'; provider: ProviderId; model?: string; effort?: Effort; accountId?: string };
+
 export type Effort = 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra';
 
 export interface ModelInfo {
@@ -592,6 +595,13 @@ export interface SessionMeta {
   trackedTitle?: string;
   /** The chat is moving to another account right now (set and cleared by `session.switchAccount`). */
   moving?: boolean;
+  /**
+   * A move or an agent switch the person picked while the chat worked ("After this turn"): the bridge
+   * makes it once the chat rests, once, and clears it then, when the person picks again (`null`: changed
+   * their mind) or when the chat got there another way. Kept with the chat, so every window, the phone
+   * and a restart see the same (`session.setSwitchDue`).
+   */
+  switchDue?: SwitchDue;
   /** The account the session runs under; absent means `default`. */
   accountId?: string;
   /** Capabilities switched on for this session (browser, computer use, remote control). */
@@ -599,7 +609,8 @@ export interface SessionMeta {
   /** Remote control state: the link or pairing code to continue elsewhere. */
   remote?: { url?: string; code?: string; status: string; tone?: CapabilityState['tone'] };
   /** Live state of the browser and computer-use capabilities, when there is something to say. */
-  capState?: { browser?: CapabilityState; computerUse?: CapabilityState };
+  /** `browserTab`, `device`: a switch turned on that this conversation does not have (Codex fixes a thread's tools when it starts). */
+  capState?: { browser?: CapabilityState; computerUse?: CapabilityState; browserTab?: CapabilityState; device?: CapabilityState };
   /** `/until <check>` is armed: after each turn Sable runs the check and sends a failure back. Ends with Sable (not resumed after a restart). Null once it ended (patches travel as JSON). */
   until?: UntilState | null;
   /** The session works in a lane of its own (a git worktree on a branch of its own); `cwd` is inside it. Null once it landed or was discarded (patches travel as JSON). */
@@ -3000,6 +3011,8 @@ export interface RpcMethods {
    * applies to an agent new to the chat (one it ran with keeps its account).
    */
   'session.switchAgent': { params: { sessionId: string; provider: ProviderId; model?: string; accountId?: string }; result: { ok: boolean; undone?: boolean } };
+  /** "After this turn": a move or an agent switch made once the chat rests (`SessionMeta.switchDue`); `null` drops it. Made at once when the chat already rests. */
+  'session.setSwitchDue': { params: { sessionId: string; due: SwitchDue | null }; result: { ok: boolean; now?: boolean } };
   'session.interrupt': { params: { sessionId: string }; result: { ok: boolean } };
   /** Interrupt for this unread Claude steer. False when the selected card was not redelivered. */
   'session.steerNow': { params: { sessionId: string; itemId: string }; result: { ok: boolean } };

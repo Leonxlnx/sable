@@ -138,7 +138,7 @@ describe('the selected tab pill', () => {
     expect(frames.length).toBeGreaterThan(2);
     for (const f of frames) expect(f).toMatch(/^(?:(?!width|left|borderRadius|scale).)*$/s);
     // Only a change of selection moves anything.
-    expect(motion).toContain('was.tab === tab || reducedMotion()');
+    expect(motion).toContain('p.was.tab !== tab && p.was.boxes.size && !reducedMotion()');
   });
 
   it('has a name that takes its own room in the flow: nothing animates a width', () => {

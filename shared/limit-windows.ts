@@ -61,3 +61,13 @@ export function matchesWindowModel(own: string, model: string | { id?: string; n
   const names = typeof model === 'string' ? [model] : model ? [model.id, model.name] : [];
   return !!want && names.some((x) => !!x && norm(x).includes(want));
 }
+
+/**
+ * The windows that hold back `model`: every model's windows and that model's own. With no model
+ * known, all of them. The account's one figure (the desktop's footer and switcher, the phone's
+ * account meters) reads only these, so another model's full week never reads as the account's.
+ */
+export function windowsForModel<T extends RateLimit>(limits: readonly T[] | undefined, model: string | { id?: string; name?: string } | undefined): T[] {
+  if (!limits) return [];
+  return model ? limits.filter((l) => windowForModel(l, model)) : [...limits];
+}

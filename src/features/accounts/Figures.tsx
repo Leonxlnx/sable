@@ -4,7 +4,7 @@ import { accountColumns, type Cell } from '@/features/usage/columns';
 import { duration } from '@/features/usage/format';
 import { usedText } from '@/features/usage/words';
 import { windowLevel } from '@/features/usage/format';
-import { modelNameById } from '@/lib/models';
+import { modelInUse } from './model';
 import { accountKey, useStore } from '@/state/store';
 
 /**
@@ -44,10 +44,7 @@ export function useModelInUse(provider: ProviderId): { id?: string; name?: strin
   return useMemo(() => {
     let models: ModelInfo[] | undefined = chatModel ? sessionModels : undefined;
     if (!models) for (const [key, c] of Object.entries(caps)) if (key.startsWith(`${provider}`) && c?.models?.length) { models = c.models; break; }
-    // With no chat of this agent open and no default chosen: the model the agent itself starts with.
-    const id = chatModel ?? defaultModel ?? models?.find((m) => m.isDefault)?.id;
-    if (!id) return undefined;
-    return { id, name: modelNameById(id, models) };
+    return modelInUse(chatModel, defaultModel, models);
   }, [chatModel, defaultModel, sessionModels, caps, provider]);
 }
 

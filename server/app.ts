@@ -28,6 +28,7 @@ import {
   type RpcMethods,
   type RpcName,
   type SessionMeta,
+  type SwitchDue,
   type SessionOptions,
   type SessionSnapshot,
   type SpareWait,
@@ -243,6 +244,11 @@ export { VERSION };
 const COMPACT_STOP_GRACE_MS = 5000;
 /** How long a send waits for a return to another account already under way before it goes in the queue behind it. */
 const RETURN_SEND_WAIT_MS = 15_000;
+/** "After this turn" picks left from the last run: made this long after start, this far apart. */
+const DUE_AT_START_MS = 5_000;
+const DUE_GAP_MS = 2_000;
+/** A pick the chat was not ready for, no turn running: looked at again after these, then only when something says so. */
+const DUE_RETRY_MS = [250, 500, 1_000, 2_000, 4_000, 8_000, 15_000, 30_000];
 /** How long the agent of the account a chat leaves has to close before the move goes on without its transcript. */
 const MOVE_CLOSE_MS = 10_000;
 /** How soon a move held by a turn the agent says it runs, where Sable runs none, is looked at again. */
@@ -665,6 +671,9 @@ export class App {
     const owing = [...this.sessions.values()].filter((rt) => rt.meta.movedFrom).sort((a, b) => (a.meta.returnAt ?? 0) - (b.meta.returnAt ?? 0));
     const waits = returnsAtStart(owing.map((rt) => rt.meta.returnAt), Date.now(), pacing);
     owing.forEach((rt, i) => this.armReturn(rt, waits[i]));
+    // A move or a switch picked "after this turn" before Sable closed: the turn is over, so it is made
+    // now, a few seconds after start and one chat at a time.
+    [...this.sessions.values()].filter((rt) => rt.meta.switchDue).forEach((rt, i) => this.dueSoon(rt, DUE_AT_START_MS + i * DUE_GAP_MS));
     this.warmQueue = undefined;
     this.armWarm(WARM.firstMs);
   }
@@ -2468,6 +2477,9 @@ export class App {
 
   /** Give a pending personal send or limit carry-on first claim on the batch. */
   private scheduleLossWake(rt: SessionRuntime, delay = 0) {
+    // Whatever lifts a reason to wait comes through here (a cap check, a limit decision, a move, the
+    // runtime's own wake-eligibility hook): a pick made "after this turn" is looked at again too.
+    if (rt.meta.switchDue) this.dueSoon(rt);
     if (this.disposed || this.sessions.get(rt.id) !== rt || (!rt.pendingDelegateReports.size && !this.pendingLossWake.has(rt))) return;
     const due = Date.now() + delay;
     if (this.lossWakeTimers.has(rt) && (this.wakeDue.get(rt) ?? 0) <= due) return;
@@ -3912,9 +3924,141 @@ export class App {
     this.workTimers.set(rt.id, timer);
   }
 
+  // ── "After this turn" (`SessionMeta.switchDue`) ──
+
+  private dueTimers = new Map<string, NodeJS.Timeout>();
+  /** Backstop looks at a pick the chat was not ready for, per chat (reset when it is made or set again). */
+  private dueTries = new Map<string, number>();
+
+  /**
+   * A move or an agent switch the person picked while the chat worked: kept with the chat (every window,
+   * the phone and a restart see it) and made once the chat rests, once. A pick that names where the chat
+   * already is drops it; `null` drops it. Made at once when the chat rests now.
+   */
+  setSwitchDue(rt: SessionRuntime, due: SwitchDue | null): { ok: boolean; now?: boolean } {
+    const clean = due ? this.cleanDue(rt, due) : undefined;
+    rt.update({ switchDue: clean });
+    this.dueTries.delete(rt.id);
+    if (!clean) return { ok: true };
+    const now = this.dueReady(rt);
+    this.dueSoon(rt);
+    return { ok: true, ...(now ? { now: true } : {}) };
+  }
+
+  /** The person moved or switched the chat themselves (desktop, phone, a limit card): a pick made before is over. */
+  private personSwitched(rt: SessionRuntime) {
+    this.dueTries.delete(rt.id);
+    if (rt.meta.switchDue) rt.update({ switchDue: undefined });
+  }
+
+  /** A pick checked against the chat: undefined when it names where the chat already is. */
+  private cleanDue(rt: SessionRuntime, due: SwitchDue): SwitchDue | undefined {
+    if (due?.kind === 'account') {
+      if (typeof due.accountId !== 'string' || !due.accountId) throw new Error('No account named.');
+      if (due.accountId === (rt.meta.accountId ?? DEFAULT_ACCOUNT)) return undefined;
+      if (due.accountId !== DEFAULT_ACCOUNT && !this.findAccount(rt.meta.provider, due.accountId)) throw new Error('That account was removed.');
+      return { kind: 'account', accountId: due.accountId };
+    }
+    if (due?.kind === 'agent') {
+      if (!this.providers.has(due.provider)) throw new Error(`Provider not available: ${due.provider}`);
+      if (due.provider === rt.meta.provider) return undefined;
+      if (rt.meta.custom && !customAgent(due.provider)) throw new Error(CUSTOM_AGENT_ONLY);
+      const str = (v: unknown) => (typeof v === 'string' && v ? v : undefined);
+      const out: SwitchDue = { kind: 'agent', provider: due.provider };
+      if (str(due.model)) out.model = due.model;
+      if (str(due.effort)) out.effort = due.effort;
+      if (str(due.accountId)) out.accountId = due.accountId;
+      return out;
+    }
+    throw new Error('Unknown switch.');
+  }
+
+  /** Nothing of the chat's runs that a move or a switch the person asked for waits for (background commands never hold it). */
+  private dueReady(rt: SessionRuntime): boolean {
+    if (this.sessions.get(rt.id) !== rt || rt.turnActive) return false;
+    const w = this.workOf(rt);
+    if (w.turn || w.agents > 0 || rt.items.some(worksInBackground)) return false;
+    // A message the queue sends by itself goes first (a Spare entry or a held one never drains: no wait for it).
+    if (rt.queue.length && !rt.meta.queuePaused && this.nextAutomaticMessage(rt)) return false;
+    // An /until loop between its rounds: the check runs, or the next round is about to go.
+    if (rt.meta.until && rt.meta.until.phase !== 'paused') return false;
+    return !(
+      this.moving.has(rt.id) ||
+      this.switching.has(rt.id) ||
+      this.opening.has(rt.id) ||
+      this.delivering.has(rt.id) ||
+      this.dispatching.has(rt.id) ||
+      this.compacting.has(rt.id) ||
+      this.capChecks.has(rt.id) ||
+      (this.sending.get(rt.id) ?? 0) > 0 ||
+      this.limitPending(rt)
+    );
+  }
+
+  /** Looks at a chat's waiting switch on the next tick (or after `ms`). */
+  private dueSoon(rt: SessionRuntime, ms = 0) {
+    if (!rt.meta.switchDue || this.disposed) return;
+    clearTimeout(this.dueTimers.get(rt.id));
+    const timer = setTimeout(() => {
+      this.dueTimers.delete(rt.id);
+      void this.applySwitchDue(rt);
+    }, ms);
+    timer.unref?.();
+    this.dueTimers.set(rt.id, timer);
+  }
+
+  private async applySwitchDue(rt: SessionRuntime) {
+    const due = rt.meta.switchDue;
+    if (!due || this.disposed || this.sessions.get(rt.id) !== rt) return;
+    if (this.updates?.installing || !this.dueReady(rt)) {
+      // A turn's end looks again. Anything else that holds it (a start, a send, a move, a cap check, a
+      // limit decision) usually says so through `scheduleLossWake`; as a backstop, a few looks spaced out.
+      const n = this.dueTries.get(rt.id) ?? 0;
+      if (!rt.turnActive && n < DUE_RETRY_MS.length) {
+        this.dueTries.set(rt.id, n + 1);
+        this.dueSoon(rt, DUE_RETRY_MS[n]);
+      }
+      return;
+    }
+    this.dueTries.delete(rt.id);
+    // An account of another agent (the chat switched agent meanwhile): nothing to do, nothing to say.
+    if (due.kind === 'account' && due.accountId !== DEFAULT_ACCOUNT && !this.findAccount(rt.meta.provider, due.accountId)) {
+      rt.update({ switchDue: undefined });
+      return;
+    }
+    rt.update({ switchDue: undefined });
+    const stops = this.stopsOf(rt);
+    try {
+      if (due.kind === 'account') {
+        if ((rt.meta.accountId ?? DEFAULT_ACCOUNT) === due.accountId) return;
+        await this.switchAccount(rt, due.accountId);
+      } else {
+        if (rt.meta.provider === due.provider) return;
+        const r = await this.switchAgent(rt, due.provider, { model: due.model, accountId: due.accountId });
+        if (r.ok && due.effort && rt.meta.provider === due.provider) {
+          rt.update({ effort: due.effort });
+          await this.applyEffort(rt, rt.handle);
+        }
+      }
+    } catch (err) {
+      if (this.disposed || this.sessions.get(rt.id) !== rt) return;
+      // Stopped by the person during the move (its compaction, its close): the pick is over, silently.
+      if (this.stopsOf(rt) !== stops) return;
+      // The chat began to work again between the look and the act: it waits for the next rest.
+      if (err instanceof NotNow && !rt.meta.switchDue) {
+        rt.update({ switchDue: due });
+        return;
+      }
+      const where = due.kind === 'account' ? `Could not move this chat to ${this.findAccount(rt.meta.provider, due.accountId)?.label ?? 'the other account'}` : `Could not switch this chat to ${AGENT_NAMES[due.provider] ?? due.provider}`;
+      rt.notice('error', where, (err as Error).message);
+    }
+  }
+
   /** At rest (the last background work ended, or what held a move aged out of it): the moves that waited are looked at again. */
   private restMoves(rt: SessionRuntime) {
     if (this.disposed || this.sessions.get(rt.id) !== rt || this.limitPending(rt)) return;
+    // The person's own pick goes first: a move Sable decides by itself waits behind it.
+    if (rt.meta.switchDue) return this.dueSoon(rt);
     const account = rt.meta.accountId;
     void this.checkCap(rt)
       .then(() => { if (rt.meta.accountId === account) return this.returnAfterLimit(rt); })
@@ -5565,6 +5709,8 @@ export class App {
       this.until.turnHeld(rt);
       if (personStop) this.drainAfterStop(rt);
       else if (rt.queue.length && !rt.meta.queuePaused && (error || hold)) rt.update({ queuePaused: error ? 'failed' : 'ended' });
+      // "After this turn": the turn is over, however it ended.
+      this.dueSoon(rt);
       return;
     }
     // The chat's first turn settled: a small model names it from the message it took, in the background.
@@ -5578,6 +5724,8 @@ export class App {
       rt.returnUntaken({ from: waiting });
       const rest = !rt.queue.length && !rt.meta.until;
       this.sendNextQueued(rt);
+      // "After this turn": the person's pick goes before anything Sable decides by itself.
+      if (rest && rt.meta.switchDue) return this.dueSoon(rt);
       // Nothing more to do: a chat a limit moved away goes back once that account takes work again.
       if (rest) void this.returnAfterLimit(rt).catch((err) => this.log('return after a limit failed', (err as Error).message));
     }, 0);
@@ -7073,8 +7221,11 @@ export class App {
     });
     this.register('session.switchAgent', async ({ sessionId, provider, model, accountId }) => {
       const rt = this.runtime(sessionId);
-      return this.switchAgent(rt, provider, { model: typeof model === 'string' && model ? model : undefined, accountId: typeof accountId === 'string' && accountId ? accountId : undefined });
+      const r = await this.switchAgent(rt, provider, { model: typeof model === 'string' && model ? model : undefined, accountId: typeof accountId === 'string' && accountId ? accountId : undefined });
+      this.personSwitched(rt);
+      return r;
     });
+    this.register('session.setSwitchDue', ({ sessionId, due }) => this.setSwitchDue(this.runtime(sessionId), due ?? null));
     this.register('session.setSpeed', async ({ sessionId, speed }) => {
       const rt = this.runtime(sessionId);
       const next = speedFor(this.modelInfo(rt, rt.meta.model), speed);
@@ -7364,6 +7515,7 @@ export class App {
         this.setSessionModel(rt, model);
         try {
           await this.switchAccount(rt, accountId, { retry, refusalId }, ctx);
+          this.personSwitched(rt);
         } catch (err) {
           // Refused after all (background work still runs, the refusal was handled meanwhile): nothing
           // went on, so the chat keeps the model it had. Its process is told again before the next message.
@@ -7396,6 +7548,7 @@ export class App {
       const run = this.switchAccount(rt, accountId, { retry, refusalId, onCompacting: () => started(), limitReturn: 'selectedNotice', ...(context ? { context } : {}) }, ctx).then((result) => {
         // Moved by hand: a wait for the old account's reset is over.
         if ((rt.meta.accountId ?? DEFAULT_ACCOUNT) !== from) this.spare.movedByHand(rt);
+        this.personSwitched(rt);
         return result;
       });
       const first = await Promise.race([run, compacting]);

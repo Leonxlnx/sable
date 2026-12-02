@@ -9,7 +9,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ToolItem, TimelineItem } from '@shared/protocol';
 import { App } from '../server/app';
-import { CodexProvider, receiverStepId } from '../server/providers/codex';
+import { CodexProvider, NEW_THREAD_TOOLS, receiverStepId } from '../server/providers/codex';
 import { CodexRpc } from '../server/providers/codex-rpc';
 import { BROWSER_HINT } from '../server/providers/browser-tool';
 import { doingNow, progressIndex, readProgress } from '../src/features/rail/now-model';
@@ -189,6 +189,27 @@ describe('Codex instructions follow the tools the thread has', () => {
     await h.send('second');
     await until(() => h.calls.some((c) => c.method === 'thread/resume'), 'the resume');
     expect(instr(h.calls.find((c) => c.method === 'thread/resume')!)).toBe(instr(start));
+  });
+
+  it('says on the switch that a Browser tab turned on reaches Codex only in a new chat', async () => {
+    const h = await codexFake({}, {}, { browserTab: false });
+    await h.send('first');
+    await until(() => h.rt.turnActive, 'the turn');
+    expect(h.rt.meta.capState?.browserTab).toBeUndefined();
+    h.notify('turn/completed', { turn: { id: 'turn1', status: 'completed', items: [] } });
+    await until(() => !h.rt.turnActive, 'the end of the turn');
+    await h.app.call('session.setOptions', { sessionId: h.id, options: { ...h.rt.meta.options, browserTab: true } });
+    expect(h.rt.meta.capState?.browserTab).toEqual({ status: NEW_THREAD_TOOLS, tone: 'waiting' });
+    // Off again: nothing to say.
+    await h.app.call('session.setOptions', { sessionId: h.id, options: { ...h.rt.meta.options, browserTab: false } });
+    expect(h.rt.meta.capState?.browserTab).toBeUndefined();
+  });
+
+  it('a thread started with the Browser tab says nothing on its switch', async () => {
+    const h = await codexFake();
+    await h.send('first');
+    await until(() => h.rt.turnActive, 'the turn');
+    expect(h.rt.meta.capState?.browserTab).toBeUndefined();
   });
 
   it('a thread that must be started again takes the tools and words of now', async () => {

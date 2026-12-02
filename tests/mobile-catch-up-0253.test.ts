@@ -59,6 +59,15 @@ describe('a chat at a limit card', () => {
     expect(waitText(meta({ status: 'awaiting' }), NONE).text).toBe('Waiting for you');
   });
 
+  it('says a card once: a turn the agent began while it was owed does not say it again when it ends', () => {
+    const wake = meta({ status: 'running', limitWait: at.limitWait });
+    expect(waitChange(wake, at, at.limitWait!.id).starts).toBe(false);
+    // Another card is said.
+    expect(waitChange(wake, meta({ status: 'idle', limitWait: { id: 'n2' } }), at.limitWait!.id).starts).toBe(true);
+    // A prompt is said whatever card was said.
+    expect(waitChange(wake, meta({ status: 'awaiting', limitWait: at.limitWait }), at.limitWait!.id).starts).toBe(true);
+  });
+
   it('counts as waiting on the home-screen widget, unless its sub-agents still work', () => {
     expect(widgetCounts({ a: at })).toEqual({ working: 0, waiting: 1 });
     expect(widgetCounts({ a: { ...at, background: 2 } })).toEqual({ working: 1, waiting: 0 });
@@ -74,7 +83,7 @@ describe('a chat at a limit card', () => {
     expect(chat).toContain('const waiting = waitsOnYou(s);');
     expect(read('mobile/src/styles/chat.css')).toMatch(/\.chat-wait \{[^}]*color: var\(--amber\);/);
     const app = read('mobile/src/App.tsx');
-    expect(app).toContain('const change = waitChange(prior, s);');
+    expect(app).toContain('const change = waitChange(prior, s, limitSaid.get(s.id));');
     expect(app).toContain('const w = waitText(cur, getState().pending);');
   });
 });

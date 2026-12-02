@@ -1,4 +1,6 @@
-import type { AccountCap, AccountInfo, AppSettings, LimitsReport, ProviderId } from '@shared/protocol';
+import type { AccountCap, AccountInfo, AppSettings, Capabilities, LimitsReport, ModelInfo, ProviderId, RateLimit } from '@shared/protocol';
+import { windowsForModel } from '@shared/limit-windows';
+import { modelInUse } from '@desk/features/accounts/model';
 import { useFirst, type UseFirstRank } from '@shared/use-first';
 import { planLabel } from '@desk/features/connect/plan';
 import { planSize } from '@desk/features/usage/plans';
@@ -44,4 +46,30 @@ export function roomWords(ranks: readonly UseFirstRank[]): string {
   if (metered.length < 2) return '';
   const now = metered.filter((r) => r.state === 'now').length;
   return now ? `${now} of ${metered.length} with room` : 'None with room';
+}
+
+/**
+ * The model whose windows count for an account's meter (the desktop's `useModelInUse`, the same pure
+ * rule): the chat's own model when a chat is in hand, else the agent's default for new chats, else the
+ * model the agent starts with.
+ */
+export function phoneModelInUse(
+  provider: ProviderId,
+  settings: Pick<AppSettings, 'defaultModels'> | undefined,
+  caps: Readonly<Record<string, Capabilities | undefined>>,
+  chat?: { model?: string; models?: readonly ModelInfo[] },
+): { id: string; name?: string } | undefined {
+  let models: readonly ModelInfo[] | undefined = chat?.model ? chat.models : undefined;
+  if (!models?.length) for (const [key, c] of Object.entries(caps)) if (key.startsWith(`${provider}:`) && c?.models?.length) { models = c.models; break; }
+  return modelInUse(chat?.model, settings?.defaultModels?.[provider], models);
+}
+
+/**
+ * The window an account's meter shows: the one used most among those that hold back the model in use
+ * (another model's full week is not what the account can do now; the desktop's `usedForModel`).
+ */
+export function meterWindow(list: readonly RateLimit[], model: { id?: string; name?: string } | undefined, used: (l: RateLimit) => number): RateLimit | undefined {
+  let top: RateLimit | undefined;
+  for (const l of windowsForModel(list, model)) if (l.percent >= 0 && (!top || used(l) > used(top))) top = l;
+  return top;
 }
