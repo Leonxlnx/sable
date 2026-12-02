@@ -59,6 +59,7 @@ import { SessionRuntime, autoTitle, lostLine, pendingPrompts, type BackgroundLim
 import { Store, type StoredAccount } from './core/store';
 import { chatRecord } from './core/state-recovery';
 import { DiskCache } from './core/cache';
+import { isGuess } from './core/caps-guess';
 import { isLight, recentStart, RECENT_TURNS, sessionPatchForJson, SNAPSHOT_THRESHOLD, snapshotEnd, snapshotPage } from './core/trim';
 import { BACKGROUND_LIMIT_SETTLE_MS, backgroundLimitDue, capReached, capReason, creditsKey, decideAtLimit, dueResets, hasCap, limitStoppedAgents, nextResetAlert, readingShowsRoom, RETURN_AT_START_MS, RETURN_RECHECK_MS, returnRetryMs, returnsAtStart, returnTarget, runningOnCredits } from './core/limit-policy';
 import { rankAccount } from '../shared/use-first';
@@ -1687,6 +1688,12 @@ export class App {
         // background, which takes long: until it arrives, keep the last known inventory.
         if (generation !== this.signInGen.get(accountKey(provider, accountId))) return this.capsFast(provider, cwd, accountId, true);
         const before = this.cachedCaps(provider, accountId, cwd);
+        // A stand-in made without the CLI's answer never replaces what the CLI said before: the last
+        // real answer is served in its place and nothing is stored or announced.
+        if (isGuess(answer)) {
+          const known = before ?? this.cachedCaps(provider, accountId);
+          if (known) return known;
+        }
         const caps =
           provider === 'codex' && !answer.mcpServers.length && before?.mcpServers.length
             ? { ...answer, mcpServers: before.mcpServers, features: { ...answer.features, browser: before.features.browser, computerUse: before.features.computerUse, linkedBrowserComputer: before.features.linkedBrowserComputer } }

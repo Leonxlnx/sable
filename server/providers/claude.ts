@@ -58,6 +58,7 @@ import { killTree, retireReader, runCli, spawnCli } from '../util/proc';
 import { agentLimitOf, appPictures, backgroundTaskOf, baseName, describeTool, flattenContent, mapResult, mergeWorkflow, normalizeTodos, peekPartialInput, plainWords, previewDiff, taskKindOf, wakeOf, workflowStart, type TaskKind } from './claude-tools';
 import type { Provider, ProviderContext, ProviderSession, SendOptions, WarmChoice } from './types';
 import { limitsAfterTurn } from '../core/limit-refresh';
+import { isGuess, markGuess } from '../core/caps-guess';
 import { claudeFamilyOnly, claudePlan, type PlanName } from './plans';
 import { carryClaudeConversation } from '../accounts/handover';
 import { chatReplyInstruction, CONCISE_REPLIES_PROMPT, STEER_FIRST_BLOCK } from '../../shared/protocol';
@@ -141,7 +142,19 @@ const MODES: ModeInfo[] = [
 /** Fast mode, which Claude Code bills as extra usage (it is refused with `extra_usage_disabled` otherwise). */
 const CLAUDE_FAST = { id: 'fast', name: 'Fast', note: 'Extra usage', paid: true };
 
-const FALLBACK_MODELS: ModelInfo[] = [
+/**
+ * A model's levels as Claude Code reports them: the levels it lists, also when the row does not say
+ * `supportsEffort` (some CLI builds list the levels alone), the three basic ones when it says
+ * `supportsEffort` and lists none.
+ */
+function modelEfforts(m: Obj): Effort[] | undefined {
+  const listed = Array.isArray(m.supportedEffortLevels) ? (m.supportedEffortLevels as unknown[]).filter((e): e is Effort => typeof e === 'string' && !!e) : [];
+  if (listed.length) return listed;
+  return m.supportsEffort ? ['low', 'medium', 'high'] : undefined;
+}
+
+/** What the composer shows before the CLI has ever answered for this account: families only, made whole by the first real answer. */
+export const FALLBACK_MODELS: ModelInfo[] = [
   { id: 'default', name: 'Default', description: 'Recommended model for your plan', isDefault: true, efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
   { id: 'fable', name: 'Fable', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
   { id: 'opus', name: 'Opus', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
@@ -519,6 +532,7 @@ export class ClaudeProvider implements Provider {
         info: info ?? { id: this.id, name: this.name, installed: true, version: this.infoCache?.info.version, auth: { loggedIn: true } } };
       this.capsCache.clear();
       this.capsInflight.clear();
+      this.knownModels = undefined;
       this.limitsCache = [];
       this.extraCache = undefined;
       this.limitsAt = this.limitsProbeAt = this.limitsRefusedUntil = 0;
@@ -650,6 +664,7 @@ export class ClaudeProvider implements Provider {
       if (result?.code === 0) {
         this.signInGeneration++;
         this.infoCache = { at: Date.now(), info: { id: this.id, name: this.name, installed: true, version: this.infoCache?.info.version, auth: { loggedIn: false } } };
+        this.knownModels = undefined;
         for (const session of this.sessions) {
           const q = session.liveQuery();
           if (q) this.oldQueries.add(q);
@@ -962,20 +977,30 @@ export class ClaudeProvider implements Provider {
     }
   }
 
+  /**
+   * The models this account's CLI last reported. A caps answer made without the CLI (a probe that
+   * failed or timed out, a turn running elsewhere) lists these, never the family-only fallback once
+   * the real list is known: the fallback names "Opus" with no version and knows no other model, so a
+   * chat's model lost its row and its levels whenever a probe failed.
+   */
+  private knownModels?: ModelInfo[];
+
   buildCaps(init: Obj | undefined, mcp: Obj[], skillNames?: string[]): Capabilities {
     const models: ModelInfo[] = init?.models?.length
       ? (init.models as Obj[]).map((m, i) => ({
           id: String(m.value),
           name: String(m.displayName ?? m.value),
           description: m.description ? String(m.description) : undefined,
-          efforts: m.supportsEffort ? ((m.supportedEffortLevels as Effort[] | undefined) ?? ['low', 'medium', 'high']) : undefined,
+          ...(typeof m.resolvedModel === 'string' && m.resolvedModel && m.resolvedModel !== m.value ? { resolved: m.resolvedModel } : {}),
+          efforts: modelEfforts(m),
           supportsFast: !!m.supportsFastMode,
           isDefault: m.value === 'default' || i === 0,
           // Claude Code reports the models its own picker offers.
           picker: true,
           ...(m.supportsFastMode ? { speeds: [CLAUDE_FAST] } : {}),
         }))
-      : FALLBACK_MODELS;
+      : (this.knownModels ?? FALLBACK_MODELS);
+    if (init?.models?.length) this.knownModels = models;
     const skills = new Set(skillNames ?? []);
     const commands: CommandInfo[] = ((init?.commands as Obj[] | undefined) ?? []).map((c) => ({
       name: String(c.name),
@@ -984,7 +1009,7 @@ export class ClaudeProvider implements Provider {
       kind: skills.has(String(c.name)) ? 'skill' : c.builtin ? 'builtin' : 'command',
     }));
     const autoOk = !init || (init.models as Obj[] | undefined)?.some((m) => m.supportsAutoMode);
-    return {
+    const caps: Capabilities = {
       models,
       modes: MODES.filter((m) => m.id !== 'auto' || autoOk),
       commands,
@@ -1009,6 +1034,7 @@ export class ClaudeProvider implements Provider {
         ultracode: !!init,
       },
     };
+    return init?.models?.length ? caps : markGuess(caps);
   }
 
   /**
@@ -1280,7 +1306,8 @@ export class ClaudeProvider implements Provider {
     this.sessions.add(session);
     void this.caps(rt.meta.cwd).then((caps) => {
       // The probe beats a cached guess; a live process's own report beats the probe.
-      if (!rt.caps || !session.liveCaps) rt.setCaps(caps);
+      // A stand-in made without the CLI never replaces an answer the chat already has.
+      if (!rt.caps || (!session.liveCaps && !isGuess(caps))) rt.setCaps(caps);
       if (!rt.meta.model) rt.update({ model: caps.models.find((m) => m.isDefault)?.id ?? caps.models[0]?.id ?? 'default' });
     });
     if (opts.chainFrom) {
