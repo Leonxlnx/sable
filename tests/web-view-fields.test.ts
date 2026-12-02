@@ -20,7 +20,7 @@ const leaves = (v: unknown, allowed: readonly string[]) =>
   paths(v).filter((p) => !allowed.some((a) => p === a || p.startsWith(a + '.') || p.startsWith(a + '[]') || a.startsWith(p + '.')));
 
 const SESSION = ['id', 'provider', 'title', 'titleSource', 'model', 'mode', 'status', 'createdAt', 'updatedAt', 'pinned', 'archived', 'unread', 'background', 'custom',
-  'commands', 'tracked', 'trackedTitle', 'trackedSince', 'live', 'queuePaused', 'cwd', 'usage.inputTokens', 'usage.outputTokens', 'usage.turns'];
+  'commands', 'tracked', 'trackedTitle', 'trackedSince', 'live', 'queuePaused', 'limitWait.id', 'limitWait.window', 'cwd', 'usage.inputTokens', 'usage.outputTokens', 'usage.turns'];
 const ROW = ['id', 'ts', 'parentId', 'type', 'cut', 'kids', 'more'];
 const USER = [...ROW, 'text', 'state', 'steered', 'attachments', 'steerWait.stepId', 'steerWait.autoAt', 'steerWait.reason'];
 const TOOL = [...ROW, 'name', 'kind', 'status', 'title', 'detail', 'result.text', 'result.stderr', 'result.diff', 'result.isError',
@@ -31,7 +31,7 @@ const QUEUE = ['[].id', '[].text', '[].createdAt', '[].attachments', '[].byHand'
 
 const session = {
   id: 's1', provider: 'claude', title: 'T', titleSource: 'user', model: 'opus', mode: 'default', status: 'idle', createdAt: 1, updatedAt: 2,
-  queuePaused: 'failed', cwd: SECRET, accountId: SECRET, providerSessionId: SECRET, lastError: SECRET, remote: { url: SECRET }, moveNote: SECRET,
+  queuePaused: 'failed', limitWait: { id: 'n1', window: 'five_hour' }, cwd: SECRET, accountId: SECRET, providerSessionId: SECRET, lastError: SECRET, remote: { url: SECRET }, moveNote: SECRET,
   serving: { address: SECRET }, usage: { inputTokens: 1, outputTokens: 2, turns: 3, costUsd: 9 }, returnAt: { accountId: SECRET },
 } as unknown as SessionMeta;
 
@@ -40,6 +40,7 @@ describe('the phone interface in a browser gets only reviewed fields', () => {
     const out = webSession(session);
     expect(leaves(out, SESSION)).toEqual([]);
     expect(out.queuePaused).toBe('failed');
+    expect(out.limitWait).toEqual({ id: 'n1', window: 'five_hour' });
     expect(JSON.stringify(out)).not.toContain('SECRET');
     // A patch the same way, a cleared field as null.
     const patch = webEvent({ type: 'session.updated', id: 's1', patch: { queuePaused: undefined, accountId: SECRET, cwd: SECRET } } as unknown as BridgeEvent, []) as { patch: Record<string, unknown> };

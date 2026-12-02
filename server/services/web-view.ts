@@ -11,7 +11,15 @@ function sessionFields(s: Partial<SessionMeta>) {
     commands: s.commands, tracked: s.tracked, trackedTitle: s.trackedTitle, trackedSince: s.trackedSince, live: s.live,
     // Why the queue waits for the person ('failed', 'ended', 'restart': a word, never a message), so the held
     // queue's head and its Resume show at phone width as on the desktop.
-    queuePaused: s.queuePaused };
+    queuePaused: s.queuePaused,
+    // A limit card that waits on the person (0.2.53): the card's item id (the browser has the item) and the
+    // window's id, so the phone interface in a browser reads the chat as waiting, not as an error.
+    limitWait: webLimitWait(s.limitWait) };
+
+function webLimitWait(w: SessionMeta['limitWait'] | null | undefined) {
+  if (!w) return w as undefined; // a cleared field travels as null, as queuePaused does
+  return { id: String(w.id).slice(0, 200), ...(typeof w.window === 'string' ? { window: w.window.slice(0, 40) } : {}) };
+}
 }
 
 // ── reviewed additions for the phone interface in a browser (brief M, 1 Dec) ──
@@ -24,7 +32,7 @@ const REASON_MAX = 240;
 
 /** A steered or queued message's wait: the step it waits on (an id the browser already has), when it sends by itself, why. */
 export function webSteerWait(w: UserItem['steerWait']) {
-  if (!w) return w === null ? null : undefined;
+  if (!w) return w as undefined; // a cleared field travels as null, as queuePaused does
   return { ...(typeof w.stepId === 'string' ? { stepId: w.stepId.slice(0, 200) } : {}), ...(typeof w.autoAt === 'number' ? { autoAt: w.autoAt } : {}),
     ...(typeof w.reason === 'string' ? { reason: w.reason.slice(0, REASON_MAX) } : {}) };
 }
