@@ -12,6 +12,7 @@ import type { BridgeEvent, Capabilities, ModelInfo, ProviderId } from '../shared
 import { App } from '../server/app';
 import { DemoProvider } from '../server/providers/demo';
 import { capabilities } from '../server/providers/demo-catalog';
+import { phoneEvent } from '../server/services/phone';
 import type { Provider, ProviderContext } from '../server/providers/types';
 
 const dirs: string[] = [];
@@ -153,4 +154,9 @@ describe('after this turn, kept by the bridge', () => {
     await until(() => again.meta.provider === 'codex', 'the switch after the restart', 12_000);
     expect(again.meta.switchDue).toBeUndefined();
   }, 20_000);
+
+  it('tells a phone when the wait is cleared (null over the wire), so it never shows "After this turn" for ever', () => {
+    const e = phoneEvent({ type: 'session.updated', id: 'a', patch: { switchDue: undefined } });
+    expect(JSON.parse(JSON.stringify(e)).patch).toEqual({ switchDue: null });
+  });
 });

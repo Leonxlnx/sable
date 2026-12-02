@@ -930,7 +930,7 @@ const PHONE_CLEARABLE = new Set<string>([
   'accountId', 'movedFrom', 'returnAt', 'activity', 'lastError', 'remote', 'capState', 'moving',
   'pendingRestart', 'providerSessionId', 'until', 'spare', 'race', 'lane', 'agentHandover', 'moveNote',
   'background', 'commands', 'serving', 'servingSince', 'servingAddress', 'tracked', 'trackedSince', 'trackedTitle', 'options', 'effort', 'speed', 'fast', 'ultracode', 'pinned', 'archived', 'unread', 'branch',
-  'chat', 'custom', 'titleAsked', 'agents', 'returnModels',
+  'chat', 'custom', 'titleAsked', 'agents', 'returnModels', 'switchDue',
 ] satisfies (keyof SessionMeta)[]);
 
 /** An event as a phone gets it, or null when it does not need it. */
