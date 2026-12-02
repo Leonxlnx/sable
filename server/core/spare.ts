@@ -414,6 +414,8 @@ export class SpareWaits {
     const held = rt.meta.spare?.held?.length ? { held: rt.meta.spare.held } : {};
     const wait: SpareWait = { reason: 'reset', since: this.now(), at, refusalId: notice.id, accountId: notice.limit!.accountId ?? rt.meta.accountId ?? DEFAULT_ACCOUNT, ...held };
     rt.update({ spare: wait });
+    // The card is decided: the chat carries on by itself at the reset, it waits on nobody.
+    rt.rederiveLimitWait();
     this.poke();
     return { ok: true, spare: wait };
   }
@@ -433,6 +435,8 @@ export class SpareWaits {
     if (!rt.meta.spare) return;
     const kept = this.pending(rt).filter((id) => rt.queue.some((q) => q.id === id));
     rt.update({ spare: null });
+    // A card the wait carried on is owed again.
+    rt.rederiveLimitWait();
     keepByHand(rt, kept);
     const n = kept.length;
     rt.notice('info', 'Stopped waiting', n ? (n === 1 ? 'The message stays in the queue until you send it' : `The ${n} messages stay in the queue until you send them`) : undefined);

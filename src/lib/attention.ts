@@ -217,6 +217,8 @@ export class Attention {
     if (patch.spare || patch.moving) c.limits.clear();
     // The bridge says no card owes a decision any more (null on the wire: cleared).
     if ('limitWait' in patch && !patch.limitWait) c.limits.clear();
+    // Owed again (a "Continue at reset" wait cancelled): the card waits on the person once more.
+    else if (patch.limitWait && !patch.spare) c.limits.add(patch.limitWait.id);
     const status = patch.status;
     if (!status || status === prev) return out;
     c.status = status;
