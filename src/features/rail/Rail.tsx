@@ -271,25 +271,37 @@ const GLIDE = spring(520, 40);
  */
 function useRowMotion(ref: React.RefObject<HTMLElement | null>, tab: RailTab, layout: string) {
   const last = useRef<{ tab: RailTab; boxes: Map<string, { l: number; w: number; c: number }> } | null>(null);
+  const pending = useRef<{ tab: RailTab; was: NonNullable<typeof last.current> } | null>(null);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     // Layout boxes, not rects: a pressed tab is scaled for a moment and a gliding one is moved.
-    const seats = [...el.querySelectorAll<HTMLElement>('[data-tab]')];
+    const seatsOf = () => [...el.querySelectorAll<HTMLElement>('[data-tab]')];
     // `c`: where its figure stands in it, -1 without one.
-    const read = () => new Map(seats.map((b) => [b.dataset.tab ?? '', { l: b.offsetLeft, w: b.offsetWidth, c: b.querySelector<HTMLElement>('.rail-tab-count')?.offsetLeft ?? -1 }]));
+    const read = (seats = seatsOf()) => new Map(seats.map((b) => [b.dataset.tab ?? '', { l: b.offsetLeft, w: b.offsetWidth, c: b.querySelector<HTMLElement>('.rail-tab-count')?.offsetLeft ?? -1 }]));
     // Only a figure or the fit changed (a sub-agent finished: the count moves many times a second in
     // a big chat): nothing glides, so the boxes are read at the next frame, when the layout is done
     // anyway. Read here they forced a layout of the whole window inside every such commit (perf1:
     // about a third of the main thread with 137 sub-agents and the Agents tab open).
-    if (last.current && last.current.tab === tab) {
-      const raf = requestAnimationFrame(() => last.current?.tab === tab && (last.current = { tab, boxes: read() }));
-      return () => cancelAnimationFrame(raf);
-    }
-    const boxes = read();
-    const was = last.current;
-    last.current = { tab, boxes };
-    if (!was || was.tab === tab || reducedMotion()) return;
+    // A change of selection: the glide waits for that frame's read too (`pending`), before the frame is
+    // painted, so nothing is drawn at its new place first. Read here, in the commit that also mounts the
+    // pane a tab opens (the Agents tab of a chat with many sub-agents), the boxes forced a layout of the
+    // whole window before that pane was even built.
+    if (last.current && last.current.tab !== tab) pending.current = { tab, was: last.current };
+    if (!last.current || last.current.tab !== tab) last.current = { tab, boxes: last.current?.boxes ?? new Map() };
+    const raf = requestAnimationFrame(() => {
+      if (last.current?.tab !== tab) return;
+      const seats = seatsOf();
+      const boxes = read(seats);
+      last.current = { tab, boxes };
+      const p = pending.current;
+      pending.current = null;
+      if (p && p.tab === tab && p.was.tab !== tab && p.was.boxes.size && !reducedMotion()) glide(seats, p.was, boxes);
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [ref, tab, layout]);
+
+  function glide(seats: HTMLElement[], was: NonNullable<typeof last.current>, boxes: Map<string, { l: number; w: number; c: number }>) {
     const opts = { duration: GLIDE.duration, easing: GLIDE.easing };
     let host: HTMLElement | undefined;
     let hostDx = 0;
@@ -315,7 +327,7 @@ function useRowMotion(ref: React.RefObject<HTMLElement | null>, tab: RailTab, la
     play(pill.querySelector('.rail-tab-pill-far > i'), [{ transform: `translateX(${from.w - to.w}px)` }, { transform: 'translateX(0)' }], opts);
     // The name waits until the pill's far edge is nearly home (half the spring's time is most of its way): no word outside its pill.
     play(host.querySelector('.rail-tab-name'), [{ opacity: 0 }, { opacity: 0, offset: 0.5 }, { opacity: 1 }], { duration: GLIDE.duration, easing: 'linear' });
-  }, [ref, tab, layout]);
+  }
 }
 
 /**
