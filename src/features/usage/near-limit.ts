@@ -1,4 +1,5 @@
 import { DEFAULT_ACCOUNT, type AccountInfo, type ProviderId, type RateLimit } from '@shared/protocol';
+import { windowModel } from '@shared/limit-windows';
 import { PROVIDER_NAME } from '@/art/Logo';
 import { accountName, limitLevel, type LimitLevel } from '@/state/hooks';
 import { accountKey, useStore } from '@/state/store';
@@ -57,8 +58,12 @@ function check(quiet = false) {
       const known = s.limitReports[key]?.limits;
       return known?.length ? known : s.limits[key];
     };
-    // Accounts that still have room: signed in, their limits read, none of them near.
-    const roomy = accounts.filter((a) => (a ? a.auth.loggedIn : !!info?.auth.loggedIn) && liveWindows(limitsOf(a), now).length > 0 && !limitLevel(limitsOf(a), now));
+    // Accounts that still have room: signed in, their limits read, none of the windows of every model
+    // near. One model's own week full leaves the account open to the others: it still takes work (N7:
+    // a sub-agent's full Demo Deep week made the chat's own account count as full, so a second
+    // account's cap was announced beside the limit card that offered that very account).
+    const shared = (limits: RateLimit[] | undefined) => limits?.filter((l) => !windowModel(l));
+    const roomy = accounts.filter((a) => (a ? a.auth.loggedIn : !!info?.auth.loggedIn) && liveWindows(shared(limitsOf(a)), now).length > 0 && !limitLevel(shared(limitsOf(a)), now));
     for (const account of accounts) {
       const key = accountKey(provider, account?.id ?? DEFAULT_ACCOUNT);
       const limits = limitsOf(account);
