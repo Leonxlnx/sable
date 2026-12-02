@@ -842,9 +842,12 @@ let nextSwitcherRead = 0;
 /**
  * A view that lists accounts (the switcher's menu, its side pane for one row, Settings › Usage) has
  * every stale reading read again (`staleReading`: it holds work back, a window reset since, or it
- * is hours old), one account at a time, four seconds apart.
+ * is hours old), one account at a time, four seconds apart. With `unread` (the switcher's menu as it
+ * opens) a signed-in account never read is read too, first, quietly and by the same queue: at most
+ * once per ten minutes each, so a dormant account the bridge leaves unanswered is asked once per opening at most.
  */
-export function readStaleFullLimits(only?: { provider: ProviderId; accountId: string }) {
+export function readStaleFullLimits(only?: { provider: ProviderId; accountId: string }, opts: { unread?: boolean } = {}) {
+  const wanted: { provider: 'claude' | 'codex'; id: string; key: string; due: () => boolean; never: boolean }[] = [];
   for (const provider of ['claude', 'codex'] as const) {
     if (only && only.provider !== provider) continue;
     for (const { id } of accountsOf(useStore.getState().providers[provider])) {
@@ -855,24 +858,30 @@ export function readStaleFullLimits(only?: { provider: ProviderId; accountId: st
         const info = state.providers[provider];
         const account = accountsOf(info).find(a => a.id === id);
         const report = state.limitReports[key];
-        if (!info?.installed || !account?.auth.loggedIn || isApiKeyAuth(account.auth) || report?.planLimits === false || report?.readAt === undefined) return false;
+        if (!info?.installed || !account?.auth.loggedIn || isApiKeyAuth(account.auth) || report?.planLimits === false) return false;
         const now = Date.now();
+        if (now - (switcherReadsAt.get(key) ?? -Infinity) < READING_FRESH_MS) return false;
+        if (report?.readAt === undefined) return !!opts.unread;
         const rows = report.limits.length ? report.limits : state.limits[key] ?? [];
-        return now - (switcherReadsAt.get(key) ?? -Infinity) >= READING_FRESH_MS &&
-          staleReading(report.readAt, rows, heldForLimits(rows, state.settings.accountCaps?.[`${provider}:${id}`], now), now);
+        return staleReading(report.readAt, rows, heldForLimits(rows, state.settings.accountCaps?.[`${provider}:${id}`], now), now);
       };
-      if (switcherQueued.has(key) || !due()) continue;
-      switcherQueued.add(key);
-      switcherReads = switcherReads.then(async () => {
-        const wait = nextSwitcherRead - Date.now();
-        if (wait > 0) await new Promise(r => setTimeout(r, wait));
-        if (!due()) return;
-        switcherReadsAt.set(key, Date.now());
-        // The view's own refresh: nothing is said when the account cannot be read just now.
-        await bridge.call('provider.limits', { provider, accountId: id, force: true, quiet: true }).catch(() => []);
-        nextSwitcherRead = Date.now() + 4000;
-      }).finally(() => switcherQueued.delete(key));
+      wanted.push({ provider, id, key, due, never: useStore.getState().limitReports[key]?.readAt === undefined });
     }
+  }
+  // The columns that show only dashes fill first.
+  wanted.sort((a, b) => Number(b.never) - Number(a.never));
+  for (const { provider, id, key, due } of wanted) {
+    if (switcherQueued.has(key) || !due()) continue;
+    switcherQueued.add(key);
+    switcherReads = switcherReads.then(async () => {
+      const wait = nextSwitcherRead - Date.now();
+      if (wait > 0) await new Promise(r => setTimeout(r, wait));
+      if (!due()) return;
+      switcherReadsAt.set(key, Date.now());
+      // The view's own refresh: nothing is said when the account cannot be read just now.
+      await bridge.call('provider.limits', { provider, accountId: id, force: true, quiet: true }).catch(() => []);
+      nextSwitcherRead = Date.now() + 4000;
+    }).finally(() => switcherQueued.delete(key));
   }
   return switcherReads;
 }

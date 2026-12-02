@@ -128,7 +128,8 @@ export function AccountSwitcher() {
       onOpenChange={(o) => {
         if (o) {
           openedAt.current = performance.now();
-          void readStaleFullLimits();
+          // Stale readings, and the accounts never read (their columns show only dashes), one at a time.
+          void readStaleFullLimits(undefined, { unread: true });
         }
         setOpen(o);
         if (!o) setPeek(null);

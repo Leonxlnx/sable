@@ -117,3 +117,30 @@ it('a reading is stale when it holds work back, a window reset since, or it is h
   expect(staleReading(now - 3_600_000, week(now - 60_000), false, now)).toBe(true);
   expect(staleReading(now - 3_600_000, week(now - 2 * 3_600_000), false, now)).toBe(false);
 });
+
+it('opening the switcher reads the signed-in accounts never read, first and one at a time, once per opening', async () => {
+  vi.useFakeTimers();
+  // Past the spacing the test before left behind (the queue is the module's own).
+  vi.setSystemTime(Date.now() + 3_600_000);
+  // `seen` has a young reading; `blank` and `blank2` were never read; `out` and `key` are never read either but cannot be.
+  const accounts = [account('seen'), account('blank'), account('out', { loggedIn: false }), account('key', { loggedIn: true, method: 'api_key' }), account('blank2')];
+  setAccounts(accounts);
+  const now = Date.now();
+  useStore.setState({ limitReports: { [accountKey('claude', 'seen')]: { provider: 'claude', accountId: 'seen', history: {}, pace: {}, readAt: now - 60_000, planLimits: true, limits: [{ id: 'five_hour', label: '5-hour limit', percent: 10 }] } } });
+  renderToStaticMarkup(createElement(AccountSwitcher));
+  const read = (accountId: string) => ['provider.limits', { provider: 'claude', accountId, force: true, quiet: true }];
+  menu.open!(true);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(menu.call.mock.calls).toEqual([read('blank')]);
+  await vi.advanceTimersByTimeAsync(4000);
+  expect(menu.call.mock.calls).toEqual([read('blank'), read('blank2')]);
+  // The bridge left them unanswered (dormant): opening again a moment later asks nothing.
+  menu.open!(false);
+  menu.open!(true);
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(menu.call).toHaveBeenCalledTimes(2);
+  // A view that only refreshes stale readings never reads the unread ones.
+  await vi.advanceTimersByTimeAsync(READING_FRESH_MS);
+  await readStaleFullLimits();
+  expect(menu.call).toHaveBeenCalledTimes(2);
+});
