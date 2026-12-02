@@ -10,6 +10,7 @@ import { runBrowserTool } from '../server/providers/browser-tool';
 import { useStore } from '@/state/store';
 import { activeTab, closeTab, getPage, openTab, setPage } from '@/features/rail/browser-store';
 import type { PageController } from '@/features/rail/browser-agent';
+import { fakeView } from './browser-view-fake';
 
 const actions = vi.hoisted(() => ({ respondBrowser: vi.fn(), reportBrowserPage: vi.fn(), listSignIns: vi.fn() }));
 vi.mock('@/state/actions', () => actions);
@@ -183,20 +184,24 @@ describe('a chat whose Browser tab is not there', () => {
     const opened = runBrowserTool(a.rt, 'open', { url: 'localhost:4599/x' });
     await vi.advanceTimersByTimeAsync(0);
     expect(backstage.ensureBackstage).toHaveBeenCalledWith(a.id);
-    expect(useStore.getState().ui).toMatchObject({ railOpen: false, browserUrl: 'http://localhost:4599/x', browserFor: a.id });
-    // The tab behind the window takes the address and loads it.
+    expect(useStore.getState().ui).toMatchObject({ railOpen: false });
+    // The tab behind the window takes the address, which was asked of this chat's own tab, and loads it.
     const tab = activeTab(a.id);
-    setPage(tab, { url: 'http://localhost:4599/x', loading: true, phase: 1, viewDoc: 0 });
+    const view = fakeView(a.id);
+    offs.push(view.off);
+    expect(view.told).toMatchObject([{ tab, url: 'http://localhost:4599/x' }]);
     pageIn(a.id, 'http://localhost:4599/x');
-    setPage(tab, { loading: true, phase: 2, viewDoc: 2, title: 'X' });
+    view.startLoading(tab);
+    view.start(tab);
+    view.commit(tab, 'http://localhost:4599/x', 'X');
     await vi.advanceTimersByTimeAsync(200);
-    setPage(tab, { loading: false, phase: 3 });
+    view.ready(tab);
+    view.stop(tab);
     await vi.advanceTimersByTimeAsync(1_000);
     const r = await opened;
     expect(r).toMatchObject({ ok: true });
     expect(r.text).toMatch(/^Opened http:\/\/localhost:4599\/x in the Browser tab\. Title: X/);
     expect(useStore.getState().ui.railOpen).toBe(false);
-    useStore.getState().setUi({ browserUrl: undefined, browserFor: undefined });
   });
 });
 
