@@ -2,6 +2,35 @@ import type { NoticeItem, ProviderId, SessionMeta, TimelineItem } from '@shared/
 import { syntheticOf } from '@shared/synthetic';
 import { hasWork } from '@shared/work-label';
 
+/**
+ * How a limit card stands (desktop `LimitNotice.tsx`): amber only while it owes the person a decision; once
+ * "Continue at reset" was chosen for it (on the desktop or here, `SessionMeta.spare` naming this card) it
+ * waits for the reset by itself (`waitsAt`: when, for "Continues at 14:05"), and a card carried on is
+ * history. Before, the card kept its amber mark whatever was decided, and a reset wait chosen on the
+ * desktop showed nowhere on the phone.
+ */
+export function limitCardState(notice: Pick<NoticeItem, 'id' | 'limit'>, spare: SessionMeta['spare'] | undefined): { owed: boolean; waitsAt?: number; waits?: true } {
+  const l = notice.limit;
+  if (!l || l.continuedWith || l.moving || l.atReset) return { owed: false };
+  if (spare?.reason === 'reset' && spare.refusalId === notice.id) return { owed: false, waits: true, ...(spare.at ? { waitsAt: spare.at } : {}) };
+  return { owed: true };
+}
+
+/**
+ * What a chat's row on the Accounts screen offers. `move`: Move, which opens the move sheet. `due`: a move
+ * picked "after this turn" on the desktop (`SessionMeta.switchDue`, desktop 0.2.56) waits; the row says so
+ * and opens the sheet, read-only while the chat works (`moveReadOnly`), where the waiting account says
+ * "After this turn". Before, a working chat's row offered nothing, so the waiting move showed nowhere.
+ */
+export function moveOffer(s: Pick<SessionMeta, 'status' | 'moving' | 'switchDue'>): 'move' | 'due' | null {
+  if (s.switchDue?.kind === 'account') return 'due';
+  return moveReadOnly(s) ? null : 'move';
+}
+
+/** The chat works (or is moving): the move sheet only shows where it stands, nothing in it can be picked. */
+export const moveReadOnly = (s: Pick<SessionMeta, 'status' | 'moving'>): boolean =>
+  s.status === 'running' || s.status === 'starting' || s.status === 'awaiting' || !!s.moving;
+
 /** The account IDs on a refusal belong to the agent that issued it. */
 export function limitProvider(limit: NoticeItem['limit'], sessionProvider?: ProviderId) {
   return limit?.provider ?? sessionProvider;

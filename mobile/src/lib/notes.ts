@@ -148,6 +148,18 @@ export function waitChange(previous: Pick<SessionMeta, 'status' | 'limitWait'>, 
 }
 
 /**
+ * What a chat's notification says when its work ends without a new wait starting. A turn the agent began
+ * by itself while a limit card was owed (desktop 0.2.56 keeps `limitWait` through it) took the waiting
+ * notification's place with its live card: when it ends the chat still waits on the person, so its
+ * notification goes back to the card's words, quietly (`waiting`: the card was said once already).
+ * Before, it ended as "Done" with the wake's last words, and nothing said the chat still waited.
+ */
+export function endNote(current: Pick<SessionMeta, 'status' | 'limitWait'>): 'waiting' | 'failed' | 'done' {
+  if (limitWaits(current)) return 'waiting';
+  return current.status === 'error' ? 'failed' : 'done';
+}
+
+/**
  * A waiting chat's notification: what its prompt asks (`waitingNote`), or at a limit card the desktop's
  * words ("Waiting: 5-hour limit reached"), never "Stopped with an error".
  */

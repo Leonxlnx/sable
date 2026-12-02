@@ -4,7 +4,7 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type Reac
 import { goBack, pushBack } from '@m/lib/back';
 import { conn } from '@m/lib/conn';
 import { clearNotification, forgetNotificationLines, haptic, inForeground, isNative, loadPref, notify, onAppState, onBackButton, onNoteAction, onPairLink, setLive, setShortcuts } from '@m/lib/native';
-import { lastNote, liveEnabled, waitChange, waitText, workEnded } from '@m/lib/notes';
+import { endNote, lastNote, liveEnabled, waitChange, waitText, workEnded } from '@m/lib/notes';
 import { limitWaitWords, limitWaits, waitsOnYou } from '@m/lib/chat-rules';
 import { answerFromNote } from '@m/lib/note-answer';
 import { epoch, still } from '@m/lib/epoch';
@@ -125,6 +125,9 @@ function watchTurns() {
           const deviceId = conn.pairing?.deviceId;
           void notify(cur.title, w.text, id, 'waiting', w.ask && deviceId ? { ...w.ask, deviceId } : undefined);
         }, 400);
+      } else if (endNote(s) === 'waiting') {
+        // A wake ended while the card is still owed: the card's words again, silent (said once already).
+        void notify(s.title, waitText(s, getState().pending).text, id, 'waiting', undefined, true);
       } else if (s.status === 'error') void notify(s.title, s.lastError?.trim() || 'Stopped with an error', id, 'failed');
       else
         void doneText(id).then((text) => {

@@ -26,7 +26,8 @@ import { applyChildren, applyFull, fetchItem, getState, sessionData, setState, u
 import { claimFlight } from '@m/lib/flight';
 import { useAgentModel } from '@m/lib/agent-model';
 import { agentTime } from '@m/lib/work-now';
-import { checkOpener, foldTarget, limitAction, limitProvider, limitWent, showKind, turnChanges } from '@m/lib/chat-rules';
+import { checkOpener, foldTarget, limitAction, limitCardState, limitProvider, limitWent, showKind, turnChanges } from '@m/lib/chat-rules';
+import { clock } from '@m/lib/usage-words';
 import { modelNameById } from '@desk/lib/models';
 import { foldKey, keepDetail, keepOpen, keptDetail, stepKey, wasOpen } from '@m/lib/folds';
 import { useChanges } from '@m/lib/changes';
@@ -1638,7 +1639,9 @@ function LimitCard({ sid, it, next, went }: { sid: string; it: NoticeItem; next?
   const now = useNow();
   const [busy, setBusy] = useState(false);
   const l = it.limit!;
-  const waiting = useStore((s) => !!s.sessions[sid]?.spare);
+  const spare = useStore((s) => s.sessions[sid]?.spare);
+  const waiting = !!spare;
+  const card = limitCardState(it, spare);
   const online = useStore((s) => s.conn === 'open');
   const action = limitAction(sid, it, next, waiting, now);
   const go = async () => {
@@ -1657,7 +1660,7 @@ function LimitCard({ sid, it, next, went }: { sid: string; it: NoticeItem; next?
   return (
     <div className="limit-card">
       <div className="limit-card-head">
-        <StatusMark tone="awaiting" size={12} />
+        <span className="limit-card-mark">{card.owed && <StatusMark tone="awaiting" size={12} />}</span>
         <span className="limit-card-title">{l.window ? `${l.window} reached` : it.text}</span>
         {l.resetsAt && <span className="limit-card-reset num">{resetIn(l.resetsAt, now)}</span>}
       </div>
@@ -1672,7 +1675,7 @@ function LimitCard({ sid, it, next, went }: { sid: string; it: NoticeItem; next?
           {busy ? <span className="dots" /> : action.label}
         </button>
       )}
-      {went && <div className="limit-card-detail">{went}</div>}
+      {went ? <div className="limit-card-detail">{went}</div> : card.waits && <div className="limit-card-detail num">{card.waitsAt && card.waitsAt > now ? `Continues at ${clock(card.waitsAt, now)}` : 'Continues now'}</div>}
     </div>
   );
 }

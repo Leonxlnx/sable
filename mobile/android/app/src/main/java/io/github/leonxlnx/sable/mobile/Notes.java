@@ -131,6 +131,9 @@ final class Notes {
             .setPublicVersion(pub.build())
             .setContentIntent(tap);
 
+        // News already said once (a limit card's wait back after a turn the agent began by itself): no sound, no buzz, no heads-up.
+        if (spec.optBoolean("quiet", false)) b.setSilent(true);
+
         JSONObject ask = spec.optJSONObject("ask");
         JSONArray lines = spec.optJSONArray("lines");
         if (ask != null) {
