@@ -1755,7 +1755,10 @@ class CodexSession implements ProviderSession {
 
   private async startTurn(items: UserItem[], input: UserInput[], check?: () => void) {
     const rt = this.rt;
-    rt.beginTurn('Thinking');
+    // While the app-server starts or the thread is read again the live line says so, as Claude Code's
+    // does while its process boots; it thinks once the thread is there.
+    const cold = !(this.loaded && this.provider.sessions.get(this.threadId) === this && this.provider.attached.get(this)?.alive !== false);
+    rt.beginTurn(cold ? 'Starting' : 'Thinking');
     // Queued messages move down to where the agent picks them up (steered ones stay where they were sent).
     const cards = items.map(it => rt.get<UserItem>(it.id));
     const received = () => {
@@ -1771,6 +1774,7 @@ class CodexSession implements ProviderSession {
       rt.returnUnwritten(items.map(it => it.id), 'The turn ended before Codex loaded this input.');
       return;
     }
+    if (rt.turnActive && rt.meta.activity === 'Starting') rt.update({ activity: 'Thinking' });
     const params: TurnStartParams = { threadId: this.threadId, input };
     if (rt.meta.model) params.model = rt.meta.model;
     const effort = this.effortFor();

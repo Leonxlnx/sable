@@ -59,6 +59,7 @@ async function codexFake(answers: Answers = {}, settings: Record<string, unknown
   });
   cleanups.push(() => { starts.mockRestore(); });
   let provider!: CodexProvider;
+  const instances: CodexProvider[] = [];
   const app = new App({
     home,
     userHome: home,
@@ -69,6 +70,7 @@ async function codexFake(answers: Answers = {}, settings: Record<string, unknown
         anyP.version = async () => ({ installed: true, version: '1' });
         anyP.caps = async () => ({ models: [{ id: 'm', name: 'M', isDefault: true }], modes: [], commands: [], skills: [], agents: [], mcpServers: [], tools: [], skillTrigger: '$', features: { steer: true, compact: true } });
         provider ??= p;
+        instances.push(p);
         return p;
       },
     ],
@@ -84,7 +86,7 @@ async function codexFake(answers: Answers = {}, settings: Record<string, unknown
     currentRpc.alive = false;
     currentRpc.onExit!({ code: 1, signal: null, stderr: 'test process exited' });
   };
-  return { app, id, rt, calls, notify, serverDied, provider, send: (text: string) => app.call('session.send', { sessionId: id, text }) };
+  return { app, id, rt, calls, notify, serverDied, provider, instances, send: (text: string) => app.call('session.send', { sessionId: id, text }) };
 }
 
 type Fake = Awaited<ReturnType<typeof codexFake>>;
@@ -202,5 +204,66 @@ describe('Codex instructions follow the tools the thread has', () => {
     const again = h.calls.filter((c) => c.method === 'thread/start')[1];
     expect(hasBrowserTools(again)).toBe(false);
     expect(instr(again)).not.toContain(BROWSER_HINT);
+  });
+});
+
+describe('Codex account moves', () => {
+  it('a big chat whose account is spent goes on from a summary on the other Codex account', async () => {
+    const h = await codexFake();
+    const second = (await h.app.call('account.add', { provider: 'codex', label: 'Second' })).account.id;
+    await h.send('Rename the parser module');
+    await until(() => h.rt.turnActive, 'the turn');
+    h.notify('item/completed', { turnId: 'turn1', item: { type: 'agentMessage', id: 'a1', text: 'Renamed it to reader.' } });
+    h.notify('turn/completed', { turn: { id: 'turn1', status: 'completed', items: [] } });
+    await until(() => !h.rt.turnActive, 'the end of the turn');
+    h.rt.update({ usage: { ...h.rt.meta.usage, contextTokens: 400_000, contextWindow: 1_000_000 } });
+    // The default account's 5-hour window is used up: it can run nothing, so it cannot compact.
+    const resetsAt = Math.floor(Date.now() / 1000) + 3600;
+    (h.provider as unknown as { onNotification(m: string, p: unknown): void }).onNotification('account/rateLimits/updated', { rateLimits: { limitId: 'codex', primary: { usedPercent: 100, windowDurationMins: 300, resetsAt }, secondary: null } });
+
+    const before = h.calls.length;
+    await h.app.call('session.switchAccount', { sessionId: h.id, accountId: second, context: 'summary' });
+    expect(h.rt.meta.accountId).toBe(second);
+    expect(h.rt.meta.providerSessionId).toBeUndefined();
+    // No compaction was tried on the spent account.
+    expect(h.calls.slice(before).some((c) => c.method === 'thread/compact/start' || (c.method === 'turn/start' && JSON.stringify(c.params.input).includes('/compact')))).toBe(false);
+    expect(h.rt.items.some((i) => i.type === 'notice' && /summary/i.test(`${i.text} ${i.detail ?? ''}`))).toBe(true);
+
+    await h.send('Now update the imports');
+    await until(() => h.calls.slice(before).some((c) => c.method === 'turn/start'), 'the first turn on the new account');
+    const after = h.calls.slice(before);
+    expect(after.some((c) => c.method === 'thread/resume')).toBe(false);
+    expect(after.filter((c) => c.method === 'thread/start')).toHaveLength(1);
+    const input = JSON.stringify(after.find((c) => c.method === 'turn/start')!.params.input);
+    expect(input).toContain('Rename the parser module');
+    expect(input).toContain('Now update the imports');
+    expect(h.instances.length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe('Codex instant send', () => {
+  it('says Starting while the app-server and thread come back, Thinking once the turn can go', async () => {
+    let release!: () => void;
+    let hold = false;
+    const h = await codexFake({ 'thread/resume': async (params) => {
+      if (hold) await new Promise<void>((r) => (release = r));
+      return { thread: { id: String(params.threadId), model: 'm' }, model: 'm' };
+    } });
+    await h.send('first');
+    await until(() => h.rt.turnActive, 'the turn');
+    expect(h.rt.meta.activity).toBe('Thinking');
+    h.notify('turn/completed', { turn: { id: 'turn1', status: 'completed', items: [] } });
+    await until(() => !h.rt.turnActive, 'the end of the turn');
+
+    h.serverDied();
+    hold = true;
+    const sending = h.send('second');
+    await until(() => h.calls.some((c) => c.method === 'thread/resume'), 'the resume');
+    expect(h.rt.turnActive).toBe(true);
+    expect(h.rt.meta.activity).toBe('Starting');
+    release();
+    await sending;
+    await until(() => h.calls.filter((c) => c.method === 'turn/start').length === 2, 'the second turn');
+    expect(h.rt.meta.activity).toBe('Thinking');
   });
 });
