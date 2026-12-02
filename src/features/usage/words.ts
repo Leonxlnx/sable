@@ -1,5 +1,6 @@
 import type { RateLimit } from '@shared/protocol';
 import { clock, duration } from './format';
+import { windowForModel } from '@shared/limit-windows';
 import { livePercent, tightest } from './room';
 
 /**
@@ -27,6 +28,16 @@ export const usedText = (pct: number) => `${pct}% used`;
 export function accountUsed(limits: RateLimit[] | undefined, now: number): { limit: RateLimit; pct: number } | undefined {
   const limit = tightest(limits, now);
   return limit ? { limit, pct: usedPercent(limit, now) } : undefined;
+}
+
+/**
+ * An account's most used window among those that hold back `model` (the open chat's, or the one new
+ * chats start with), with its share used: the footer's meter and figure. Another model's full week is
+ * not what the account can do now, so it never reads as a red 100% there (N7: a sub-agent's full
+ * Demo Deep week turned the footer red while the chat ran on). With no model known, every window counts.
+ */
+export function usedForModel(limits: RateLimit[] | undefined, model: { id?: string; name?: string } | undefined, now: number) {
+  return accountUsed(model ? limits?.filter((l) => windowForModel(l, model)) : limits, now);
 }
 
 /** "resets in 3h 20m" within a day, "resets Tue 14:00" or "resets 2 Dec, 09:00" further out; undefined when no reset is ahead. */
