@@ -1553,7 +1553,7 @@ export class SessionRuntime {
       }
     }
     if (!Object.keys(changed).length) return;
-    if ('commands' in changed || 'background' in changed || 'spare' in changed || 'accountId' in changed || 'status' in changed || 'lossWake' in changed) this.onWakeEligibilityChanged?.();
+    if ('commands' in changed || 'background' in changed || 'spare' in changed || 'accountId' in changed || 'status' in changed || 'lossWake' in changed || 'until' in changed) this.onWakeEligibilityChanged?.();
     this.emit({ type: 'session.updated', id: this.id, patch: changed });
     this.onDirty(this, 'meta');
   }

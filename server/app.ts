@@ -247,6 +247,8 @@ const RETURN_SEND_WAIT_MS = 15_000;
 /** "After this turn" picks left from the last run: made this long after start, this far apart. */
 const DUE_AT_START_MS = 5_000;
 const DUE_GAP_MS = 2_000;
+/** A pick the chat was not ready for, no turn running: looked at again after these, then only when something says so. */
+const DUE_RETRY_MS = [250, 500, 1_000, 2_000, 4_000, 8_000, 15_000, 30_000];
 /** How long the agent of the account a chat leaves has to close before the move goes on without its transcript. */
 const MOVE_CLOSE_MS = 10_000;
 /** How soon a move held by a turn the agent says it runs, where Sable runs none, is looked at again. */
@@ -2475,6 +2477,9 @@ export class App {
 
   /** Give a pending personal send or limit carry-on first claim on the batch. */
   private scheduleLossWake(rt: SessionRuntime, delay = 0) {
+    // Whatever lifts a reason to wait comes through here (a cap check, a limit decision, a move, the
+    // runtime's own wake-eligibility hook): a pick made "after this turn" is looked at again too.
+    if (rt.meta.switchDue) this.dueSoon(rt);
     if (this.disposed || this.sessions.get(rt.id) !== rt || (!rt.pendingDelegateReports.size && !this.pendingLossWake.has(rt))) return;
     const due = Date.now() + delay;
     if (this.lossWakeTimers.has(rt) && (this.wakeDue.get(rt) ?? 0) <= due) return;
@@ -3922,6 +3927,8 @@ export class App {
   // ── "After this turn" (`SessionMeta.switchDue`) ──
 
   private dueTimers = new Map<string, NodeJS.Timeout>();
+  /** Backstop looks at a pick the chat was not ready for, per chat (reset when it is made or set again). */
+  private dueTries = new Map<string, number>();
 
   /**
    * A move or an agent switch the person picked while the chat worked: kept with the chat (every window,
@@ -3931,6 +3938,7 @@ export class App {
   setSwitchDue(rt: SessionRuntime, due: SwitchDue | null): { ok: boolean; now?: boolean } {
     const clean = due ? this.cleanDue(rt, due) : undefined;
     rt.update({ switchDue: clean });
+    this.dueTries.delete(rt.id);
     if (!clean) return { ok: true };
     const now = this.dueReady(rt);
     this.dueSoon(rt);
@@ -3964,7 +3972,10 @@ export class App {
     if (this.sessions.get(rt.id) !== rt || rt.turnActive) return false;
     const w = this.workOf(rt);
     if (w.turn || w.agents > 0 || rt.items.some(worksInBackground)) return false;
-    if (rt.queue.length && !rt.meta.queuePaused) return false;
+    // A message the queue sends by itself goes first (a Spare entry or a held one never drains: no wait for it).
+    if (rt.queue.length && !rt.meta.queuePaused && this.nextAutomaticMessage(rt)) return false;
+    // An /until loop between its rounds: the check runs, or the next round is about to go.
+    if (rt.meta.until && rt.meta.until.phase !== 'paused') return false;
     return !(
       this.moving.has(rt.id) ||
       this.switching.has(rt.id) ||
@@ -3992,7 +4003,23 @@ export class App {
 
   private async applySwitchDue(rt: SessionRuntime) {
     const due = rt.meta.switchDue;
-    if (!due || this.disposed || this.updates?.installing || !this.dueReady(rt)) return;
+    if (!due || this.disposed || this.sessions.get(rt.id) !== rt) return;
+    if (this.updates?.installing || !this.dueReady(rt)) {
+      // A turn's end looks again. Anything else that holds it (a start, a send, a move, a cap check, a
+      // limit decision) usually says so through `scheduleLossWake`; as a backstop, a few looks spaced out.
+      const n = this.dueTries.get(rt.id) ?? 0;
+      if (!rt.turnActive && n < DUE_RETRY_MS.length) {
+        this.dueTries.set(rt.id, n + 1);
+        this.dueSoon(rt, DUE_RETRY_MS[n]);
+      }
+      return;
+    }
+    this.dueTries.delete(rt.id);
+    // An account of another agent (the chat switched agent meanwhile): nothing to do, nothing to say.
+    if (due.kind === 'account' && due.accountId !== DEFAULT_ACCOUNT && !this.findAccount(rt.meta.provider, due.accountId)) {
+      rt.update({ switchDue: undefined });
+      return;
+    }
     rt.update({ switchDue: undefined });
     try {
       if (due.kind === 'account') {

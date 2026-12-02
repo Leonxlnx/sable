@@ -159,4 +159,42 @@ describe('after this turn, kept by the bridge', () => {
     const e = phoneEvent({ type: 'session.updated', id: 'a', patch: { switchDue: undefined } });
     expect(JSON.parse(JSON.stringify(e)).patch).toEqual({ switchDue: null });
   });
+
+  it('is not held by a queue entry that never goes by itself (Spare)', async () => {
+    const { app } = setup();
+    const { session } = await app.call('session.create', { provider: 'demo', cwd: folder() });
+    const rt = app.sessions.get(session.id)!;
+    rt.beginTurn('Working');
+    const q = rt.enqueue('when there is spare quota');
+    (app as unknown as { spare: { held: () => Set<string> } }).spare.held = () => new Set([q.id]);
+    await app.call('session.setSwitchDue', { sessionId: session.id, due: { kind: 'agent', provider: 'codex' } });
+    rt.endTurn();
+    await until(() => rt.meta.provider === 'codex', 'the switch beside a Spare entry');
+  });
+
+  it('waits out an /until round and goes when the loop ends, without waiting for another turn', async () => {
+    const { app } = setup();
+    const { session } = await app.call('session.create', { provider: 'demo', cwd: folder() });
+    const rt = app.sessions.get(session.id)!;
+    rt.update({ until: { check: 'pnpm test', rounds: 3, round: 1, phase: 'checking', usage: 10 } });
+    await app.call('session.setSwitchDue', { sessionId: session.id, due: { kind: 'agent', provider: 'codex' } });
+    await new Promise((r) => setTimeout(r, 1200));
+    expect(rt.meta.provider).toBe('demo');
+    rt.update({ until: undefined });
+    await until(() => rt.meta.provider === 'codex', 'the switch once the loop ended', 600);
+  });
+
+  it('looks again by itself when what held it lifts without a word (a start in flight)', async () => {
+    const { app } = setup();
+    const { session } = await app.call('session.create', { provider: 'demo', cwd: folder() });
+    const rt = app.sessions.get(session.id)!;
+    const opening = (app as unknown as { opening: Map<string, unknown> | Set<string> }).opening;
+    const hold = () => (opening instanceof Map ? opening.set(rt.id, Promise.resolve()) : opening.add(rt.id));
+    hold();
+    await app.call('session.setSwitchDue', { sessionId: session.id, due: { kind: 'agent', provider: 'codex' } });
+    await new Promise((r) => setTimeout(r, 100));
+    expect(rt.meta.provider).toBe('demo');
+    opening.delete(rt.id);
+    await until(() => rt.meta.provider === 'codex', 'the backstop look', 3000);
+  });
 });
