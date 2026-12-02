@@ -109,7 +109,8 @@ function WorkList({ id }: { id: string }) {
       {w.servers.map((sid) => (
         <ServerRow key={sid} sid={id} id={sid} />
       ))}
-      {nothing && <p className="wn-empty">Nothing is working.</p>}
+      {/* Only when the sheet has nothing else to say: under finished agents the head says what is true (the desktop's rule, 0.2.53). */}
+      {nothing && !w.head && <p className="wn-empty">Nothing is working.</p>}
     </div>
   );
 }

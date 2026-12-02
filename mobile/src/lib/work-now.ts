@@ -1,6 +1,7 @@
 import type { SessionMeta, TimelineItem, ToolItem } from '@shared/protocol';
 import { runsTask } from '@shared/background';
 import { hasWork } from '@shared/work-label';
+import { formatDuration } from '../../../src/lib/format';
 import { agentsHeader, began, commandServes, commandWorks, isAgentItem, isAgentLive, jobWorks, nowRows, outcomeOf, reportWaits, startsWave, type NowRow } from '@desk/features/rail/now-model';
 
 /**
@@ -117,3 +118,6 @@ export function stoppable(items: Items, rows: readonly Pick<NowRow, 'kind' | 'id
   }
   return n;
 }
+
+/** A finished sub-agent's time: "<1s" for one that took under a second (the desktop's Agents tab, 0.2.53; not "420ms"), nothing when not known. */
+export const agentTime = (ms: number | undefined): string => (!ms || ms <= 0 ? '' : ms < 1000 ? '<1s' : formatDuration(ms));
