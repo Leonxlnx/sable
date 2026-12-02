@@ -509,7 +509,10 @@ export async function pullStatus(cwd: string, gh: GhRunner = runGh): Promise<Pul
     const branch = await currentBranch(dir);
     if (!branch) return {};
     const urls = await pushUrls(dir);
-    if (!urls?.some((u) => gitHubOwner(u) !== undefined)) return { branch };
+    // Nothing a pull request could be made from: said, so the tab does not offer one (N7).
+    if (!urls?.length) return { branch, blocked: 'origin' };
+    if (branch === (await originBase(dir))) return { branch, blocked: 'base' };
+    if (!urls.some((u) => gitHubOwner(u) !== undefined)) return { branch };
     const r = await gh(dir, ['pr', 'view', '--json', PULL_FIELDS], '', STATUS_TIMEOUT_MS);
     const now = await currentBranch(dir);
     if (now !== branch) {

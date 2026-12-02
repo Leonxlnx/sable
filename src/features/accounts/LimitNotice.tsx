@@ -92,6 +92,10 @@ export const LimitNotice = memo(function LimitNotice({ item, sessionId }: { item
       attempt.current = '';
       setResetNote(outcome === 'reset' ? undefined : outcome === 'noCredit' ? 'No resets left' : outcome === 'nothingToReset' ? 'Nothing to reset right now' : 'That reset was already used');
       setAsk(outcome === 'reset' ? 'done' : 'idle');
+      // The reset was spent for this chat: its refused turn carries on, on the same account, as the
+      // other ways on do. Not when the chat has moved off that account meanwhile.
+      const cardAccount = limit.accountId ?? DEFAULT_ACCOUNT;
+      if (outcome === 'reset' && sid && (useStore.getState().sessions[sid]?.accountId ?? DEFAULT_ACCOUNT) === cardAccount) void continueRefused(sid, cardAccount, item.id, {});
     } catch (err) {
       setResetNote(err instanceof Error && err.message ? err.message : 'The reset did not go through');
       setAsk('ask');

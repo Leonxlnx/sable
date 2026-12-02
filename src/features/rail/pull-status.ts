@@ -242,18 +242,18 @@ export const pulls = createPullWatch({
 export const refreshPull = (cwd: string) => pulls.ask(cwd, { force: true });
 
 /** What the tab may show of a folder's last answer while it shows `branch`. Pure. */
-export function pullFor(view: PullView, branch: string | undefined): { pull?: PullRequestInfo; loading: boolean; known: boolean } {
+export function pullFor(view: PullView, branch: string | undefined): { pull?: PullRequestInfo; loading: boolean; known: boolean; blocked?: PullStatus['blocked'] } {
   // The answer in hand is for this branch (it may be read again meanwhile: it stands until then).
   const mine = view.settled && view.branch === branch;
-  const status = mine ? view.status : undefined;
-  return { pull: status && status.branch === branch ? status.pull : undefined, loading: view.loading, known: mine || (view.settled && !view.pending) };
+  const status = mine && view.status?.branch === branch ? view.status : undefined;
+  return { pull: status?.pull, loading: view.loading, known: mine || (view.settled && !view.pending), ...(status?.blocked ? { blocked: status.blocked } : {}) };
 }
 
 /**
  * The pull request of the branch the tab shows, as last read. `known`: this branch was asked about,
  * so "there is none" can be trusted (the Create button waits for it and never shows only to go).
  */
-export function usePullRequest(cwd: string, branch: string | undefined): { pull?: PullRequestInfo; loading: boolean; known: boolean } {
+export function usePullRequest(cwd: string, branch: string | undefined): ReturnType<typeof pullFor> {
   const view = useSyncExternalStore(pulls.subscribe, () => pulls.get(cwd));
   return pullFor(view, branch);
 }

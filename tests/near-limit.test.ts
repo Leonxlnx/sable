@@ -133,6 +133,36 @@ describe('limit warnings with several accounts (use first)', () => {
   });
 });
 
+describe("one model's full week (N7)", () => {
+  const week = (percent: number, model?: string): RateLimit => ({ id: model ? `model_${model}` : 'seven_day', label: model ? `Weekly · ${model}` : 'Weekly · all models', percent, resetsAt: Date.now() + 86_400_000, windowMins: 10_080 });
+  const accounts = (limits: Record<string, RateLimit[]>) =>
+    S.useStore.setState({
+      providers: {
+        claude: {
+          id: 'claude', name: 'Claude Code', installed: true, auth: { loggedIn: true },
+          accounts: [
+            { id: 'default', provider: 'claude', label: 'Main', isDefault: true, auth: { loggedIn: true } },
+            { id: 'night', provider: 'claude', label: 'Night', isDefault: false, auth: { loggedIn: true } },
+          ],
+        },
+      } as never,
+      limits,
+    });
+
+  it('leaves the account room for the other models: another account at its cap is not announced', () => {
+    accounts({ claude: [win(40), week(30)], 'claude:night': [win(30)] });
+    // Main's Fable week runs full (a sub-agent on Fable), Night's 5-hour window runs full.
+    accounts({ claude: [win(40), week(30), week(100, 'Fable')], 'claude:night': [win(100)] });
+    expect(texts().map((t) => t.text)).not.toContain('Claude Code (Night) has used up the 5-hour limit');
+  });
+
+  it('still announces the cap once no account has room in its windows of every model', () => {
+    accounts({ claude: [win(40)], 'claude:night': [win(30)] });
+    accounts({ claude: [win(100), week(100, 'Fable')], 'claude:night': [win(100)] });
+    expect(texts().map((t) => t.text)).toContain('Claude Code (Night) has used up the 5-hour limit');
+  });
+});
+
 describe('limit warnings at start: a state known before this launch is not news', () => {
   it('says nothing for the levels hello brings, and warns for a crossing after it', () => {
     S.useStore.setState({ ready: false });

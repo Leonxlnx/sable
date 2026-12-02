@@ -6,7 +6,7 @@
  * GitHub.
  */
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -440,10 +440,24 @@ describe('pulls.status', () => {
     }
     // No origin at all, and a folder that is no repository.
     git(local, 'remote', 'remove', 'origin');
-    expect(await pullStatus(local, gh.run)).toEqual({ branch: 'feature/login-rate-limit' });
+    expect(await pullStatus(local, gh.run)).toEqual({ branch: 'feature/login-rate-limit', blocked: 'origin' });
     expect(await pullStatus(plain, gh.run)).toEqual({});
     expect(await pullStatus(path.join(base, 'missing'), gh.run)).toEqual({});
     expect(gh.calls).toHaveLength(0);
+  });
+
+  it('says why no pull request can be made: no origin, or the default branch; gh is not asked (N7)', async () => {
+    const gh = fakeGh(() => ({ stdout: view() }));
+    git(hub, 'checkout', '-q', 'main');
+    try {
+      expect(await pullStatus(hub, gh.run)).toEqual({ branch: 'main', blocked: 'base' });
+    } finally {
+      git(hub, 'checkout', '-q', 'feature/login-rate-limit');
+    }
+    expect(gh.calls).toHaveLength(0);
+    // The tab offers no Create button then.
+    const src = readFileSync(path.join(__dirname, '../src/features/rail/PullRequest.tsx'), 'utf8');
+    expect(src).toContain('const offer = (known || waited) && !blocked && !(pull && isLive(pull));');
   });
 
   it('asks gh one thing for a branch whose origin pushes to github.com: 10 s, nothing on stdin', async () => {
@@ -702,6 +716,13 @@ describe('when the window asks', () => {
     const shown = () => P.pullFor(w.get('/repo'), st.branch);
     return { w, st, read, answer, shown };
   }
+
+  it('hands the reason no pull request can be made to the tab, for the branch it names (N7)', async () => {
+    const { w, answer, shown } = setup('main');
+    w.watch('/repo');
+    await answer({ branch: 'main', blocked: 'base' });
+    expect(shown()).toMatchObject({ known: true, blocked: 'base' });
+  });
 
   it('asks once per folder at a time and never twice within 20 s, whatever asks', async () => {
     const { w, read, answer, shown } = setup();

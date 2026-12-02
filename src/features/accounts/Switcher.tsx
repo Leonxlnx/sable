@@ -19,7 +19,7 @@ import { Figures, FiguresHead, figuresWords, useModelInUse, useWindows } from '.
 import { chatBusy, pickForChat, rowAct, usePendingMoves, type ChatPick } from './move-pick';
 import { poolUsedPercent } from '@/features/usage/plans';
 import { planBeside } from '@/features/connect/plan';
-import { accountUsed, resetsText, usedPercent, usedText } from '@/features/usage/words';
+import { resetsText, usedForModel, usedPercent, usedText } from '@/features/usage/words';
 import { accountAgents, accountInUse, accountMark, accountsOf, markWords, openAddAccount, planWord } from './model';
 import { signedOut } from '@/lib/sign-in';
 
@@ -110,7 +110,8 @@ export function AccountSwitcher() {
   // The ring is drawn, not read: its figure goes into the control's name.
   const windows = useAccountWindows(focus, current?.id ?? DEFAULT_ACCOUNT).limits;
   const now = useNow();
-  const used = on ? accountUsed(windows, now) : undefined;
+  const model = useModelInUse(focus);
+  const used = on ? usedForModel(windows, model, now) : undefined;
   const described = [
     PROVIDER_NAME[focus],
     several && current ? accountName(current) : undefined,
@@ -144,7 +145,7 @@ export function AccountSwitcher() {
             <span className="acs-trigger-name truncate" data-out={(!on && !current?.auth.checking) || undefined}>
               {name}
             </span>
-            {on && current && <LimitMeter provider={focus} accountId={current.id} />}
+            {on && current && <LimitMeter provider={focus} accountId={current.id} model={model} />}
           </button>
         </RM.Trigger>
       </Tip>
@@ -330,14 +331,13 @@ function triggerName(provider: ProviderId, account: AccountInfo | undefined, sev
 
 /**
  * How much of the account's most used window is used, as the one usage meter (shorter) and its
- * figure ("59%"): the same window, drawing and figure as the account's row in the menu and one of
- * the lines beside it. Amber from 80% used, red when used up, on the meter alone. Nothing until the
- * account has figures.
+ * figure ("59%"): the windows the account's row in the menu shows for the model in use (`usedForModel`).
+ * Amber from 80% used, red when used up, on the meter alone. Nothing until the account has figures.
  */
-function LimitMeter({ provider, accountId }: { provider: ProviderId; accountId: string }) {
+function LimitMeter({ provider, accountId, model }: { provider: ProviderId; accountId: string; model: { id?: string; name?: string } | undefined }) {
   const { limits } = useAccountWindows(provider, accountId);
   const now = useNow();
-  const figure = accountUsed(limits, now);
+  const figure = usedForModel(limits, model, now);
   if (!figure) return null;
   const used = figure.pct;
   const level = windowLevel(figure.limit, now);
