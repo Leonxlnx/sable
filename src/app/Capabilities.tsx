@@ -67,7 +67,7 @@ export function CapabilitiesButton({ sessionId }: { sessionId: string }) {
         {rows.map((r) => {
           const on = optionOn(r.key, session.options, linked, !!android);
           const state: CapabilityState | undefined =
-            r.key === 'remoteControl' ? (session.remote ? { ...session.remote } : undefined) : r.key === 'browserTab' || r.key === 'device' ? undefined : session.capState?.[r.key as 'browser' | 'computerUse'];
+            r.key === 'remoteControl' ? (session.remote ? { ...session.remote } : undefined) : session.capState?.[r.key as 'browser' | 'computerUse' | 'browserTab' | 'device'];
           return (
             <div key={r.key} className="menu-item caps-row" data-on={on || undefined}>
               <Icon name={r.icon} size={16} />

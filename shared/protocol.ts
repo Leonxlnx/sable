@@ -609,7 +609,8 @@ export interface SessionMeta {
   /** Remote control state: the link or pairing code to continue elsewhere. */
   remote?: { url?: string; code?: string; status: string; tone?: CapabilityState['tone'] };
   /** Live state of the browser and computer-use capabilities, when there is something to say. */
-  capState?: { browser?: CapabilityState; computerUse?: CapabilityState };
+  /** `browserTab`, `device`: a switch turned on that this conversation does not have (Codex fixes a thread's tools when it starts). */
+  capState?: { browser?: CapabilityState; computerUse?: CapabilityState; browserTab?: CapabilityState; device?: CapabilityState };
   /** `/until <check>` is armed: after each turn Sable runs the check and sends a failure back. Ends with Sable (not resumed after a restart). Null once it ended (patches travel as JSON). */
   until?: UntilState | null;
   /** The session works in a lane of its own (a git worktree on a branch of its own); `cwd` is inside it. Null once it landed or was discarded (patches travel as JSON). */
