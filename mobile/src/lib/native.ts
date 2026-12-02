@@ -191,6 +191,8 @@ interface NoteSpec {
   chats: number;
   summary: string[];
   ask?: ChatNote['ask'];
+  /** Posted silent: no sound, no vibration, no heads-up (news already said once). */
+  quiet?: boolean;
 }
 
 /** What Android allows Sable: notifications at all, and (Android 16) Live Updates. */
@@ -273,7 +275,7 @@ const poster = new NotePoster(
       ),
     cancel: async (ids) => void (await Notes.cancel({ ids })),
     post: async (n, chats, summary) => {
-      await Notes.post({ id: n.id, sessionId: n.sessionId, title: n.title, text: n.body, kind: n.kind, lines: n.lines, chats, summary, ...(n.ask ? { ask: n.ask } : {}) });
+      await Notes.post({ id: n.id, sessionId: n.sessionId, title: n.title, text: n.body, kind: n.kind, lines: n.lines, chats, summary, ...(n.ask ? { ask: n.ask } : {}), ...(n.quiet ? { quiet: true } : {}) });
     },
     summary: (chats, lines) => Notes.summary({ chats, lines }),
     // Each step awaited and none swallowed: an erasure that leaves a chat's line in the shade says so (lib/erase.ts).
@@ -294,9 +296,9 @@ const poster = new NotePoster(
  * when it waits on you, the newest turn when one ended; the summary opens home. `ask`: Allow once
  * and Deny on it (lib/notes.ts decides when that is safe).
  */
-export async function notify(title: string, body: string, sessionId: string, kind: NoteKind = 'done', ask?: ChatNote['ask']) {
+export async function notify(title: string, body: string, sessionId: string, kind: NoteKind = 'done', ask?: ChatNote['ask'], quiet?: boolean) {
   if (!isNative) return;
-  await poster.notify(title, body, sessionId, kind, ask);
+  await poster.notify(title, body, sessionId, kind, ask, quiet);
 }
 
 /** Every chat's notification goes, with what was kept of them, and any still on its way (the desktop was forgotten; the erasure itself checks it: `eraseNative`). */

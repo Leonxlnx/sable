@@ -1241,6 +1241,12 @@ button.bg-line:active .bg-line-text {
   gap: 11px;
 }
 
+.limit-card-mark {
+  display: flex;
+  flex: none;
+  width: 12px;
+}
+
 .limit-card-title {
   flex: 1;
   min-width: 0;

@@ -14,6 +14,7 @@ import { Pull } from '@m/ui/Pull';
 import { Sheet } from '@m/ui/Sheet';
 import { readAll } from './Limits';
 import { meterWindow, phoneModelInUse } from '@m/lib/account-order';
+import { moveOffer, moveReadOnly } from '@m/lib/chat-rules';
 
 const AGENTS: ProviderId[] = ['claude', 'codex', 'opencode', 'demo'];
 /** How many of an account's chats are listed under it before "and N more". */
@@ -181,9 +182,14 @@ export function AccountsScreen() {
                                 <span className="ac-chat-mark">{s.status === 'running' || s.status === 'starting' ? <Tiles size={12} /> : s.status === 'awaiting' ? <StatusMark tone="awaiting" size={10} /> : <i className="ac-chat-dot" />}</span>
                                 <span className="ac-chat-title">{s.title}</span>
                               </button>
-                              {several && s.status !== 'running' && s.status !== 'starting' && s.status !== 'awaiting' && !s.moving && (
-                                <button type="button" className="ac-move" aria-label={`Move ${s.title} to another account`} onClick={() => (haptic('tap'), setMoving(s.id))}>
-                                  Move
+                              {several && moveOffer(s) && (
+                                <button
+                                  type="button"
+                                  className="ac-move"
+                                  aria-label={moveOffer(s) === 'due' ? `${s.title} moves after this turn` : `Move ${s.title} to another account`}
+                                  onClick={() => (haptic('tap'), setMoving(s.id))}
+                                >
+                                  {moveOffer(s) === 'due' ? 'After this turn' : 'Move'}
                                 </button>
                               )}
                             </li>
@@ -240,6 +246,7 @@ function MoveSheet({ chat, onClose }: { chat?: SessionMeta; onClose: () => void 
             const top = topWindow(limits[`${s!.provider}:${a.id}`]?.limits ?? a.limits ?? [], now, model);
             const pct = top ? usedPercent(top, now) : undefined;
             const here = a.id === on;
+            const still = !!s && moveReadOnly(s);
             return (
               <button
                 key={a.id}
@@ -249,8 +256,9 @@ function MoveSheet({ chat, onClose }: { chat?: SessionMeta; onClose: () => void 
                 className="mp-row ac-pick"
                 data-on={here || undefined}
                 aria-busy={busy === a.id || undefined}
+                aria-disabled={(still && !here) || undefined}
                 onClick={() => {
-                  if (here || busy || !s) return;
+                  if (here || busy || !s || still) return;
                   haptic('select');
                   setBusy(a.id);
                   void conn

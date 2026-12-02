@@ -18,7 +18,7 @@ import type { Mix } from './groups';
 import { leaveRow, liftRow } from './leave';
 import { NameField } from './NameField';
 import { hasReview, reviewFigure, reviewLabel } from '../session/review-word';
-import { holdFocus, onCloseAutoFocus, ownName } from './rename';
+import { holdFocus, onCloseAutoFocus, ownName, rowClickOpens } from './rename';
 
 // ── shared row state (rename / delete confirm) ──
 
@@ -393,6 +393,8 @@ function restOff(id: string) {
 export const SessionRow = memo(function SessionRow({ id, enter, mix }: { id: string; enter?: boolean; mix?: RowMix }) {
   const { session, active } = useRowView(id);
   const renaming = useRenaming(id);
+  // Whether the name was being edited when the row's latest press began (`rowClickOpens`).
+  const renamedAtDown = useRef(false);
   const ctx = useContext(SidebarRowContext);
   const [menuOpen, setMenuOpen] = useState(false);
   // The hover actions are built the first time the row is pointed at or focused, the dropdown the
@@ -472,8 +474,11 @@ export const SessionRow = memo(function SessionRow({ id, enter, mix }: { id: str
           row: it opens the chat. */}
       <div
         className="srow-in"
+        onPointerDownCapture={() => (renamedAtDown.current = renaming)}
         onClick={(e) => {
-          if (renaming || (e.target as Element).closest('button, input, [role="menu"]')) return;
+          const renamingAtDown = renamedAtDown.current;
+          renamedAtDown.current = false;
+          if (!rowClickOpens({ renamingAtDown, renaming, onControl: !!(e.target as Element).closest('button, input, [role="menu"]') })) return;
           cueOpen(session.id);
           openSession(session.id);
         }}

@@ -25,6 +25,8 @@ export interface ChatNote {
   lines: string[];
   /** Allow once and Deny on it (a permission the notification shows whole: lib/notes.ts `noteAsk`). */
   ask?: { requestId: string; allow: string; deny: string; detail: string; deviceId: string };
+  /** Posted silent (news already said once). */
+  quiet?: boolean;
 }
 
 /** What the poster needs of the notifications plugin. */
@@ -71,7 +73,7 @@ export class NotePoster {
   }
 
   /** A chat's news: its notification, with the summary when two chats or more have one up. */
-  notify(title: string, body: string, sessionId: string, kind: string, ask?: ChatNote['ask']): Promise<void> {
+  notify(title: string, body: string, sessionId: string, kind: string, ask?: ChatNote['ask'], quiet?: boolean): Promise<void> {
     return this.run(async (live) => {
       if (!(await this.api.allowed()) || !live()) return;
       await this.api.prepare();
@@ -91,7 +93,7 @@ export class NotePoster {
       const id = this.idFor(sessionId);
       const headline = `${title}: ${line}`;
       const others = [...this.book.list()].reverse().filter((id) => id !== sessionId).flatMap((id) => this.latest.get(id) ?? []);
-      await this.api.post({ id, sessionId, title, body: line, kind, lines, ...(ask ? { ask } : {}) }, count, [headline, ...others]);
+      await this.api.post({ id, sessionId, title, body: line, kind, lines, ...(ask ? { ask } : {}), ...(quiet ? { quiet: true } : {}) }, count, [headline, ...others]);
       if (!live()) {
         // Forgotten while it went up: it goes again, and is not written down.
         await this.api.cancel(count > 1 ? [id, SUMMARY_ID] : [id]).catch(() => {});
