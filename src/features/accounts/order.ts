@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
 import type { AccountCap, AccountInfo, ProviderId, RateLimit } from '@shared/protocol';
 import { useFirst, type UseFirstRank } from '@shared/use-first';
 import { isApiKey } from '@/features/usage/format';
@@ -52,9 +52,41 @@ export function rankWords(r: UseFirstRank | undefined, now: number): string {
 }
 
 /**
+ * A list keeps the order it opened with. The switcher reads an account when its row is pointed at
+ * and a stale one a few seconds after the last, and by use first every answer moved rows: the row
+ * under the pointer traded places with its neighbour, and the click meant for one account landed
+ * on another. Rows already shown stay where they stood, new ones come after them in their own
+ * order, and the next time the list opens it takes the order of the day. Pure.
+ */
+export function heldOrder<T>(held: readonly string[] | undefined, list: readonly T[], idOf: (row: T) => string): T[] {
+  if (!held?.length) return [...list];
+  const place = new Map(held.map((id, i) => [id, i]));
+  const known = list.filter((r) => place.has(idOf(r))).sort((a, b) => place.get(idOf(a))! - place.get(idOf(b))!);
+  return [...known, ...list.filter((r) => !place.has(idOf(r)))];
+}
+
+/**
+ * `heldOrder` for a mounted list: the order of its first render, later rows appended. `on` false
+ * (the person's own order, which they change by hand) holds nothing and forgets what was held.
+ */
+export function useHeldOrder<T>(list: readonly T[], idOf: (row: T) => string, on = true): readonly T[] {
+  const held = useRef<string[] | undefined>(undefined);
+  if (!on) {
+    held.current = undefined;
+    return list;
+  }
+  const out = heldOrder(held.current, list, idOf);
+  held.current = out.map(idOf);
+  return out;
+}
+
+const idOfAccount = (a: AccountInfo) => a.id;
+
+/**
  * An agent's accounts as every list shows them: by what to use first (`AppSettings.accountsBy`,
  * unless the person keeps their own order: then as given), with each account's rank for the
- * end-of-week figure. One rule for the short list and the long one.
+ * end-of-week figure. One rule for the short list and the long one. By use first the order is the
+ * one the list opened with (`heldOrder`); the ranks and figures follow every reading.
  */
 export function useAccountOrder(provider: ProviderId, accounts: AccountInfo[]): { list: AccountInfo[]; rank: Map<string, UseFirstRank> } {
   const reports = useStore((s) => s.limitReports);
@@ -62,7 +94,7 @@ export function useAccountOrder(provider: ProviderId, accounts: AccountInfo[]): 
   const byUseFirst = useStore((s) => s.settings.accountsBy !== 'manual');
   const caps = useStore((s) => s.settings.accountCaps);
   const now = useNow();
-  return useMemo(() => {
+  const ordered = useMemo(() => {
     const inputs = accounts.map((account) => {
       const key = accountKey(provider, account.id);
       const known = reports[key]?.limits;
@@ -74,4 +106,6 @@ export function useAccountOrder(provider: ProviderId, accounts: AccountInfo[]): 
     const place = new Map(ranks.map((r, i) => [r.id, i]));
     return { list: [...accounts].sort((a, b) => (place.get(a.id) ?? 0) - (place.get(b.id) ?? 0)), rank };
   }, [provider, accounts, reports, live, byUseFirst, caps, now]);
+  const list = useHeldOrder(ordered.list, idOfAccount, byUseFirst);
+  return list === ordered.list ? ordered : { list: list as AccountInfo[], rank: ordered.rank };
 }

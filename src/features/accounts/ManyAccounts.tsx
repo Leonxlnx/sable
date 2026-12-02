@@ -14,7 +14,7 @@ import { accountKey, useStore } from '@/state/store';
 import { Tip } from '@/ui';
 import { accountMark, accountsOf, markWords, planWord, type AccountMark } from './model';
 import { planBeside } from '@/features/connect/plan';
-import { rankWords, shortUntil, useFirstRanks } from './order';
+import { heldOrder, rankWords, shortUntil, useFirstRanks } from './order';
 import type { UseFirstRank } from '@shared/use-first';
 import { appliesTo } from '@/features/usage/scope';
 import { Figures, figuresWords, useModelInUse, useWindows } from './Figures';
@@ -115,8 +115,21 @@ export function ManyAccounts({
     [agents, providers, reports, live, now, byUseFirst, caps],
   );
 
+  // The list keeps the order it opened with (order.ts `heldOrder`): a reading that arrives while a row
+  // is pointed at never trades it with its neighbour. The person's own order is never held.
+  const heldIds = useRef(new Map<ProviderId, string[]>());
+  const held = groups.map((g) => {
+    if (!byUseFirst) {
+      heldIds.current.delete(g.id);
+      return g;
+    }
+    const rows = heldOrder(heldIds.current.get(g.id), g.rows, (r) => r.input.account.id);
+    heldIds.current.set(g.id, rows.map((r) => r.input.account.id));
+    return { ...g, rows };
+  });
+
   const q = query.trim();
-  const shown = groups
+  const shown = held
     .map((g) => ({
       ...g,
       rows: g.rows.filter((r) => matchesAccount(q, [r.input.name, r.input.account.auth.loggedIn ? r.input.account.auth.email : undefined, planOf(r.input.account), PROVIDER_NAME[g.id]])),
