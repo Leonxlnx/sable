@@ -230,6 +230,9 @@ export class Attention {
     }
     const ended = (prev === 'running' || prev === 'awaiting') && (status === 'idle' || status === 'error');
     if (!ended) return out;
+    // A turn the agent began by itself left the card owed (the bridge kept `limitWait`): it waits on the person again.
+    const owed = 'limitWait' in patch ? patch.limitWait : before?.limitWait;
+    if (owed) c.limits.add(owed.id);
     const byPerson = c.byPerson || !c.sawStart;
     const changed = c.changed;
     const texts = c.texts;

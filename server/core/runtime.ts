@@ -1675,7 +1675,9 @@ export class SessionRuntime {
       if (!limit || limit.provider || limit.continuedWith) this.limitCard = undefined;
     }
     this.setSuggestion(undefined);
-    this.update({ status: 'running', lastError: undefined, limitWait: undefined, activity, updatedAt: Date.now() });
+    // The person's turn leaves a card above it behind; a turn the agent begins by itself (a wake, a
+    // notification) does not decide it: a card still owed keeps the chat waiting on the person.
+    this.update({ status: 'running', lastError: undefined, ...(opts.keepHold ? {} : { limitWait: undefined }), activity, updatedAt: Date.now() });
     this.refreshLive();
     this.onTurnStart?.(this);
   }
