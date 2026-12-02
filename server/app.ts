@@ -3945,6 +3945,12 @@ export class App {
     return { ok: true, ...(now ? { now: true } : {}) };
   }
 
+  /** The person moved or switched the chat themselves (desktop, phone, a limit card): a pick made before is over. */
+  private personSwitched(rt: SessionRuntime) {
+    this.dueTries.delete(rt.id);
+    if (rt.meta.switchDue) rt.update({ switchDue: undefined });
+  }
+
   /** A pick checked against the chat: undefined when it names where the chat already is. */
   private cleanDue(rt: SessionRuntime, due: SwitchDue): SwitchDue | undefined {
     if (due?.kind === 'account') {
@@ -4021,6 +4027,7 @@ export class App {
       return;
     }
     rt.update({ switchDue: undefined });
+    const stops = this.stopsOf(rt);
     try {
       if (due.kind === 'account') {
         if ((rt.meta.accountId ?? DEFAULT_ACCOUNT) === due.accountId) return;
@@ -4035,6 +4042,8 @@ export class App {
       }
     } catch (err) {
       if (this.disposed || this.sessions.get(rt.id) !== rt) return;
+      // Stopped by the person during the move (its compaction, its close): the pick is over, silently.
+      if (this.stopsOf(rt) !== stops) return;
       // The chat began to work again between the look and the act: it waits for the next rest.
       if (err instanceof NotNow && !rt.meta.switchDue) {
         rt.update({ switchDue: due });
@@ -7212,7 +7221,9 @@ export class App {
     });
     this.register('session.switchAgent', async ({ sessionId, provider, model, accountId }) => {
       const rt = this.runtime(sessionId);
-      return this.switchAgent(rt, provider, { model: typeof model === 'string' && model ? model : undefined, accountId: typeof accountId === 'string' && accountId ? accountId : undefined });
+      const r = await this.switchAgent(rt, provider, { model: typeof model === 'string' && model ? model : undefined, accountId: typeof accountId === 'string' && accountId ? accountId : undefined });
+      this.personSwitched(rt);
+      return r;
     });
     this.register('session.setSwitchDue', ({ sessionId, due }) => this.setSwitchDue(this.runtime(sessionId), due ?? null));
     this.register('session.setSpeed', async ({ sessionId, speed }) => {
@@ -7504,6 +7515,7 @@ export class App {
         this.setSessionModel(rt, model);
         try {
           await this.switchAccount(rt, accountId, { retry, refusalId }, ctx);
+          this.personSwitched(rt);
         } catch (err) {
           // Refused after all (background work still runs, the refusal was handled meanwhile): nothing
           // went on, so the chat keeps the model it had. Its process is told again before the next message.
@@ -7536,6 +7548,7 @@ export class App {
       const run = this.switchAccount(rt, accountId, { retry, refusalId, onCompacting: () => started(), limitReturn: 'selectedNotice', ...(context ? { context } : {}) }, ctx).then((result) => {
         // Moved by hand: a wait for the old account's reset is over.
         if ((rt.meta.accountId ?? DEFAULT_ACCOUNT) !== from) this.spare.movedByHand(rt);
+        this.personSwitched(rt);
         return result;
       });
       const first = await Promise.race([run, compacting]);

@@ -197,4 +197,47 @@ describe('after this turn, kept by the bridge', () => {
     opening.delete(rt.id);
     await until(() => rt.meta.provider === 'codex', 'the backstop look', 3000);
   });
+
+  it('is over when the person moves the chat themselves meanwhile', async () => {
+    const { app } = setup();
+    const other = await demoAccount(app, 'Second');
+    const { session } = await app.call('session.create', { provider: 'demo', cwd: folder() });
+    const rt = app.sessions.get(session.id)!;
+    // An /until round holds the pick, not a move the person makes by hand.
+    rt.update({ until: { check: 'pnpm test', rounds: 3, round: 1, phase: 'checking', usage: 10 } });
+    await app.call('session.setSwitchDue', { sessionId: session.id, due: { kind: 'agent', provider: 'codex' } });
+    await app.call('session.switchAccount', { sessionId: session.id, accountId: other.id });
+    expect(rt.meta.accountId).toBe(other.id);
+    expect(rt.meta.switchDue).toBeUndefined();
+    rt.update({ until: undefined });
+    await new Promise((r) => setTimeout(r, 300));
+    expect(rt.meta.provider).toBe('demo');
+  });
+
+  it('drops, without a word, an account pick that is not of the chat agent any more', async () => {
+    const { app } = setup();
+    const { session } = await app.call('session.create', { provider: 'demo', cwd: folder() });
+    const rt = app.sessions.get(session.id)!;
+    rt.update({ switchDue: { kind: 'account', accountId: 'of-another-agent' } });
+    await (app as unknown as { applySwitchDue: (r: typeof rt) => Promise<void> }).applySwitchDue(rt);
+    expect(rt.meta.switchDue).toBeUndefined();
+    expect(rt.items.some((i) => i.type === 'notice')).toBe(false);
+  });
+
+  it('is over, not put back, when the person stops the chat during its own move', async () => {
+    const { app } = setup();
+    const other = await demoAccount(app, 'Second');
+    const { session } = await app.call('session.create', { provider: 'demo', cwd: folder() });
+    const rt = app.sessions.get(session.id)!;
+    const a = app as unknown as { switchAccount: () => Promise<unknown>; stops: Map<string, number>; applySwitchDue: (r: typeof rt) => Promise<void> };
+    a.switchAccount = async () => {
+      a.stops.set(rt.id, (a.stops.get(rt.id) ?? 0) + 1);
+      const { NotNow } = await import('../server/app');
+      throw new NotNow('The chat changed while checking the account.');
+    };
+    rt.update({ switchDue: { kind: 'account', accountId: other.id } });
+    await a.applySwitchDue(rt);
+    expect(rt.meta.switchDue).toBeUndefined();
+    expect(rt.items.some((i) => i.type === 'notice')).toBe(false);
+  });
 });
