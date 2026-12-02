@@ -48,7 +48,7 @@ import { DEVICE_CORE, DEVICE_DESCRIPTIONS, DEVICE_HINT, DEVICE_INPUT_SCHEMAS, DE
 import { CodexRpc, RpcError, UnissuedRpcError, resolveCodexCommand, type ExitInfo } from './codex-rpc';
 import { withDeadline } from '../util/deadline';
 import { serviceTierFor } from './codex-map';
-import { AGENT_INPUT_SCHEMA, AGENT_TOOLS, agentOfTool, agentToolDescription, readAgentCall } from './agent-tool';
+import { AGENT_INPUT_SCHEMA, AGENT_TOOLS, agentOfTool, delegateOrder, agentToolDescription, readAgentCall } from './agent-tool';
 import { PROFILE_DESCRIPTION, PROFILE_INPUT_SCHEMA, PROFILE_TOOL, isProfileTool, profileDynamicAnswer } from './profile-tool';
 import { TRACK_DESCRIPTION, TRACK_INPUT_SCHEMA, TRACK_TOOL, isTrackTool, trackDynamicAnswer } from './track-tool';
 import { LIMITS_DESCRIPTION, LIMITS_INPUT_SCHEMA, LIMITS_TOOL, isLimitsTool, limitsDynamicAnswer } from './limits-tool';
@@ -936,7 +936,7 @@ export class CodexProvider implements Provider {
     if (meta && !meta.id?.startsWith('sub-') && !meta.options?.readOnly && this.ctx.usageLimits) tools.push({ type: 'function', name: LIMITS_TOOL, description: LIMITS_DESCRIPTION, inputSchema: LIMITS_INPUT_SCHEMA });
     // Sub-agents from the other agent (Claude Code), while it is installed and signed in.
     if (meta && !meta.id?.startsWith('sub-') && !meta.options?.readOnly && this.ctx.runAgent)
-      for (const agent of this.ctx.otherAgents?.() ?? []) {
+      for (const agent of delegateOrder(this.ctx.otherAgents?.() ?? [])) {
         const name = AGENT_TOOLS[agent];
         if (name) tools.push({ type: 'function', name, description: agentToolDescription(agent), inputSchema: AGENT_INPUT_SCHEMA });
       }

@@ -66,7 +66,7 @@ import { widgetServer } from './claude-widget';
 import { BROWSER_HINT, BROWSER_TOOL_IDS, browserTabEnabled, cleanToolInput, streamsInput } from './browser-tool';
 import { DEVICE_HINT, DEVICE_TOOL_IDS, deviceEnabled } from './device-tool';
 import { WIDGET_FENCE_HINT, WIDGET_SERVER, WIDGET_TOOL_ID, widgetsEnabled } from './widget-tool';
-import { AGENT_TOOLS, agentOfTool, agentToolId, callModel, type AgentCall } from './agent-tool';
+import { agentOfTool, agentToolId, callModel, delegateOrder, type AgentCall } from './agent-tool';
 import { PROFILE_TOOL_ID } from './profile-tool';
 import { TRACK_TOOL_ID } from './track-tool';
 import { LIMITS_TOOL_ID } from './limits-tool';
@@ -728,7 +728,7 @@ export class ClaudeProvider implements Provider {
     // allowed without the CLI's prompt (the browser tools ask for pages that are not local themselves).
     const browser = browserTabEnabled(meta);
     // Sub-agents from the other agent (Codex), while it is installed and signed in.
-    const delegates = meta.id?.startsWith('sub-') || meta.options?.readOnly ? [] : (this.ctx.otherAgents?.() ?? []).filter(a => AGENT_TOOLS[a]);
+    const delegates = meta.id?.startsWith('sub-') || meta.options?.readOnly ? [] : delegateOrder(this.ctx.otherAgents?.() ?? []);
     // The Android device tools (the session's "Device" capability) ask for real phones themselves.
     const device = deviceEnabled(meta);
     // The user's profile: remember_about_user merges one fact into it (never secrets).
@@ -782,7 +782,9 @@ export class ClaudeProvider implements Provider {
       allowDangerouslySkipPermissions: true,
       includePartialMessages: true,
       forwardSubagentText: true,
-      promptSuggestions: true,
+      // The composer's suggested next message: one more request after each turn, which reads the whole
+      // conversation. Only where a composer shows it: never for a delegated child or a read-only check.
+      promptSuggestions: !meta.id?.startsWith('sub-') && !meta.options?.readOnly,
       enableFileCheckpointing: true,
       thinking: { type: 'adaptive', display: 'summarized' },
       resume: meta.providerSessionId,

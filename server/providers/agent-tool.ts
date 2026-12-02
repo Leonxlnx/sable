@@ -31,6 +31,13 @@ export function agentOfTool(name: string | undefined): ProviderId | undefined {
   return undefined;
 }
 
+/**
+ * The agents a chat may hand work to, in the one order their tools are listed in. Tool definitions
+ * stand at the very start of every request: listed in another order they are other bytes, and the
+ * provider's prompt cache for the whole conversation is lost.
+ */
+export const delegateOrder = (agents: readonly ProviderId[]): ProviderId[] => (['claude', 'codex'] as ProviderId[]).filter((a) => agents.includes(a) && AGENT_TOOLS[a]);
+
 export const agentToolId = (agent: ProviderId) => `mcp__${WIDGET_SERVER}__${AGENT_TOOLS[agent]}`;
 
 export function agentToolDescription(agent: ProviderId): string {
