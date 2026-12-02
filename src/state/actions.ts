@@ -832,7 +832,7 @@ export const cancelUpdate = () => bridge.call('update.install', { cancel: true }
 export const refreshProvider = (provider: ProviderId, accountId?: string) => bridge.call('auth.refresh', { provider, accountId }).catch(fail);
 export const refreshLimits = (provider: ProviderId, accountId?: string) => bridge.call('provider.limits', { provider, accountId }).catch(() => []);
 /** Plan limits read now, even when no agent process runs (it may start a short one; no tokens). For a refresh the user asked for. */
-export const readLimitsNow = (provider: ProviderId, accountId?: string) => bridge.call('provider.limits', { provider, accountId, force: true }).catch(() => []);
+export const readLimitsNow = (provider: ProviderId, accountId?: string, opts: { quiet?: boolean } = {}) => bridge.call('provider.limits', { provider, accountId, force: true, ...(opts.quiet ? { quiet: true } : {}) }).catch(() => []);
 
 const switcherReadsAt = new Map<string, number>();
 const switcherQueued = new Set<string>();

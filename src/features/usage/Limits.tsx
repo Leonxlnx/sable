@@ -140,13 +140,15 @@ export function useLimitsRefresh(refs: AccountRef[], ready: boolean) {
   const signedIn = refs.filter((r) => r.info?.installed && r.account.auth.loggedIn);
   const sig = signedIn.map((r) => accountKey(r.provider, r.account.id)).join(',');
 
-  const run = (force: boolean, only?: AccountRef[]) => {
+  // `asked`: the person's own refresh. Reads the view makes by itself (on open, on its ticker) say
+  // nothing when an account cannot be read just now.
+  const run = (force: boolean, only?: AccountRef[], asked = false) => {
     for (const r of only ?? signedIn) {
       const key = accountKey(r.provider, r.account.id);
       const known = useStore.getState().limitReports[key];
       setPending((s) => new Set(s).add(key));
       const forced = force || !known?.readAt;
-      void (forced ? readLimitsNow : refreshLimits)(r.provider, r.account.id)
+      void (forced ? readLimitsNow(r.provider, r.account.id, { quiet: !asked }) : refreshLimits(r.provider, r.account.id))
         .then((rows) => {
           if (!forced) return;
           const empty = !rows.length && !useStore.getState().limitReports[key]?.limits.length;
@@ -185,7 +187,7 @@ export function useLimitsRefresh(refs: AccountRef[], ready: boolean) {
     }
   });
 
-  return { pending, dry, refresh: () => run(true, signedIn.filter((r) => !dry.has(accountKey(r.provider, r.account.id)))) };
+  return { pending, dry, refresh: () => run(true, signedIn.filter((r) => !dry.has(accountKey(r.provider, r.account.id))), true) };
 }
 
 /** What an account without limits waits for, in one line. */

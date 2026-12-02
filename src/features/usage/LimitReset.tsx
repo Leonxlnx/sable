@@ -160,7 +160,7 @@ export function LimitReset({ provider, accountId = DEFAULT_ACCOUNT, limit, compa
     try {
       const { outcome } = await spendLimitReset(provider, accountId === DEFAULT_ACCOUNT ? undefined : accountId, key.current);
       setNote(outcome === 'reset' ? undefined : OUTCOME[outcome]);
-      void readLimitsNow(provider, accountId === DEFAULT_ACCOUNT ? undefined : accountId);
+      void readLimitsNow(provider, accountId === DEFAULT_ACCOUNT ? undefined : accountId, { quiet: true });
       key.current = '';
       setStep('idle');
     } catch (err) {

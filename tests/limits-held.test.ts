@@ -185,7 +185,7 @@ it('a Codex turn-end advances its existing timer for a deferred Refresh', async 
   expect(wire.request).toHaveBeenCalledTimes(2);
 });
 
-it('a wake, a refused answer and a failed probe keep the last reading and share one quiet toast per minute', async () => {
+it('a wake, a refused answer and a failed probe keep the last reading and say so once until a read succeeds again', async () => {
   const { events } = heldDemo();
   const p = app.provider('claude', 'studio');
   const read = vi.spyOn(p, 'limits').mockResolvedValue(rows(0)); // A fallback without a fresh provider event.
@@ -199,7 +199,19 @@ it('a wake, a refused answer and a failed probe keep the last reading and share 
   await click();
   const toast = { type: 'toast', level: 'info', text: 'Limits for studio could not be read just now.' };
   expect(events.filter(e => e.type === 'toast')).toEqual([toast]);
+  // Not every minute: once per account until a read of it succeeds.
   await vi.advanceTimersByTimeAsync(minute);
   expect((await click())[0].percent).toBe(100);
+  expect(events.filter(e => e.type === 'toast')).toEqual([toast]);
+  // A read that succeeds (the agent announces its reading), then a failure: that one is news again.
+  read.mockRestore();
+  await click();
+  expect(events.filter(e => e.type === 'toast')).toEqual([toast]);
+  vi.spyOn(p, 'limits').mockRejectedValue(new Error('probe failed'));
+  await click();
+  expect(events.filter(e => e.type === 'toast')).toEqual([toast, toast]);
+  // A read the person did not ask for (a view's own, `quiet`) never says it.
+  await vi.advanceTimersByTimeAsync(minute);
+  await app.call('provider.limits', { provider: 'claude', accountId: 'room', force: true, quiet: true });
   expect(events.filter(e => e.type === 'toast')).toEqual([toast, toast]);
 });

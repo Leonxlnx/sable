@@ -76,3 +76,12 @@ describe('the time a turn ended reads as a time, never as a duration', async () 
     expect(endedParts(new Date(2026, 10, 28, 9, 5).getTime(), now).day).toMatch(/28 Nov/);
   });
 });
+
+describe('a limits read the person did not ask for says nothing', () => {
+  it('the Usage view reads quietly on open and on its ticker, aloud only for its refresh', () => {
+    const src = read('src/features/usage/Limits.tsx');
+    expect(src).toContain('readLimitsNow(r.provider, r.account.id, { quiet: !asked })');
+    expect(src).toMatch(/refresh: \(\) => run\(true, [^\n]*, true\)/);
+    expect(read('src/features/usage/LimitReset.tsx')).toContain('{ quiet: true }');
+  });
+});
