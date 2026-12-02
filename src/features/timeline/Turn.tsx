@@ -148,9 +148,9 @@ export const TurnFoot = memo(function TurnFoot({ turn }: { turn: TurnGroup }) {
       )}
       <div className="turn-line" data-bare={(!hasAnswer && !previews.length && !retryShown && turn.state !== 'interrupted') || undefined}>
         {retryShown && (
-          <button type="button" className="btn btn-sm" onClick={retry}>
-            <Icon name="refresh" size={13} />
-            Try again
+          <button type="button" className="preview-btn turn-retry" onClick={retry}>
+            <Icon name="refresh" size={14} className="preview-icon" />
+            <span className="preview-name">Try again</span>
           </button>
         )}
         {turn.state === 'interrupted' && (
