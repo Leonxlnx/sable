@@ -174,11 +174,11 @@ describe('a new chat from the phone', () => {
     })) as { ok: boolean; result: PhoneTail };
     expect(r.ok).toBe(true);
     expect(seen).toHaveLength(1);
-    expect(Object.keys(seen[0]).sort()).toEqual(['cwd', 'mode', 'model', 'options', 'provider', 'title']);
+    expect(Object.keys(seen[0]).sort()).toEqual(['cwd', 'mode', 'model', 'options', 'provider', 'title', 'ultracode']);
     expect(seen[0].options).toEqual({ remoteControl: false });
     const meta = app.sessions.get(r.result.session.id)!.meta;
     expect(meta.providerSessionId).not.toBe('someone-elses-thread');
-    expect(meta.ultracode).toBeUndefined();
+    expect(meta.ultracode).toBe(true);
     // Fields of the wrong kind are refused, not passed on.
     expect((await c.call('session.create', { provider: 'demo', cwd: 42 })).ok).toBe(false);
     expect((await c.call('session.create', { provider: 'demo', cwd, chat: { text: 5 } })).ok).toBe(false);
