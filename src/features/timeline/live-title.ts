@@ -35,3 +35,22 @@ export function crossAt(elapsed: number, from = 1): { old: number; now: number }
 export function crossFrom(since: number): number {
   return Math.min(1, Math.max(0, since / SWAP_CROSS_MS));
 }
+
+/**
+ * A longer title needs room: the figures after it (time, steps) glide from where the old title
+ * ended to where the new one ends. The new words must not come in under them (filmed: up to 66 px
+ * of the new title lay under "2 steps" for 80 ms). So the cross waits until the figures have
+ * cleared all but `ROOM_CLEAR_PX` of the new words, at most `ROOM_WAIT_MAX_MS`; until then the old
+ * title stands whole and the new one is unseen, so the line still never stands without a word.
+ * `d`: how much longer the new title is (px); `ease`: the glide's curve over `duration` ms.
+ */
+export const ROOM_GLIDE_MS = 180;
+export const ROOM_GLIDE_EASE = 'cubic-bezier(0.2, 0, 0, 1)';
+export const ROOM_CLEAR_PX = 4;
+export const ROOM_WAIT_MAX_MS = 100;
+
+export function roomWait(d: number, ease: (x: number) => number, duration = ROOM_GLIDE_MS): number {
+  if (!(d > ROOM_CLEAR_PX)) return 0;
+  for (let t = 0; t < ROOM_WAIT_MAX_MS; t += 4) if (d * (1 - ease(t / duration)) <= ROOM_CLEAR_PX) return t;
+  return ROOM_WAIT_MAX_MS;
+}

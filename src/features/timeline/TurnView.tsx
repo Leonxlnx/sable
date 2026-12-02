@@ -25,7 +25,8 @@ import { leadTitle } from './lead-in';
 import { groupHeight } from './nav-model';
 import { forgetLists, holdList, keptAt, listFor, rememberTurnSize, tailStart, TAIL, turnSizes, VIEWS } from './build-window';
 import { stallAt } from './stall';
-import { SWAP_CROSS_MS, crossFrom, swapsAtOnce } from './live-title';
+import { ROOM_GLIDE_EASE, ROOM_GLIDE_MS, ROOM_WAIT_MAX_MS, SWAP_CROSS_MS, crossFrom, roomWait, swapsAtOnce } from './live-title';
+import { easeOf, standsAt } from '../composer/glide-from';
 import { shortDuration, thinkingHeadline, useHeld, useTick } from './util';
 
 /** How many more groups each step up builds (what an open builds: `build-window.ts`). */
@@ -1142,7 +1143,7 @@ interface Cross {
  * fades in. `widthNow`: the title's width on screen, read once as the change is noticed (after a
  * paint, never in a commit).
  */
-function useCross(value: string, widthNow: () => number): Cross {
+function useCross(value: string, widthNow: () => number): Cross & { waited: (ms: number) => void } {
   const [st, set] = useState<Cross>({ now: value, old: null, n: 0, from: 1, wide: -1 });
   const [born] = useState(() => performance.now());
   const at = useRef(0);
@@ -1157,14 +1158,18 @@ function useCross(value: string, widthNow: () => number): Cross {
     const wide = widthNow();
     set((s) => ({ now: value, old: cross ? s.now : null, n: s.n + 1, from, wide }));
   }, [value, st.now]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** A cross that waits for the figures to make room (`roomWait`) begins that much later: what the next change leaves from. */
+  const waited = useCallback((ms: number) => {
+    if (at.current) at.current += ms;
+  }, []);
   // The copy goes once it has faded.
   useEffect(() => {
     if (st.old === null) return;
     const n = st.n;
-    const t = window.setTimeout(() => set((s) => (s.n === n ? { ...s, old: null } : s)), SWAP_CROSS_MS + 80);
+    const t = window.setTimeout(() => set((s) => (s.n === n ? { ...s, old: null } : s)), SWAP_CROSS_MS + ROOM_WAIT_MAX_MS + 80);
     return () => window.clearTimeout(t);
   }, [st.n, st.old]);
-  return st;
+  return { ...st, waited };
 }
 
 /**
@@ -1173,6 +1178,27 @@ function useCross(value: string, widthNow: () => number): Cross {
  * stop the turn, with no hint here). It stays in view (sticky) while its opened steps grow past the
  * top, and steps back while the agent writes a note or the answer (`quiet`).
  */
+const roomEase = easeOf(ROOM_GLIDE_EASE);
+/** The glide each figure of the live line does now, so the next starts from where it stands. */
+const roomGlides = new WeakMap<Element, { anim: Animation; from: number }>();
+
+/**
+ * A figure after the live title glides from `px` to its place. One animation per element that
+ * replaces the last and starts from where that one stands, worked out from its own clock
+ * (composer/glide-from.ts): never additive, which Chromium keeps off the compositor, so under load
+ * the figures kept other time than the title's fades.
+ */
+function glideRoom(el: Element, px: number) {
+  let start = px;
+  const g = roomGlides.get(el);
+  if (g && (g.anim.playState === 'running' || g.anim.pending)) {
+    start += standsAt(g.from, Number(g.anim.currentTime) || 0, ROOM_GLIDE_MS, roomEase);
+    g.anim.cancel();
+  }
+  const anim = play(el, [{ transform: `translateX(${start.toFixed(2)}px)` }, { transform: 'translateX(0px)' }], { duration: ROOM_GLIDE_MS, easing: ROOM_GLIDE_EASE });
+  if (anim) roomGlides.set(el, { anim, from: start });
+}
+
 function LiveLine({ seg, run, from, open, onToggle }: { seg: Segment; run: StepsChunk | null; from: string | null; open: boolean; onToggle?: () => void }) {
   const { sessionId } = useTimeline();
   const [last] = useState(() => ({ title: '' }));
@@ -1225,13 +1251,19 @@ function LiveLine({ seg, run, from, open, onToggle }: { seg: Segment; run: Steps
       // The old title's light carries on where the new one's stands: one sweep across the swap.
       const phase = Number(sweepOf(el)[0]?.currentTime ?? 0);
       for (const a of sweepOf(g)) a.currentTime = phase;
-      play(g, [{ opacity: cross.from }, { opacity: 0 }], { duration: SWAP_CROSS_MS, easing: 'linear', fill: 'forwards' });
-      play(el, [{ opacity: 1 - cross.from }, { opacity: 1 }], { duration: SWAP_CROSS_MS, easing: 'linear' });
+      // A longer title: the cross waits until the figures have made room (`roomWait`), the old word
+      // whole and the new one unseen meanwhile, so the new words never come in under "2 steps".
+      const wait = wide > was ? roomWait(wide - was, roomEase) : 0;
+      if (wait) cross.waited(wait);
+      play(g, [{ opacity: cross.from }, { opacity: 0 }], { duration: SWAP_CROSS_MS, delay: wait, easing: 'linear', fill: 'both' });
+      play(el, [{ opacity: 1 - cross.from }, { opacity: 1 }], { duration: SWAP_CROSS_MS, delay: wait, easing: 'linear', fill: 'backwards' });
     }
     // A shorter title: the figures simply follow it (a glide from the old end left a hole after
     // the words for 180 ms). Only a longer title needs them to make room.
-    if (wide < was || Math.abs(was - wide) < 1) return;
-    for (let n = el.nextElementSibling; n; n = n.nextElementSibling) if (n !== g) n.animate([{ transform: `translateX(${was - wide}px)` }, { transform: 'translateX(0)' }], { duration: 180, easing: 'cubic-bezier(0.2, 0, 0, 1)', composite: 'add' });
+    // With no cross (a line still arriving takes its first title at once) there is nothing to make
+    // room behind: the new words stand whole from this frame, so the figures stand at their place too.
+    if (wide < was || Math.abs(was - wide) < 1 || cross.old === null) return;
+    for (let n = el.nextElementSibling; n; n = n.nextElementSibling) if (n !== g) glideRoom(n, was - wide);
   }, [cross.n]); // eslint-disable-line react-hooks/exhaustive-deps
   const body = (
     <>

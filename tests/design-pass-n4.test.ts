@@ -36,3 +36,21 @@ describe('the limit card holds its height', () => {
     expect(rule(css, '.lim-body')).toContain('justify-content: center;');
   });
 });
+
+describe('the live line makes room for a longer title before its words come in', async () => {
+  const { roomWait, ROOM_CLEAR_PX, ROOM_GLIDE_EASE, ROOM_GLIDE_MS, ROOM_WAIT_MAX_MS } = await import('../src/features/timeline/live-title');
+  const { easeOf } = await import('../src/features/composer/glide-from');
+  const ease = easeOf(ROOM_GLIDE_EASE);
+  it('waits until the figures cover no more than a few pixels of the new words', () => {
+    for (const d of [10, 20, 40, 66]) {
+      const t = roomWait(d, ease);
+      expect(t).toBeLessThanOrEqual(ROOM_WAIT_MAX_MS);
+      if (t < ROOM_WAIT_MAX_MS) expect(d * (1 - ease(t / ROOM_GLIDE_MS))).toBeLessThanOrEqual(ROOM_CLEAR_PX);
+    }
+    expect(roomWait(3, ease)).toBe(0);
+    expect(roomWait(66, ease)).toBeGreaterThan(roomWait(20, ease));
+  });
+  it('the figures glide without an additive animation', () => {
+    expect(read('src/features/timeline/TurnView.tsx')).not.toContain("composite: 'add'");
+  });
+});
