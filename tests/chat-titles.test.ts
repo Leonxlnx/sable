@@ -250,7 +250,10 @@ describe('a chat named in the bridge', () => {
     const other = h.app.runtime(snap.session.id);
     await h.send('hi');
     await h.app.call('session.send', { sessionId: other.id, text: 'hello' });
-    await until(() => !other.turnActive && other.meta.titleAsked === true, 'second turn');
+    await until(() => !other.turnActive && other.meta.status !== 'running', 'second turn');
+    await tick(20);
+    // Queued, not asked yet: `titleAsked` is written once the attempt is over.
+    expect(other.meta.titleAsked).toBeUndefined();
     // Both turns are over while the first title is still being asked; the second waits its turn.
     expect(h.fake.asked).toHaveLength(1);
     releases[0]('First title');
@@ -311,7 +314,8 @@ describe('a chat named in the bridge', () => {
       await h.send('hi');
       await until(() => h.fake.asked.length === 1, 'first asked');
       await h.app.call('session.send', { sessionId: other.id, text: 'hello friend' });
-      await until(() => !other.turnActive && other.meta.titleAsked === true, 'second queued');
+      await until(() => !other.turnActive && other.meta.status !== 'running', 'second queued');
+      await tick(20);
       if (change === 'rename') await h.app.call('session.rename', { sessionId: other.id, title: 'Mine' });
       if (change === 'account') other.update({ accountId: 'work' });
       if (change === 'agent') other.update({ provider: 'codex' });
@@ -505,5 +509,63 @@ describe("Codex's one-shot title", () => {
   it("a failed title turn is an error, and the title thread's events never reach a chat", async () => {
     const { p } = await codexTitle({ events: (notify, threadId) => notify('turn/completed', { threadId, turn: { id: 'turn-t', status: 'failed', error: { message: 'usage limit' }, items: [] } }) });
     await expect(p.quickTitle(titlePrompt({ message: 'hi', answer: '' }, process.cwd()), new AbortController().signal)).rejects.toThrow(/usage limit/);
+  });
+});
+
+describe('a quit between the first turn and its title', () => {
+  const appOn = (home: string, fake: Fake) => new App({
+    home,
+    providers: [(ctx) => {
+      const p = new DemoProvider(ctx, { speed: 0 });
+      p.quickTitle = async (prompt) => {
+        fake.asked.push(prompt);
+        return fake.answer(prompt);
+      };
+      return p;
+    }],
+    quiet: true,
+  });
+
+  it('leaves the title unasked, and the next start asks it once when the chat is read', async () => {
+    const home = mkdtempSync(path.join(tmpdir(), 'sable-titles-'));
+    cleanups.push(() => rmSync(home, { recursive: true, force: true }));
+    const first: Fake = { asked: [], answer: () => new Promise(() => {}) };
+    const app = appOn(home, first);
+    const snap = await app.call('session.create', { provider: 'demo', cwd: path.join(home, 'proj'), mode: 'default' });
+    const id = snap.session.id;
+    const rt = app.runtime(id);
+    await app.call('session.send', { sessionId: id, text: 'hi there friend' });
+    await until(() => !rt.turnActive && rt.meta.status !== 'running', 'turn end');
+    await until(() => first.asked.length === 1, 'asked');
+    // Quit while the small model is still asked.
+    await app.dispose();
+
+    const second: Fake = { asked: [], answer: async () => 'Session module tidy-up' };
+    const again = appOn(home, second);
+    cleanups.push(() => again.dispose());
+    const back = again.runtime(id);
+    expect(back.meta).toMatchObject({ title: 'hi there friend', titleSource: 'auto' });
+    expect(back.meta.titleAsked).toBeUndefined();
+    await again.call('session.snapshot', { sessionId: id });
+    await until(() => back.meta.title === 'Session module tidy-up', 'title after the restart');
+    expect(second.asked).toHaveLength(1);
+    expect(second.asked[0].user).toContain('hi there friend');
+    expect(back.meta.titleAsked).toBe(true);
+  });
+
+  it('a chat whose first turn is days old is not named when it is read again', async () => {
+    const { ChatTitles, RESTORED_TITLE_MS } = await import('../server/core/titles');
+    const asked: TitlePrompt[] = [];
+    const titles = new ChatTitles({ settings: () => ({}), model: () => async (p) => { asked.push(p); return 'A title'; }, open: () => true, log: () => {} });
+    const items = [item({ type: 'user', text: 'old chat', state: 'sent' }), item({ type: 'turn', durationMs: 1 })];
+    const rt = { id: 'x', items, meta: { id: 'x', provider: 'demo', cwd: '.', title: 'old chat', titleSource: 'auto', usage: {} }, update: () => {}, get: () => items[0] } as never;
+    const turnTs = items[1].ts;
+    titles.restored(rt, turnTs + RESTORED_TITLE_MS + 1);
+    await tick(10);
+    expect(asked).toHaveLength(0);
+    titles.restored(rt, turnTs + 1000);
+    await tick(10);
+    expect(asked).toHaveLength(1);
+    titles.dispose();
   });
 });
