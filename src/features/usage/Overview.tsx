@@ -10,7 +10,7 @@ import { Segmented, Tip } from '@/ui';
 import { duration, exactTime, isApiKey, isScopedWindow } from './format';
 import { AccountLimits, type AccountRef } from './Limits';
 import { planBeside } from '@/features/connect/plan';
-import { planShort, poolTotals, poolWeeksText, poolWeeksUsed, units, type PoolInput, type PoolPart, type PoolTotal } from './plans';
+import { planMix, planShort, poolTotals, poolWeeksText, poolWeeksUsed, units, type PoolInput, type PoolPart, type PoolTotal } from './plans';
 import { livePercent, NEAR_AT, overview, type RoomInput, type RoomRow, type SortBy } from './room';
 import { usedPercent, usedText } from './words';
 
@@ -236,7 +236,7 @@ export function LimitsTotals({ refs }: { refs: AccountRef[] }) {
 
 function TotalRow({ total: t }: { total: PoolTotal }) {
   const said = poolWeeksText(t);
-  const mix = t.plans.map((p) => `${p.count} ${p.name}`).join(', ');
+  const mix = planMix(t.plans);
   const used = (p: PoolPart) => Math.min(100, Math.round(p.used));
   return (
     <div className="ult-row" role="listitem" aria-label={`${PROVIDER_NAME[t.provider]}: ${said}`}>

@@ -85,3 +85,13 @@ describe('a limits read the person did not ask for says nothing', () => {
     expect(read('src/features/usage/LimitReset.tsx')).toContain('{ quiet: true }');
   });
 });
+
+describe('the plans a total counts read naturally', async () => {
+  const { planMix } = await import('../src/features/usage/plans');
+  it('a list of plans, or one plan with what it counts', () => {
+    expect(planMix([{ name: 'Max', count: 2 }])).toBe('2 Max accounts');
+    expect(planMix([{ name: 'Pro', count: 1 }])).toBe('1 Pro account');
+    expect(planMix([{ name: 'Max', count: 3 }, { name: 'Pro', count: 2 }])).toBe('3 Max, 2 Pro');
+    for (const f of ['src/features/usage/LimitsTable.tsx', 'src/features/usage/Overview.tsx']) expect(read(f)).toContain('planMix(');
+  });
+});
