@@ -97,6 +97,18 @@ export function stampParts(ts: number, now = Date.now()): { day: string; time: s
   return { day: (d.getFullYear() === n.getFullYear() ? DAY : DAY_YEAR).format(d), time };
 }
 
+/**
+ * When a turn ended, among its facts under the answer ("2.7k tokens · $0.19 · Today 00:40"): always
+ * with its day, since a bare "00:40" after a cost reads as a duration. Today, Yesterday, else the date.
+ */
+export function endedParts(ts: number, now = Date.now()): { day: string; time: string } {
+  const { day, time } = stampParts(ts, now);
+  if (!day) return { day: 'Today', time };
+  const y = new Date(now);
+  y.setDate(y.getDate() - 1);
+  return { day: new Date(ts).toDateString() === y.toDateString() ? 'Yesterday' : day, time };
+}
+
 /** Reads a string value out of JSON that is still being typed (a tool's streaming input). */
 export function partialJsonString(json: string | undefined, key: string): string | undefined {
   if (!json) return undefined;

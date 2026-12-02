@@ -144,6 +144,18 @@ export function poolWeeksText(t: PoolTotal): string {
   return `${units(poolWeeksUsed(t))} of ${units(t.week.size)} ${t.unit} weeks used`;
 }
 
+/**
+ * The accounts a total counts, by plan, in words: "1 Max, 2 Pro" lists, but one plan alone read as
+ * a name or a version ("2 Max"), so it says what is counted: "2 Max accounts", "1 Pro account".
+ */
+export function planMix(plans: { name: string; count: number }[]): string {
+  if (plans.length === 1) {
+    const [p] = plans;
+    return `${p.count} ${p.name} ${p.count === 1 ? 'account' : 'accounts'}`;
+  }
+  return plans.map((p) => `${p.count} ${p.name}`).join(', ');
+}
+
 /** "2.6", "2", "0.4", "12": one decimal while it matters. */
 export function units(n: number): string {
   const v = n >= 10 ? Math.round(n) : Math.round(n * 10) / 10;

@@ -1,8 +1,8 @@
 import { Icon } from '@/icons';
-import { plural } from '@/lib/format';
 import { showRailTab } from '@/state/actions';
 import { useStore } from '@/state/store';
 import { Tip } from '@/ui';
+import { hasReview, reviewLabel, reviewWords } from './review-word';
 import './review-mark.css';
 
 /**
@@ -11,13 +11,14 @@ import './review-mark.css';
  * which opens on New while anything is new. Nothing at 0.
  */
 export function ReviewMark({ sessionId }: { sessionId: string }) {
-  const n = useStore((s) => s.sessions[sessionId]?.reviewMany ? 'many' : s.sessions[sessionId]?.review ?? 0);
-  if (!n) return null;
+  const review = useStore((s) => s.sessions[sessionId]?.review);
+  const many = useStore((s) => s.sessions[sessionId]?.reviewMany);
+  if (!hasReview(review, many)) return null;
   return (
     <Tip label="Open Changes">
-      <button type="button" className="review-mark" aria-label={`${n === 'many' ? 'Many files' : plural(n, 'file')} to review. Open Changes`} onClick={() => showRailTab('changes')}>
+      <button type="button" className="review-mark" aria-label={`${reviewLabel(review, many)}. Open Changes`} onClick={() => showRailTab('changes')}>
         <Icon name="diff" size={13} />
-        <span className="num">{n} to review</span>
+        <span className="num">{reviewWords(review, many)}</span>
       </button>
     </Tip>
   );

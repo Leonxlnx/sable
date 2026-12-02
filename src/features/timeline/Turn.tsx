@@ -19,7 +19,7 @@ import { changesOf } from './changes';
 import { canCheckWith, checkedAlready, checkerOf } from './check-turn';
 import { useItem, useTimeline } from './ctx';
 import { responseText, turnShows, type TurnGroup } from './turns';
-import { stampParts } from './util';
+import { endedParts } from './util';
 
 const textOf = (it: TimelineItem | undefined) => (it?.type === 'text' ? it.text.trim() : '');
 
@@ -133,7 +133,7 @@ export const TurnFoot = memo(function TurnFoot({ turn }: { turn: TurnGroup }) {
   const shown = hasAnswer || turnShows(turn);
   if (!previews.length && !retryShown && !errorShownHere && (!shown || !parts.length) && !hasAnswer && turn.state !== 'interrupted') return null;
   // When the turn ended: shown with the facts where the conversation is too narrow for the times in its margin (timeline.css).
-  const when = end?.type === 'turn' && end.ts ? stampParts(end.ts) : null;
+  const when = end?.type === 'turn' && end.ts ? endedParts(end.ts) : null;
 
   return (
     <div className="tl-item turn" data-state={turn.state}>

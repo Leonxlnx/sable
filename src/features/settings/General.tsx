@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { FolderOrder, ProviderId, SessionOptions } from '@shared/protocol';
 import { Icon } from '@/icons';
 import { desktop } from '@/lib/desktop';
+import { homeAgent } from '@/lib/sign-in';
 import { tildePath } from '@/lib/format';
 import { setChatsFolder, setDefaultSessionOptions, setSettings, setWorktreesFolder } from '@/state/actions';
 import { useStore } from '@/state/store';
@@ -14,6 +15,10 @@ export function General() {
   const chatsDefault = useStore((s) => s.chatsDefault);
   const worktreesDefault = useStore((s) => s.worktreesDefault);
   const installed = useInstalled();
+  const providers = useStore((s) => s.providers);
+  // The saved agent may not be installed here (Claude Code on a computer without it): the control
+  // then shows the agent new chats really start on, the one home falls back to, never no choice.
+  const defaultShown = installed.includes(settings.defaultProvider) ? settings.defaultProvider : homeAgent(Object.values(providers), { current: settings.defaultProvider, chosen: true });
 
   return (
     <div className="set-stack">
@@ -22,7 +27,7 @@ export function General() {
           <Row label="Default agent">
             <Segmented<ProviderId>
               id="set-default-provider"
-              value={settings.defaultProvider}
+              value={defaultShown}
               onChange={(defaultProvider) => setSettings({ defaultProvider })}
               options={installed.map((p) => ({ value: p, label: <ProviderLabel provider={p} /> }))}
             />

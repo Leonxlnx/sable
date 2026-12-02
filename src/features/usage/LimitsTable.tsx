@@ -12,7 +12,7 @@ import { atLimitLine } from './at-limit';
 import { modelWeekColumns, tableCells, type Cell } from './columns';
 import { duration, exactTime, isApiKey, paceText, windowLevel } from './format';
 import { AccountLimits, type AccountRef } from './Limits';
-import { planShort, poolTotals, poolWeeksText, type PoolPart } from './plans';
+import { planMix, planShort, poolTotals, poolWeeksText, type PoolPart } from './plans';
 import { useRoomInputs } from './Overview';
 import { usedText } from './words';
 
@@ -85,7 +85,7 @@ function AgentGroup({ provider, refs, multi, models, total, pending, open, onTog
           <ProviderMark provider={provider} size={14} className="ulx-mark" />
           <span className="ulx-who">
             <span className="ulx-name truncate">{PROVIDER_NAME[provider]}</span>
-            {total && <span className="ulx-plan truncate">{total.plans.map((x) => `${x.count} ${x.name}`).join(', ')}</span>}
+            {total && <span className="ulx-plan truncate">{planMix(total.plans)}</span>}
           </span>
           {total?.short ? <PoolMeter part={total.short} label="5-hour, across accounts" /> : <span />}
           {total ? <PoolMeter part={total.week} label="Week, across accounts" /> : <span />}

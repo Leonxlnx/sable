@@ -32,8 +32,8 @@ describe('a checkpoint closing never blanks the end of the running turn', () => 
     // The line draws it so: the new title is the line's own, the old one a copy over it that takes no room.
     const view = readFileSync(new URL('../src/features/timeline/TurnView.tsx', import.meta.url), 'utf8');
     expect(view).not.toMatch(/data-out/);
-    expect(view).toMatch(/play\(g, \[\{ opacity: cross\.from \}, \{ opacity: 0 \}\], \{ duration: SWAP_CROSS_MS, easing: 'linear'/);
-    expect(view).toMatch(/play\(el, \[\{ opacity: 1 - cross\.from \}, \{ opacity: 1 \}\], \{ duration: SWAP_CROSS_MS, easing: 'linear'/);
+    expect(view).toMatch(/play\(g, \[\{ opacity: cross\.from \}, \{ opacity: 0 \}\], \{ duration: SWAP_CROSS_MS, delay: wait, easing: 'linear'/);
+    expect(view).toMatch(/play\(el, \[\{ opacity: 1 - cross\.from \}, \{ opacity: 1 \}\], \{ duration: SWAP_CROSS_MS, delay: wait, easing: 'linear'/);
     expect(css).toMatch(/\.work-title-old \{[^}]*position: absolute;/);
     expect(css).not.toMatch(/\.work-live-title\[data-out\]/);
   });

@@ -1409,9 +1409,9 @@ export class App {
       if (working) limitsAfterTurn.add(p);
       // A view's own refresh of a stale reading says nothing: only a read the person asked for does.
       if (!feedback || quiet) return;
-      const now = Date.now();
-      if (now - (this.limitsToastAt.get(key) ?? -Infinity) < 60_000) return;
-      this.limitsToastAt.set(key, now);
+      // Said once per account until a read of it succeeds again (it came back every minute).
+      if (this.limitsToastAt.has(key)) return;
+      this.limitsToastAt.set(key, Date.now());
       const label = this.accountLabel(provider, accountId);
       this.emit({ type: 'toast', level: 'info', text: working ? `${label} is working. Its limits are read when the turn ends.` : `Limits for ${label} could not be read just now.` });
     };
@@ -1428,6 +1428,7 @@ export class App {
       return cached();
     }
     const fresh = (this.limitsSeq.get(key) ?? 0) > seq;
+    if (fresh) this.limitsToastAt.delete(key);
     // A sign-in that changed meanwhile: this reading may be the previous person's; it is not kept.
     if ((this.signInGen.get(key) ?? 0) !== signIn) return { limits: this.limitsCache.get(key) ?? [], fresh: false, signIn: this.signInGen.get(key) ?? 0 };
     // A provider that read them announced it already (with what it knows about the read).

@@ -818,7 +818,8 @@ textarea.field.ch-commit-field {
   align-items: center;
   gap: 9px;
   width: 100%;
-  height: var(--rail-row-h);
+  /* The item's own 1px hairline (lit when it opens) is inside the row's rhythm: 28 px a row, as every list of the panel. */
+  height: calc(var(--rail-row-h) - 2px);
   padding: 0 8px;
   border-radius: calc(var(--r-md) - 1px);
   text-align: left;
@@ -1656,12 +1657,12 @@ textarea.field.ch-commit-field {
   flex-direction: column;
 }
 
-/* One line is the panel's 30 px row; its mark stands on the bars' left edge. */
+/* One line is the panel's 28 px row (its 1px hairline included); its mark stands on the bars' left edge. */
 .tk-item {
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  padding: 4px 7px;
+  padding: 3px 7px;
   border: 1px solid transparent;
   border-radius: var(--r-sm);
   font-size: var(--t-ui);
