@@ -31,6 +31,9 @@ export const SPARE_SESSION_CEILING = 80;
 export const SPARE_RECHECK_MS = 30 * 60_000;
 /** A spare wait never looks again sooner than this (a pinned reset may). */
 const MIN_WAKE_MS = 60_000;
+/** The line a cancelled wait leaves in the conversation. */
+const STOPPED_WAITING = 'Stopped waiting';
+
 /** An account's limits are read again before a start at most this often. */
 const REFRESH_GAP_MS = 60_000;
 /** A start needs a reading of the account this recent; older rows (or a failed read) wait for another round. */
@@ -413,6 +416,9 @@ export class SpareWaits {
     if (!at) return { ok: false, error: 'The reset time is not known yet' };
     const held = rt.meta.spare?.held?.length ? { held: rt.meta.spare.held } : {};
     const wait: SpareWait = { reason: 'reset', since: this.now(), at, refusalId: notice.id, accountId: notice.limit!.accountId ?? rt.meta.accountId ?? DEFAULT_ACCOUNT, ...held };
+    // Waiting again after a Cancel: the line that said "Stopped waiting" under this card is no longer
+    // true (it stood under "Continued at reset", and every Cancel added one more).
+    for (const i of rt.items.slice(rt.items.indexOf(notice) + 1).filter((x) => x.type === 'notice' && !x.parentId && x.text === STOPPED_WAITING)) rt.remove(i.id);
     rt.update({ spare: wait });
     // The card is decided: the chat carries on by itself at the reset, it waits on nobody.
     rt.rederiveLimitWait();
@@ -439,7 +445,7 @@ export class SpareWaits {
     rt.rederiveLimitWait();
     keepByHand(rt, kept);
     const n = kept.length;
-    rt.notice('info', 'Stopped waiting', n ? (n === 1 ? 'The message stays in the queue until you send it' : `The ${n} messages stay in the queue until you send them`) : undefined);
+    rt.notice('info', STOPPED_WAITING, n ? (n === 1 ? 'The message stays in the queue until you send it' : `The ${n} messages stay in the queue until you send them`) : undefined);
     this.poke();
   }
 
