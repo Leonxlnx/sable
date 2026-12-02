@@ -13,7 +13,7 @@ import { SessionRuntime } from '../server/core/runtime';
 import { runBrowserTool } from '../server/providers/browser-tool';
 import { useStore } from '@/state/store';
 import { activeTab, askPage, dropAsk, getPage, openTab, setPage, takeAsks } from '@/features/rail/browser-store';
-import { navAsked, navBegan, navCommitted, navFailed, navInPage, navLeft, navStopped, openStep, sameDocument, type NavPage, type PageNav } from '@/features/rail/page-nav';
+import { historyStep, navAsked, navBegan, navCommitted, navFailed, navInPage, navLeft, navStopped, openStep, sameDocument, type NavPage, type PageNav } from '@/features/rail/page-nav';
 import type { PageController } from '@/features/rail/browser-agent';
 import { fakeView } from './browser-view-fake';
 
@@ -364,5 +364,48 @@ describe('two chats calling browser_open in the same millisecond', () => {
     expect((await first).text).toMatch(/^Opened http:\/\/localhost:4599\/a/);
     expect((await second).text).toMatch(/^Opened http:\/\/localhost:4599\/b/);
     void openTab;
+  });
+});
+
+describe('browser_navigate while the page is still loading', () => {
+  it('the step is answered by another document, or another place in the one it shows: never by the old page being ready', () => {
+    const table: [string, NavPage, string, string][] = [
+      ['the old page, ready, a picture of it loading', { url: A, loading: true, phase: 3, viewDoc: 1 }, A, 'wait'],
+      ['the old page, nothing back yet', { url: A, loading: true, phase: 1, viewDoc: 1 }, A, 'wait'],
+      ['the new document committed, its body arriving', { url: B, loading: true, phase: 2, viewDoc: 2 }, B, 'wait'],
+      ['the new document ready, the rest loading', { url: B, loading: true, phase: 3, viewDoc: 2 }, B, 'rest'],
+      ['the new document loaded', { url: B, loading: false, phase: 3, viewDoc: 2 }, B, 'done'],
+      ['a place in the same document, the page still loading its pictures', { url: A + '#top', loading: true, phase: 3, viewDoc: 1 }, A + '#top', 'done'],
+      ['nothing loads any more', { url: A, loading: false, phase: 3, viewDoc: 1 }, A, 'done'],
+    ];
+    for (const [name, p, now, step] of table) expect(historyStep(p, 1, A, now), name).toBe(step);
+    // A page started over in a new view counts its documents from nothing: the view itself moved.
+    expect(historyStep({ url: A, loading: true, phase: 3, viewDoc: 1 }, 1, A, A, true)).toBe('rest');
+  });
+
+  it('a reload asked while a picture of the page still loads waits for the reloaded document', async () => {
+    vi.useFakeTimers();
+    const a = chat('again');
+    useStore.getState().setUi({ activeSessionId: a.id });
+    setPage(a.tab, { url: A, title: 'Old title', loading: true, phase: 3, viewDoc: 1 });
+    const c = a.page();
+    (c.history as ReturnType<typeof vi.fn>).mockReturnValue(true);
+    const reloaded = runBrowserTool(a.rt, 'navigate', { action: 'reload' });
+    let answered = false;
+    void reloaded.then(() => (answered = true));
+    // The server takes its time: before, the old page's "ready" answered after the rest time, with the old title.
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(c.history).toHaveBeenCalledWith('reload');
+    expect(answered).toBe(false);
+    a.view.commit(a.tab, A, 'New title');
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(answered).toBe(false);
+    a.view.ready(a.tab);
+    a.view.stop(a.tab);
+    await vi.advanceTimersByTimeAsync(1_000);
+    const r = await reloaded;
+    expect(r.ok).toBe(true);
+    expect(r.text).toContain('New title');
+    expect(r.text).not.toContain('Old title');
   });
 });

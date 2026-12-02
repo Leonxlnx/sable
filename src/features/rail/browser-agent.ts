@@ -2,7 +2,7 @@ import type { BrowserAnswer, BrowserDialog, BrowserRequest } from '@shared/proto
 import { listSignIns, reportBrowserPage, respondBrowser } from '@/state/actions';
 import { useStore } from '@/state/store';
 import { activeTab, askPage, dropAsk, getLog, getPage, getTabs, isTabOpen, onPages, openTab, setPage, type AgentWork } from './browser-store';
-import { openStep } from './page-nav';
+import { historyStep, openStep } from './page-nav';
 import { ensureBackstage, inBackstage, touchBackstage } from './browser-backstage';
 import { clickScript, evalCheckScript, evalScript, focusedScript, locateScript, pickCancelScript, keyProbeRead, keyProbeScript, pressScript, requestsScript, scrollScript, signInProbeScript, snapshotScript, typeScript, userIdleScript, waitScript } from './browser-scripts';
 import { askSignIn, type SignInChoice } from './sign-in';
@@ -812,18 +812,25 @@ async function work(req: BrowserRequest, c: PageController, url: string): Promis
     }
     case 'navigate': {
       const action = req.action ?? 'reload';
+      const viewBefore = born.get(tab) ?? 0;
       let sawLoad = false;
       if (!c.history(action)) return { ok: false, url: before, error: action === 'reload' ? 'The page could not be reloaded.' : `There is no page to go ${action} to.` };
       // A step inside one document (a hash, pushState) never loads: a short wait tells the two apart.
       await waitFor(tab, () => (sawLoad ||= getPage(tab).loading), 1_200);
       let readyAt = 0;
+      // The page may still have been loading when this was asked: only another document than that one
+      // (or another place in it) is this step's answer, never the old page being ready (page-nav.ts).
+      const where = () => historyStep(getPage(tab), docBefore, before, controllers.get(tab)?.url() || getPage(tab).url, (born.get(tab) ?? 0) !== viewBefore);
       if (sawLoad) {
         await waitFor(
           tab,
           () => {
-            const p = getPage(tab);
-            if (!p.loading) return true;
-            if (p.phase !== 3) return false;
+            const step = where();
+            if (step === 'done') return true;
+            if (step === 'wait') {
+              readyAt = 0;
+              return false;
+            }
             readyAt ||= Date.now();
             return Date.now() - readyAt >= OPEN_REST_MS;
           },
@@ -832,7 +839,7 @@ async function work(req: BrowserRequest, c: PageController, url: string): Promis
       }
       const p = getPage(tab);
       if (p.error) return { ok: false, url: p.url, error: `The page did not load: ${loadFailure(p.errorCode, p.url)} (${p.error}).` };
-      if (p.loading && p.phase !== 3) return { ok: false, url: p.url, error: `Nothing came back from ${p.url} in 30 seconds.` };
+      if (sawLoad && where() === 'wait') return { ok: false, url: p.url, error: `Nothing came back from ${p.url} in 30 seconds.` };
       // The title often arrives just after the load.
       if (sawLoad && !p.title) await waitFor(tab, () => !!getPage(tab).title, 800);
       // A page that hung or crashed started over in a new view.

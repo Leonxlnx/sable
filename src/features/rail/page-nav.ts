@@ -111,6 +111,20 @@ export function navStopped(p: NavPage): PageNav | undefined {
 }
 
 /**
+ * Where a back, forward or reload stands, asked while the view showed document `docBefore` at `urlBefore`
+ * (`moved`: the view is another one since, a page started over). A page that was still loading when it
+ * was asked keeps `loading` and its old `phase` until the new document commits, so "ready" counts only
+ * for another document than the one it was asked on: before, the old page's readiness answered the
+ * step after the rest time, with the old page. A step inside the document (a place on the page) shows
+ * by its address alone.
+ */
+export function historyStep(p: NavPage, docBefore: number, urlBefore: string, urlNow: string, moved = false): 'wait' | 'rest' | 'done' {
+  if (!p.loading) return 'done';
+  if (moved || (p.viewDoc ?? 0) !== docBefore) return p.phase === 3 ? 'rest' : 'wait';
+  return urlNow !== urlBefore ? 'done' : 'wait';
+}
+
+/**
  * Where an open stands. `wait`: its navigation has not brought its document yet (or the tab has not
  * taken the ask). `rest`: the document is ready and the rest of the page still loads. `done`: the
  * document is there. `failed`, `nothing` (no document came of it), `replaced` (a later ask took the tab).
