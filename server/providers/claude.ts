@@ -66,16 +66,18 @@ import { widgetServer } from './claude-widget';
 import { BROWSER_HINT, BROWSER_TOOL_IDS, browserTabEnabled, cleanToolInput, streamsInput } from './browser-tool';
 import { DEVICE_HINT, DEVICE_TOOL_IDS, deviceEnabled } from './device-tool';
 import { WIDGET_FENCE_HINT, WIDGET_SERVER, WIDGET_TOOL_ID, widgetsEnabled } from './widget-tool';
-import { AGENT_TOOLS, agentOfTool, agentToolId, callModel, type AgentCall } from './agent-tool';
+import { agentOfTool, agentToolId, callModel, delegateOrder, type AgentCall } from './agent-tool';
 import { PROFILE_TOOL_ID } from './profile-tool';
 import { TRACK_TOOL_ID } from './track-tool';
 import { LIMITS_TOOL_ID } from './limits-tool';
+import { pinnedProfile } from '../core/pinned-prompt';
 import { toolReceipt, type WantedReceipts } from '../core/delegate-result';
 import { readDelegateIds } from '../../shared/synthetic';
 import { claimStep } from '../core/sub-agent';
 import { record, type AuthScope, type EndReason, type StartReason } from '../core/auth-journal';
 import { GATE, type GatedProcess, authFailurePending, authGate, gateKey, noteAuthFailure, refusedForSignIn } from '../core/auth-gate';
 import { compactScope, WHERE, withScope } from '../core/permission-scope';
+import { noteResume, resumeLine, resumeReading, type ResumeWhy } from '../core/cache-watch';
 
 type Obj = Record<string, any>;
 
@@ -686,8 +688,8 @@ export class ClaudeProvider implements Provider {
    * generative UI on, one line that reminds the model the widget tool exists (a tool description
    * alone is rarely enough for a model to reach for an optional tool unprompted).
    */
-  appendix(meta?: Pick<SessionMeta, 'options' | 'custom'> & { id?: string }): string {
-    return [this.concise() ? CONCISE_REPLIES_PROMPT : '', this.widgets() ? WIDGET_FENCE_HINT : '', meta && browserTabEnabled(meta) ? BROWSER_HINT : '', meta && deviceEnabled(meta) ? DEVICE_HINT : '', this.profileText(), this.customText(meta), chatReplyInstruction(this.ctx.settings?.(), meta)].filter(Boolean).join('\n\n');
+  appendix(meta?: Pick<SessionMeta, 'options' | 'custom'> & { id?: string; providerSessionId?: string }): string {
+    return [this.concise() ? CONCISE_REPLIES_PROMPT : '', this.widgets() ? WIDGET_FENCE_HINT : '', meta && browserTabEnabled(meta) ? BROWSER_HINT : '', meta && deviceEnabled(meta) ? DEVICE_HINT : '', this.profileText(meta), this.customText(meta), chatReplyInstruction(this.ctx.settings?.(), meta)].filter(Boolean).join('\n\n');
   }
 
   /** The Customize chat's brief: only for that chat (`SessionMeta.custom`). */
@@ -706,10 +708,14 @@ export class ClaudeProvider implements Provider {
     return !!this.ctx.profile?.().enabled();
   }
 
-  /** The user's profile as it goes into the prompt, with the line about the tool (empty when off). */
-  profileText() {
+  /**
+   * The user's profile as it goes into the prompt, with the line about the tool (empty when off). For a
+   * chat (`meta`): as its conversation began with it (server/core/pinned-prompt.ts), so a resumed
+   * conversation's prompt stays the same bytes.
+   */
+  profileText(meta?: { id?: string; providerSessionId?: string }) {
     try {
-      return this.ctx.profile?.().prompt(true) ?? '';
+      return pinnedProfile(meta?.id, meta?.providerSessionId, this.ctx.profile?.().prompt(true) ?? '');
     } catch (err) {
       this.ctx.log('claude: the profile could not be read:', (err as Error).message);
       return '';
@@ -727,7 +733,7 @@ export class ClaudeProvider implements Provider {
     // allowed without the CLI's prompt (the browser tools ask for pages that are not local themselves).
     const browser = browserTabEnabled(meta);
     // Sub-agents from the other agent (Codex), while it is installed and signed in.
-    const delegates = meta.id?.startsWith('sub-') || meta.options?.readOnly ? [] : (this.ctx.otherAgents?.() ?? []).filter(a => AGENT_TOOLS[a]);
+    const delegates = meta.id?.startsWith('sub-') || meta.options?.readOnly ? [] : delegateOrder(this.ctx.otherAgents?.() ?? []);
     // The Android device tools (the session's "Device" capability) ask for real phones themselves.
     const device = deviceEnabled(meta);
     // The user's profile: remember_about_user merges one fact into it (never secrets).
@@ -781,7 +787,9 @@ export class ClaudeProvider implements Provider {
       allowDangerouslySkipPermissions: true,
       includePartialMessages: true,
       forwardSubagentText: true,
-      promptSuggestions: true,
+      // The composer's suggested next message: one more request after each turn, which reads the whole
+      // conversation. Only where a composer shows it: never for a delegated child or a read-only check.
+      promptSuggestions: !meta.id?.startsWith('sub-') && !meta.options?.readOnly,
       enableFileCheckpointing: true,
       thinking: { type: 'adaptive', display: 'summarized' },
       resume: meta.providerSessionId,
@@ -1674,6 +1682,9 @@ class ClaudeSession implements ProviderSession {
   private cancelledInputs = new Set<string>();
   /** A new agent process has not said hello yet (system/init): the live line says "Starting", not "Thinking". */
   private booting = false;
+  /** Why this conversation's last process went, and the resume whose first reply is still to be read (server/core/cache-watch.ts). */
+  private wentBy?: ResumeWhy;
+  private resumeWatch?: { why: ResumeWhy; since?: number };
   private idleTimer?: NodeJS.Timeout;
   /**
    * Live tasks of this process (agents, shells, monitors), by task id, from three kinds of word
@@ -2016,7 +2027,7 @@ class ClaudeSession implements ProviderSession {
     const rt = this.rt;
     const meta = rt.workMode === rt.meta.mode ? rt.meta : { ...rt.meta, mode: rt.workMode };
     // A process started while the user was typing on the home screen, for exactly this choice.
-    const warm = !meta.options?.readOnly && !meta.id.startsWith('sub-') && !meta.providerSessionId && !this.resumeAt ? this.provider.takeWarm(warmKey(meta, this.provider.concise(), this.provider.widgets(), this.provider.profileText(), chatReplyInstruction(this.provider.ctx.settings?.(), meta))) : undefined;
+    const warm = !meta.options?.readOnly && !meta.id.startsWith('sub-') && !meta.providerSessionId && !this.resumeAt ? this.provider.takeWarm(warmKey(meta, this.provider.concise(), this.provider.widgets(), this.provider.profileText(meta), chatReplyInstruction(this.provider.ctx.settings?.(), meta))) : undefined;
     let q: Query;
     let input: PushQueue<SDKUserMessage>;
     const owner: WarmOwner = warm?.owner ?? { scope: this.provider.scope(meta.options?.readOnly ? 'check' : meta.id.startsWith('sub-') ? 'sub-agent' : 'chat') };
@@ -2030,6 +2041,10 @@ class ClaudeSession implements ProviderSession {
       q = sessionQuery(input, this.provider.agentOptions(meta, owner, this.resumeAt), owner);
     }
     this.booting = !warm;
+    // A conversation taken up again: its first reply says whether the provider's prompt cache still held.
+    this.resumeWatch = meta.providerSessionId && !meta.options?.readOnly && !meta.id.startsWith('sub-')
+      ? { why: this.wentBy ?? 'start', since: rt.items.findLast((i) => i.type === 'turn' && !i.parentId)?.ts }
+      : undefined;
     this.resumeAt = undefined;
     this.q = q;
     this.input = input;
@@ -2157,6 +2172,14 @@ class ClaudeSession implements ProviderSession {
       // The Browser tab tools live in the process's own MCP server: only a new process changes them.
       this.restartFor(options.browserTab !== false ? 'The Browser tab tools start' : 'The Browser tab tools stop');
       return;
+    }
+    // Set back to what the process already has before its restart came: no restart. A new process
+    // reads the conversation again from its start, at the full price wherever its prompt is not the
+    // same bytes, so a restart nobody needs can cost a whole read of a long chat.
+    if (typeof this.restartPending === 'string') {
+      this.restartPending = undefined;
+      this.restartTold = false;
+      clearTimeout(this.restartTimer);
     }
     if (!!options.remoteControl !== !!before.remoteControl) {
       this.applied = { ...before, remoteControl: options.remoteControl };
@@ -2301,6 +2324,7 @@ class ClaudeSession implements ProviderSession {
     this.releaseQueryReceipts(q);
     const lost = this.rt.tasksLost('process', 'death');
     this.rt.endDelegateGeneration();
+    this.wentBy = 'died';
     this.q = undefined;
     this.input = undefined;
     this.resetProcessState();
@@ -2558,7 +2582,9 @@ class ClaudeSession implements ProviderSession {
    * caller to tell (`tellLost`).
    */
   private shutdown(why: LostWhy = 'process', trigger?: LossTrigger, end?: EndReason): string[] {
-    if (this.owner?.child) this.owner.child.endReason = end ?? (this.provider.ctx.closing?.() ? 'quit' : trigger === 'capability' ? 'capability' : why === 'limit' ? 'limit' : this.rt.stopRequested ? 'stop' : 'close');
+    const reason = end ?? (this.provider.ctx.closing?.() ? 'quit' : trigger === 'capability' ? 'capability' : why === 'limit' ? 'limit' : this.rt.stopRequested ? 'stop' : 'close');
+    if (this.owner?.child) this.owner.child.endReason = reason;
+    if (this.q) this.wentBy = reason;
     this.owner = undefined;
     clearTimeout(this.idleTimer);
     clearTimeout(this.wakeNet);
@@ -3707,6 +3733,13 @@ class ClaudeSession implements ProviderSession {
     // Local command output carries zero usage: it says nothing about the context size.
     if (!parentId && !synthetic) {
       const u = msg.usage as Obj | undefined;
+      const watch = this.resumeWatch;
+      const reading = watch && resumeReading(u, watch.why, watch.since ? Date.now() - watch.since : undefined);
+      if (reading) {
+        this.resumeWatch = undefined;
+        noteResume(reading);
+        this.log(`claude: ${resumeLine(reading)}`);
+      }
       const ctx = m.context_usage as Obj | undefined;
       const patch: Partial<SessionUsage> = {};
       if (ctx?.total_tokens) {

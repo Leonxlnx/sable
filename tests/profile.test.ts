@@ -22,6 +22,7 @@ import {
   forget,
   formatProfile,
   parseProfile,
+  profilePrompt,
   remember,
   secretReason,
   seedProfile,
@@ -71,7 +72,7 @@ describe('remember', () => {
     expect(parseProfile(r.profile).entries[0]).toMatchObject({ text: 'Prefers answers in German', date: '2026-11-19' });
   });
 
-  it('a fact said again is dated anew and moves up; a close rewording replaces the older one', () => {
+  it('a fact said again is dated anew in its place, word for word; a close rewording replaces the older one', () => {
     let text = formatProfile(OWN, [
       { id: '1', text: 'Uses pnpm, never npm', date: '2026-11-10' },
       { id: '2', text: 'Likes dark interfaces with quiet controls', date: '2026-11-12' },
@@ -81,9 +82,17 @@ describe('remember', () => {
     if (!again.ok) return;
     text = again.profile;
     expect(parseProfile(text).entries.map((e) => [e.text, e.date])).toEqual([
-      ['uses pnpm, never npm.', '2026-11-19'],
+      ['Uses pnpm, never npm', '2026-11-19'],
       ['Likes dark interfaces with quiet controls', '2026-11-12'],
     ]);
+    // What goes into every agent's prompt is the same bytes: a chat's prompt cache holds.
+    const before = formatProfile(OWN, [
+      { id: '1', text: 'Uses pnpm, never npm', date: '2026-11-10' },
+      { id: '2', text: 'Likes dark interfaces with quiet controls', date: '2026-11-12' },
+    ]);
+    expect(profilePrompt(compactProfile(text), true)).toBe(profilePrompt(compactProfile(before), true));
+    const lower = remember(text, 'likes dark interfaces with quiet controls', '2026-11-20');
+    expect(lower.ok && profilePrompt(compactProfile(lower.profile), true)).toBe(profilePrompt(compactProfile(before), true));
     const reworded = remember(text, 'Likes dark interfaces with very quiet controls', '2026-11-19');
     expect(reworded.ok && reworded.status).toBe('updated');
     if (!reworded.ok) return;

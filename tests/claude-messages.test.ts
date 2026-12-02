@@ -30,6 +30,7 @@ import { READ, SessionFiles } from '../server/core/session-file';
 import { phoneItem, phoneQuestion } from '../server/services/phone';
 import { isLight, resultForWindow } from '../server/core/trim';
 import { ClaudeProvider, titleOptions } from '../server/providers/claude';
+import { resetResumeReadings, resumeLine, resumeReading, resumeReadings, resumeSummary } from '../server/core/cache-watch';
 import { CodexProvider, titleThreadParams } from '../server/providers/codex';
 import { titlePrompt } from '../server/core/titles';
 import { commitPrompt } from '../server/core/commit-draft';
@@ -1117,6 +1118,36 @@ describe("a steer folded in stays Sable's", () => {
 
 describe("what a turn cost (D-cost)", () => {
   const resumed = (cliCost?: { session: string; total: number }) => ({ providerSessionId: 'cc1', usage: { inputTokens: 0, outputTokens: 0, turns: 0, costUsd: 10, ...(cliCost ? { cliCost } : {}) } });
+
+  it("a resumed conversation's first reply is read for what the prompt cache still held: once, figures only", async () => {
+    resetResumeReadings();
+    const h = await claude({ live: true, meta: resumed({ session: 'cc1', total: 200 }) });
+    const a = await h.send('go');
+    await h.replay(a.uuid, 'go');
+    const reply = (usage: Obj) => h.message({ type: 'assistant', uuid: `a-${Math.random()}`, parent_tool_use_id: null, message: { id: `msg-${Math.random()}`, role: 'assistant', content: [{ type: 'text', text: 'On it.' }], usage } });
+    // The whole conversation written again, nearly nothing read: the cache was gone.
+    await reply({ input_tokens: 12, cache_read_input_tokens: 9_000, cache_creation_input_tokens: 301_000, output_tokens: 40 });
+    await reply({ input_tokens: 8, cache_read_input_tokens: 310_000, cache_creation_input_tokens: 900, output_tokens: 40 });
+    expect(resumeReadings()).toHaveLength(1);
+    expect(resumeReadings()[0]).toMatchObject({ why: 'start', read: 9_000, written: 301_000, cold: true });
+    expect(resumeLine(resumeReadings()[0])).toBe('first reply of a resumed conversation (start): 9k read from the prompt cache, 301k read again (cold)');
+    expect(resumeSummary()).toEqual({ start: { resumes: 1, cold: 1, again: 301_012 } });
+    // A warm one, a small prompt and a reply without figures.
+    expect(resumeReading({ cache_read_input_tokens: 310_000, cache_creation_input_tokens: 900, input_tokens: 8 }, 'idle', 600_000)).toMatchObject({ cold: false, idleMs: 600_000 });
+    expect(resumeReading({ input_tokens: 900 }, 'idle', undefined)?.cold).toBe(false);
+    expect(resumeReading({}, 'idle', undefined)).toBeUndefined();
+    await h.message(result([a.uuid]));
+  });
+
+  it('a new conversation is not read as a resume', async () => {
+    resetResumeReadings();
+    const h = await claude({ live: true });
+    const a = await h.send('go');
+    await h.replay(a.uuid, 'go');
+    await h.message({ type: 'assistant', uuid: 'a-new', parent_tool_use_id: null, message: { id: 'msg-new', role: 'assistant', content: [{ type: 'text', text: 'Hello.' }], usage: { input_tokens: 20_000, output_tokens: 5 } } });
+    expect(resumeReadings()).toHaveLength(0);
+    await h.message(result([a.uuid]));
+  });
 
   it("a resumed process's first result books only what it added to the total this chat saw", async () => {
     const h = await claude({ live: true, meta: resumed({ session: 'cc1', total: 200 }) });

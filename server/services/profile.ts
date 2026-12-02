@@ -129,9 +129,9 @@ export type RememberResult = { ok: true; status: 'added' | 'updated' | 'known'; 
 
 /**
  * Merges one fact into a profile: refused when it looks like a secret or is too long; already
- * known (in the user's part, or as an addition: dated today and moved to the top); replacing an
- * addition that says about the same (the newer wording wins); else added on top. At most
- * `MAX_ENTRIES` additions, the oldest dropped.
+ * known (in the user's part, or as an addition: dated today, its words and its place kept, so the
+ * prompt made from it does not change); replacing an addition that says about the same (the newer
+ * wording wins); else added on top. At most `MAX_ENTRIES` additions, the one dated longest ago dropped.
  */
 export function remember(text: string, raw: string, today = localDay()): RememberResult {
   const fact = cleanFact(raw);
@@ -148,11 +148,29 @@ export function remember(text: string, raw: string, today = localDay()): Remembe
   const rest = [...entries];
   if (i >= 0) {
     status = norm(entries[i].text) === nf ? 'known' : 'updated';
+    // A fact said again keeps its words and its place and is only dated anew: the profile goes into
+    // every agent's prompt, and a prompt that changes costs each chat its provider's prompt cache
+    // (the next message reads the whole conversation again). Agents say known facts again often.
+    if (status === 'known') {
+      rest[i] = { ...entries[i], date: today };
+      return { ok: true, status, text: 'Already in the profile.', profile: formatProfile(own, rest) };
+    }
     rest.splice(i, 1);
   }
-  const next = formatProfile(own, [entry, ...rest].slice(0, MAX_ENTRIES));
+  const next = formatProfile(own, keepNewest([entry, ...rest]));
   if (next.length > MAX_TEXT) return { ok: false, text: 'The profile is full. The user can make room in Settings › Profile.' };
   return { ok: true, status, text: status === 'added' ? 'Remembered.' : status === 'updated' ? 'Updated the earlier note.' : 'Already in the profile.', profile: next };
+}
+
+/** At most `MAX_ENTRIES` additions, each in its place: the one dated longest ago goes first (the lowest of those). */
+function keepNewest(entries: ProfileEntry[]): ProfileEntry[] {
+  const out = [...entries];
+  while (out.length > MAX_ENTRIES) {
+    let at = out.length - 1;
+    for (let k = out.length - 2; k >= 0; k--) if (out[k].date < out[at].date) at = k;
+    out.splice(at, 1);
+  }
+  return out;
 }
 
 /** Removes one addition. */

@@ -39,6 +39,7 @@ import type { TitlePrompt } from '../core/titles';
 import { codexForkTurn, cutAt } from '../core/fork';
 import type { Provider, ProviderContext, ProviderSession, SendOptions } from './types';
 import { limitsAfterTurn } from '../core/limit-refresh';
+import { pinnedProfile } from '../core/pinned-prompt';
 import { codexPlan } from './plans';
 import { windowForModel } from '../../shared/limit-windows';
 import { chatReplyInstruction, CONCISE_REPLIES_PROMPT, STEER_FIRST_BLOCK } from '../../shared/protocol';
@@ -48,7 +49,7 @@ import { DEVICE_CORE, DEVICE_DESCRIPTIONS, DEVICE_HINT, DEVICE_INPUT_SCHEMAS, DE
 import { CodexRpc, RpcError, UnissuedRpcError, resolveCodexCommand, type ExitInfo } from './codex-rpc';
 import { withDeadline } from '../util/deadline';
 import { serviceTierFor } from './codex-map';
-import { AGENT_INPUT_SCHEMA, AGENT_TOOLS, agentOfTool, agentToolDescription, readAgentCall } from './agent-tool';
+import { AGENT_INPUT_SCHEMA, AGENT_TOOLS, agentOfTool, delegateOrder, agentToolDescription, readAgentCall } from './agent-tool';
 import { PROFILE_DESCRIPTION, PROFILE_INPUT_SCHEMA, PROFILE_TOOL, isProfileTool, profileDynamicAnswer } from './profile-tool';
 import { TRACK_DESCRIPTION, TRACK_INPUT_SCHEMA, TRACK_TOOL, isTrackTool, trackDynamicAnswer } from './track-tool';
 import { LIMITS_DESCRIPTION, LIMITS_INPUT_SCHEMA, LIMITS_TOOL, isLimitsTool, limitsDynamicAnswer } from './limits-tool';
@@ -860,9 +861,10 @@ export class CodexProvider implements Provider {
   }
 
   /** The user's profile as it goes into the instructions, with the line about the tool (empty when off). */
-  profileText() {
+  /** The user's profile for the prompt; for a chat as its conversation began with it (server/core/pinned-prompt.ts). */
+  profileText(meta?: { id?: string; providerSessionId?: string }) {
     try {
-      return this.ctx.profile?.().prompt(true) ?? '';
+      return pinnedProfile(meta?.id, meta?.providerSessionId, this.ctx.profile?.().prompt(true) ?? '');
     } catch (err) {
       this.ctx.log('[codex] the profile could not be read:', errMsg(err));
       return '';
@@ -904,9 +906,9 @@ export class CodexProvider implements Provider {
    * generative UI hint when those settings are on. Undefined means "send nothing" (Codex then uses
    * the config as it is).
    */
-  async developerInstructions(cwd: string, meta?: Pick<SessionMeta, 'options' | 'custom'> & { id?: string }): Promise<string | undefined> {
+  async developerInstructions(cwd: string, meta?: Pick<SessionMeta, 'options' | 'custom'> & { id?: string; providerSessionId?: string }): Promise<string | undefined> {
     const settings = this.ctx.settings?.();
-    const ours = [settings?.conciseReplies === false ? '' : CONCISE_REPLIES_PROMPT, widgetsEnabled(settings) ? WIDGET_FENCE_HINT : '', meta && browserTabEnabled(meta) ? BROWSER_HINT : '', meta && deviceEnabled(meta) ? DEVICE_HINT : '', this.profileText(), this.customText(meta), chatReplyInstruction(settings, meta)].filter(Boolean).join('\n\n');
+    const ours = [settings?.conciseReplies === false ? '' : CONCISE_REPLIES_PROMPT, widgetsEnabled(settings) ? WIDGET_FENCE_HINT : '', meta && browserTabEnabled(meta) ? BROWSER_HINT : '', meta && deviceEnabled(meta) ? DEVICE_HINT : '', this.profileText(meta), this.customText(meta), chatReplyInstruction(settings, meta)].filter(Boolean).join('\n\n');
     if (!ours) return undefined;
     let own: string | undefined;
     try {
@@ -936,7 +938,7 @@ export class CodexProvider implements Provider {
     if (meta && !meta.id?.startsWith('sub-') && !meta.options?.readOnly && this.ctx.usageLimits) tools.push({ type: 'function', name: LIMITS_TOOL, description: LIMITS_DESCRIPTION, inputSchema: LIMITS_INPUT_SCHEMA });
     // Sub-agents from the other agent (Claude Code), while it is installed and signed in.
     if (meta && !meta.id?.startsWith('sub-') && !meta.options?.readOnly && this.ctx.runAgent)
-      for (const agent of this.ctx.otherAgents?.() ?? []) {
+      for (const agent of delegateOrder(this.ctx.otherAgents?.() ?? [])) {
         const name = AGENT_TOOLS[agent];
         if (name) tools.push({ type: 'function', name, description: agentToolDescription(agent), inputSchema: AGENT_INPUT_SCHEMA });
       }
