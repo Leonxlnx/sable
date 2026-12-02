@@ -4,7 +4,8 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type Reac
 import { goBack, pushBack } from '@m/lib/back';
 import { conn } from '@m/lib/conn';
 import { clearNotification, forgetNotificationLines, haptic, inForeground, isNative, loadPref, notify, onAppState, onBackButton, onNoteAction, onPairLink, setLive, setShortcuts } from '@m/lib/native';
-import { lastNote, liveEnabled, waitingNote, workEnded } from '@m/lib/notes';
+import { lastNote, liveEnabled, waitChange, waitText, workEnded } from '@m/lib/notes';
+import { limitWaitWords, limitWaits, waitsOnYou } from '@m/lib/chat-rules';
 import { answerFromNote } from '@m/lib/note-answer';
 import { epoch, still } from '@m/lib/epoch';
 import { chatOf, nav, routeKey, useNav, type Route } from '@m/lib/nav';
@@ -85,9 +86,11 @@ function watchTurns() {
       // Read on the desktop: its notification has been seen.
       if (prior.unread && !s.unread) clearNotification(s.id);
       const ended = workEnded(prior, s);
-      const waits = s.status === 'awaiting' && was !== 'awaiting';
-      // Answered on the desktop (the turn goes on): "Waiting for you" is no longer true.
-      if (was === 'awaiting' && (s.status === 'running' || s.status === 'starting')) clearNotification(s.id);
+      // Starts waiting on you: a prompt, or a limit card that owes a decision (desktop 0.2.53).
+      const change = waitChange(prior, s);
+      const waits = change.starts;
+      // Answered or decided on the desktop (the turn goes on, the card was decided): "Waiting" is no longer true.
+      if (change.ends && (s.status === 'running' || s.status === 'starting' || (was !== 'awaiting' && !ended))) clearNotification(s.id);
       if (ended && s.status === 'idle' && inForeground()) {
         // The ring closes on the composer of the chat on screen, or on home on that chat's row at the top (else on the new-chat bar).
         fieldBeat('done', [...document.querySelectorAll('.layer')].pop()?.querySelector('.composer') ?? document.querySelector(`.home [data-live="${CSS.escape(s.id)}"]`) ?? document.querySelector('.home-dock'));
@@ -113,8 +116,8 @@ function watchTurns() {
         // What it needs comes with its prompt, which may land a moment after the status.
         window.setTimeout(() => {
           const cur = getState().sessions[id];
-          if (!cur || cur.status !== 'awaiting' || !canNotify()) return;
-          const w = waitingNote(id, getState().pending);
+          if (!cur || !waitsOnYou(cur) || !canNotify()) return;
+          const w = waitText(cur, getState().pending);
           const deviceId = conn.pairing?.deviceId;
           void notify(cur.title, w.text, id, 'waiting', w.ask && deviceId ? { ...w.ask, deviceId } : undefined);
         }, 400);
@@ -526,7 +529,7 @@ function Layer({ route, index, covered, split = false, children }: { route: Rout
 function Attention({ top }: { top?: Route }) {
   const attention = useStore((s) => s.attention);
   const s = useStore((st) => (attention ? st.sessions[attention.id] : undefined));
-  const show = !!attention && !!s && s.status === 'awaiting' && !!top && chatOf(top) !== attention.id;
+  const show = !!attention && !!s && waitsOnYou(s) && !!top && chatOf(top) !== attention.id;
   useEffect(() => {
     if (!attention) return;
     const t = setTimeout(() => setState({ attention: undefined }), 7000);
@@ -553,7 +556,7 @@ function Attention({ top }: { top?: Route }) {
           <span className="attn-text">
             <span className="attn-title">{s!.title}</span>
             <span className="attn-sub">
-              <StatusMark tone="awaiting" size={10} /> Waiting for you
+              <StatusMark tone="awaiting" size={10} /> {s!.status !== 'awaiting' && limitWaits(s!) ? limitWaitWords(s!) : 'Waiting for you'}
             </span>
           </span>
           <span className="attn-go">Open</span>

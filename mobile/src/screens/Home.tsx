@@ -13,7 +13,7 @@ import { nav } from '@m/lib/nav';
 import { openFrom } from '@m/lib/open';
 import { homeFolder, openRace } from '@m/lib/race';
 import { hasWork, workLabel } from '@shared/work-label';
-import { worksNow } from '@m/lib/chat-rules';
+import { limitWaitWords, limitWaits, worksNow } from '@m/lib/chat-rules';
 import { getState, refresh, setState, useStore, type State } from '@m/lib/store';
 import { useNow } from '@m/lib/useNow';
 import { Field, fieldBeat, fieldWake, paletteFor, type Horizon } from '@m/ui/Field';
@@ -44,7 +44,10 @@ export const toneOf = (s: SessionMeta): Tone =>
       : // Its own turn ended (also with an error), but sub-agents or background commands it started still work: the chat is not at rest.
         hasWork(s)
         ? 'working'
-        : s.status === 'error'
+        : // A limit card owes a decision (desktop 0.2.53): waiting on the person, never an error of the turn the limit cut.
+          limitWaits(s)
+          ? 'awaiting'
+          : s.status === 'error'
           ? 'error'
           : s.unread
             ? 'unread'
@@ -1019,7 +1022,7 @@ export const Row = memo(function Row({ id, onMenu, swipe: swipeAsked = true, sea
           <span className="row-title">{s.title}</span>
           {!one && (
             <span className="row-sub">
-              {tone === 'awaiting' ? <span className="row-wait">Waiting for you</span> : hasWork(s) && tone === 'working' ? <span className="row-folder">{workLabel(s)}</span> : <span className="row-folder">{folder}</span>}
+              {tone === 'awaiting' ? <span className="row-wait">{s.status !== 'awaiting' && limitWaits(s) ? limitWaitWords(s) : 'Waiting for you'}</span> : hasWork(s) && tone === 'working' ? <span className="row-folder">{workLabel(s)}</span> : <span className="row-folder">{folder}</span>}
             </span>
           )}
         </span>

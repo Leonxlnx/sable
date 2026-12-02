@@ -79,6 +79,20 @@
   color: var(--text-2);
 }
 
+/* waiting on a limit card's decision: its amber mark and the desktop's words, in the place of the folder */
+.chat-wait {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--amber);
+}
+
+.chat-wait-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* at work: the living tiles and what works, in the place of the folder */
 .chat-work {
   display: inline-flex;
