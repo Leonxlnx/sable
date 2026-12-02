@@ -25,6 +25,7 @@ import { isCompactOutput, personalOrigin, userItemText } from '../../shared/synt
 import { runsTask, tracksWork, worksInBackground } from '../../shared/background';
 import { taskServing } from './task-serving';
 import { turnLive, TurnLiveIndex } from '../../shared/turn-live';
+import { limitOwed } from '../../shared/notice';
 import { approvedShare, handOver, type ApprovedShare } from './handed';
 import { anonymousDelegateStep, resultDigest, restoreWorkingDelegate, savedDelegateEnds } from './delegate-result';
 import { backgroundAgentName } from './limit-policy';
@@ -1239,6 +1240,7 @@ export class SessionRuntime {
     // Emit a copy: the live object keeps mutating as deltas arrive.
     this.emit({ type: 'item.added', sessionId: this.id, item: { ...full } });
     this.onDirty(this, 'items');
+    if (full.type === 'notice' && full.limit) this.limitWaitFor(full, false);
     this.trackBackground(full);
     this.refreshSteerWaits(full);
     this.liveItem(full, true);
@@ -1286,6 +1288,7 @@ export class SessionRuntime {
     }
     const previous = item.type === 'tool' ? item.task : undefined;
     const taken = item.type === 'user' && item.state === 'queued' && (patch as Partial<UserItem>).state === 'sent';
+    const owedBefore = limitOwed(item);
     Object.assign(item, patch);
     if (item.type === 'notice' && 'limit' in patch) this.onWakeEligibilityChanged?.();
     if (item.type === 'tool' && ('delegateReport' in patch || 'delegateCaller' in patch)) {
@@ -1308,6 +1311,7 @@ export class SessionRuntime {
     this.markDirty(id);
     this.emit({ type: 'item.patch', sessionId: this.id, id, patch: patch as Partial<TimelineItem> });
     this.onDirty(this, 'items');
+    if (item.type === 'notice' && 'limit' in patch) this.limitWaitFor(item, owedBefore);
     this.trackBackground(item);
     this.refreshSteerWaits(item);
     if (['status', 'kind', 'result', 'detail', 'check', 'streaming', 'text', 'variant', 'early', 'until',
@@ -1470,6 +1474,7 @@ export class SessionRuntime {
     }
     if (this.delegates.size || this.pendingDelegateReports.size || this.reservedDelegateReports.size) void this.revokeDelegates(gone);
     if (removed.type === 'notice' && removed.limit) this.onWakeEligibilityChanged?.();
+    if (this.meta.limitWait?.id === id) this.update({ limitWait: undefined });
     for (const g of gone) this.index.delete(g);
     if (this.nextHead && gone.has(this.nextHead.id)) this.nextHead = undefined;
     if (this.liveTurn) {
@@ -1494,6 +1499,17 @@ export class SessionRuntime {
     if (had || ran) this.publishTaskCounts();
   }
 
+  /**
+   * `SessionMeta.limitWait` follows the limit card that owes the person a decision: set when a card
+   * becomes owed (a patch that only adds to an owed card, its menu, changes nothing), cleared when that
+   * card is decided. A turn's start and the card's removal clear it too (`beginTurn`, `remove`, `reset`).
+   */
+  private limitWaitFor(item: NoticeItem, owedBefore: boolean) {
+    const owed = limitOwed(item);
+    if (owed && !owedBefore) this.update({ limitWait: { id: item.id, ...(item.limit?.window ? { window: item.limit.window } : {}) } });
+    else if (!owed && this.meta.limitWait?.id === item.id) this.update({ limitWait: undefined });
+  }
+
   reset(items: TimelineItem[]) {
     const previous = this.liveTurn;
     this.update({ live: undefined });
@@ -1501,6 +1517,7 @@ export class SessionRuntime {
     const commands = this.meta.commands ?? 0;
     const { serving, servingSince, servingAddress, tracked, trackedSince, trackedTitle } = this.meta;
     this.load(items, this.todos);
+    if (this.meta.limitWait && !limitOwed(this.get(this.meta.limitWait.id))) this.update({ limitWait: undefined });
     for (const id of this.waitingSteers.keys()) {
       if (this.get<UserItem>(id)?.state !== 'queued') this.clearSteerWaits(id);
     }
@@ -1643,7 +1660,7 @@ export class SessionRuntime {
       if (!limit || limit.provider || limit.continuedWith) this.limitCard = undefined;
     }
     this.setSuggestion(undefined);
-    this.update({ status: 'running', lastError: undefined, activity, updatedAt: Date.now() });
+    this.update({ status: 'running', lastError: undefined, limitWait: undefined, activity, updatedAt: Date.now() });
     this.refreshLive();
     this.onTurnStart?.(this);
   }

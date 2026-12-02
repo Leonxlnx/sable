@@ -2,7 +2,7 @@
  * A notice's level: one reading for the window's card, the phone's line and both turn models
  * (a notice that is no error never marks its turn as failed).
  */
-import type { NoticeItem } from './protocol';
+import type { NoticeItem, TimelineItem } from './protocol';
 
 /** info: it tells. warn: something was left out or will not hold. error: something failed. */
 export type NoticeLevel = 'info' | 'warn' | 'error';
@@ -26,4 +26,10 @@ export function noticeLevel(item: Pick<NoticeItem, 'variant' | 'text'> & { level
   if (item.variant === 'retry') return 'warn';
   if (item.variant !== 'error') return 'info';
   return informs() ? 'info' : 'error';
+}
+
+/** A limit card the person still has to decide on: decided by the bridge, and nothing carried it on. */
+export function limitOwed(item: TimelineItem | undefined): boolean {
+  const l = item?.type === 'notice' && !item.parentId ? item.limit : undefined;
+  return !!l && !!l.provider && !l.continuedWith && !l.moving && !l.atReset;
 }
