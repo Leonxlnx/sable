@@ -210,12 +210,20 @@ interface Asked {
 
 const ownerOf = (meta: SessionMeta): TitleOwner => ({ provider: meta.provider, accountId: meta.accountId ?? DEFAULT_ACCOUNT });
 
+/**
+ * How recent a settled first turn must be for a chat read again after a restart to be named: a quit
+ * between that turn and its title. Older chats (made before titles existed) keep the names they have.
+ */
+export const RESTORED_TITLE_MS = 48 * 3600_000;
+
 /** One title at a time, in the background. */
 export class ChatTitles {
   private queue: Asked[] = [];
   private busy = false;
   private current?: AbortController;
   private disposed = false;
+  /** Chats whose title is queued or being asked: `titleAsked` is written once the attempt is over, so a quit meanwhile leaves it unasked. */
+  private asking = new Set<string>();
 
   constructor(private deps: TitleDeps) {}
 
@@ -225,18 +233,32 @@ export class ChatTitles {
    * word yet, or one that failed or was stopped, never names it.
    */
   turnEnded(rt: SessionRuntime, consumed: readonly string[]) {
-    if (!wantsTitle(rt.meta, rt.items, this.deps.settings())) return;
+    if (this.asking.has(rt.id) || !wantsTitle(rt.meta, rt.items, this.deps.settings())) return;
     const turn = rt.items.findLast((i) => i.type === 'turn' && !i.parentId);
     if (!turn || !settledTurn(turn)) return;
-    const ask = titleAsk(
+    this.enqueue(rt, turn, titleAsk(
       rt.items,
       consumed.filter((id) => rt.answeredOk(id)),
       (id) => rt.answeredBy(id),
-    );
+    ));
+  }
+
+  /**
+   * A chat read from disk after a start: when Sable quit between its first settled turn and its title
+   * (never asked, or asked and cut by the quit), the title is asked now, once, by the same rules, from
+   * the chat's first message of the person's. Only for a turn of the last two days.
+   */
+  restored(rt: SessionRuntime, now = Date.now()) {
+    if (this.asking.has(rt.id) || !wantsTitle(rt.meta, rt.items, this.deps.settings())) return;
+    const turn = rt.items.findLast((i) => i.type === 'turn' && !i.parentId);
+    if (!turn || !settledTurn(turn) || now - turn.ts > RESTORED_TITLE_MS) return;
+    this.enqueue(rt, turn, titleAsk(rt.items));
+  }
+
+  private enqueue(rt: SessionRuntime, turn: TimelineItem, ask: ReturnType<typeof titleAsk>) {
     const owner = ownerOf(rt.meta);
     if (!ask || !this.deps.model(owner)) return;
-    // Asked once, whatever comes of it: a failed call is not tried again.
-    rt.update({ titleAsked: true });
+    this.asking.add(rt.id);
     this.queue.push({ rt, owner, turnId: turn.id, itemId: ask.itemId, prompt: titlePrompt(ask, rt.meta.cwd), title: rt.meta.title });
     void this.next();
   }
@@ -262,6 +284,9 @@ export class ChatTitles {
       this.deps.log('title: the small model gave none:', (err as Error).message);
     } finally {
       this.busy = false;
+      this.asking.delete(a.rt.id);
+      // Asked once, whatever came of it (a failed call is not tried again); a quit meanwhile leaves it unasked.
+      if (!this.disposed && this.deps.open(a.rt)) a.rt.update({ titleAsked: true });
       void this.next();
     }
   }

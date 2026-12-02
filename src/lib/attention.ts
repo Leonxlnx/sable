@@ -12,6 +12,7 @@
  * failed, and when work was lost and Sable woke the agent to tell it.
  */
 import type { BridgeEvent, NoticeItem, PermissionRequest, QuestionRequest, SessionMeta, SessionStatus, TimelineItem } from '@shared/protocol';
+import { limitOwed } from '@shared/notice';
 import { isLeadIn } from '@/features/timeline/lead-in';
 
 /** What a chat waits on the person for. `id`: the prompt's or the limit card's id. */
@@ -53,11 +54,8 @@ interface Chat {
 
 const blank = (): Chat => ({ until: false, byPerson: false, sawStart: false, changed: false, review: 0, texts: [], prompts: new Set(), limits: new Set() });
 
-/** A limit card the person still has to decide on: decided by the bridge, and nothing carried it on. */
-export function limitOwed(item: TimelineItem | undefined): boolean {
-  const l = item?.type === 'notice' ? item.limit : undefined;
-  return !!l && !!l.provider && !l.continuedWith && !l.moving && !l.atReset;
-}
+/** A limit card the person still has to decide on (one rule with the bridge's `SessionMeta.limitWait`). */
+export { limitOwed };
 
 export class Attention {
   private chats = new Map<string, Chat>();
@@ -76,6 +74,8 @@ export class Attention {
       c.until = !!s.until;
       c.review = s.review ?? 0;
       c.delivered = s.lossWake?.delivered;
+      // A card that owed a decision when the bridge last saved still does (the bridge clears the field).
+      if (s.limitWait) c.limits.add(s.limitWait.id);
     }
   }
 
@@ -215,6 +215,8 @@ export class Attention {
     }
     // A move away from the person's limit, a spare wait: the card's decision is made.
     if (patch.spare || patch.moving) c.limits.clear();
+    // The bridge says no card owes a decision any more (null on the wire: cleared).
+    if ('limitWait' in patch && !patch.limitWait) c.limits.clear();
     const status = patch.status;
     if (!status || status === prev) return out;
     c.status = status;

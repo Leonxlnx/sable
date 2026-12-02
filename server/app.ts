@@ -2112,6 +2112,8 @@ export class App {
       .catch(err => this.log('delegate journal retained', err));
     if (rt.pendingDelegateReports.size) this.scheduleLossWake(rt);
     this.tracker.restored(rt);
+    // Sable quit between the chat's first turn and its title: asked now, once (server/core/titles.ts).
+    this.titles.restored(rt);
     if (rt.items.length > SNAPSHOT_THRESHOLD) this.snapshotEnds.set(rt.items, snapshotEnd(rt.items));
     this.store.scheduleMigration(rt.id, () => {
       const work = this.workOf(rt);

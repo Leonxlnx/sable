@@ -1,4 +1,5 @@
 import { WEB_TAILSCALE, type AppSettings, type WebState, type WebTailscale } from '@shared/protocol';
+import { clockTime } from '@/lib/clock';
 
 /**
  * What Settings › Phone › Web access shows for a state (pure; `WebAccess.tsx` draws it). In order and
@@ -32,7 +33,7 @@ export function countdown(ms: number): string {
 /** "14:02" today, "Tue 14:02" within the week, "3 Nov" before. */
 export function sinceWords(ts: number, now: number): string {
   const at = new Date(ts);
-  const time = at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  const time = clockTime(at);
   if (at.toDateString() === new Date(now).toDateString()) return time;
   if (now - ts < 6 * 86_400_000) return `${at.toLocaleDateString('en-GB', { weekday: 'short' })} ${time}`;
   return at.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });

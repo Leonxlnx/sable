@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { TimelineItem, ToolItem } from '@shared/protocol';
+import { clockTime } from '../../lib/clock';
 
 // One clock for every live figure in the conversation (the live line's time, each running step's
 // seconds): one timer, and they all tick in the same frame instead of each on its own beat.
@@ -74,17 +75,15 @@ export function shortDuration(ms: number): string {
   return `${Math.floor(m / 60)}h ${m % 60}m`;
 }
 
-// English day and month names with the computer's own clock style, as the shell writes dates
-// (features/usage/format.ts, lib/format.ts): a German system must not put "Nov." or "Sa" into English copy.
+/** A finished row's time: "<1s" for one that took under a second, nothing when its time is not known. */
+export function rowTime(ms: number | undefined): string | null {
+  if (!ms || ms <= 0) return null;
+  return ms < 1000 ? '<1s' : shortDuration(ms);
+}
+
+// English day and month names with the computer's own clock style (`lib/clock.ts`), as the shell writes
+// dates (features/usage/format.ts, lib/format.ts): a German system must not put "Nov." or "Sa" into English copy.
 const DATE_LOCALE = 'en-GB';
-const HOUR12 = (() => {
-  try {
-    return new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hour12 ?? false;
-  } catch {
-    return false;
-  }
-})();
-const TIME = new Intl.DateTimeFormat(DATE_LOCALE, { hour: '2-digit', minute: '2-digit', hour12: HOUR12 });
 const DAY = new Intl.DateTimeFormat(DATE_LOCALE, { month: 'short', day: 'numeric' });
 const DAY_YEAR = new Intl.DateTimeFormat(DATE_LOCALE, { year: 'numeric', month: 'short', day: 'numeric' });
 
@@ -92,7 +91,7 @@ const DAY_YEAR = new Intl.DateTimeFormat(DATE_LOCALE, { year: 'numeric', month: 
 export function stampParts(ts: number, now = Date.now()): { day: string; time: string } {
   const d = new Date(ts);
   const n = new Date(now);
-  const time = TIME.format(d);
+  const time = clockTime(d);
   if (d.toDateString() === n.toDateString()) return { day: '', time };
   return { day: (d.getFullYear() === n.getFullYear() ? DAY : DAY_YEAR).format(d), time };
 }

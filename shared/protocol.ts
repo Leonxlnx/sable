@@ -539,6 +539,12 @@ export interface SessionMeta {
   archived?: boolean;
   /** The person muted the chat's notifications (its taskbar flash too); absent: not muted (`lib/attention.ts`). */
   muted?: boolean;
+  /**
+   * A limit card of this chat owes the person a decision (`limitOwed` in `shared/notice.ts`): the chat
+   * waits on them, in one reading for the sidebar, the tooltips and the taskbar's count, also after a
+   * restart. Set when a card becomes owed, cleared when it is decided, removed or a turn begins.
+   */
+  limitWait?: { id: string; window?: string };
   branch?: string;
   usage: SessionUsage;
   /**

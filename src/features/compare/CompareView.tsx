@@ -4,10 +4,11 @@ import type { CaptureView, TurnCapture } from '@shared/protocol';
 import { reducedMotion } from '@/lib/motion';
 import { addressParts } from '@/lib/links';
 import { IconButton, Modal, Segmented } from '@/ui';
+import { clockTimeSeconds } from '@/lib/clock';
 import { picture } from './captures';
 import './compare.css';
 
-const time = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+const time = (at: number) => clockTimeSeconds(at);
 
 /** The sweep when the pictures are in: from all before to the middle, one glide. */
 const SWEEP = { type: 'spring', stiffness: 380, damping: 40, mass: 1.8 } as const;

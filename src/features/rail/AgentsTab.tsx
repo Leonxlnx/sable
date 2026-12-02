@@ -12,7 +12,7 @@ import { TimelineCtx, type TimelineCtxValue } from '@/features/timeline/ctx';
 import { foldKey, getFold, setFold, useFold } from '@/features/timeline/fold';
 import { ReportAgain } from '@/features/timeline/ReportAgain';
 import { revealItem } from '@/features/timeline/reveal';
-import { shortDuration, useHeld } from '@/features/timeline/util';
+import { rowTime, shortDuration, useHeld } from '@/features/timeline/util';
 import { clock } from '@/features/usage/format';
 import { Icon } from '@/icons';
 import { stopAgent, stopAgents, stopCheck, stopTracking } from '@/state/actions';
@@ -65,7 +65,7 @@ const DAY = '\0day:';
  * tools and asked Sable to track, a background command): its state, what it is, who runs it, how
  * long, and under it what it does now (an agent's step, the last line of a job's log or of a
  * command's output). The longest runner stands first. Servers are no work: quiet rows after it.
- * "Nothing is working." when so. The block stays in view while history scrolls under it.
+ * "Nothing is working." when so and nothing finished either (else the head says it). The block stays in view while history scrolls under it.
  *
  * History is history: what finished folds away under the message of the person's that set it
  * going, newest first, only the newest open; finished commands and jobs are groups of their own.
@@ -128,7 +128,9 @@ function AgentsList({ sessionId }: { sessionId: string }) {
 
   // `key` is the row's place in the list (what moves); `as` tells a card from a row for entrances.
   const rows: { key: string; as: string; node: (fresh: boolean) => ReactNode }[] = [];
-  rows.push({ key: 'now', as: 'now', node: () => <Now key="now" sessionId={sessionId} order={now} servers={servers} /> });
+  // "Nothing is working." only when the pane has nothing else to say: under finished agents their head says what is true.
+  const history = view.waves.length > 0 || cmds.past.length > 0 || tracked.past.length > 0;
+  rows.push({ key: 'now', as: 'now', node: () => <Now key="now" sessionId={sessionId} order={now} servers={servers} history={history} /> });
   // A wave gets its line when there is more than one, or other groups beside it: one wave alone is simply the list.
   const headed = view.waves.length > 1 || cmds.past.length > 0 || tracked.past.length > 0;
   const wave = (w: (typeof view.waves)[number], i: number, nested: boolean) => {
@@ -146,11 +148,11 @@ function AgentsList({ sessionId }: { sessionId: string }) {
     }
   };
   // The newest wave's own day stands as its waves; every earlier day is one line that holds its own.
-  const history = useMemo(() => historyDays(view.waves), [view.waves]);
-  history.recent.forEach((w, i) => wave(w, i, false));
-  let before = history.recent.length;
+  const days = useMemo(() => historyDays(view.waves), [view.waves]);
+  days.recent.forEach((w, i) => wave(w, i, false));
+  let before = days.recent.length;
   const today = Date.now();
-  for (const d of history.days) {
+  for (const d of days.days) {
     const dk = `${DAY}${d.key}`;
     const open = chosen(dk) ?? false;
     const from = before;
@@ -205,7 +207,7 @@ function AgentsList({ sessionId }: { sessionId: string }) {
       <div className="rail-scroll scroll agx-scroll">
         <TimelineCtx.Provider value={ctx}>
           {/* The block of what works now changes its height when a card joins or leaves: history glides after it. */}
-          <LeaveList className="agx-list" order={keys.join('|')} sized={`${now}#${servers}`}>
+          <LeaveList className="agx-list" order={keys.join('|')} sized={`${now}#${servers}#${history}`}>
             {rows.map((r) => r.node(arrived.has(r.as)))}
           </LeaveList>
         </TimelineCtx.Provider>
@@ -288,13 +290,14 @@ const MoreRow = memo(function MoreRow({ id, group, count, onFlip, nested }: { id
  * joined; `servers`: their ids joined. The block renders when those change (one started, one
  * ended), never when history does.
  */
-const Now = memo(function Now({ sessionId, order, servers }: { sessionId: string; order: string; servers: string }) {
+const Now = memo(function Now({ sessionId, order, servers, history }: { sessionId: string; order: string; servers: string; history: boolean }) {
   const rows = useMemo(() => (order ? order.split('|').map((r) => ({ kind: r.slice(0, r.indexOf(':')), id: r.slice(r.indexOf(':') + 1) })) : []), [order]);
   const serving = useMemo(() => (servers ? servers.split('|') : []), [servers]);
   const arrived = useEntrances(rows.map((r) => r.id));
   const many = rows.length > MANY;
+  const empty = !rows.length && !serving.length;
   return (
-    <div role="listitem" data-flip="now" className={many ? 'agx-working scroll' : 'agx-working'} data-many={many || undefined} aria-label="Working now">
+    <div role="listitem" data-flip="now" className={many ? 'agx-working scroll' : 'agx-working'} data-many={many || undefined} data-empty={(empty && history) || undefined} aria-label="Working now">
       {rows.length > 0 && (
         <LeaveList className="agx-cards" order={order}>
           {rows.map((r) =>
@@ -308,7 +311,7 @@ const Now = memo(function Now({ sessionId, order, servers }: { sessionId: string
           )}
         </LeaveList>
       )}
-      {!rows.length && <p className="agx-idle">Nothing is working.</p>}
+      {empty && !history && <p className="agx-idle">Nothing is working.</p>}
       {serving.length > 0 && (
         <div className="agx-serving" role="list" aria-label="Serving">
           {serving.map((id) => (
@@ -740,7 +743,7 @@ const DoneRow = memo(function DoneRow({ sessionId, id, fresh, newest, seenAt, ne
         <span className="agx-meta num">
           {report && outcome !== 'done' && <span className="sr-only">{OUTCOME_WORD[outcome]}. </span>}
           {word ? <span className="agx-outcome" data-report={report ? '' : undefined}>{word}</span> : <span className="sr-only">{waits ? `${report}. ` : 'Done'}</span>}
-          {!word && f.ms >= 1000 && <span className="agx-dur">{shortDuration(f.ms)}</span>}
+          {!word && f.ms > 0 && <span className="agx-dur">{rowTime(f.ms)}</span>}
         </span>
       </button>
       <RowTools sessionId={sessionId} id={id} />
