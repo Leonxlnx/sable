@@ -15,6 +15,26 @@
 .rail-bar-meta.agx-head-meta {
   flex-shrink: 1;
   min-width: 0;
+  /* One line of whole counts: a count with no room wraps to a second line, which is cut away. */
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  max-height: 1lh;
+  overflow: hidden;
+}
+
+.agx-head-part {
+  flex: none;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The dot belongs to the count it leads, so it goes with it. */
+.agx-head-part + .agx-head-part::before {
+  content: '·';
+  margin: 0 0.36em;
 }
 
 .rail-bar:has(> .agx-head-meta) > .rail-bar-title {

@@ -6,7 +6,7 @@ import { changedSince } from '@/state/revision';
 import { isAgentItem, isAgentLive, isBackgroundCommand, isJob, outcomeOf, reportWaits, startsWave, type Outcome, type RowState } from './now-model';
 
 // The pure part (what works now, a row's state, jobs), which the phone reads too: now-model.ts.
-export { STATE_MARK, isBackgroundCommand, isJob, jobRan, jobRowState, lastLine, doingNow, nowRows, progressIndex, readProgress, startsWave, outcomeOf, reportWaits, agentsHeader, type NowRow, type Progress, type RowState, type Outcome } from './now-model';
+export { STATE_MARK, isBackgroundCommand, isJob, jobRan, jobRowState, lastLine, doingNow, nowRows, progressIndex, readProgress, startsWave, outcomeOf, reportWaits, agentsHeader, agentsHeaderParts, type NowRow, type Progress, type RowState, type Outcome } from './now-model';
 
 /**
  * What the Agents tab reads from a session, worked out so that a streamed step costs next to
