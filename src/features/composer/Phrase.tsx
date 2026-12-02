@@ -7,7 +7,7 @@ import { fuzzy, type FuzzyMatch } from '@/lib/fuzzy';
 import { isMac } from '@/lib/format';
 import { effortName, modelName } from '@/lib/models';
 import { EASE_OUT, play } from '@/lib/motion';
-import { setEffort as setSessionEffort, switchAgent } from '@/state/actions';
+import { setEffort as setSessionEffort, setSwitchDue, switchAgent } from '@/state/actions';
 import { refreshStaleCaps, useStore } from '@/state/store';
 import { pickedByKey } from '@/ui/glide';
 import { Slider, Tip, useSlidePill } from '@/ui';
@@ -44,7 +44,8 @@ import { digitLevel, filterTextKey, listRows, modelDue, navigate, panelReach, pa
  *   level or none its row stays as a quiet disabled track. The speeds are one row of choices.
  * - A model of the chat's own agent with a scale keeps the panel open (the scale takes its levels in
  *   place); the model in use again, a model with no scale, or another agent's model closes it.
- *   Another agent's model while the chat works says "After this turn" at its row and stays.
+ *   Another agent's model while the chat works says "After this turn" at its row: picked, the bridge
+ *   switches once the turn ends (`SessionMeta.switchDue`), the row keeps the words; picked again, it drops it.
  * - The list is as long as it is now (panel-nav.ts `panelRows`, scrolling past twelve rows); the
  *   slider's row never goes, so a pick never moves a row under the pointer.
  * - A model picked while a turn runs is applied with the next message: the bar names it in the
@@ -133,6 +134,11 @@ const Phrase = forwardRef<PhraseHandle, Props & { late: boolean }>(function Phra
     return st === 'running' || st === 'starting' || st === 'awaiting';
   });
   const sid = choice.sessionId;
+  // Another agent's model picked while the chat works: the bridge switches once the turn ends (`SessionMeta.switchDue`).
+  const agentDue = useStore((s) => {
+    const d = sid ? s.sessions[sid]?.switchDue : undefined;
+    return d?.kind === 'agent' ? keyOf(d.provider, d.model ?? '') : undefined;
+  });
   useEffect(() => {
     if (!sid) return;
     if (!busy) ranWith.delete(sid);
@@ -302,16 +308,23 @@ const Phrase = forwardRef<PhraseHandle, Props & { late: boolean }>(function Phra
   /** A row's pick: the panel stays open for a model of this agent whose scale is to follow, and for a refusal. */
   const pickModelRow = (p: ProviderId, m: ModelInfo, ev?: Event) => {
     if (p === choice.provider) {
+      // A model of this agent: the person changed their mind about a switch after the turn.
+      if (agentDue && sid) void setSwitchDue(sid, null);
       choice.pickModel(m.id);
       // Another model with a scale: the scale takes its levels in place and the panel stays, so
       // the person may go on to its level. The model in use again, or one with no scale: done.
       if (m.id !== choice.modelId && (m.efforts?.length ?? 0) > 1) ev?.preventDefault();
       return;
     }
-    // Another agent's model switches the chat to that agent, in place (never while a turn runs:
-    // the row says so and stays).
-    const sid = choice.sessionId;
-    if (busy || !sid) {
+    // Another agent's model switches the chat to that agent, in place. While a turn runs the switch
+    // waits for its end, kept by the bridge; the same row again drops it. With no chat: nothing.
+    if (sid && busy) {
+      const again = agentDue === keyOf(p, m.id);
+      void setSwitchDue(sid, again ? null : { kind: 'agent', provider: p, model: m.id, effort: levelFor(p, m) });
+      if (again) ev?.preventDefault();
+      return;
+    }
+    if (!sid) {
       ev?.preventDefault();
       const row = ev?.target instanceof Element ? ev.target.closest('.mx-row') : null;
       play(row?.querySelector('.mx-why'), [{ transform: 'translateX(0px)' }, { transform: 'translateX(-3px)', offset: 0.3 }, { transform: 'translateX(0px)' }], { duration: 260, easing: EASE_OUT });
@@ -593,6 +606,7 @@ const Phrase = forwardRef<PhraseHandle, Props & { late: boolean }>(function Phra
     const current = home && m.id === choice.modelId;
     // Another agent's model while the chat works: it says why it waits, at the row.
     const held = !home && (busy || !choice.sessionId);
+    const pending = !home && agentDue === k;
     const body = (
       <>
         <ProviderMark provider={provider} size={14} className="mm-mark" />
@@ -607,6 +621,7 @@ const Phrase = forwardRef<PhraseHandle, Props & { late: boolean }>(function Phra
       'data-model': k,
       'data-current': current || undefined,
       'data-held': held || undefined,
+      'data-pending': pending || undefined,
       onSelect: (ev: Event) => pickModelRow(provider, m, ev),
       ...guard,
     };
@@ -615,7 +630,7 @@ const Phrase = forwardRef<PhraseHandle, Props & { late: boolean }>(function Phra
         {body}
       </RM.RadioItem>
     ) : (
-      <RM.Item key={k} className="menu-item mm-row mx-row" aria-label={`Switch to ${PROVIDER_NAME[provider]} with ${n}`} aria-disabled={held || undefined} {...attrs}>
+      <RM.Item key={k} className="menu-item mm-row mx-row" aria-label={pending ? `Switching to ${PROVIDER_NAME[provider]} with ${n} after this turn` : `Switch to ${PROVIDER_NAME[provider]} with ${n}${held ? ' after this turn' : ''}`} {...attrs}>
         {body}
       </RM.Item>
     );

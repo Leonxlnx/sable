@@ -273,7 +273,12 @@ function MoveSheet({ chat, onClose }: { chat?: SessionMeta; onClose: () => void 
               >
                 <ProviderMark provider={s!.provider} size={18} />
                 <span className="mp-name">{a.label}</span>
-                {pct !== undefined && <span className="ac-pick-use num" data-level={top ? windowLevel(top, now) : undefined}>{usedWords(pct)}</span>}
+                {s?.switchDue?.kind === 'account' && s.switchDue.accountId === a.id ? (
+                  // A move picked "after this turn" (on the desktop): the bridge makes it once the chat rests.
+                  <span className="ac-pick-use">After this turn</span>
+                ) : (
+                  pct !== undefined && <span className="ac-pick-use num" data-level={top ? windowLevel(top, now) : undefined}>{usedWords(pct)}</span>
+                )}
                 {here && <Icon name="check" size={17} weight="bold" className="mp-check" />}
               </button>
             );

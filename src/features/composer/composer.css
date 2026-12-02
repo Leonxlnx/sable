@@ -1396,8 +1396,18 @@
   color: var(--text-3);
 }
 
-.menu-item.mx-row[data-held]:is([data-highlighted], :hover) .mx-why {
+.menu-item.mx-row[data-held]:is([data-highlighted], :hover) .mx-why,
+.menu-item.mx-row[data-pending] .mx-why {
   display: block;
+}
+
+/* The switch that waits for the turn's end: the row in full ink, its words a step quieter. */
+.menu-item.mx-row[data-pending] {
+  color: var(--text);
+}
+
+.menu-item.mx-row[data-pending] .mx-why {
+  color: var(--text-2);
 }
 
 .mx > .menu-glide {

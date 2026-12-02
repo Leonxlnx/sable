@@ -99,6 +99,7 @@ export const WEB_DESK: Record<RpcName, DeskDecision> = {
   'session.submission': yes("This device's own submission only: the phone handler prefixes the id with the pairing."),
   'session.send': yes("The phone handler's send: webSteerRefusal before dispatch and at the provider write, requireWebMessage (no slash command), phoneAttachments, a per-device submission id, phoneSender."),
   'session.switchAgent': no(SPENDS),
+  'session.setSwitchDue': no(SPENDS),
   'session.interrupt': yes('Stop, as the web client today: webSteerRefusal.'),
   'session.steerNow': yes('As phone.steerNow: only a card this browser sent, webSteerRefusal, the sender checked again at delivery.'),
   'session.setModel': yes("A model of the chat's own caps (deskPrepare); applied before the next message, as on the desktop."),

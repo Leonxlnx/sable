@@ -10,7 +10,7 @@ import { accountColumns, modelWeekColumns, tableCells } from '../src/features/us
 import { shortReset } from '../src/features/accounts/Figures';
 import { atLimitLine } from '../src/features/usage/at-limit';
 import { readingAge } from '../src/features/usage/LimitsTable';
-import { chatBusy, pickAct, pickForChat, resetPendingMoves, rowAct, usePendingMoves } from '../src/features/accounts/move-pick';
+import { chatBusy, pendingMove, pickAct, pickForChat, rowAct } from '../src/features/accounts/move-pick';
 import { useStore } from '../src/state/store';
 
 const calls = vi.hoisted(() => ({ list: [] as [string, unknown][] }));
@@ -87,7 +87,6 @@ describe('the Settings table', () => {
 describe('a pick in a chat', () => {
   const meta = (patch: Partial<SessionMeta>) => ({ id: 's1', provider: 'claude', accountId: 'a', status: 'idle', ...patch }) as SessionMeta;
   afterEach(() => {
-    resetPendingMoves();
     calls.list.length = 0;
   });
 
@@ -111,29 +110,31 @@ describe('a pick in a chat', () => {
     expect(rowAct({ ...chat, busy: true, pending: 'b' }, 'claude', 'b')).toEqual({ words: 'After this turn', pending: true });
   });
 
-  it('moves at once at rest, after the turn while it works, once, and another pick replaces the wait', async () => {
+  it('moves at once at rest; while it works the bridge keeps the wait, another pick replaces it, its own account drops it', async () => {
     useStore.setState({ sessions: { s1: meta({ status: 'running' }) } });
     expect(pickForChat('s1', 'b', 'a')).toBe('later');
-    expect(usePendingMoves.getState().moves).toEqual({ s1: 'b' });
-    expect(calls.list).toEqual([]);
-    // Another pick replaces it; the chat's own account cancels it.
-    pickForChat('s1', 'c', 'a');
-    expect(usePendingMoves.getState().moves).toEqual({ s1: 'c' });
-    pickForChat('s1', 'a', 'a');
-    expect(usePendingMoves.getState().moves).toEqual({});
-    pickForChat('s1', 'c', 'a');
-    // Still working: sub-agents after the turn hold it too.
-    useStore.setState({ sessions: { s1: meta({ status: 'idle', background: 1 }) } });
-    expect(calls.list).toEqual([]);
-    useStore.setState({ sessions: { s1: meta({ status: 'idle' }) } });
     await Promise.resolve();
-    expect(calls.list).toEqual([['session.switchAccount', { sessionId: 's1', accountId: 'c', retry: false, refusalId: undefined }]]);
-    expect(usePendingMoves.getState().moves).toEqual({});
-    // Once: later writes do not move it again.
-    useStore.setState({ sessions: { s1: meta({ status: 'idle', title: 'x' } as Partial<SessionMeta>) } });
-    expect(calls.list).toHaveLength(1);
-    // At rest a pick moves at once.
+    expect(calls.list).toEqual([['session.setSwitchDue', { sessionId: 's1', due: { kind: 'account', accountId: 'b' } }]]);
+    // What the row reads comes from the chat's own meta (the bridge's answer), in every window.
+    useStore.setState({ sessions: { s1: meta({ status: 'running', switchDue: { kind: 'account', accountId: 'b' } }) } });
+    expect(pendingMove(useStore.getState().sessions.s1)).toBe('b');
+    pickForChat('s1', 'c', 'a');
+    await Promise.resolve();
+    expect(calls.list.at(-1)).toEqual(['session.setSwitchDue', { sessionId: 's1', due: { kind: 'account', accountId: 'c' } }]);
+    pickForChat('s1', 'a', 'a');
+    await Promise.resolve();
+    expect(calls.list.at(-1)).toEqual(['session.setSwitchDue', { sessionId: 's1', due: null }]);
+    // The window never moves it by itself when the chat rests: the bridge does.
+    calls.list.length = 0;
+    useStore.setState({ sessions: { s1: meta({ status: 'idle', switchDue: { kind: 'account', accountId: 'c' } }) } });
+    await Promise.resolve();
+    expect(calls.list).toEqual([]);
+    // At rest a pick moves at once (and drops a wait left over).
     pickForChat('s1', 'b', 'a');
-    expect(calls.list).toHaveLength(2);
+    await Promise.resolve();
+    expect(calls.list).toEqual([
+      ['session.setSwitchDue', { sessionId: 's1', due: null }],
+      ['session.switchAccount', { sessionId: 's1', accountId: 'b', retry: false, refusalId: undefined }],
+    ]);
   });
 });

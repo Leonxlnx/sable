@@ -1,4 +1,4 @@
-import { DEFAULT_ACCOUNT, type AccountCap, type AccountInfo, type Attachment, type FolderGroup, type Project, type BackdropConfig, type BackdropImage, type BrowserAnswer, type Effort, type ProviderId, type QueuedMessage, type SessionMeta, type SessionOptions } from '@shared/protocol';
+import { DEFAULT_ACCOUNT, type AccountCap, type AccountInfo, type Attachment, type FolderGroup, type Project, type BackdropConfig, type BackdropImage, type BrowserAnswer, type Effort, type ProviderId, type QueuedMessage, type SessionMeta, type SessionOptions, type SwitchDue } from '@shared/protocol';
 import { DEFAULT_BACKDROP, normalizeBackdrop } from '@shared/backdrop';
 import { bridge } from '@/lib/bridge';
 import { accountsOf } from '@/features/accounts/model';
@@ -208,6 +208,22 @@ export async function switchAgent(sessionId: string, provider: ProviderId, model
   if (!s || s.provider === provider) return false;
   try {
     await bridge.call('session.switchAgent', { sessionId, provider, ...(model ? { model } : {}), ...(back ? {} : { accountId: homeAccountId(provider) }) });
+    return true;
+  } catch (err) {
+    fail(err);
+    return false;
+  }
+}
+
+/**
+ * "After this turn": a move to another account, or a switch to another agent and its model, picked
+ * while the chat works. The bridge keeps it with the chat (`SessionMeta.switchDue`) and makes it once
+ * the chat rests; `null` drops it. An agent switch names the account it starts on, as `switchAgent` does.
+ */
+export async function setSwitchDue(sessionId: string, due: SwitchDue | null): Promise<boolean> {
+  if (due?.kind === 'agent' && !due.accountId) due = { ...due, accountId: homeAccountId(due.provider) };
+  try {
+    await bridge.call('session.setSwitchDue', { sessionId, due });
     return true;
   } catch (err) {
     fail(err);
