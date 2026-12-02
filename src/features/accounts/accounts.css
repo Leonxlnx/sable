@@ -344,6 +344,12 @@
   margin-left: 0;
 }
 
+/* A move that waits for the turn's end ("then Work"): in the crumb's own ink, cut before the account's name is. */
+.sa-due {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
 /* A limit of the chat's own model: its dot and its word. */
 .sa-word {
   display: inline-flex;

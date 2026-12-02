@@ -10,6 +10,7 @@ import { useStore } from '@/state/store';
 import { Spinner, Tip } from '@/ui';
 import { AccountUsed, planOf } from './ManyAccounts';
 import { planBeside } from '@/features/connect/plan';
+import { dueCrumb } from './move-pick';
 
 /**
  * The account a session runs under, quietly in the session's header, only when its agent has more
@@ -29,6 +30,8 @@ export function SessionAccount({ sessionId }: { sessionId: string }) {
   const movingNow = useStore((s) => !!s.sessions[sessionId]?.moving);
   const moving = picked ?? (movingNow ? accountId : null);
   const lim = useSessionLimits(sessionId);
+  // A move picked "After this turn" (the bridge's `switchDue`): said here until it is made or dropped.
+  const dueId = useStore((s) => (s.sessions[sessionId]?.switchDue?.kind === 'account' ? s.sessions[sessionId]!.switchDue!.accountId : undefined));
   if (!provider || !accounts || accounts.length < 2) return null;
   const current = accounts.find((a) => a.id === accountId);
   const name = accountName(current);
@@ -40,7 +43,8 @@ export function SessionAccount({ sessionId }: { sessionId: string }) {
   // The tooltip says what the crumb is (never only its own label again): the account and its plan.
   const plan = current?.auth.loggedIn ? planBeside(name, planOf(current)) : undefined;
   const who = `Account: ${name}${plan ? ` · ${plan}` : ''}`;
-  const tip = said ? `${who}. ${said}${goesOn ? `. ${lim!.model} is not limited` : ''}` : who;
+  const due = dueCrumb(dueId ? { switchDue: { kind: 'account', accountId: dueId } } : undefined, accounts, accountId, accountName);
+  const tip = `${said ? `${who}. ${said}${goesOn ? `. ${lim!.model} is not limited` : ''}` : who}${due ? `. ${due.says}` : ''}`;
   // A word or nothing: a limit of this chat's own model says so in a word beside its dot; another
   // model's window at its cap (not this chat's) is the tooltip's and the menu's, no mark in the bar.
   const word = level === 'red' ? 'Limit reached' : level === 'amber' ? 'Near limit' : undefined;
@@ -53,6 +57,7 @@ export function SessionAccount({ sessionId }: { sessionId: string }) {
           <button type="button" className="sa-trigger" aria-label={`${tip}. Continue with another account`}>
             <Icon name="user" size={13} />
             <span className="truncate">{name}</span>
+            {due && <span className="sa-due truncate">{due.word}</span>}
             {word && (
               <span className="sa-word">
                 <span className="limit-dot" data-level={level} aria-hidden />
