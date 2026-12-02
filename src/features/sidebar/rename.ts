@@ -19,6 +19,17 @@ export const ownName =
   (shown: string | null): string | null =>
     shown === title ? null : shown;
 
+// ── a press that ends the edit ──
+
+/**
+ * Whether a click in a chat row (`.srow-in`, on none of its controls) opens the chat. A press on the
+ * row's mark or end area while its name is edited ends the edit (the field blurs on the press and
+ * keeps the new name), so by the click the row no longer renames: read then, that click opened the
+ * chat too. Whether the edit was on is taken at the press (`renamingAtDown`), and that click only saves.
+ */
+export const rowClickOpens = (c: { renamingAtDown: boolean; renaming: boolean; onControl: boolean }): boolean =>
+  !c.renamingAtDown && !c.renaming && !c.onControl;
+
 // ── focus, in the same frame the field appears ──
 
 /**
