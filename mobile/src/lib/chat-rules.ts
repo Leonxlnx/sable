@@ -1,6 +1,7 @@
 import type { NoticeItem, ProviderId, SessionMeta, TimelineItem } from '@shared/protocol';
 import { syntheticOf } from '@shared/synthetic';
 import { hasWork } from '@shared/work-label';
+import { limitReached } from '@shared/limit-title';
 
 /**
  * How a limit card stands (desktop `LimitNotice.tsx`): amber only while it owes the person a decision; once
@@ -45,8 +46,8 @@ export const limitWaits = (s: Pick<SessionMeta, 'status' | 'limitWait'> | undefi
 
 /** "Waiting: 5-hour limit reached", the desktop's words for a chat at a limit card. */
 export function limitWaitWords(s: Pick<SessionMeta, 'limitWait'>): string {
-  const w = s.limitWait?.window?.trim();
-  return `Waiting: ${w ? `${w} reached` : 'limit reached'}`;
+  // The desktop's words (`shared/limit-title.ts`): "Waiting: Fable weekly limit reached".
+  return `Waiting: ${limitReached(s.limitWait?.window, 'limit reached')}`;
 }
 
 /** The chat waits on the person: a prompt (its status) or a limit card that owes a decision. */
