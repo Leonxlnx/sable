@@ -416,12 +416,12 @@ async function serve(req: BrowserRequest, attest?: string): Promise<BrowserAnswe
       const settled = await waitFor(
         tab,
         () => {
-          const step = openStep(getPage(tab), ask);
+          const step = openStep(getPage(tab), ask, isTabOpen(tab));
           if (step === 'wait') {
             readyAt = 0;
             return false;
           }
-          if (step === 'replaced' || step === 'failed' || step === 'nothing') return true;
+          if (step === 'replaced' || step === 'failed' || step === 'nothing' || step === 'closed') return true;
           if (!(devFrames || !!controllers.get(tab))) return false;
           if (step === 'done') return true;
           // The document is there: what still loads in it gets a moment, not the whole time limit.
@@ -430,11 +430,11 @@ async function serve(req: BrowserRequest, attest?: string): Promise<BrowserAnswe
         },
         35_000,
       );
-      const step = openStep(getPage(tab), ask);
+      const step = openStep(getPage(tab), ask, isTabOpen(tab));
       // A dev frame registers once its page answered (dev-frame.ts); a page that never does is not worked.
-      if (devFrames && settled) await waitFor(tab, () => !!controllers.get(tab), 1_500);
+      if (devFrames && settled && step !== 'closed') await waitFor(tab, () => !!controllers.get(tab), 1_500);
       const p = getPage(tab);
-      if (!getTabs(sessionId).ids.includes(tab)) return { ok: false, error: 'The user closed the tab before the page loaded.' };
+      if (step === 'closed' || !getTabs(sessionId).ids.includes(tab)) return { ok: false, error: 'The user closed the tab before the page loaded.' };
       // Another browser_open took this tab before this one's page was there: its journal is that open's to tell.
       if (step === 'replaced') return { ok: false, error: `A later browser_open took this tab before ${url} had loaded. The tab is on ${getPage(tab).nav?.url || p.url || 'that other address'}.` };
       const happened = takeHappened(tab);

@@ -12,7 +12,7 @@ import type { BrowserAnswer, SessionMeta } from '@shared/protocol';
 import { SessionRuntime } from '../server/core/runtime';
 import { runBrowserTool } from '../server/providers/browser-tool';
 import { useStore } from '@/state/store';
-import { activeTab, askPage, dropAsk, getPage, openTab, setPage, takeAsks } from '@/features/rail/browser-store';
+import { activeTab, askPage, closeTab, dropAsk, getPage, openTab, setPage, takeAsks } from '@/features/rail/browser-store';
 import { historyStep, navAsked, navBegan, navCommitted, navFailed, navInPage, navLeft, navStopped, openStep, sameDocument, type NavPage, type PageNav } from '@/features/rail/page-nav';
 import type { PageController } from '@/features/rail/browser-agent';
 import { fakeView } from './browser-view-fake';
@@ -91,6 +91,9 @@ describe('which document answers an open (the engine\'s sequences)', () => {
     expect(openStep(p, 8)).toBe('wait');
     expect(openStep(p, 6)).toBe('replaced');
     expect(openStep({ url: '', loading: false, phase: 1 }, 1)).toBe('wait');
+    // A closed tab's page is forgotten (no nav): the tab's being gone ends the open, whatever the page says.
+    expect(openStep({ url: '', loading: false, phase: 1 }, 1, false)).toBe('closed');
+    expect(openStep(p, 7, false)).toBe('closed');
     expect(sameDocument('http://localhost:4599', 'http://localhost:4599/#x')).toBe(true);
     expect(sameDocument(A, B)).toBe(false);
   });
@@ -407,5 +410,26 @@ describe('browser_navigate while the page is still loading', () => {
     expect(r.ok).toBe(true);
     expect(r.text).toContain('New title');
     expect(r.text).not.toContain('Old title');
+  });
+
+  it('an open whose tab is closed meanwhile says so at once, not after the 35 s limit', async () => {
+    vi.useFakeTimers();
+    const a = chat('closed');
+    useStore.getState().setUi({ activeSessionId: a.id });
+    a.page();
+    const opened = runBrowserTool(a.rt, 'open', { url: B });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(a.view.told).toMatchObject([{ tab: a.tab, url: B }]);
+    a.view.start(a.tab);
+    let answered = false;
+    void opened.then(() => (answered = true));
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(answered).toBe(false);
+    closeTab(a.id, a.tab);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(answered).toBe(true);
+    const r = await opened;
+    expect(r.ok).toBe(false);
+    expect(r.text ?? r.error ?? JSON.stringify(r)).toMatch(/closed the tab/);
   });
 });

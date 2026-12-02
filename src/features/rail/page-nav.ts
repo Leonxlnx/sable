@@ -127,11 +127,14 @@ export function historyStep(p: NavPage, docBefore: number, urlBefore: string, ur
 /**
  * Where an open stands. `wait`: its navigation has not brought its document yet (or the tab has not
  * taken the ask). `rest`: the document is ready and the rest of the page still loads. `done`: the
- * document is there. `failed`, `nothing` (no document came of it), `replaced` (a later ask took the tab).
+ * document is there. `failed`, `nothing` (no document came of it), `replaced` (a later ask took the tab),
+ * `closed` (the tab is gone: `tabOpen` false; a closed tab's page is forgotten, so without it the open
+ * read `wait` and sat out its whole time limit before it said the tab was closed).
  */
-export type OpenStep = 'wait' | 'rest' | 'done' | 'failed' | 'nothing' | 'replaced';
+export type OpenStep = 'wait' | 'rest' | 'done' | 'failed' | 'nothing' | 'replaced' | 'closed';
 
-export function openStep(p: NavPage, ask: number): OpenStep {
+export function openStep(p: NavPage, ask: number, tabOpen = true): OpenStep {
+  if (!tabOpen) return 'closed';
   const n = p.nav;
   if (!n || n.ask < ask) return 'wait';
   if (n.ask > ask) return 'replaced';
