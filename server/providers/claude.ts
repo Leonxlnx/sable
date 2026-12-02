@@ -3464,7 +3464,16 @@ class ClaudeSession implements ProviderSession {
     const rt = this.rt;
     if (rt.turnActive || !this.q || this.closed || this.owed.length) return;
     this.wakes++;
-    rt.beginTurn('Thinking', { keepHold: true });
+    this.beginAgentTurn();
+  }
+
+  /**
+   * A turn Claude Code began by itself, not the person (a wake, a task notification, a replay it took up):
+   * a stop's hold on the queue stays through it (`keepHold`), and no suggested next message is asked
+   * for it (one more whole-conversation request).
+   */
+  private beginAgentTurn() {
+    this.rt.beginTurn('Thinking', { keepHold: true });
     this.personTurn = false;
     this.syncSuggest();
   }
@@ -3863,7 +3872,7 @@ class ClaudeSession implements ProviderSession {
         if (syn?.role === 'output' || syn?.role === 'summary' || syn?.role === 'hidden') return;
         this.wakes++;
         // Not the person's: a stop's hold on the queue stays through the turn it wakes.
-        if (!rt.turnActive) rt.beginTurn('Thinking', { keepHold: true });
+        if (!rt.turnActive) this.beginAgentTurn();
         return;
       }
       // A message sent from elsewhere (Remote Control in the Claude app or on claude.ai): it belongs
@@ -4033,7 +4042,7 @@ class ClaudeSession implements ProviderSession {
     this.sentItems.set(uuid, id);
     rt.expectOutcome(id);
     this.forgive(uuid);
-    if (awaitsResult && !rt.turnActive) rt.beginTurn('Thinking', { keepHold: true });
+    if (awaitsResult && !rt.turnActive) this.beginAgentTurn();
     this.release();
     return true;
   }
@@ -4141,7 +4150,7 @@ class ClaudeSession implements ProviderSession {
     // Its result answers it in the turn it begins now, never as a settled turn's debt (`owe`).
     this.forgive(uuid);
     // Begun by Claude Code, not by a send: a stop's hold on the queue stays through it.
-    if (!rt.turnActive) rt.beginTurn('Thinking', { keepHold: true });
+    if (!rt.turnActive) this.beginAgentTurn();
     return true;
   }
 

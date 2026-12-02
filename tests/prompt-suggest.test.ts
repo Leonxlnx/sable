@@ -54,7 +54,9 @@ async function chat(opts: { id?: string; options?: SessionMeta['options'] } = {}
     else shown.delete(meta.id);
     session.screenChanged();
   };
-  return { rt, session, told, send, result, wake, show };
+  // Claude Code's own user frame (a background task's notification) that opens a turn before any output.
+  const notify = () => frame({ type: 'user', uuid: `n-${Math.random()}`, parent_tool_use_id: null, isReplay: true, isSynthetic: true, message: { role: 'user', content: 'A background task finished.' } });
+  return { rt, session, told, send, result, wake, show, notify };
 }
 
 describe("Claude Code's suggested next message", () => {
@@ -73,6 +75,17 @@ describe("Claude Code's suggested next message", () => {
     // The person's next message: on again.
     await c.send(true);
     expect(c.told).toEqual([true, false]);
+  });
+
+  it('is paused for a turn a notification frame begins, before the CLI says it runs', async () => {
+    const c = await chat();
+    c.show(true);
+    await c.send(true);
+    c.result();
+    expect(c.rt.turnActive).toBe(false);
+    c.notify();
+    expect(c.rt.turnActive).toBe(true);
+    expect(c.told).toEqual([true]);
   });
 
   it("is paused for Sable's own input and for a chat no window shows", async () => {
