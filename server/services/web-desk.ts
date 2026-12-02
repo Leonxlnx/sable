@@ -25,7 +25,7 @@ import { resultForWindow } from '../core/trim';
 import { chatMarkdown, markdownFileName } from '../core/chat-markdown';
 import { webSession } from './web-view';
 import { DESK_REFUSED, type RemoteCaps } from '../../shared/remote';
-import { hideLabels } from '../../shared/account-word';
+import { hideLabels, labelWord } from '../../shared/account-word';
 
 /**
  * The desktop's own interface in a paired browser (brief F, scratch/day9/PLAN-web-desk.md): the DESK dialect
@@ -302,10 +302,22 @@ export function deskSession(s: SessionMeta): SessionMeta {
     serving: s.serving, servingSince: s.servingSince, chat: s.chat,
     // The sole server's address by its port alone ("localhost:5173"), so the chat's last line reads as on the desktop.
     servingAddress: typeof s.servingAddress === 'string' ? portLabel(s.servingAddress) : undefined,
+    // The account the chat runs on, by the opaque id the filtered providers list it under: without it every
+    // chat read as the built-in account's (its name in the header and the row, its meter, a limit card's "on X").
+    accountId: s.accountId ? deskAccountId(s.accountId) : undefined,
+    // "After this turn" (0.2.56), read-only: where the chat goes once it rests. A browser cannot set one.
+    switchDue: deskSwitchDue(s.switchDue),
+    moving: s.moving,
     usage: { inputTokens: s.usage.inputTokens, outputTokens: s.usage.outputTokens, turns: s.usage.turns,
       ...(typeof s.usage.contextTokens === 'number' ? { contextTokens: s.usage.contextTokens } : {}),
       ...(typeof s.usage.contextWindow === 'number' ? { contextWindow: s.usage.contextWindow } : {}) },
   };
+}
+
+function deskSwitchDue(d: SessionMeta['switchDue']): SessionMeta['switchDue'] {
+  if (!d) return undefined;
+  if (d.kind === 'account') return { kind: 'account', accountId: deskAccountId(String(d.accountId)) };
+  return { kind: 'agent', provider: d.provider, ...(typeof d.model === 'string' ? { model: d.model.slice(0, 120) } : {}), ...(d.effort ? { effort: d.effort } : {}) };
 }
 
 /** A session patch: only fields deskSession sends; a cleared one as null (JSON drops undefined). */
@@ -330,10 +342,12 @@ const pick = <T extends object>(o: T, keys: readonly (keyof T)[]) => {
 };
 
 const BASE = ['id', 'ts', 'parentId', 'type', 'more'] as const;
-const USER = [...BASE, 'text', 'attachments', 'state', 'steered', 'steerWait', 'remote', 'until', 'authored'] as const;
+// `heldAtLimit`: the bridge holds the message at a limit (it reads "Queued" under the card, never as sent).
+const USER = [...BASE, 'text', 'attachments', 'state', 'steered', 'steerWait', 'remote', 'until', 'authored', 'heldAtLimit'] as const;
 const TEXT = [...BASE, 'text', 'streaming', 'endedAt'] as const;
+// `model`: who works (the Agents tab's rows, a sub-agent's model by name); `stoppedBy`: a Stop of the person's.
 const TOOL = [...BASE, 'name', 'kind', 'title', 'status', 'detail', 'input', 'inputText', 'output', 'result', 'endedAt',
-  'waitedMs', 'workflow', 'check', 'delegateReport', 'delegateWait'] as const;
+  'waitedMs', 'workflow', 'check', 'delegateReport', 'delegateWait', 'model', 'stoppedBy'] as const;
 const NOTICE = [...BASE, 'variant', 'text', 'detail', 'level', 'until', 'agentSwitch', 'early'] as const;
 const TURN = [...BASE, 'durationMs', 'costUsd', 'inputTokens', 'outputTokens', 'stopReason', 'error'] as const;
 
@@ -410,8 +424,19 @@ export function deskItem(i: TimelineItem, names?: DeskNames, whole = false): Tim
     }
     case 'notice': {
       const n = pick(i, NOTICE as unknown as (keyof NoticeItem)[]) as NoticeItem;
-      // A limit card and a sign-in card without the account they name (provider, window and reset stay).
-      if (i.limit) n.limit = pick(i.limit, ['provider', 'resetsAt', 'window', 'origin'] as (keyof typeof i.limit)[]) as NoticeItem['limit'];
+      // A limit card names its accounts by the opaque ids of the filtered providers (the one it is on, the
+      // one the bridge goes on with, the one it went on with), so it reads "on Night", "Continuing with
+      // Main", "Continued with Main" as on the desktop; the other accounts on offer stay here (a browser
+      // cannot move a chat). A sign-in card without its account.
+      if (i.limit) {
+        const l = pick(i.limit, ['provider', 'resetsAt', 'window', 'origin', 'continuedModel', 'atReset', 'moving'] as (keyof typeof i.limit)[]) as NonNullable<NoticeItem['limit']>;
+        for (const k of ['accountId', 'next', 'continuedWith'] as const) if (typeof i.limit[k] === 'string') l[k] = deskAccountId(i.limit[k]!);
+        n.limit = l;
+      }
+      // A move's line: where to (a label that is an email reads "another account"), whether it runs, what it
+      // did to the context. Never the account it left or the conversation it kept there.
+      if (i.move) n.move = { to: names ? names(String(i.move.to)) : String(i.move.to), ...(i.move.live ? { live: true } : {}),
+        ...(typeof i.move.context === 'string' ? { context: i.move.context.slice(0, 120) } : {}), ...(typeof i.move.tookMs === 'number' ? { tookMs: i.move.tookMs } : {}) };
       if (i.auth) n.auth = pick(i.auth, ['state', 'provider'] as (keyof typeof i.auth)[]) as NoticeItem['auth'];
       if (names) {
         if (typeof n.text === 'string') n.text = names(n.text);
@@ -430,7 +455,7 @@ export function deskItem(i: TimelineItem, names?: DeskNames, whole = false): Tim
 /** An item patch: only keys deskItem would send for that item's type. */
 export function deskPatch(type: TimelineItem['type'] | undefined, patch: Record<string, unknown>, names?: DeskNames): Record<string, unknown> | null {
   if (!type) return null;
-  const keys: readonly string[] = type === 'user' ? USER : type === 'text' || type === 'thinking' ? TEXT : type === 'tool' ? [...TOOL, 'task', 'tracked'] : type === 'notice' ? [...NOTICE, 'limit', 'auth'] : TURN;
+  const keys: readonly string[] = type === 'user' ? USER : type === 'text' || type === 'thinking' ? TEXT : type === 'tool' ? [...TOOL, 'task', 'tracked'] : type === 'notice' ? [...NOTICE, 'limit', 'auth', 'move'] : TURN;
   const shaped = deskItem({ ...patch, id: 'x', ts: 0, type } as TimelineItem, names) as unknown as Record<string, unknown>;
   const out: Record<string, unknown> = {};
   for (const k of Object.keys(patch)) if (keys.includes(k) && !['id', 'ts', 'type'].includes(k)) out[k] = patch[k] === undefined ? null : shaped[k] ?? null;
@@ -472,14 +497,15 @@ export function deskAccountId(id: string): string {
 }
 
 /**
- * An agent without its accounts' emails, labels, folders and sign-in detail: each account by an opaque id,
- * "Default" or "Account 2" for a name, signed in or not, its plan and its windows (the footer's meter).
+ * An agent without its accounts' emails, folders and sign-in detail: each account by an opaque id, its own
+ * label when that is a plain word (never an email: then "Default" or "Account 2"; the sidebar's rule,
+ * shared/account-word.ts), signed in or not, its plan and its windows (the footer's meter).
  */
 export function deskProvider(p: ProviderInfo): ProviderInfo {
   const auth = (a: ProviderInfo['auth'] | undefined) => ({ loggedIn: !!a?.loggedIn, ...(a?.checking ? { checking: true } : {}), ...(a?.plan ? { plan: a.plan } : {}) });
   return {
     id: p.id, name: p.name, installed: p.installed, auth: auth(p.auth),
-    ...(p.accounts ? { accounts: p.accounts.map((a, i) => ({ id: deskAccountId(a.id), provider: a.provider, label: i === 0 ? 'Default' : `Account ${i + 1}`, isDefault: !!a.isDefault,
+    ...(p.accounts ? { accounts: p.accounts.map((a, i) => ({ id: deskAccountId(a.id), provider: a.provider, label: labelWord(a.label) ?? (i === 0 ? 'Default' : `Account ${i + 1}`), isDefault: !!a.isDefault,
       auth: auth(a.auth), ...(a.limits ? { limits: a.limits.map(deskWindow) } : {}) })) } : {}),
   } as ProviderInfo;
 }

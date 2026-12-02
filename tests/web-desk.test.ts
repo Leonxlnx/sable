@@ -74,7 +74,7 @@ describe('what a browser receives', () => {
   it('a chat by its folder name and an opaque id, never its path, account or native id', () => {
     const state = {
       version: '0.2.46', platform: 'win32', home: 'C:/Users/someone', dataDir: 'C:/Users/someone/.sable',
-      providers: [{ id: 'claude', name: 'Claude Code', installed: true, auth: { loggedIn: true, email: 'person@example.com' }, accounts: [{ id: 'acc-1', label: 'Work', dir: 'C:/x' }] }],
+      providers: [{ id: 'claude', name: 'Claude Code', installed: true, auth: { loggedIn: true, email: 'person@example.com' }, accounts: [{ id: 'acc-1', label: 'work@example.com', dir: 'C:/x' }] }],
       projects: [{ path: 'D:/work/private-client/relay-api', name: 'relay-api', lastOpened: 3 }],
       sessions: [session], settings: { sendWithEnter: true, chatsFolder: 'D:/chats', accountOrder: { claude: ['acc-1'] }, webSteerDanger: true, defaultModels: {}, defaultEfforts: {}, defaultModes: {} },
       prompts: { permissions: [{ id: 'p', sessionId: 's1', toolName: 'Bash', input: { command: 'cat D:/work/x' } }], questions: [] },
@@ -82,7 +82,7 @@ describe('what a browser receives', () => {
     } as unknown as AppState;
     const hello = deskHello(state);
     const text = JSON.stringify(hello);
-    for (const secret of ['D:/work', 'private-client', 'C:/Users', 'person@example.com', 'Work', 'acc-1', 'native-1', 'claude.ai/code', 'D:/chats', 'cat D:'])
+    for (const secret of ['D:/work', 'private-client', 'C:/Users', 'person@example.com', 'work@example.com', 'acc-1', 'native-1', 'claude.ai/code', 'D:/chats', 'cat D:'])
       expect(text, secret).not.toContain(secret);
     expect(hello.projects[0].name).toBe('relay-api');
     expect(hello.projects[0].path).toMatch(/^web:[0-9a-f]{12}\/relay-api$/);
@@ -185,9 +185,50 @@ describe('what a browser receives', () => {
     expect(portLabel('localhost:3311')).toBe('localhost:3311');
   });
 
+  it('the account a chat runs on, the accounts of a limit card, the line of a move, who works and "After this turn": by opaque ids and plain words', () => {
+    const provider = deskEvent({ type: 'provider.updated', provider: { id: 'claude', name: 'Claude Code', installed: true, auth: { loggedIn: true },
+      accounts: [{ id: 'default', provider: 'claude', label: 'Main', isDefault: true, auth: { loggedIn: true } }, { id: 'acc-1', provider: 'claude', label: 'Night', isDefault: false, auth: { loggedIn: true } }] } } as unknown as BridgeEvent, [], () => undefined) as unknown as { provider: { accounts: { id: string }[] } };
+    const night = provider.provider.accounts[1].id;
+    expect(night).toMatch(/^a[0-9a-f]{12}$/);
+    // The chat names its account by the id the filtered providers list it under; the built-in one stays "default".
+    const table: [Partial<SessionMeta>, Record<string, unknown>][] = [
+      [{ accountId: 'acc-1' }, { accountId: night }],
+      [{ accountId: 'default' }, { accountId: 'default' }],
+      [{ accountId: undefined }, { accountId: null }],
+      [{ switchDue: { kind: 'account', accountId: 'acc-1' } }, { switchDue: { kind: 'account', accountId: night } }],
+      [{ switchDue: { kind: 'agent', provider: 'codex', model: 'gpt-5.1', effort: 'high', accountId: 'acc-1' } }, { switchDue: { kind: 'agent', provider: 'codex', model: 'gpt-5.1', effort: 'high' } }],
+      [{ switchDue: undefined, moving: undefined }, { switchDue: null, moving: null }],
+      [{ moving: true }, { moving: true }],
+    ];
+    for (const [patch, sent] of table) expect(deskSessionPatch(patch), JSON.stringify(patch)).toEqual(sent);
+    expect(deskSession(session).accountId).toBe(night);
+    // A limit card: the account it is on, the one the bridge goes on with and the one it went on with; never the others on offer.
+    const card = deskItem({ id: 'n', ts: 1, type: 'notice', variant: 'error', text: 'Limit', limit: { provider: 'claude', accountId: 'acc-1', next: 'default', others: ['acc-7'], continuedWith: 'acc-1', continuedModel: 'opus',
+      atReset: true, moving: true, resetsAt: 5, window: '5-hour limit', origin: 'user', userItemId: 'u-secret', wakeWindow: 'w' } } as unknown as TimelineItem) as unknown as { limit: Record<string, unknown> };
+    expect(card.limit).toEqual({ provider: 'claude', accountId: night, next: 'default', continuedWith: night, continuedModel: 'opus', atReset: true, moving: true, resetsAt: 5, window: '5-hour limit', origin: 'user' });
+    // A move's line: where to and what it did to the context; a label that is an email unnamed; never where the conversation stayed.
+    const names = deskNames(['Night', 'person@example.com']);
+    const moves: [Record<string, unknown>, Record<string, unknown>][] = [
+      [{ to: 'Night', context: 'from a summary', tookMs: 900, whole: { from: 'acc-1', conversation: 'native-1' } }, { to: 'Night', context: 'from a summary', tookMs: 900 }],
+      [{ to: 'person@example.com', live: true }, { to: 'another account', live: true }],
+    ];
+    for (const [move, sent] of moves) {
+      const line = deskItem({ id: 'm', ts: 1, type: 'notice', variant: 'info', text: 'Moved', move } as unknown as TimelineItem, names) as { move: unknown };
+      expect(line.move).toEqual(sent);
+      expect(JSON.stringify(line)).not.toMatch(/acc-1|native-1|example\.com/);
+      expect(deskPatch('notice', { move }, names)).toEqual({ move: sent });
+    }
+    // Who works: a sub-agent's model by name and a Stop of the person's, as the Agents tab's rows say them.
+    const step = deskItem({ id: 't', ts: 1, type: 'tool', name: 'Agent', kind: 'agent', title: 'Explore', status: 'done', detail: {}, model: 'claude-opus-5-5', stoppedBy: 'you', delegateAttempt: { account: 'acc-1' } } as unknown as TimelineItem);
+    expect(step).toMatchObject({ model: 'claude-opus-5-5', stoppedBy: 'you' });
+    // A message the bridge holds at a limit says so, as on the desktop (it never reads as sent).
+    expect(deskItem({ id: 'u', ts: 1, type: 'user', text: 'go on', state: 'queued', heldAtLimit: true, issuedUuid: 'x' } as unknown as TimelineItem)).toEqual({ id: 'u', ts: 1, type: 'user', text: 'go on', state: 'queued', heldAtLimit: true });
+    expect(JSON.stringify(step)).not.toContain('acc-1');
+  });
+
   it('a session patch keeps only fields a browser may read, a clear as null', () => {
     expect(deskSessionPatch({ title: 'New', accountId: 'acc-2', unread: undefined, cwd: 'D:/a/b' } as Partial<SessionMeta>))
-      .toEqual({ title: 'New', unread: null, cwd: expect.stringMatching(/^web:[0-9a-f]{12}\/b$/) });
+      .toEqual({ title: 'New', unread: null, accountId: expect.stringMatching(/^a[0-9a-f]{12}$/), cwd: expect.stringMatching(/^web:[0-9a-f]{12}\/b$/) });
   });
 
   it('events: only watched chats, projected; nothing of settings, sign-in, updates, toasts or the shell', () => {
@@ -206,7 +247,12 @@ describe('what a browser receives', () => {
     // An agent and its limits: figures and sign-in state only, accounts by opaque ids.
     const agent = deskEvent({ type: 'provider.updated', provider: { id: 'claude', name: 'Claude Code', installed: true, auth: { loggedIn: true, email: 'person@example.com', plan: 'Max' },
       accounts: [{ id: 'default', provider: 'claude', label: 'Me', isDefault: true, auth: { loggedIn: true, email: 'person@example.com' } }, { id: 'acc-9', provider: 'claude', label: 'Work', isDefault: false, auth: { loggedIn: true }, dir: 'C:/x' }] } } as unknown as BridgeEvent, [], typeOf);
-    expect(JSON.stringify(agent)).not.toMatch(/example\.com|"Me"|Work|acc-9|C:\/x/);
+    // A label that is a plain word is the account's name there too (the sidebar's rule); never an email, an id or a folder.
+    expect(JSON.stringify(agent)).not.toMatch(/example\.com|acc-9|C:\/x/);
+    expect((agent as unknown as { provider: { accounts: { label: string }[] } }).provider.accounts.map((a) => a.label)).toEqual(['Me', 'Work']);
+    const mailed = deskEvent({ type: 'provider.updated', provider: { id: 'claude', name: 'Claude Code', installed: true, auth: { loggedIn: true },
+      accounts: [{ id: 'default', provider: 'claude', label: 'person@example.com', isDefault: true, auth: { loggedIn: true } }, { id: 'acc-9', provider: 'claude', label: ' second@example.com ', isDefault: false, auth: { loggedIn: true } }] } } as unknown as BridgeEvent, [], typeOf);
+    expect((mailed as unknown as { provider: { accounts: { label: string }[] } }).provider.accounts.map((a) => a.label)).toEqual(['Default', 'Account 2']);
     const lim = deskEvent({ type: 'limits.updated', provider: 'claude', accountId: 'acc-9', limits: [{ id: 'w', label: 'Week', percent: 3 }] } as BridgeEvent, [], typeOf) as { accountId: string };
     expect(lim.accountId).toBe((agent as { provider: { accounts: { id: string }[] } }).provider.accounts[1].id);
   });
@@ -272,7 +318,7 @@ it('a web link that asks for the desk is served by the desk table, and a phone-s
 
   const hello = await c.call('app.hello', { ui: 'desk' });
   expect(hello.ok).toBe(true);
-  expect((hello.result as AppState).providers.find(p => p.id === 'demo')?.accounts?.[0]).toMatchObject({ id: 'default', label: 'Default' });
+  expect((hello.result as AppState).providers.find(p => p.id === 'demo')?.accounts?.[0]).toMatchObject({ id: 'default', label: 'Main' });
   const h = hello.result as ReturnType<typeof deskHello>;
   expect(h.remote).toBeDefined();
   expect(JSON.stringify(h)).not.toContain(home.replace(/\\/g, '/').split('/').pop()!);
