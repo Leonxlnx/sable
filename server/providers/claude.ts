@@ -2168,6 +2168,14 @@ class ClaudeSession implements ProviderSession {
       this.restartFor(options.browserTab !== false ? 'The Browser tab tools start' : 'The Browser tab tools stop');
       return;
     }
+    // Set back to what the process already has before its restart came: no restart. A new process
+    // reads the conversation again from its start, at the full price wherever its prompt is not the
+    // same bytes, so a restart nobody needs can cost a whole read of a long chat.
+    if (typeof this.restartPending === 'string') {
+      this.restartPending = undefined;
+      this.restartTold = false;
+      clearTimeout(this.restartTimer);
+    }
     if (!!options.remoteControl !== !!before.remoteControl) {
       this.applied = { ...before, remoteControl: options.remoteControl };
       await this.setRemote(q, !!options.remoteControl);

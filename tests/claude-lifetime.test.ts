@@ -725,6 +725,23 @@ describe('what the process holds', () => {
     expect(h.closes()).toBe(1);
   });
 
+  it('an option set back before its restart came restarts nothing: the process keeps its conversation warm', async () => {
+    const h = await atRest();
+    await h.state('running');
+    await h.session.setOptions!({ browser: true });
+    expect(h.notices().map((n) => n.text)).toEqual(['Browser control starts after this turn']);
+    // Off again while the turn still runs: what the process was started with.
+    await h.session.setOptions!({});
+    await h.message(result([h.first.uuid]));
+    await h.state('idle');
+    await tick();
+    expect(h.closes()).toBe(0);
+    // A real change afterwards still restarts.
+    await h.session.setOptions!({ browserTab: false });
+    await tick();
+    expect(h.closes()).toBe(1);
+  });
+
   it("stopping background work at a limit is not held by the CLI's own running: the command is asked to stop, then lost with the process", async () => {
     const h = await atRest();
     await h.background(1);
