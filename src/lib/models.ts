@@ -54,12 +54,20 @@ function namedIn(description: string | undefined): string | undefined {
   return current && VERSION.test(current) && VERSIONED_NAME.test(current) ? current : undefined;
 }
 
+/** The versioned name of the exact model a row runs, when the agent says which ('opus' → 'claude-opus-5-5' → "Opus 5.5"). */
+function resolvedName(m: ModelInfo): string | undefined {
+  // A variant ('opus[1m]': a longer context) keeps the name the agent gives it, never its base model's.
+  if (!m.resolved || m.resolved === m.id || /\[.*\]$/.test(m.resolved) || /\[.*\]$/.test(m.id)) return undefined;
+  const name = readableId(m.resolved);
+  return VERSION.test(name) && VERSIONED_NAME.test(name) ? name : undefined;
+}
+
 /**
  * The model an alias stands for, by name: Claude Code's "Default (recommended)" describes
  * itself as "Opus 5.5 · …". Undefined for a model that is not an alias.
  */
 export function aliasTarget(m: ModelInfo): string | undefined {
-  const named = namedIn(m.description);
+  const named = namedIn(m.description) ?? resolvedName(m);
   if (!named) return undefined;
   return named.toLowerCase().startsWith(m.name.toLowerCase()) ? undefined : named;
 }
@@ -71,7 +79,7 @@ export function aliasTarget(m: ModelInfo): string | undefined {
  */
 export function modelName(m: ModelInfo | undefined, models?: readonly ModelInfo[]): string | undefined {
   if (!m) return undefined;
-  const named = namedIn(m.description);
+  const named = namedIn(m.description) ?? resolvedName(m);
   const own = named && (aliasTarget(m) || named.toLowerCase().startsWith(m.name.toLowerCase())) ? named : m.name;
   // A bare family ("Opus", "Fable") reads as the newest of that family the list names, once it is known.
   return VERSION.test(own) ? own : (newestOfFamilyNamed(own, models, m.id) ?? own);
@@ -90,7 +98,7 @@ function newestOfFamilyNamed(name: string, models: readonly ModelInfo[] | undefi
   let best: { name: string; version: number[] } | undefined;
   for (const m of models) {
     if (m.id === skip) continue;
-    const n = namedIn(m.description) ?? m.name;
+    const n = namedIn(m.description) ?? resolvedName(m) ?? m.name;
     const f = familyOf(n);
     if (f.family !== family || !f.version.length) continue;
     if (!best || compareVersions(f.version, best.version) > 0) best = { name: n, version: f.version };
@@ -192,23 +200,90 @@ function newestOfEachFamily(models: ModelInfo[]): Set<string> {
 }
 
 /**
- * The models a model menu lists, in the agent's order: the current generation, then the
- * user's overrides (either way), and always the model in use. When the model in use is an
- * alias of a listed model, the alias stands in for it so the name is never listed twice.
+ * The listed row a chat's model id stands for. Exact ids first; then the row the agent says runs it
+ * (`resolved`: a persisted 'claude-opus-5-5' is the 'opus' row); 'default' is the list's default;
+ * then a row of the same versioned name ("claude-opus-5-5-20261101", "claude-opus-5-5[1m]" read as
+ * "Opus 5.5"), one with the same `[…]` suffix first. Undefined when the list holds no such model.
+ * A model kept for a chat under another account's id (an account move, a default from another
+ * account) so keeps its row, its levels and its check instead of standing apart with none.
+ */
+export function findModel(models: readonly ModelInfo[] | undefined, id: string | undefined): ModelInfo | undefined {
+  if (!id || !models?.length) return undefined;
+  const exact = models.find((m) => m.id === id);
+  if (exact) return exact;
+  const bare = (s: string) => s.replace(/-\d{8}(?=\[|$)/, '');
+  const resolved = models.find((m) => m.resolved && bare(m.resolved) === bare(id));
+  if (resolved) return resolved;
+  if (id === 'default') return models.find((m) => m.isDefault);
+  const name = modelNameById(id, models as ModelInfo[]);
+  if (!name || !VERSION.test(name)) return undefined;
+  const same = models.filter((m) => modelName(m, models) === name);
+  const suffix = /\[[^\]]*\]$/.exec(id)?.[0] ?? '';
+  const sameSuffix = (m: ModelInfo) => (/\[[^\]]*\]$/.exec(m.id)?.[0] ?? '') === suffix;
+  return same.find((m) => sameSuffix(m) && m.efforts?.length) ?? same.find(sameSuffix) ?? same.find((m) => m.efforts?.length) ?? same[0];
+}
+
+/** The families in the order a person reads them, the largest first. */
+const FAMILY_ORDER = ['fable', 'opus', 'sonnet', 'haiku'];
+
+/**
+ * A model menu's order, the same in every account and after every refresh: the newest generation
+ * first (the major version: 5 before 4), within it by family (Fable, Opus, Sonnet, Haiku), within a
+ * family the newest first. Claude Code reports its models in no stable order (one account's list
+ * read Sonnet 5.5, Haiku 5.5, Fable 5.1, Haiku 4.5, …). A model whose name is not a known family
+ * with a version (Codex's, OpenCode's, the Demo's) keeps the agent's own order, after those.
+ */
+export function inMenuOrder(list: readonly ModelInfo[], models: readonly ModelInfo[] = list): ModelInfo[] {
+  const keyed = list.map((m, i) => {
+    const { family, version } = familyOf(orderName(m, models));
+    const rank = FAMILY_ORDER.indexOf(family.split(' ')[0] ?? '');
+    return { m, i, key: rank >= 0 && version.length ? { rank, version } : undefined };
+  });
+  keyed.sort((a, b) => {
+    if (!a.key || !b.key) return (a.key ? -1 : b.key ? 1 : 0) || a.i - b.i;
+    return b.key.version[0]! - a.key.version[0]! || a.key.rank - b.key.rank || compareVersions(b.key.version, a.key.version) || a.i - b.i;
+  });
+  return keyed.map((k) => k.m);
+}
+
+/** The name a model is placed by: its own when it carries a version, else its id's ("Opus (1M context)" run as 'claude-opus-5-5[1m]' stands by Opus 5.5). */
+function orderName(m: ModelInfo, models: readonly ModelInfo[]): string {
+  const n = modelName(m, models) ?? m.name;
+  return /(?:^|[\s-])\d+(?:\.\d+)*(?=$|[\s-])/.test(n) ? n : readableId(m.resolved ?? m.id);
+}
+
+/**
+ * The models a model menu lists (`inMenuOrder`): the current generation, then the user's overrides
+ * (either way), and always the model in use (found by `findModel`, so a model kept under another id
+ * is its listed row). When the model in use is an alias of a listed model, the alias stands in for
+ * it so the name is never listed twice, and no other name is listed twice either.
  */
 export function visibleModels(provider: ProviderId, models: ModelInfo[], overrides: Record<string, boolean> | undefined, currentId?: string): ModelInfo[] {
   const base = currentGeneration(models);
   const shown = (m: ModelInfo) => overrides?.[visibilityKey(provider, m.id)] ?? base.has(m.id);
-  const current = models.find((m) => m.id === currentId);
+  const current = findModel(models, currentId);
   const standIn = current && aliasTarget(current);
   const out = models.filter((m) => {
-    if (m.id === currentId) return true;
+    if (m === current) return true;
     if (standIn && !aliasTarget(m) && modelName(m) === standIn) return false;
     return shown(m);
   });
-  const list = out.length ? out : models.filter((m) => base.has(m.id));
+  const list = onceEach(out.length ? out : models.filter((m) => base.has(m.id)), current, models);
   // A saved model the agent no longer lists stays chosen and in the menu, by its name only.
-  return currentId && !current && models.length ? [...list, savedModel(currentId, models)] : list;
+  const all = currentId && !current && models.length ? [...list, savedModel(currentId, models)] : list;
+  return inMenuOrder(all, models);
+}
+
+/** One row per name: the model in use keeps its own, otherwise the agent's first row of that name. */
+function onceEach(list: ModelInfo[], current: ModelInfo | undefined, models: readonly ModelInfo[]): ModelInfo[] {
+  const names = new Map<string, ModelInfo>();
+  for (const m of list) {
+    const n = modelName(m, models) ?? m.id;
+    const had = names.get(n);
+    if (!had || m === current) names.set(n, m);
+  }
+  const keep = new Set(names.values());
+  return list.filter((m) => keep.has(m));
 }
 
 /** A stand-in for a model the user chose that the agent's list no longer has. */

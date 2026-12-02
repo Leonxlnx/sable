@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
@@ -7,7 +7,7 @@ import { DEFAULT_SETTINGS } from '@shared/protocol';
 import { App } from '../server/app';
 import { Store } from '../server/core/store';
 import { registerServices } from '../server/services';
-import { sniffImage } from '../server/services/backdrop';
+import { imageSize, sniffImage } from '../server/services/backdrop';
 
 const base = mkdtempSync(path.join(tmpdir(), 'sable-backdrop-'));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
@@ -208,5 +208,84 @@ describe('backdrop images', () => {
     // The last image gone: back to the pattern, with colours that exist for it.
     expect(app.store.state.settings.backdropConfig).toMatchObject({ source: 'pattern', image: null, colour: 'agent' });
     await app.dispose?.();
+  });
+
+  it('lists again the pictures on disk that the list lost, once each, and never deletes one', async () => {
+    const home = path.join(base, 'restore');
+    const dir = path.join(home, 'backdrops');
+    mkdirSync(dir, { recursive: true });
+    // A 2x3 PNG (only the header is read for its size) and a GIF.
+    const png = Buffer.from(PNG);
+    png.writeUInt32BE(2, 16);
+    png.writeUInt32BE(3, 20);
+    const gif = Buffer.from('GIF89a\x05\x00\x07\x00\x00\x00\x00\x00', 'latin1');
+    const listed = 'aaaaaaaaaaaaaaaaaaaaaaaa';
+    const lost = 'bbbbbbbbbbbbbbbbbbbbbbbb';
+    const lostGif = 'cccccccccccccccccccccccc';
+    const copy = 'dddddddddddddddddddddddd';
+    const gone = 'eeeeeeeeeeeeeeeeeeeeeeee';
+    const moved = 'ffffffffffffffffffffffff';
+    writeFileSync(path.join(dir, `${listed}.png`), PNG);
+    writeFileSync(path.join(dir, `${lost}.png`), png);
+    writeFileSync(path.join(dir, `${lostGif}.gif`), gif);
+    // The same bytes as the listed picture: a picture added again after it went missing.
+    writeFileSync(path.join(dir, `${copy}.png`), PNG);
+    // Listed as a PNG, on disk as a WebP.
+    writeFileSync(path.join(dir, `${moved}.webp`), Buffer.from('RIFF\0\0\0\0WEBPVP8X\0\0\0\0\0\0\0\0\x01\0\0\x02\0\0', 'latin1'));
+    // Not ours: wrong name, not an image, a folder.
+    writeFileSync(path.join(dir, 'notes.txt'), 'hello');
+    writeFileSync(path.join(dir, `${'9'.repeat(24)}.png`), 'not a png at all');
+    mkdirSync(path.join(dir, `${'8'.repeat(24)}.png`));
+    const old = (Date.now() - 86_400_000) / 1000;
+    utimesSync(path.join(dir, `${lost}.png`), old, old);
+    utimesSync(path.join(dir, `${lostGif}.gif`), old + 60, old + 60);
+    const img = (id: string, type = 'image/png') => ({ id, type, width: 1, height: 1, bytes: 10, addedAt: 1 });
+    writeFileSync(
+      path.join(home, 'state.json'),
+      JSON.stringify({
+        projects: [],
+        sessions: [],
+        accounts: [],
+        settings: { onboarded: true, rev: 5, backdropImages: [img(listed), img(gone), img(moved)], backdropConfig: { ...DEFAULT_BACKDROP, source: 'image', image: gone } },
+      }),
+    );
+    const before = readdirSync(dir).sort();
+    const app = new App({ home, providers: [], quiet: true });
+    registerServices(app, { userHome: base });
+    const events: string[] = [];
+    app.subscribe((e) => events.push(e.type));
+    // A read waits for the look, so a thumbnail never asks before the list is whole.
+    const got = await app.call('backdrop.get', { id: lost });
+    expect(Buffer.from(got.data, 'base64').equals(png)).toBe(true);
+    const s = app.store.state.settings;
+    // Oldest found first, then the listed ones whose file exists (with the type the file has).
+    expect(s.backdropImages.map((i) => i.id)).toEqual([lost, lostGif, listed, moved]);
+    expect(s.backdropImages[0]).toMatchObject({ type: 'image/png', width: 2, height: 3, bytes: png.length });
+    expect(s.backdropImages[1]).toMatchObject({ type: 'image/gif', width: 5, height: 7 });
+    expect(s.backdropImages[3]).toMatchObject({ type: 'image/webp' });
+    // The image backdrop whose picture was lost shows the newest picture there is.
+    expect(s.backdropConfig).toMatchObject({ source: 'image', image: moved });
+    expect(events).toContain('settings.updated');
+    // Every file is still there.
+    expect(readdirSync(dir).sort()).toEqual(before);
+    await app.dispose?.();
+
+    // The next start finds nothing to do and writes nothing.
+    const again = new App({ home, providers: [], quiet: true });
+    registerServices(again, { userHome: base });
+    const later: string[] = [];
+    again.subscribe((e) => later.push(e.type));
+    await again.call('backdrop.get', { id: listed });
+    expect(again.store.state.settings.backdropImages.map((i) => i.id)).toEqual([lost, lostGif, listed, moved]);
+    expect(later).not.toContain('settings.updated');
+    await again.dispose?.();
+  });
+
+  it('reads the size from the header of each kind', () => {
+    const png = Buffer.from(PNG);
+    expect(imageSize(png, 'image/png')).toEqual({ width: 1, height: 1 });
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0, 0, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x01, 0x2c, 0x00, 0xc8, 0x03, 0, 0, 0, 0]);
+    expect(imageSize(jpeg, 'image/jpeg')).toEqual({ width: 200, height: 300 });
+    expect(imageSize(Buffer.from('short'), 'image/webp')).toEqual({ width: 0, height: 0 });
   });
 });

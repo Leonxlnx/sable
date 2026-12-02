@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DEFAULT_ACCOUNT, STANDARD_SPEED, type Capabilities, type Effort, type ModeInfo, type ModelInfo, type ProviderId, type SessionMeta, type SpeedInfo } from '@shared/protocol';
-import { defaultableSpeeds, isPaidSpeed, modelNameById, modelSpeeds, offeredSpeeds, speedFor, visibleModels } from '@/lib/models';
+import { defaultableSpeeds, findModel, isPaidSpeed, modelNameById, modelSpeeds, offeredSpeeds, speedFor, visibleModels } from '@/lib/models';
 import { useLimitsReport } from '@/state/hooks';
 import { homeAccountId, setEffort as setSessionEffort, setMode as setSessionMode, setModel as setSessionModel, setSettings, setSpeed as setSessionSpeed } from '@/state/actions';
 import { useShallow } from 'zustand/react/shallow';
@@ -149,8 +149,11 @@ export function useChoice(sessionId: string | null): Choice {
   }, [picked, meta]);
 
   const all = caps?.models ?? NO_MODELS;
-  const modelId = meta ? (picked?.model ?? meta.model) : (homeModel ?? all.find((m) => m.isDefault)?.id ?? all[0]?.id);
-  const model = all.find((m) => m.id === modelId);
+  const chosenId = meta ? (picked?.model ?? meta.model) : (homeModel ?? all.find((m) => m.isDefault)?.id ?? all[0]?.id);
+  // The listed row it stands for (a model kept under another account's id, a dated id, an alias the
+  // agent resolves): its levels, its check and its place in the list, never a row of its own with none.
+  const model = findModel(all, chosenId);
+  const modelId = model?.id ?? chosenId;
   const models = useMemo(() => visibleModels(provider, all, visibility, modelId), [provider, all, visibility, modelId]);
   const modeId = meta ? (picked?.mode ?? meta.mode) : (homeMode ?? caps?.modes[0]?.id);
   const mode = caps?.modes.find((m) => m.id === modeId);

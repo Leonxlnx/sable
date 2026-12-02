@@ -2,7 +2,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { STANDARD_SPEED, type Attachment, type ProviderId, type ProviderInfo, type QueuedMessage, type SessionMeta } from '@shared/protocol';
 import { offeredSpeeds, speedFor } from '@shared/speed';
-import { effortName, modelName, modelNameById, visibleModels } from '@desk/lib/models';
+import { effortName, findModel, modelName, modelNameById, visibleModels } from '@desk/lib/models';
 import { keepByHandWord, keptByHand, rowActs, rowDelivery, trayActs } from '@desk/features/composer/queue-rows';
 import { conn } from '@m/lib/conn';
 import { claimFlight, dropFlight, inFlight, launchFlight } from '@m/lib/flight';
@@ -151,7 +151,8 @@ export function Composer({ sid }: { sid: string }) {
   const running = s.status === 'running' || s.status === 'starting' || s.status === 'awaiting';
   const empty = !text.trim() && !files.length;
   const stopping = running && empty;
-  const model = caps?.models.find((m) => m.id === s.model);
+  // The listed row the chat's model stands for (a model kept under another account's id): its levels and its check.
+  const model = findModel(caps?.models, s.model);
   const models = caps ? visibleModels(s.provider, caps.models, visibility, s.model) : [];
   // A browser is told no capabilities: the mode by its id, shown only (web/modes.ts).
   const mode = caps?.modes.find((m) => m.id === s.mode) ?? (WEB ? knownMode(s.provider, s.mode) : undefined);
@@ -183,7 +184,7 @@ export function Composer({ sid }: { sid: string }) {
   const setup: SetupState = {
     agent: s.provider,
     models: models.map((m) => ({ id: m.id, name: modelName(m, models) ?? m.name })),
-    model: s.model,
+    model: model?.id ?? s.model,
     onModel: (id) => choose('model', id, () => conn.call('session.setModel', { sessionId: sid, model: id })),
     efforts,
     effort,
