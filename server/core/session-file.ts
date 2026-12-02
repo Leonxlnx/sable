@@ -24,7 +24,7 @@ import { hasNul, parseJsonObject, setAside, syncDir } from '../util/durable';
  * - `<id>.json`, the base: `{ gen, items, todos, queue }`, the same JSON as before (older files
  *   have no `gen`), each item on a line of its own. It always holds the whole timeline as it was
  *   when written. It is written again only when an item it settles moves or goes (a rewind),
- *   when the items changed in it (`over`) pass `OVER_MAX`, or when the tail has grown past `TAIL_MAX`.
+ *   when the items changed in it (`over`) pass `OVER_MAX`, or when the tail has grown past its base or `TAIL_MAX` (`tailFoldAt`).
  *   (Before, any late patch to a settled item rewrote the whole base: a chat of 90 MB whose
  *   background sub-agents kept finishing wrote 90 MB on every save, every 1.5 s, and froze the window.) That write goes
  *   out in pieces of about a megabyte, so it never blocks for long.
@@ -82,8 +82,18 @@ const MIGRATION_TAIL_MAX = TAIL_MAX;
 const MIGRATION_ROWS_MAX = 131_072;
 const PRIVATE_ROW_MAX = 16 << 20;
 const PRIVATE_PAYLOAD_MAX = 64 << 20;
-/** A base smaller than this is simply written whole every time (as before). */
-export const SMALL_BASE = 4 * 1024 * 1024;
+/**
+ * A base smaller than this is simply written whole every time. It was 4 MiB: a chat of three megabytes
+ * then wrote its whole base on every save of a turn (a save every second and a half, 600 in a long turn).
+ */
+export const SMALL_BASE = 1024 * 1024;
+
+/**
+ * How big the tail of a base of `size` bytes may grow before it is folded into a new base: never more
+ * than the base itself (so a save never writes more than a whole base would) nor `TAIL_MAX`, at least
+ * `SMALL_BASE`.
+ */
+export const tailFoldAt = (size: number) => Math.min(TAIL_MAX, Math.max(SMALL_BASE, size));
 /** Changed settled items the tail carries (`over`) before the base is written again with them: count, and characters. */
 export const OVER_MAX = { items: 512, chars: 4 * 1024 * 1024 };
 /** Items at the end of the chat a new base leaves to the tail (where streaming happens). */
@@ -2048,10 +2058,10 @@ export class SessionFiles {
         if (!(err instanceof TailTooLarge)) throw err;
       } finally { source.close(); }
       const [tailSize, overSize] = written?.sizes ?? [];
-      // A big tail folds into the base only when that moves the boundary well on: otherwise a few
+      // A tail bigger than its base (or `TAIL_MAX`) folds into the base, only when that moves the boundary well on: otherwise a few
       // huge items at the end would have the whole base written again on every save. Changed
       // settled items past their bound go into the base too.
-      if (written && (final || (overSize <= OVER_MAX.chars && (tailSize <= TAIL_MAX || settledEnd(items) < from + TAIL_KEEP)))) {
+      if (written && (final || (overSize <= OVER_MAX.chars && (tailSize <= tailFoldAt(base.size) || settledEnd(items) < from + TAIL_KEEP)))) {
         await renameRetry(tmp, this.tailOf(id), () => {
           base.knownTail = written.staged && { stat: written.staged, hash: written.hash };
           delete base.deferredTail;
