@@ -25,7 +25,9 @@ import { readReview, type PhoneReview } from '@m/lib/review';
 import { applyChildren, applyFull, fetchItem, getState, sessionData, setState, useStore, type State } from '@m/lib/store';
 import { claimFlight } from '@m/lib/flight';
 import { useAgentModel } from '@m/lib/agent-model';
-import { checkOpener, foldTarget, limitAction, limitProvider, showKind, turnChanges } from '@m/lib/chat-rules';
+import { agentTime } from '@m/lib/work-now';
+import { checkOpener, foldTarget, limitAction, limitProvider, limitWent, showKind, turnChanges } from '@m/lib/chat-rules';
+import { modelNameById } from '@desk/lib/models';
 import { foldKey, keepDetail, keepOpen, keptDetail, stepKey, wasOpen } from '@m/lib/folds';
 import { useChanges } from '@m/lib/changes';
 import { checkpointStart, runSpan, turnSpan, type Segment, type StepsChunk, type TurnGroup } from '@m/lib/turns';
@@ -1450,7 +1452,7 @@ function AgentBlock({ sid, id, it, name, running, background, kids }: { sid: str
         </span>
         {it.detail?.description && it.detail.description !== name && <span className="block-desc">{it.detail.description}</span>}
         <span className="block-sub num">
-          {[report !== 'Stopping' && report, model, stats?.steps ? plural(stats.steps, 'step') : kids ? plural(kids, 'step') : '', stats?.tokens && `${formatTokens(stats.tokens)} tokens`, stats?.durationMs && formatDuration(stats.durationMs)].filter(Boolean).join(' · ')}
+          {[report !== 'Stopping' && report, model, stats?.steps ? plural(stats.steps, 'step') : kids ? plural(kids, 'step') : '', stats?.tokens && `${formatTokens(stats.tokens)} tokens`, agentTime(stats?.durationMs)].filter(Boolean).join(' · ')}
           {kids > 0 && <Icon name="caretDown" size={12} weight="bold" className="block-caret" />}
         </span>
       </button>
@@ -1516,12 +1518,20 @@ const Notice = memo(function Notice({ sid, id }: { sid: string; id: string }) {
   const it = useItem<NoticeItem>(sid, id);
   const provider = useStore((s) => limitProvider(it?.limit, s.sessions[sid]?.provider));
   const accounts = useStore((s) => (provider ? s.providers[provider]?.accounts : undefined));
+  // The model a card carried on with, by its name (never a raw id): the chat's own capabilities, else its agent's for the folder.
+  const continuedModel = useStore((s) => {
+    const id = it?.limit?.continuedModel;
+    if (!id) return undefined;
+    const ss = s.sessions[sid];
+    const models = (sessionData(s, sid).caps ?? (ss ? s.caps[`${ss.provider}:${ss.cwd}`] : undefined))?.models;
+    return modelNameById(id, models) ?? undefined;
+  });
   if (!it) return null;
   // What a command printed, standing for its turn: a line under the command's (Synthetic.tsx).
   if ((it as TimelineItem).type === 'user') return <UserBubble sid={sid} id={id} />;
   // At a plan limit: carry on with the account the desktop suggests (the refused message goes again).
   const next = it.limit?.next && !it.limit.continuedWith ? accounts?.find((a) => a.id === it.limit!.next && a.auth.loggedIn) : undefined;
-  if (it.limit) return <LimitCard sid={sid} it={it} next={next} went={it.limit.continuedWith ? (accounts?.find((a) => a.id === it.limit!.continuedWith)?.label ?? 'another account') : undefined} />;
+  if (it.limit) return <LimitCard sid={sid} it={it} next={next} went={limitWent(it.limit, accounts?.find((a) => a.id === it.limit!.continuedWith)?.label, continuedModel)} />;
   if (it.until) return <UntilEnd it={it} />;
   if (it.agentSwitch) return <AgentSwitchLine sid={sid} it={it} />;
   return (
@@ -1662,7 +1672,7 @@ function LimitCard({ sid, it, next, went }: { sid: string; it: NoticeItem; next?
           {busy ? <span className="dots" /> : action.label}
         </button>
       )}
-      {went && <div className="limit-card-detail">Carried on with {went}</div>}
+      {went && <div className="limit-card-detail">{went}</div>}
     </div>
   );
 }

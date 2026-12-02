@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { PhoneSearchHit, SessionMeta } from '@shared/protocol';
 import { timeAgo } from '@desk/lib/format';
+import { limitWaitWords, limitWaits } from '@m/lib/chat-rules';
 import { conn } from '@m/lib/conn';
 import { matchRanges } from '@m/lib/find';
 import { nav } from '@m/lib/nav';
@@ -166,7 +167,7 @@ const Row = memo(function Row({ id, active }: { id: string; active: boolean }) {
   const now = useNow();
   if (!s) return null;
   const tone = toneOf(s);
-  const state = tone === 'working' ? 'Working' : tone === 'awaiting' ? 'Waiting for you' : tone === 'error' ? 'Stopped with an error' : tone === 'unread' ? 'Unread' : timeAgo(s.updatedAt, now);
+  const state = tone === 'working' ? 'Working' : tone === 'awaiting' ? (s.status !== 'awaiting' && limitWaits(s) ? limitWaitWords(s) : 'Waiting for you') : tone === 'error' ? 'Stopped with an error' : tone === 'unread' ? 'Unread' : timeAgo(s.updatedAt, now);
   return (
     <button
       type="button"

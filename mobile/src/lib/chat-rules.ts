@@ -7,10 +7,39 @@ export function limitProvider(limit: NoticeItem['limit'], sessionProvider?: Prov
   return limit?.provider ?? sessionProvider;
 }
 
+/**
+ * A limit card owes the person a decision and no turn runs (`SessionMeta.limitWait`, desktop 0.2.53, the
+ * desktop's `sidebar/status.ts`): the chat waits on them, amber, never an error of the turn the limit cut.
+ * A desktop before 0.2.53 sends no such field: the chat reads as it always did.
+ */
+export const limitWaits = (s: Pick<SessionMeta, 'status' | 'limitWait'> | undefined): boolean => !!s?.limitWait && s.status !== 'running' && s.status !== 'starting';
+
+/** "Waiting: 5-hour limit reached", the desktop's words for a chat at a limit card. */
+export function limitWaitWords(s: Pick<SessionMeta, 'limitWait'>): string {
+  const w = s.limitWait?.window?.trim();
+  return `Waiting: ${w ? `${w} reached` : 'limit reached'}`;
+}
+
+/** The chat waits on the person: a prompt (its status) or a limit card that owes a decision. */
+export const waitsOnYou = (s: Pick<SessionMeta, 'status' | 'limitWait'> | undefined): boolean => s?.status === 'awaiting' || limitWaits(s);
+
+/**
+ * How a decided card says where the chat went, in the desktop's words (`LimitNotice.tsx`): "Continued at
+ * reset", "Continued with Opus 5.5" (its model), "Continued with Work" (another account, or the same one
+ * after a reset was used on the computer).
+ */
+export function limitWent(limit: NoticeItem['limit'], account: string | undefined, model: string | undefined): string | undefined {
+  if (!limit?.continuedWith) return undefined;
+  if (limit.atReset) return 'Continued at reset';
+  if (limit.continuedModel) return `Continued with ${model ?? 'another model'}`;
+  return `Continued with ${account ?? 'another account'}`;
+}
+
 /** The action offered by this particular limit card. The desktop rechecks it when the call arrives. */
 export function limitAction(sessionId: string, notice: NoticeItem, next: { id: string; label: string } | undefined, waiting: boolean, now: number) {
   const limit = notice.limit;
-  if (!limit || limit.continuedWith || limit.moving) return null;
+  // Carried on (another account, a model, at its reset, a reset used on the computer): nothing more to decide.
+  if (!limit || limit.continuedWith || limit.moving || limit.atReset) return null;
   const params = { sessionId, refusalId: notice.id };
   if (next) return { label: `Continue with ${next.label}`, method: 'session.switchAccount', params: { ...params, retry: true, accountId: next.id } } as const;
   if (!waiting && limit.resetsAt) return { label: limit.resetsAt > now ? 'Continue at reset' : 'Continue now', method: 'spare.atReset', params } as const;

@@ -12,7 +12,7 @@ import { homeFolder, openRace, swapTo } from '@m/lib/race';
 import { applyFull, applyOlder, closeGap, fetchItem, fetchNewer, fetchOlder, getState, openAt, openSession, sessionData, setState, showCached, useStore } from '@m/lib/store';
 import { around, growDown, growUp, MOUNT_MAX, rangeOf, SpacerSums, trimTop, type Win } from '@m/lib/window';
 import { matchRanges, searchWords } from '@m/lib/find';
-import { canStop, followSent, newestSent, wholeForFind, worksNow } from '@m/lib/chat-rules';
+import { canStop, followSent, limitWaitWords, limitWaits, newestSent, waitsOnYou, wholeForFind, worksNow } from '@m/lib/chat-rules';
 import { takeSentHere } from '@m/lib/follow';
 import { groupTurns, stabilize, startingTurn } from '@m/lib/turns';
 import { onOutgoing, outgoing } from '@m/lib/phone-send';
@@ -96,7 +96,8 @@ export function Chat({ id, at, seq, find }: { id: string; at?: string; seq?: num
     );
   }
   const live = s.status === 'running' || s.status === 'starting';
-  const waiting = s.status === 'awaiting';
+  // A prompt, or a limit card that owes a decision (desktop 0.2.53): the field stills amber either way.
+  const waiting = waitsOnYou(s);
   const remoteOn = !!s.options?.remoteControl || !!s.remote;
 
   return (
@@ -107,6 +108,7 @@ export function Chat({ id, at, seq, find }: { id: string; at?: string; seq?: num
         sub={connState === 'open' ? [s.chat ? undefined : baseName(homeFolder(s)), accountWord].filter(Boolean).join(' · ') || undefined : undefined}
         status={connState === 'open' ? undefined : connState === 'denied' ? 'Not paired' : listed ? 'Reconnecting' : 'Connecting'}
         work={connState === 'open' && worksNow(s) ? <WorkWords id={id} /> : undefined}
+        wait={connState === 'open' && limitWaits(s) ? limitWaitWords(s) : undefined}
         onWork={() => (haptic('tap'), openWorkSheet(id))}
         mark={<ProviderMark provider={s.provider} size={16} />}
         onBack={() => veilFirst(() => nav.pop())}
@@ -199,7 +201,7 @@ function WorkWords({ id }: { id: string }) {
   );
 }
 
-function ChatHead({ title, sub, status, work, onWork, mark, onBack, race, right }: { title: string; sub?: string; status?: string; work?: React.ReactNode; onWork?: () => void; mark?: React.ReactNode; onBack: () => void; race?: React.ReactNode; right?: React.ReactNode }) {
+function ChatHead({ title, sub, status, work, wait, onWork, mark, onBack, race, right }: { title: string; sub?: string; status?: string; work?: React.ReactNode; wait?: string; onWork?: () => void; mark?: React.ReactNode; onBack: () => void; race?: React.ReactNode; right?: React.ReactNode }) {
   return (
     <header className="chat-head">
       <button type="button" className="icon-btn back-btn" aria-label="Back" onClick={() => (haptic('tap'), onBack())}>
@@ -224,6 +226,12 @@ function ChatHead({ title, sub, status, work, onWork, mark, onBack, race, right 
                 {work}
               </span>
             </motion.button>
+          ) : wait ? (
+            // A limit card owes the person a decision: the desktop's words ("Waiting: 5-hour limit reached"), amber, in the place of the folder.
+            <motion.div key="wait" className="chat-sub chat-wait" role="status" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={SNAP}>
+              <StatusMark tone="awaiting" size={10} />
+              <span className="chat-wait-text">{wait}</span>
+            </motion.div>
           ) : sub ? (
             <motion.div key="sub" className="chat-sub" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={SNAP}>
               {sub}
@@ -257,7 +265,7 @@ function RaceKey({ s }: { s: SessionMeta }) {
   const race = openRace(s);
   const rival = useStore((st) => (race ? st.sessions[race.rival] : undefined));
   if (!race || !rival || rival.archived) return null;
-  const waits = rival.status === 'awaiting';
+  const waits = waitsOnYou(rival);
   return (
     <button
       type="button"

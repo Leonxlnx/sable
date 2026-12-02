@@ -1,6 +1,6 @@
 import { Capacitor } from '@capacitor/core';
 import type { SessionMeta } from '@shared/protocol';
-import { worksNow } from './chat-rules';
+import { limitWaits, worksNow } from './chat-rules';
 import { System } from './system-plugin';
 
 /** What the widget reads of the store (lib/store.ts `getState`, handed in). */
@@ -19,7 +19,8 @@ export function widgetCounts(sessions: Readonly<Record<string, SessionMeta>>): {
   let waiting = 0;
   for (const s of Object.values(sessions)) {
     if (s.archived) continue;
-    if (s.status === 'awaiting') waiting++;
+    // A limit card that owes a decision waits on the person too (desktop 0.2.53), as the taskbar counts it.
+    if (s.status === 'awaiting' || (limitWaits(s) && !worksNow(s))) waiting++;
     else if (worksNow(s)) working++;
   }
   return { working, waiting };

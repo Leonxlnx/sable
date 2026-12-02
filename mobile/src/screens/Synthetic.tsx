@@ -2,7 +2,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { memo, useMemo, useState } from 'react';
 import type { PhoneItem, UserItem } from '@shared/protocol';
 import { taskLabel, taskName, type Synthetic, type SyntheticPart, type TaskNote, type TaskOutcome } from '@shared/synthetic';
-import { stampParts } from '@desk/features/timeline/util';
+import { stampParts } from '@m/lib/clock';
 import { formatDuration, formatTokens, plural } from '@desk/lib/format';
 import { renderMarkdown } from '@m/lib/md';
 import { haptic } from '@m/lib/native';

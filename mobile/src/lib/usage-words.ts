@@ -1,5 +1,6 @@
 import type { LimitPace, RateLimit } from '@shared/protocol';
 import { resetIn } from '@desk/lib/format';
+import { clockTime } from './clock';
 
 /**
  * How a plan limit is said on the phone, as the desktop says it (src/features/usage/words.ts and
@@ -8,11 +9,11 @@ import { resetIn } from '@desk/lib/format';
  * "resets in 3h 20m" within a day and "resets Tue 14:00" further out, one reading and one rounding.
  */
 
-const TIME: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit', hour12: false };
-const timeOf = (ts: number) => new Date(ts).toLocaleTimeString('en-GB', TIME);
+// The time of day by the phone's own 12 or 24 hour setting (lib/clock.ts), as the desktop follows the computer's.
+const timeOf = (ts: number) => clockTime(ts);
 const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString();
 
-/** "03:40" today, "Tue 03:40" on another day this week, "17 Nov, 09:00" later. */
+/** "03:40" today, "Tue 03:40" on another day this week, "17 Nov, 09:00" later ("3:40 AM" on a 12-hour phone). */
 export function clock(ts: number, now = Date.now()): string {
   const time = timeOf(ts);
   if (sameDay(ts, now)) return time;

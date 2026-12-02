@@ -199,6 +199,23 @@ public class SystemPlugin extends Plugin {
     }
 
     /**
+     * 2.25: the phone's own 12 or 24 hour choice (Settings › Date and time), which the WebView's locale
+     * does not carry: lib/clock.ts writes every time of day by it.
+     */
+    @PluginMethod
+    public void clock(PluginCall call) {
+        com.getcapacitor.JSObject r = new com.getcapacitor.JSObject();
+        boolean h24;
+        try {
+            h24 = android.text.format.DateFormat.is24HourFormat(getContext());
+        } catch (Exception e) {
+            h24 = true;
+        }
+        r.put("h24", h24);
+        call.resolve(r);
+    }
+
+    /**
      * Whether the phone has the system's own dictation (a speech recognizer an app may start), for the
      * composer's mic (2.21). Android 11 and later see it through the manifest's queries.
      */

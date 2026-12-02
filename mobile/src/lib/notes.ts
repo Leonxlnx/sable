@@ -3,6 +3,7 @@ import { hasWork, workLabel } from '@shared/work-label';
 import { syntheticOf } from '@shared/synthetic';
 import { permissionKeys, scopeOf } from './asks';
 import { activityLine, doingLine, liveCard, type LiveCard, type TurnLive } from './note-live';
+import { limitWaitWords, limitWaits, waitsOnYou } from './chat-rules';
 
 /**
  * What the phone's notifications say, free of Android (lib/native.ts posts them through
@@ -130,6 +131,27 @@ export function waitingNote(sessionId: string, pending: { permissions: Permissio
   const q = qs[0]?.questions[0];
   if (q) return { text: cutClean(plainLine(q.question), 140) + more };
   return { text: 'Waiting for you' };
+}
+
+/**
+ * How a chat's waiting on the person changed between two readings: it `starts` waiting (a prompt, or a
+ * limit card that owes a decision: desktop 0.2.53's `limitWait`), or it `ends` (answered or decided on the
+ * computer, a turn began): its notification goes. A desktop before 0.2.53 sends no limit wait: only prompts.
+ */
+export function waitChange(previous: Pick<SessionMeta, 'status' | 'limitWait'>, current: Pick<SessionMeta, 'status' | 'limitWait'>): { starts: boolean; ends: boolean } {
+  const prompt = current.status === 'awaiting' && previous.status !== 'awaiting';
+  const limit = limitWaits(current) && !limitWaits(previous);
+  const ends = waitsOnYou(previous) && !waitsOnYou(current);
+  return { starts: prompt || limit, ends };
+}
+
+/**
+ * A waiting chat's notification: what its prompt asks (`waitingNote`), or at a limit card the desktop's
+ * words ("Waiting: 5-hour limit reached"), never "Stopped with an error".
+ */
+export function waitText(s: Pick<SessionMeta, 'id' | 'status' | 'limitWait'>, pending: { permissions: PermissionRequest[]; questions: QuestionRequest[] }): { text: string; ask?: NoteAsk } {
+  if (s.status !== 'awaiting' && limitWaits(s)) return { text: limitWaitWords(s) };
+  return waitingNote(s.id, pending);
 }
 
 export interface NoteAction {

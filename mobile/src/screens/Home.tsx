@@ -13,7 +13,7 @@ import { nav } from '@m/lib/nav';
 import { openFrom } from '@m/lib/open';
 import { homeFolder, openRace } from '@m/lib/race';
 import { hasWork, workLabel } from '@shared/work-label';
-import { worksNow } from '@m/lib/chat-rules';
+import { limitWaitWords, limitWaits, worksNow } from '@m/lib/chat-rules';
 import { getState, refresh, setState, useStore, type State } from '@m/lib/store';
 import { useNow } from '@m/lib/useNow';
 import { Field, fieldBeat, fieldWake, paletteFor, type Horizon } from '@m/ui/Field';
@@ -44,7 +44,10 @@ export const toneOf = (s: SessionMeta): Tone =>
       : // Its own turn ended (also with an error), but sub-agents or background commands it started still work: the chat is not at rest.
         hasWork(s)
         ? 'working'
-        : s.status === 'error'
+        : // A limit card owes a decision (desktop 0.2.53): waiting on the person, never an error of the turn the limit cut.
+          limitWaits(s)
+          ? 'awaiting'
+          : s.status === 'error'
           ? 'error'
           : s.unread
             ? 'unread'
@@ -584,10 +587,12 @@ const LiveRow = memo(function LiveRow({ id, done, now }: { id: string; done: boo
   // When the phone first saw it at work: the turn's own start when the desktop says it (`live`).
   const began = useRef(now);
   if (!s) return null;
-  const failed = done && s.status === 'error';
+  // Ended at a limit card that owes a decision (desktop 0.2.53): waiting on you, amber, never the limit's error.
+  const limited = done && limitWaits(s);
+  const failed = done && s.status === 'error' && !limited;
   const w = liveWords(s);
   const since = w.since ?? began.current;
-  const line = done ? (failed ? (s.lastError ?? 'Stopped with an error') : 'Done') : w.line;
+  const line = done ? (limited ? limitWaitWords(s) : failed ? (s.lastError ?? 'Stopped with an error') : 'Done') : w.line;
   return (
     <motion.li layout="position" className="rrow" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0, transition: { duration: 0.22 } }} transition={SNAP}>
       <button
@@ -596,7 +601,7 @@ const LiveRow = memo(function LiveRow({ id, done, now }: { id: string; done: boo
         data-chat={id}
         data-live={id}
         data-radius="17"
-        data-done={done ? (failed ? 'error' : 'ok') : undefined}
+        data-done={done ? (limited ? 'wait' : failed ? 'error' : 'ok') : undefined}
         aria-label={`${s.title}. ${line}${!done && w.steps ? `, ${w.steps} steps` : ''}`}
         onClick={(e) => {
           haptic('tap');
@@ -605,7 +610,7 @@ const LiveRow = memo(function LiveRow({ id, done, now }: { id: string; done: boo
         }}
       >
         {/* 2.21: the working mark itself leads the row (the mark's cells building and letting go), the agent's mark beside the title */}
-        <span className="row-mark live-mark">{done ? failed ? <StatusMark tone="error" size={12} /> : <Icon name="check" size={15} weight="bold" className="live-check" /> : <Tiles size={16} />}</span>
+        <span className="row-mark live-mark">{done ? limited ? <StatusMark tone="awaiting" size={12} /> : failed ? <StatusMark tone="error" size={12} /> : <Icon name="check" size={15} weight="bold" className="live-check" /> : <Tiles size={16} />}</span>
         <span className="row-main">
           <span className="row-title live-title">
             <ProviderMark provider={s.provider} size={13} />
@@ -1019,7 +1024,7 @@ export const Row = memo(function Row({ id, onMenu, swipe: swipeAsked = true, sea
           <span className="row-title">{s.title}</span>
           {!one && (
             <span className="row-sub">
-              {tone === 'awaiting' ? <span className="row-wait">Waiting for you</span> : hasWork(s) && tone === 'working' ? <span className="row-folder">{workLabel(s)}</span> : <span className="row-folder">{folder}</span>}
+              {tone === 'awaiting' ? <span className="row-wait">{s.status !== 'awaiting' && limitWaits(s) ? limitWaitWords(s) : 'Waiting for you'}</span> : hasWork(s) && tone === 'working' ? <span className="row-folder">{workLabel(s)}</span> : <span className="row-folder">{folder}</span>}
             </span>
           )}
         </span>

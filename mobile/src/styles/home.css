@@ -1229,6 +1229,10 @@
   color: var(--red);
 }
 
+.live-row[data-done='wait'] .live-text {
+  color: var(--amber);
+}
+
 .live-end {
   justify-content: flex-start;
   align-items: flex-end;
