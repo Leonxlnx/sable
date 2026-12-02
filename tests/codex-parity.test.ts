@@ -267,3 +267,48 @@ describe('Codex instant send', () => {
     expect(h.rt.meta.activity).toBe('Thinking');
   });
 });
+
+describe('Codex limits', () => {
+  it("a view's quiet refresh reads a Codex account again and the reading carries what the usage book records", async () => {
+    const resetsAt = Math.floor(Date.now() / 1000) + 7200;
+    const h = await codexFake({ 'account/rateLimits/read': () => ({ rateLimits: { limitId: 'codex', primary: { usedPercent: 42, windowDurationMins: 300, resetsAt }, secondary: { usedPercent: 63, windowDurationMins: 10080, resetsAt: resetsAt + 86400 } } }) });
+    const events: { limits: { id: string; percent: number }[]; meta?: unknown; accountId?: string }[] = [];
+    h.app.subscribe((e) => { if (e.type === 'limits.updated' && e.provider === 'codex') events.push(e as never); });
+    const limits = await h.app.call('provider.limits', { provider: 'codex', force: true, quiet: true });
+    expect(h.calls.filter((c) => c.method === 'account/rateLimits/read')).toHaveLength(1);
+    expect(limits.map((l) => [l.id, l.percent, l.label])).toEqual([['codex:primary', 42, '5-hour limit'], ['codex:secondary', 63, 'Weekly limit']]);
+    // With meta: the usage book records it with a new reading time (services/usage.ts).
+    expect(events.at(-1)).toMatchObject({ accountId: 'default', meta: { planLimits: true } });
+  });
+});
+
+describe('Codex sub-agents after a restart', () => {
+  it("a sub-agent resumed after its process went works again on its own row", async () => {
+    const h = await codexFake();
+    const spawn = await withSpawn(h);
+    h.notify('turn/completed', { turn: { id: 'turn1', status: 'completed', items: [] } });
+    h.serverDied();
+    expect(h.rt.get<ToolItem>(spawn)?.result?.agent?.background).toBe('stopped');
+    expect(h.rt.meta.background ?? 0).toBe(0);
+    // The agent is told of the loss and wakes; in that turn it resumes the sub-agent.
+    await until(() => h.calls.filter((c) => c.method === 'turn/start').length === 2, 'the recovery turn');
+    await until(() => h.rt.turnActive, 'the recovery turn running');
+    h.notify('turn/started', { threadId: 'child', turn: { id: 'ct9', status: 'inProgress', items: [] } });
+    h.notify('item/started', { turnId: 'turn2', item: { type: 'collabAgentToolCall', id: 'res1', tool: 'resumeAgent', status: 'inProgress', receiverThreadIds: ['child'], prompt: null, model: null, agentsStates: {} } });
+    expect(h.rt.get<ToolItem>(spawn)?.result?.agent?.background).toBe('running');
+    expect(h.rt.meta.background).toBe(1);
+    h.notify('item/started', { threadId: 'child', turnId: 'ct9', item: command('c1', 'npm test', h.rt.meta.cwd) });
+    expect(h.rt.get<ToolItem>(receiverStepId(spawn, 'child', 'ct9', 'c1'))?.parentId).toBe(spawn);
+    h.notify('turn/completed', { threadId: 'child', turn: { id: 'ct9', status: 'completed', items: [] } });
+    expect(h.rt.get<ToolItem>(spawn)?.result?.agent?.background).toBe('done');
+    expect(h.rt.meta.background ?? 0).toBe(0);
+  });
+
+  it('a message to a sub-agent no step knows changes nothing', async () => {
+    const h = await codexFake();
+    await h.send('go');
+    await until(() => h.rt.turnActive, 'the turn');
+    h.notify('item/completed', { turnId: 'turn1', item: { type: 'collabAgentToolCall', id: 'm1', tool: 'sendInput', status: 'completed', receiverThreadIds: ['ghost'], prompt: 'hi', model: null, agentsStates: { ghost: { status: 'running', message: null } } } });
+    expect(h.rt.meta.background ?? 0).toBe(0);
+  });
+});

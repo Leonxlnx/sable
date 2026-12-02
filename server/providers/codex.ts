@@ -2666,6 +2666,7 @@ class CodexSession implements ProviderSession {
 
   /** A finished call of Codex's own sub-agent tools: what it says of each receiver goes to the spawn step that shows it. */
   private noteReceivers(item: Extract<ThreadItem, { type: 'collabAgentToolCall' }>, id: string) {
+    this.adoptReceivers(item);
     if (item.tool === 'spawnAgent' && item.status === 'completed') {
       for (const tid of item.receiverThreadIds ?? []) {
         this.receivers.set(tid, id);
@@ -2680,6 +2681,30 @@ class CodexSession implements ProviderSession {
       }
     }
     for (const [tid, state] of Object.entries(item.agentsStates ?? {})) if (state) this.receiverState(tid, receiverStatus(state.status));
+  }
+
+  /**
+   * A message to, or a resume of, a sub-agent this run does not know (its spawn was before Sable or the
+   * app-server restarted, so its tie to its step was lost and the step reads Stopped): the thread is tied
+   * to its spawn step again, found by the receivers the step recorded, so the row works again while it
+   * does, as a Claude Code sub-agent resumed under a new task finds its old row.
+   */
+  private adoptReceivers(item: Extract<ThreadItem, { type: 'collabAgentToolCall' }>) {
+    if (item.tool === 'spawnAgent') return;
+    for (const tid of item.receiverThreadIds ?? []) {
+      if (this.receivers.has(tid) || this.provider.receivers.has(tid)) continue;
+      const step = this.rt.items.findLast((i): i is ToolItem => i.type === 'tool' && i.name === 'spawnAgent' && i.kind === 'agent' && i.status === 'done'
+        && Array.isArray((i.input as { receivers?: unknown } | undefined)?.receivers) && ((i.input as { receivers: unknown[] }).receivers).includes(tid));
+      if (!step) continue;
+      this.receivers.set(tid, step.id);
+      this.provider.receivers.set(tid, this);
+      const early = this.provider.earlyTurns.get(tid);
+      if (early) {
+        this.receiverTurns.set(tid, early);
+        this.provider.earlyTurns.delete(tid);
+        this.receiverState(tid, 'running');
+      }
+    }
   }
 
   /**
@@ -2920,6 +2945,7 @@ class CodexSession implements ProviderSession {
     if (!completed) {
       const act = activityFor(item);
       if (act) rt.update({ activity: act });
+      if (item.type === 'collabAgentToolCall') this.adoptReceivers(item);
       const d = draftItem(item, { streaming: true });
       if (!d) return;
       if (!existing) {
