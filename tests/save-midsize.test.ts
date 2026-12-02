@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { TimelineItem } from '../shared/protocol';
-import { SMALL_BASE } from '../server/core/session-file';
+import { END_TAIL_MAX, SMALL_BASE, tailFoldAt } from '../server/core/session-file';
 import { Store } from '../server/core/store';
 
 const dirs: string[] = [];
@@ -100,5 +100,40 @@ describe('a mid-size chat in a long turn', () => {
     const read = fresh.loadSession('c');
     expect(read.unreadable).toBeFalsy();
     expect(read.items).toEqual(live);
+  }, 120_000);
+
+  it('keeps the tail of a mid-size chat within what the quick open at its end reads', async () => {
+    expect(tailFoldAt(3 * 1024 * 1024)).toBeLessThanOrEqual(END_TAIL_MAX);
+    expect(tailFoldAt(1.5 * 1024 * 1024)).toBe(1.5 * 1024 * 1024);
+    const home = mkdtempSync(path.join(tmpdir(), 'sable-midsize-'));
+    dirs.push(home);
+    mkdirSync(path.join(home, 'sessions'));
+    writeFileSync(path.join(home, 'state.json'), JSON.stringify({ sessions: [], projects: [], accounts: [] }));
+    const live = chat(330);
+    const byId = new Map<string, TimelineItem>();
+    const store = new Store(home, (_s, id) => byId.get(id));
+    stores.push(store);
+    const save = async (dirty: Set<string> | 'all') => {
+      byId.clear();
+      for (const row of live) byId.set(row.id, row);
+      store.saveSession('c', () => ({ items: live, todos: [], queue: [], dirty }));
+      await store.persistInput('c');
+    };
+    await save('all');
+    const tail = path.join(home, 'sessions', 'c.tail.json');
+    // A turn that adds more than the quick open's limit: 300 steps of 10 kB.
+    let biggest = 0;
+    for (let i = 0; i < 300; i++) {
+      live.push({ type: 'tool', id: 'b' + i, ts: 9e6 + i, kind: 'bash', name: 'Bash', title: 'Run', status: 'done', detail: { command: 'pnpm test' }, result: { text: 'y'.repeat(10_000) } } as TimelineItem);
+      if (i % 4 === 3) live.push({ type: 'turn', id: 'bt' + i, ts: 9e6 + i, durationMs: 1 } as TimelineItem);
+      await save(new Set(['b' + i, 'bt' + i]));
+      try {
+        biggest = Math.max(biggest, statSync(tail).size);
+      } catch {
+        /* folded into the base */
+      }
+    }
+    expect(biggest).toBeGreaterThan(0);
+    expect(biggest).toBeLessThanOrEqual(END_TAIL_MAX + 64 * 1024);
   }, 120_000);
 });

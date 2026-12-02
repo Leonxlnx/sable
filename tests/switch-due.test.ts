@@ -176,7 +176,7 @@ describe('after this turn, kept by the bridge', () => {
     const { app } = setup();
     const { session } = await app.call('session.create', { provider: 'demo', cwd: folder() });
     const rt = app.sessions.get(session.id)!;
-    rt.update({ until: { check: 'pnpm test', rounds: 3, round: 1, phase: 'checking', usage: 10 } });
+    rt.update({ until: { check: 'pnpm test', rounds: 3, round: 1, phase: 'checking', usage: 10, startedAt: 1 } });
     await app.call('session.setSwitchDue', { sessionId: session.id, due: { kind: 'agent', provider: 'codex' } });
     await new Promise((r) => setTimeout(r, 1200));
     expect(rt.meta.provider).toBe('demo');
@@ -204,7 +204,7 @@ describe('after this turn, kept by the bridge', () => {
     const { session } = await app.call('session.create', { provider: 'demo', cwd: folder() });
     const rt = app.sessions.get(session.id)!;
     // An /until round holds the pick, not a move the person makes by hand.
-    rt.update({ until: { check: 'pnpm test', rounds: 3, round: 1, phase: 'checking', usage: 10 } });
+    rt.update({ until: { check: 'pnpm test', rounds: 3, round: 1, phase: 'checking', usage: 10, startedAt: 1 } });
     await app.call('session.setSwitchDue', { sessionId: session.id, due: { kind: 'agent', provider: 'codex' } });
     await app.call('session.switchAccount', { sessionId: session.id, accountId: other.id });
     expect(rt.meta.accountId).toBe(other.id);

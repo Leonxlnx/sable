@@ -88,12 +88,18 @@ const PRIVATE_PAYLOAD_MAX = 64 << 20;
  */
 export const SMALL_BASE = 1024 * 1024;
 
+/** The biggest tail the quick open at a chat's end reads (`readEndWhy`): a bigger one makes the open read the whole chat. */
+export const END_TAIL_MAX = 2 << 20;
+/** Below this a base was written whole on every save before 0.2.56 (the old `SMALL_BASE`). */
+const MID_BASE = 4 * 1024 * 1024;
+
 /**
- * How big the tail of a base of `size` bytes may grow before it is folded into a new base: never more
- * than the base itself (so a save never writes more than a whole base would) nor `TAIL_MAX`, at least
- * `SMALL_BASE`.
+ * How big the tail of a base of `size` bytes may grow before it is folded into a new base. A mid-size
+ * base (under 4 MiB, written whole on every save before) keeps its tail within the quick open's limit
+ * (`END_TAIL_MAX`) and, above 1 MiB, within its own size; a bigger base as before, at most `TAIL_MAX`
+ * and never more than the base. (Under `SMALL_BASE` there is no tail: those bases are written whole.)
  */
-export const tailFoldAt = (size: number) => Math.min(TAIL_MAX, Math.max(SMALL_BASE, size));
+export const tailFoldAt = (size: number) => (size < MID_BASE ? Math.max(SMALL_BASE, Math.min(size, END_TAIL_MAX)) : Math.min(TAIL_MAX, size));
 /** Changed settled items the tail carries (`over`) before the base is written again with them: count, and characters. */
 export const OVER_MAX = { items: 512, chars: 4 * 1024 * 1024 };
 /** Items at the end of the chat a new base leaves to the tail (where streaming happens). */
@@ -1166,7 +1172,7 @@ export class SessionFiles {
       if (tailFd !== undefined) {
         const length = fs.fstatSync(tailFd).size;
         seen.tail = length;
-        if (length > limit) return no('tailbig');
+        if (length > END_TAIL_MAX) return no('tailbig');
         try { tail = JSON.parse(readBytes(fs, tailFd, 0, length).toString()); }
         catch { return no('tailbad'); }
         if (tail?.baseCount !== undefined && (count !== tail.baseCount || roots !== tail.baseRoots)) return no('tailcount');
