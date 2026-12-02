@@ -8,6 +8,7 @@ import { useStore } from '@/state/store';
 import './grow';
 import { movedByKeys } from './glide';
 import { quietFocus } from '@/lib/quiet-focus';
+import { useFocusReturn } from '@/lib/focus-return';
 import { fitDir, watchDir } from './path-fit';
 import { holdX, nearestStop, shouldGlide, settleAt, settleMs, stopKey, stopX, wordLeft } from './stops';
 
@@ -391,6 +392,8 @@ export function Modal({
   /** Called when focus would return to the trigger on close; preventDefault() to move it elsewhere. */
   onCloseAutoFocus?: (e: Event) => void;
 }) {
+  // A dialog has no trigger of its own: focus goes back to what had it, else to the composer (lib/focus-return.ts).
+  const giveBack = useFocusReturn(open);
   return (
     <RD.Root open={open} onOpenChange={onOpenChange}>
       <RD.Portal>
@@ -402,7 +405,10 @@ export function Modal({
 
           aria-describedby={undefined}
           onOpenAutoFocus={quietFirstFocus}
-          onCloseAutoFocus={onCloseAutoFocus}
+          onCloseAutoFocus={(e) => {
+            onCloseAutoFocus?.(e);
+            giveBack(e);
+          }}
           onEscapeKeyDown={keepForInnerScope}
         >
           {bare ? (

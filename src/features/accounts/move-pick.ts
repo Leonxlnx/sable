@@ -28,6 +28,21 @@ export function pendingMove(m: Pick<SessionMeta, 'switchDue'> | undefined): stri
 }
 
 /**
+ * The move that waits, for the session header's account: "then Work" beside the account the chat
+ * runs on, and the sentence its tooltip and its name add. Before, a pick of "After this turn" showed
+ * nowhere once the menu had closed: the header kept naming the old account alone until the move.
+ * Nothing when no move waits, when it would go to the chat's own account, or to one that is gone.
+ */
+export function dueCrumb<A extends { id: string }>(m: Pick<SessionMeta, 'switchDue'> | undefined, accounts: readonly A[] | undefined, own: string, nameOf: (a: A) => string): { word: string; says: string } | undefined {
+  const id = pendingMove(m);
+  if (!id || id === own) return undefined;
+  const to = accounts?.find((a) => a.id === id);
+  if (!to) return undefined;
+  const name = nameOf(to);
+  return { word: `then ${name}`, says: `Moves to ${name} after this turn` };
+}
+
+/**
  * A pick in the switcher while a chat is open: move it now, or after its turn. `own` is the chat's
  * account. The wait is the bridge's (`session.setSwitchDue`), so a reload, a second window, the phone
  * and a restart keep it. Returns what was done.

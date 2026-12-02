@@ -269,6 +269,27 @@ describe('the waits', () => {
     waits.dispose();
   });
 
+  it('waiting again after a Cancel takes the "Stopped waiting" line away (it stood under "Continued at reset")', () => {
+    const rt = runtime('s1');
+    rt.notice('info', 'Stopped waiting');
+    const hit = rt.add<NoticeItem>({ type: 'notice', variant: 'error', text: 'limit', limit: { provider: 'claude', accountId: 'a', resetsAt: NOW + H, window: '5-hour limit' } });
+    const { host } = fakeHost([], [rt]);
+    const waits = spareWaits(host, [rt]);
+    const stopped = () => rt.items.filter((i) => i.type === 'notice' && i.text === 'Stopped waiting').length;
+    expect(waits.atReset(rt, hit.id)).toMatchObject({ ok: true });
+    expect(waits.cancel(rt)).toBe(true);
+    // The older wait's line (before this card) and this cancel's own.
+    expect(stopped()).toBe(2);
+    expect(waits.atReset(rt, hit.id)).toMatchObject({ ok: true });
+    // This card's line is gone; a line of an earlier card is history and stays.
+    expect(stopped()).toBe(1);
+    expect(rt.items.at(-1)!.id).toBe(hit.id);
+    expect(waits.cancel(rt)).toBe(true);
+    expect(waits.atReset(rt, hit.id)).toMatchObject({ ok: true });
+    expect(stopped()).toBe(1);
+    waits.dispose();
+  });
+
   it('ends a wait for the reset when the person carries on by hand', () => {
     const rt = runtime('s1');
     rt.add<NoticeItem>({ type: 'notice', variant: 'error', text: 'limit', limit: { provider: 'claude', accountId: 'a', resetsAt: NOW + H, window: '5-hour limit' } });

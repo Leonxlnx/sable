@@ -5,7 +5,10 @@ import { modelNameById } from '@/lib/models';
 import { useNow } from '@/lib/useNow';
 import type { LimitLevel } from '@/state/hooks';
 import { accountKey, useStore } from '@/state/store';
+import { limitTitle } from './limit-title';
 import { resetsText, windowState } from './words';
+
+export { limitTitle };
 
 export { windowModel } from '@shared/limit-windows';
 
@@ -48,16 +51,6 @@ export function modelLimits(limits: RateLimit[] | undefined, model: { id?: strin
   other.sort(tight);
   const level: LimitLevel = own.some((l) => l.percent >= 100) ? 'cap' : own.length ? 'near' : undefined;
   return { own, other, level, otherCap: other.some((l) => l.percent >= 100) };
-}
-
-/** "Weekly · Fable" → "Fable weekly limit", "Weekly · all models" → "Weekly limit", "5-hour limit" as it is. */
-export function limitTitle(label: string | undefined): string {
-  if (!label) return 'Plan limit';
-  const week = /^weekly\s*·\s*(.+)$/i.exec(label);
-  if (week) return /^all models$/i.test(week[1].trim()) ? 'Weekly limit' : `${week[1].trim()} weekly limit`;
-  const scoped = /^(.+?)\s*·\s*(.+)$/.exec(label);
-  if (scoped) return `${scoped[1]} ${/limit$/i.test(scoped[2]) ? scoped[2].toLowerCase() : `${scoped[2].toLowerCase()} limit`}`;
-  return /limit$/i.test(label) ? label : `${label} limit`;
 }
 
 /** "Fable weekly limit used up · resets Sat 00:00", "5-hour limit 86% used · resets in 2h 10m". */

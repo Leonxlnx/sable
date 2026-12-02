@@ -21,7 +21,7 @@ import { IconButton } from '@/ui';
 import { AgentDetail, StopAct } from './AgentDetail';
 import { ShownCtx, indexFor, useAgentModel, useLooked, usePaneTick, useProgress, useShown } from './agents-hooks';
 import { jobAgent } from './now-model';
-import { OUTCOME_WORD, STATE_MARK, agentState, agentsHeader, newestWave, reportWaits, commandRowState, commandState, commandsView, dayLabel, failureIsNews, figuresOf, historyDays, isJob, jobRan, jobRowState, jobTail, jobsView, lastLine, liveKey, nowRows, outcomeOf, overview, ownerAgent, promptLine, readProgress, waveOpen, waveRows, workflowNow, type CommandState, type Progress, type RowState } from './agents-model';
+import { OUTCOME_WORD, STATE_MARK, agentState, agentsHeaderParts, newestWave, reportWaits, commandRowState, commandState, commandsView, dayLabel, failureIsNews, figuresOf, historyDays, isJob, jobRan, jobRowState, jobTail, jobsView, lastLine, liveKey, nowRows, outcomeOf, overview, ownerAgent, promptLine, readProgress, waveOpen, waveRows, workflowNow, type CommandState, type Progress, type RowState } from './agents-model';
 import { LeaveList } from './leave';
 import './agents.css';
 
@@ -181,7 +181,8 @@ function AgentsList({ sessionId }: { sessionId: string }) {
     }
   }
   // What is true now, in the words of the conversation's last line and the sidebar.
-  const head = agentsHeader({ serving: cmds.serving, working: view.working.length, running: cmds.live.length, jobs: tracked.running.length, pending: view.pending, ...newestWave(view) });
+  const headParts = agentsHeaderParts({ serving: cmds.serving, working: view.working.length, running: cmds.live.length, jobs: tracked.running.length, pending: view.pending, ...newestWave(view) });
+  const head = headParts.join(' · ');
   const keys = rows.map((r) => r.key);
   const arrived = useEntrances(rows.map((r) => r.as));
 
@@ -198,8 +199,13 @@ function AgentsList({ sessionId }: { sessionId: string }) {
       <div className="rail-bar">
         <span className="rail-bar-title">Agents</span>
         {/* What works now, and nothing when nothing does: never a total of what ended or failed. */}
-        <span className="rail-bar-meta agx-head-meta num truncate" title={head || undefined}>
-          {head}
+        {/* Each count is a piece of its own: one that does not fit goes whole, never cut inside its figure. */}
+        <span className="rail-bar-meta agx-head-meta num" title={head || undefined} aria-label={head || undefined}>
+          {headParts.map((p) => (
+            <span key={p.replace(/^\d+ /, '')} className="agx-head-part" aria-hidden>
+              {p}
+            </span>
+          ))}
         </span>
         {/* More than one works: all of them in one act (a single one has its own Stop on its card). Servers and tracked jobs are not Sable's work to end here. */}
         {view.working.length + cmds.live.length > 1 && <StopAll sessionId={sessionId} />}

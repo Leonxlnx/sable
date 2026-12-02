@@ -299,7 +299,18 @@ export function reportWaits(item: ToolItem): boolean {
  * the agents the person's latest message set going that have finished), never a total over the
  * chat's whole life (26 Nov: "948 done · 27 failed"). Nothing when there is nothing of it.
  */
-export function agentsHeader(n: { serving?: number; working: number; running: number; jobs?: number; pending?: number; done?: number; failed?: number }): string {
+export function agentsHeader(n: HeadCounts): string {
+  return agentsHeaderParts(n).join(' · ');
+}
+
+export interface HeadCounts { serving?: number; working: number; running: number; jobs?: number; pending?: number; done?: number; failed?: number }
+
+/**
+ * The head's counts one by one, the most pressing first: where the line has no room for all of them
+ * the last ones go whole (`.agx-head-part` in agents.css), never cut inside a figure. Cut by an
+ * ellipsis, "2 failed · 31 done" stood as "2 failed · 3…", which reads as three.
+ */
+export function agentsHeaderParts(n: HeadCounts): string[] {
   const parts: string[] = [];
   const now = n.working + n.running + (n.jobs ?? 0);
   if (now > 0) parts.push(`${now} working`);
@@ -307,5 +318,5 @@ export function agentsHeader(n: { serving?: number; working: number; running: nu
   if (n.pending) parts.push(n.pending === 1 ? '1 report pending' : `${n.pending} reports pending`);
   if (n.failed) parts.push(`${n.failed} failed`);
   if (n.done) parts.push(`${n.done} done`);
-  return parts.join(' · ');
+  return parts;
 }

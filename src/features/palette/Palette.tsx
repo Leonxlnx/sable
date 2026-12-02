@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import { useFocusReturn } from '@/lib/focus-return';
 import { Dialog as RD } from 'radix-ui';
 import { DEFAULT_ACCOUNT, type MessageHit, type ProviderId, type SessionMeta } from '@shared/protocol';
 import { ProviderMark } from '@/art/Logo';
@@ -47,6 +48,7 @@ export function Palette() {
     if (open) ran.current = false;
   }, [open]);
 
+  const giveBack = useFocusReturn(open);
   return (
     <RD.Root open={open} onOpenChange={(o) => setUi({ paletteOpen: o })}>
       <RD.Portal>
@@ -58,6 +60,8 @@ export function Palette() {
           onCloseAutoFocus={(e) => {
             // When an item ran, it decides where focus goes (composer, another dialog).
             if (ran.current) e.preventDefault();
+            // Closed with nothing run (Escape, a click outside): back to what had the focus, else the composer.
+            giveBack(e);
           }}
         >
           <RD.Title className="sr-only">Search and commands</RD.Title>
