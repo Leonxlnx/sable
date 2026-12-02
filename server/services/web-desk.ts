@@ -57,6 +57,7 @@ const SHELL = 'The desktop shell, updates, pairing and diagnostics stay on the d
 export const WEB_DESK: Record<RpcName, DeskDecision> = {
   'app.hello': yes('Rebuilt by deskHello: chats through deskSession, folders by name and an opaque id, display settings only, providers without account data, the remote capabilities.'),
   'app.setSettings': no(SETTINGS),
+  'app.onScreen': no('Only a desktop window asks for the suggested next message.'),
   'auth.journal': no(SHELL),
   'diag.stalls': no(SHELL),
   'diag.opens': no(SHELL),

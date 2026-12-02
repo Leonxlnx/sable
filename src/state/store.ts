@@ -27,6 +27,7 @@ import { bridge, type ConnStatus } from '@/lib/bridge';
 import { bootMark } from '@/lib/boot';
 import { correctsGuess, helloProviders, homeAgent, keepKnownAuth } from '@/lib/sign-in';
 import { attention, heard, startNotify } from '@/lib/notify';
+import { startScreenReport } from './screen-report';
 import type { Reviews } from '@/features/review/model';
 import { railKey, railNext, railRestore, type RailMemory } from './rail-memory';
 
@@ -1108,6 +1109,7 @@ export function startBridge() {
   // An answer never overtakes the events sent before it: they are applied first.
   bridge.beforeAnswer = flushEvents;
   startNotify();
+  startScreenReport(() => onScreen(useStore.getState()), (l) => useStore.subscribe(l));
   bridge.onStatus((conn) => {
     if (conn === 'closed') pages.clear();
     useStore.setState({ conn });

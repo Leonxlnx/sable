@@ -51,6 +51,8 @@ export interface ProviderContext {
   trackWork?: (rt: SessionRuntime, args: unknown, itemId: string | undefined) => { ok: boolean; text: string };
   /** `usage_limits` for `rt`: the plan windows of its account and the agent's other accounts, from the reading Sable holds (see `limits-tool.ts`). */
   usageLimits?: (rt: SessionRuntime) => Promise<{ ok: boolean; text: string }>;
+  /** A window of the desktop shows this chat now (`app.onScreen`). Absent in bare tests: taken as shown. */
+  onScreen?: (sessionId: string) => boolean;
 }
 
 /** How a message goes to the agent (`ProviderSession.send`). */
@@ -59,6 +61,8 @@ export interface SendOptions {
   personalOffset?: number;
   /** The person explicitly interrupted work to have this message answered. */
   steerNow?: boolean;
+  /** The input is the person's own message (not Sable's: a report, a lost-work wake, an `/until` round). */
+  personal?: boolean;
   /** A delegate reported to the parent. This input belongs to Sable. */
   delegateReport?: boolean;
   /** Throws when the sender may no longer act: asked right before the message goes. */
@@ -107,6 +111,8 @@ export interface ProviderSession {
    * Absent: this agent cannot stop one piece of its work.
    */
   stopWork?(itemId: string): Promise<boolean>;
+  /** A window began or stopped showing this chat (`app.onScreen`). */
+  screenChanged?(): void;
   setModel(model: string): Promise<void>;
   setEffort(effort: Effort): Promise<void>;
   setMode(mode: string): Promise<void>;

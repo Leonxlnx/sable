@@ -788,8 +788,9 @@ export class ClaudeProvider implements Provider {
       includePartialMessages: true,
       forwardSubagentText: true,
       // The composer's suggested next message: one more request after each turn, which reads the whole
-      // conversation. Only where a composer shows it: never for a delegated child or a read-only check.
-      promptSuggestions: !meta.id?.startsWith('sub-') && !meta.options?.readOnly,
+      // conversation. Only where a composer shows it: never for a delegated child or a read-only check;
+      // per turn the session pauses it where nobody would read it (`ClaudeSession.syncSuggest`).
+      promptSuggestions: suggestsTo(meta),
       enableFileCheckpointing: true,
       thinking: { type: 'adaptive', display: 'summarized' },
       resume: meta.providerSessionId,
@@ -1636,6 +1637,10 @@ class ClaudeSession implements ProviderSession {
    * are folded into the running turn: never in `awaiting`, which only people's messages close.
    */
   private wakes = 0;
+  /** The turn under way (or the last one) was begun by the person's own message (`syncSuggest`). */
+  private personTurn = false;
+  /** What this process was last told about its suggestion; undefined: nothing (it suggests). */
+  private suggestPaused?: boolean;
   /** This CLI names the messages a result answers (`user_message_uuids`, or `user_message_uuid`); older ones do not. */
   private get namesMessages() { return this.provider.seen.names; }
   /** A message of ours Claude Code replayed under another uuid (a folded steer): its uuid there → ours. */
@@ -2048,6 +2053,8 @@ class ClaudeSession implements ProviderSession {
     this.resumeAt = undefined;
     this.q = q;
     this.input = input;
+    // A new process suggests until it is told otherwise.
+    this.suggestPaused = undefined;
     this.lastActive = Date.now();
     if (meta.options?.remoteControl) holdRemote(this.remoteHolder);
     this.applied = { ...meta.options };
@@ -2715,6 +2722,11 @@ class ClaudeSession implements ProviderSession {
       } else this.setAside();
     }
     this.ensure();
+    // The suggestion after this turn: a turn this message begins is the person's only when the message
+    // is; a personal message steered into a turn of the agent's own makes that turn the person's.
+    if (!this.rt.turnActive) this.personTurn = !!opts?.personal;
+    else if (opts?.personal) this.personTurn = true;
+    this.syncSuggest();
     clearTimeout(this.idleTimer);
     const uuid = randomUUID();
     const inputCard = this.rt.get<UserItem>(item.id);
@@ -3453,6 +3465,35 @@ class ClaudeSession implements ProviderSession {
     if (rt.turnActive || !this.q || this.closed || this.owed.length) return;
     this.wakes++;
     rt.beginTurn('Thinking', { keepHold: true });
+    this.personTurn = false;
+    this.syncSuggest();
+  }
+
+  /**
+   * Claude Code's suggested next message costs one more request after every turn. The CLI reads
+   * whether it is paused when the turn's result comes (`set_prompt_suggestions_paused`, which the SDK
+   * has as `setPromptSuggestionsPaused` but does not declare), so it is asked only for a turn the
+   * person began in a chat on screen in a window: paused for a turn the agent began by itself (a
+   * wake-up, a report, lost work), for a chat no window shows, and kept so when the person leaves the
+   * chat before the turn ends. A process that never suggests (a delegated child, a turn check) is
+   * never told anything. Told only on a change; a refusal is forgotten, so the next change asks again.
+   */
+  private syncSuggest() {
+    const q = this.q;
+    if (!q || !suggestsTo(this.rt.meta)) return;
+    const paused = !(this.personTurn && (this.provider.ctx.onScreen?.(this.rt.id) ?? true));
+    if (paused === (this.suggestPaused ?? false)) return;
+    this.suggestPaused = paused;
+    const control = q as unknown as { setPromptSuggestionsPaused?: (paused: boolean) => Promise<void> };
+    if (typeof control.setPromptSuggestionsPaused !== 'function') return;
+    void control.setPromptSuggestionsPaused(paused).catch(() => {
+      if (this.q === q && this.suggestPaused === paused) this.suggestPaused = undefined;
+    });
+  }
+
+  /** A window began or stopped showing this chat. */
+  screenChanged() {
+    this.syncSuggest();
   }
 
   /** The bound on a turn Claude Code began by itself (`WAKE_QUIET_MS`), looked at again until that turn ends. */
@@ -5179,6 +5220,11 @@ export function taskFigures(usage: unknown): AgentStats {
  * it. Fast mode is billed as extra usage and Claude Code keeps its own `/fast` choice across
  * sessions, so a session that never chose it starts with it off (a flag overlay: nothing is saved).
  */
+/** The process suggests the next message at all: only a chat's own agent, never a delegated child or a read-only turn check. */
+export function suggestsTo(meta: { id?: string; options?: SessionMeta['options'] }): boolean {
+  return !meta.id?.startsWith('sub-') && !meta.options?.readOnly;
+}
+
 export function startSettings(meta: Pick<SessionMeta, 'ultracode' | 'speed'>): Options['settings'] | undefined {
   const out: Record<string, unknown> = {};
   if (meta.ultracode) out.ultracode = true;

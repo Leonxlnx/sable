@@ -120,6 +120,8 @@ export interface CallContext {
    * waits for an agent's own answer where it would say `checking`.
    */
   settled?: boolean;
+  /** The desktop window that asks (its socket, `server/bridge.ts`): what it shows is kept per window (`app.onScreen`). */
+  viewer?: object;
 }
 
 /** The caller of a call may no longer act (a phone removed while its request waited). */
@@ -934,6 +936,27 @@ export class App {
     return { ok: true, text: limitsText(this.provider(provider, current).name, accounts, Date.now()) };
   }
 
+  /** The chats each desktop window shows (`app.onScreen`), by the window's socket. */
+  private screens = new Map<object, Set<string>>();
+
+  /** A window of the desktop shows this chat now. */
+  isOnScreen(sessionId: string): boolean {
+    for (const ids of this.screens.values()) if (ids.has(sessionId)) return true;
+    return false;
+  }
+
+  /** What a window shows now (`undefined`: the window went); a chat that came or left is told. */
+  setScreen(viewer: object, ids?: ReadonlySet<string>) {
+    const before = this.screens.get(viewer);
+    if (ids?.size) this.screens.set(viewer, new Set(ids));
+    else this.screens.delete(viewer);
+    const touched = new Set([...(before ?? []), ...(ids ?? [])]);
+    for (const id of touched) {
+      if (before?.has(id) === ids?.has(id)) continue;
+      try { this.sessions.get(id)?.handle?.screenChanged?.(); } catch (err) { this.log('screen change failed', err); }
+    }
+  }
+
   private delegateProvider(id: ProviderId, account?: string) {
     // A delegated task uses the account as a chat does: an account worked only through sub-agents
     // (Codex helpers of a Claude chat) counted as untouched, and its limits were never read again.
@@ -959,6 +982,7 @@ export class App {
         if (this.disposed || !rt || rt.meta !== session.meta) return { ok: false, text: 'No session is attached yet.' };
         return this.tracker.track(rt, args, itemId);
       },
+      onScreen: (sessionId) => this.isOnScreen(sessionId),
       usageLimits: (session) => {
         const rt = this.sessions.get(session.id);
         if (this.disposed || !rt || rt.meta !== session.meta) return Promise.resolve({ ok: false, text: 'No session is attached yet.' });
@@ -2931,7 +2955,7 @@ export class App {
         rt.update({ lossWake: { ...rt.meta.lossWake, attempts: [...recentLossWakes(rt, at), at] } });
       }
       if (!confirms) issueReport?.();
-      const sending = handle.send(browser ? this.withBrowserPage(rt, out.item) : out.item, { issueReport, steerNow, personalOffset: personal && card.text === item.text ? out.personalOffset ?? 0 : undefined, delegateReport: reportWake, check: maySend, taken: confirms ? taken : undefined, release, uncertain });
+      const sending = handle.send(browser ? this.withBrowserPage(rt, out.item) : out.item, { issueReport, steerNow, personal, personalOffset: personal && card.text === item.text ? out.personalOffset ?? 0 : undefined, delegateReport: reportWake, check: maySend, taken: confirms ? taken : undefined, release, uncertain });
       await (reports.length ? withDeadline(sending, 90_000, 'Report offer') : sending);
       if (!confirms) taken?.();
     } catch (err) {
@@ -6331,6 +6355,14 @@ export class App {
       return state;
     });
 
+    // The chats a desktop window shows (the open one, both of a race): Claude Code suggests the next
+    // message only after a turn the person began in one of them (`ClaudeSession.syncSuggest`).
+    this.register('app.onScreen', ({ sessionIds }, ctx) => {
+      if (!ctx.viewer) return { ok: false };
+      const ids = new Set((Array.isArray(sessionIds) ? sessionIds : []).filter((id): id is string => typeof id === 'string').slice(0, 8));
+      this.setScreen(ctx.viewer, ids);
+      return { ok: true };
+    });
     this.register('app.setSettings', ({ patch: raw }) => {
       // Backdrop images change only through backdrop.*; the config is always checked.
       const { backdropImages: _images, ...patch } = raw;
