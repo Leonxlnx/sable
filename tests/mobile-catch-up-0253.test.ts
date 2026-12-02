@@ -157,3 +157,13 @@ describe('Working now and a sub-agent\'s time', () => {
     expect(read('mobile/src/screens/WorkSheet.tsx')).toContain('{nothing && !w.head && <p className="wn-empty">Nothing is working.</p>}');
   });
 });
+
+describe('home\'s live card of a turn that ended at a limit card', () => {
+  it('waits, amber, with the limit\'s words, never red with the error', () => {
+    const home = read('mobile/src/screens/Home.tsx');
+    expect(home).toContain('const limited = done && limitWaits(s);');
+    expect(home).toContain("const failed = done && s.status === 'error' && !limited;");
+    expect(home).toContain("data-done={done ? (limited ? 'wait' : failed ? 'error' : 'ok') : undefined}");
+    expect(read('mobile/src/styles/home.css')).toMatch(/\.live-row\[data-done='wait'\] \.live-text \{\n {2}color: var\(--amber\);/);
+  });
+});

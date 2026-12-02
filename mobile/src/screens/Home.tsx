@@ -587,10 +587,12 @@ const LiveRow = memo(function LiveRow({ id, done, now }: { id: string; done: boo
   // When the phone first saw it at work: the turn's own start when the desktop says it (`live`).
   const began = useRef(now);
   if (!s) return null;
-  const failed = done && s.status === 'error';
+  // Ended at a limit card that owes a decision (desktop 0.2.53): waiting on you, amber, never the limit's error.
+  const limited = done && limitWaits(s);
+  const failed = done && s.status === 'error' && !limited;
   const w = liveWords(s);
   const since = w.since ?? began.current;
-  const line = done ? (failed ? (s.lastError ?? 'Stopped with an error') : 'Done') : w.line;
+  const line = done ? (limited ? limitWaitWords(s) : failed ? (s.lastError ?? 'Stopped with an error') : 'Done') : w.line;
   return (
     <motion.li layout="position" className="rrow" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0, transition: { duration: 0.22 } }} transition={SNAP}>
       <button
@@ -599,7 +601,7 @@ const LiveRow = memo(function LiveRow({ id, done, now }: { id: string; done: boo
         data-chat={id}
         data-live={id}
         data-radius="17"
-        data-done={done ? (failed ? 'error' : 'ok') : undefined}
+        data-done={done ? (limited ? 'wait' : failed ? 'error' : 'ok') : undefined}
         aria-label={`${s.title}. ${line}${!done && w.steps ? `, ${w.steps} steps` : ''}`}
         onClick={(e) => {
           haptic('tap');
@@ -608,7 +610,7 @@ const LiveRow = memo(function LiveRow({ id, done, now }: { id: string; done: boo
         }}
       >
         {/* 2.21: the working mark itself leads the row (the mark's cells building and letting go), the agent's mark beside the title */}
-        <span className="row-mark live-mark">{done ? failed ? <StatusMark tone="error" size={12} /> : <Icon name="check" size={15} weight="bold" className="live-check" /> : <Tiles size={16} />}</span>
+        <span className="row-mark live-mark">{done ? limited ? <StatusMark tone="awaiting" size={12} /> : failed ? <StatusMark tone="error" size={12} /> : <Icon name="check" size={15} weight="bold" className="live-check" /> : <Tiles size={16} />}</span>
         <span className="row-main">
           <span className="row-title live-title">
             <ProviderMark provider={s.provider} size={13} />
