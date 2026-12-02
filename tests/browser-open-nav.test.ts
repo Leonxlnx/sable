@@ -430,6 +430,6 @@ describe('browser_navigate while the page is still loading', () => {
     expect(answered).toBe(true);
     const r = await opened;
     expect(r.ok).toBe(false);
-    expect(r.text ?? r.error ?? JSON.stringify(r)).toMatch(/closed the tab/);
+    expect(r.text).toMatch(/closed the tab/);
   });
 });
