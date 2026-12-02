@@ -2,6 +2,7 @@ import type { SessionMeta } from '@shared/protocol';
 import { hasWork, workLabel } from '@shared/work-label';
 import { labelWord } from '@shared/account-word';
 import type { StatusTone } from '@/art/Logo';
+import { limitReached } from '@/features/usage/limit-title';
 
 /** The fields a row shows. Anything else changing on a session (usage, model, options) must not re-render it. */
 const SHOWN = ['id', 'title', 'status', 'unread', 'pinned', 'archived', 'updatedAt', 'activity', 'lastError', 'provider', 'accountId', 'spare', 'background', 'commands', 'tracked', 'trackedTitle', 'review', 'reviewMany', 'muted', 'limitWait'] as const;
@@ -56,10 +57,7 @@ export function statusLabel(s: SessionMeta): string | null {
 }
 
 /** "5-hour limit reached": the window as the limit rows name it, as the chat's notification says it (`lib/attention.ts`). */
-function limitWords(window: string | undefined): string {
-  const w = window?.trim();
-  return w ? `${w} reached` : 'limit reached';
-}
+const limitWords = (window: string | undefined): string => limitReached(window, 'limit reached');
 
 /**
  * The account a chat runs on, as its row says it while pointed at: the account's own label, only

@@ -230,7 +230,7 @@ describe('the words', () => {
       expect(wordsFor(signal, 'Chat')).toEqual({ title: 'Chat', body: 'Waits for approval: ' + label });
     }
     expect(wordsFor(fresh().feed(question('c', 'q', 'Private question?'))[0], 'Chat').body).toBe('Asks you a question');
-    expect(wordsFor(fresh().feed(limitCard('c', 'l', { provider: 'demo', window: 'Weekly' }))[0], 'Chat').body).toBe('Limit reached');
+    expect(wordsFor(fresh().feed(limitCard('c', 'l', { provider: 'demo', window: 'Weekly' }))[0], 'Chat').body).toBe('Weekly limit reached');
     expect(wordsFor({ kind: 'lost', chat: 'c' }, 'Chat').body).toBe('Background work was lost');
   });
 

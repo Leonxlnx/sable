@@ -14,6 +14,7 @@
 import type { BridgeEvent, NoticeItem, PermissionRequest, QuestionRequest, SessionMeta, SessionStatus, TimelineItem } from '@shared/protocol';
 import { limitOwed } from '@shared/notice';
 import { isLeadIn } from '@/features/timeline/lead-in';
+import { limitReached } from '@/features/usage/limit-title';
 
 /** What a chat waits on the person for. `id`: the prompt's or the limit card's id. */
 export type Need =
@@ -49,10 +50,12 @@ interface Chat {
   prompts: Set<string>;
   /** Limit cards that owe a decision. */
   limits: Set<string>;
+  /** A limit card was written in the running turn: its end is the card's news, never a failure. */
+  limited: boolean;
   delivered?: string;
 }
 
-const blank = (): Chat => ({ until: false, byPerson: false, sawStart: false, changed: false, review: 0, texts: [], prompts: new Set(), limits: new Set() });
+const blank = (): Chat => ({ until: false, byPerson: false, sawStart: false, changed: false, review: 0, texts: [], prompts: new Set(), limits: new Set(), limited: false });
 
 /** A limit card the person still has to decide on (one rule with the bridge's `SessionMeta.limitWait`). */
 export { limitOwed };
@@ -183,6 +186,9 @@ export class Attention {
     }
     if (added && item.type === 'tool' && (item.kind === 'edit' || item.kind === 'write')) c.changed = true;
     if (item.type !== 'notice') return [];
+    // A plan limit refused or cut the turn: the bridge decides a few seconds later (another account, or
+    // the card's wait), and that is what the person hears, not "Failed" first and the limit after.
+    if (added && !item.parentId && item.limit) c.limited = true;
     const owed = limitOwed(item);
     // A patch without the card's limit says nothing about it.
     if (!owed && !('limit' in item)) return [];
@@ -194,7 +200,7 @@ export class Attention {
     const first = !this.waits(chat);
     c.limits.add(item.id);
     const l = (item as NoticeItem).limit!;
-    return [{ kind: 'waiting', chat, need: { kind: 'limit', id: item.id, text: l.window ? `${l.window} reached` : 'Limit reached' }, first }];
+    return [{ kind: 'waiting', chat, need: { kind: 'limit', id: item.id, text: limitReached(l.window) }, first }];
   }
 
   private updated(chat: string, patch: Partial<SessionMeta>, before?: SessionMeta): Signal[] {
@@ -226,6 +232,7 @@ export class Attention {
       // A new turn: the person sent something or the agent began by itself; a limit card above it is behind it.
       c.sawStart = true;
       c.limits.clear();
+      c.limited = false;
       return out;
     }
     const ended = (prev === 'running' || prev === 'awaiting') && (status === 'idle' || status === 'error');
@@ -236,11 +243,19 @@ export class Attention {
     const byPerson = c.byPerson || !c.sawStart;
     const changed = c.changed;
     const texts = c.texts;
+    const limited = c.limited;
+    c.limited = false;
     c.byPerson = false;
     c.sawStart = false;
     c.changed = false;
     c.texts = [];
     if (status === 'error') {
+      // Ended at a plan limit: the card says it once the bridge has decided (or the chat moves on by itself).
+      // The turn that carries it on is still the person's: its end is their news.
+      if (limited) {
+        c.byPerson = byPerson;
+        return out;
+      }
       out.push({ kind: 'failed', chat, error: firstLine(patch.lastError ?? before?.lastError ?? '') || undefined });
       return out;
     }
@@ -313,7 +328,8 @@ export function wordsFor(sig: Signal, chatTitle: string): Words {
       const n = sig.need;
       if (n.kind === 'permission') return { title, body: n.plan ? 'Plan to approve' : `Waits for approval: ${permissionKind[n.tool] ?? 'Use a tool'}` };
       if (n.kind === 'question') return { title, body: 'Asks you a question' };
-      return { title, body: 'Limit reached' };
+      // The window by name, as the card and the sidebar say it ("5-hour limit reached").
+      return { title, body: n.text || 'Limit reached' };
     }
     case 'finished':
       return { title, body: 'Finished' };
