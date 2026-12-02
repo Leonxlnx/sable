@@ -17,6 +17,8 @@ export const System = registerPlugin<{
   widget(o: { working: number; waiting: number; desktop?: string }): Promise<void>;
   /** 2.22: whether Android's battery saver is on (lib/saver.ts); later changes come as the `powerSave` event. */
   powerSave(): Promise<{ on: boolean }>;
+  /** 2.25: the phone's own 12 or 24 hour setting (lib/clock.ts). */
+  clock(): Promise<{ h24: boolean }>;
   addListener(event: 'powerSave', listener: (r: { on: boolean }) => void): Promise<{ remove: () => Promise<void> }>;
   /** 2.22: text another app shared to Sable (MainActivity `takeShare`), kept until the page listens. */
   addListener(event: 'share', listener: (r: { text?: string; subject?: string }) => void): Promise<{ remove: () => Promise<void> }>;

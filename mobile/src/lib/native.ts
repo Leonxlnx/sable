@@ -12,6 +12,7 @@ import { NotePoster, type ChatNote } from './note-post';
 import type { LiveSpec, NoteAction } from './notes';
 import { onScreen, onScreenChange } from './screen';
 import { System } from './system-plugin';
+import { setClock } from './clock';
 
 /** Thin wrappers over the Capacitor plugins, quiet when a plugin is missing (the web preview). */
 
@@ -425,6 +426,21 @@ export async function eraseNative(): Promise<string[]> {
   await step('live notification', async () => { await setLive(null, true); });
   return failed;
 }
+
+// ── the phone's clock ──
+
+/**
+ * 2.25: the phone's own 12 or 24 hour setting (lib/clock.ts), asked at start and again each time the
+ * app comes back on screen (the person may have changed it meanwhile). Quiet in a browser.
+ */
+function watchClock() {
+  if (!isNative) return;
+  // A missing method (a plugin without it) is a quiet no: the locale's hour cycle stays.
+  const ask = () => void Promise.resolve().then(() => System.clock()).then((r) => setClock(r.h24 !== false), () => {});
+  ask();
+  onScreenChange((on) => on && ask());
+}
+watchClock();
 
 // ── app lifecycle ──
 
