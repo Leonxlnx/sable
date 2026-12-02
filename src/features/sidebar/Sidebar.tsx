@@ -21,7 +21,6 @@ import { Flip } from './flip';
 import { FoldBody, foldCue, screenful, Unfolding } from './fold';
 import { nudgeFolder, pressFolder, releaseFolderDrag, type FolderDrop } from './folder-drag';
 import { holdListEnd, leaveRow } from './leave';
-import { SideResize } from './Resize';
 import { createGroupsSelector, holdGroups, idsOf, loadCollapsed, pathKey, saveCollapsed, toggleCollapsed, unfoldKeys, type ChatsGroup, type Mix, type ProjectGroup, type SetGroup, type TopEntry } from './groups';
 import { arrive, cued, moveCue } from './move';
 import { NameField } from './NameField';
@@ -52,7 +51,6 @@ export const Sidebar = memo(function Sidebar() {
       </SidebarRowContext.Provider>
       <SidebarFooter />
       <DeleteDialog id={deleting} onClose={() => setDeleting(null)} />
-      <SideResize />
       {/* Ctrl+Tab between recent sessions: mounted here because the sidebar is always there. */}
       <QuickSwitch />
     </nav>

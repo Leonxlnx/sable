@@ -96,13 +96,24 @@ export function SessionDock({ sessionId }: { sessionId: string }) {
     if (!el || !host) return;
     // The task strip is the composer's own (Composer.tsx `TaskSlot`): a card arriving above it
     // moves nothing of the stack, which stands on the dock's bottom edge.
+    // The band of light under the dock (`.session-light`, --dock-band) is measured by the field's own
+    // observer, which stands higher in the tree than the dock: written in this callback, its box changed
+    // after that observer had been served in this frame, and Chromium reported "ResizeObserver loop
+    // completed with undelivered notifications" (a limit card, a permission, the composer's lines). It
+    // follows in the next frame, where the field eases its light to it anyway; the conversation's end
+    // (--dock-h) and the cove's cut stay in this frame.
+    let band = 0;
     const ro = new ResizeObserver(() => {
-      host.style.setProperty('--dock-h', `${el.offsetHeight}px`);
+      const h = el.offsetHeight;
+      host.style.setProperty('--dock-h', `${h}px`);
       host.style.setProperty('--dock-cut', `${coveTop(el)}px`);
+      cancelAnimationFrame(band);
+      band = requestAnimationFrame(() => host.style.setProperty('--dock-band', `${h}px`));
     });
     ro.observe(el);
     return () => {
       ro.disconnect();
+      cancelAnimationFrame(band);
       // No dock, no cove: a view without one (a race) keeps its whole conversation.
       host.style.removeProperty('--dock-cut');
     };
@@ -118,6 +129,7 @@ export function SessionDock({ sessionId }: { sessionId: string }) {
     const host = el?.closest<HTMLElement>('.stage-body');
     if (!el || !host || !composer) return;
     host.style.setProperty('--dock-h', `${el.offsetHeight}px`);
+    host.style.setProperty('--dock-band', `${el.offsetHeight}px`);
     host.style.setProperty('--dock-cut', `${coveTop(el)}px`);
   }, [exists, composer]);
 

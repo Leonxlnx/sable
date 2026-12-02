@@ -332,6 +332,14 @@
     visibility 0s linear calc(var(--d-3) * 1.3);
 }
 
+/* The window crossed the line for three columns (App.tsx `snapSide`): the sidebar's column, its
+   contents and the mark's slot take their state in the frame of the resize. */
+.app[data-snap] .app-side,
+.app[data-snap] .app-side > .side,
+.app[data-snap] .topbar-home {
+  transition: none;
+}
+
 .topbar-home:hover {
   background-color: var(--ctl-hover);
 }

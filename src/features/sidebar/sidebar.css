@@ -949,7 +949,7 @@
   font-weight: var(--w-medium);
 }
 
-/* ── resize: a handle in the gap between sidebar and stage (Resize.tsx; portaled into .app) ── */
+/* ── resize: a handle in the gap between sidebar and stage (Resize.tsx; a child of .app right after .app-side) ── */
 
 .side-resize {
   position: absolute;
