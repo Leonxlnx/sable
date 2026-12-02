@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
 
 const WIDTH_KEY = 'sable.sidebar.w';
 export const SIDE_DEFAULT_W = 268;
@@ -67,10 +66,10 @@ function renderedRange() {
 
 /**
  * Drag the sidebar's right edge to resize it (196 to 460 px), double-click or Enter for the
- * default, arrows to step, Home and End for the ends. Lives in the gap between sidebar and stage.
+ * default, arrows to step, Home and End for the ends. Lives in the gap between sidebar and stage, and
+ * in the DOM right after the sidebar's column (App.tsx), so the Tab order follows the layout.
  */
 export function SideResize() {
-  const [host, setHost] = useState<HTMLElement | null>(null);
   const [dragging, setDragging] = useState(false);
   const [range, setRange] = useState(renderedRange);
 
@@ -78,7 +77,6 @@ export function SideResize() {
     applyWidth(readWidth());
     const app = document.querySelector<HTMLElement>('.app');
     const side = app?.querySelector('.app-side');
-    setHost(app);
     const measure = () => {
       const next = renderedRange();
       setRange(prev => prev.now === next.now && prev.max === next.max ? prev : next);
@@ -160,8 +158,7 @@ export function SideResize() {
     commit(next);
   };
 
-  if (!host) return null;
-  return createPortal(
+  return (
     <div
       className="side-resize"
       data-dragging={dragging || undefined}
@@ -175,7 +172,6 @@ export function SideResize() {
       onPointerDown={onPointerDown}
       onDoubleClick={() => commit(null)}
       onKeyDown={onKey}
-    />,
-    host,
+    />
   );
 }

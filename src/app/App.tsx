@@ -37,6 +37,7 @@ import { WebMark } from '@/features/web/WebMark';
 import { onOpenCue } from './open-cue';
 import { loadSessionView, sessionViewNow } from './views';
 import { WindowControls } from './WindowControls';
+import { SideResize } from '@/features/sidebar/Resize';
 import './app.css';
 
 // Surfaces that are not part of the first paint load on demand (and are prefetched once idle).
@@ -510,6 +511,9 @@ export function App() {
           <aside className="app-side" aria-hidden={!sidebarOpen || onboarding} inert={onboarding}>
             {built && <Sidebar />}
           </aside>
+          {/* The sidebar's resize handle stands in the gap after it: in the DOM too, so Tab reaches it
+              right after the sidebar's rows and before the stage (never after the composer and the panel). */}
+          {built && <SideResize />}
 
           <main className="stage" inert={onboarding}>
             <Topbar panelShown={railShown} />
