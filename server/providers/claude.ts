@@ -70,6 +70,7 @@ import { agentOfTool, agentToolId, callModel, delegateOrder, type AgentCall } fr
 import { PROFILE_TOOL_ID } from './profile-tool';
 import { TRACK_TOOL_ID } from './track-tool';
 import { LIMITS_TOOL_ID } from './limits-tool';
+import { pinnedProfile } from '../core/pinned-prompt';
 import { toolReceipt, type WantedReceipts } from '../core/delegate-result';
 import { readDelegateIds } from '../../shared/synthetic';
 import { claimStep } from '../core/sub-agent';
@@ -687,8 +688,8 @@ export class ClaudeProvider implements Provider {
    * generative UI on, one line that reminds the model the widget tool exists (a tool description
    * alone is rarely enough for a model to reach for an optional tool unprompted).
    */
-  appendix(meta?: Pick<SessionMeta, 'options' | 'custom'> & { id?: string }): string {
-    return [this.concise() ? CONCISE_REPLIES_PROMPT : '', this.widgets() ? WIDGET_FENCE_HINT : '', meta && browserTabEnabled(meta) ? BROWSER_HINT : '', meta && deviceEnabled(meta) ? DEVICE_HINT : '', this.profileText(), this.customText(meta), chatReplyInstruction(this.ctx.settings?.(), meta)].filter(Boolean).join('\n\n');
+  appendix(meta?: Pick<SessionMeta, 'options' | 'custom'> & { id?: string; providerSessionId?: string }): string {
+    return [this.concise() ? CONCISE_REPLIES_PROMPT : '', this.widgets() ? WIDGET_FENCE_HINT : '', meta && browserTabEnabled(meta) ? BROWSER_HINT : '', meta && deviceEnabled(meta) ? DEVICE_HINT : '', this.profileText(meta), this.customText(meta), chatReplyInstruction(this.ctx.settings?.(), meta)].filter(Boolean).join('\n\n');
   }
 
   /** The Customize chat's brief: only for that chat (`SessionMeta.custom`). */
@@ -707,10 +708,14 @@ export class ClaudeProvider implements Provider {
     return !!this.ctx.profile?.().enabled();
   }
 
-  /** The user's profile as it goes into the prompt, with the line about the tool (empty when off). */
-  profileText() {
+  /**
+   * The user's profile as it goes into the prompt, with the line about the tool (empty when off). For a
+   * chat (`meta`): as its conversation began with it (server/core/pinned-prompt.ts), so a resumed
+   * conversation's prompt stays the same bytes.
+   */
+  profileText(meta?: { id?: string; providerSessionId?: string }) {
     try {
-      return this.ctx.profile?.().prompt(true) ?? '';
+      return pinnedProfile(meta?.id, meta?.providerSessionId, this.ctx.profile?.().prompt(true) ?? '');
     } catch (err) {
       this.ctx.log('claude: the profile could not be read:', (err as Error).message);
       return '';
@@ -2022,7 +2027,7 @@ class ClaudeSession implements ProviderSession {
     const rt = this.rt;
     const meta = rt.workMode === rt.meta.mode ? rt.meta : { ...rt.meta, mode: rt.workMode };
     // A process started while the user was typing on the home screen, for exactly this choice.
-    const warm = !meta.options?.readOnly && !meta.id.startsWith('sub-') && !meta.providerSessionId && !this.resumeAt ? this.provider.takeWarm(warmKey(meta, this.provider.concise(), this.provider.widgets(), this.provider.profileText(), chatReplyInstruction(this.provider.ctx.settings?.(), meta))) : undefined;
+    const warm = !meta.options?.readOnly && !meta.id.startsWith('sub-') && !meta.providerSessionId && !this.resumeAt ? this.provider.takeWarm(warmKey(meta, this.provider.concise(), this.provider.widgets(), this.provider.profileText(meta), chatReplyInstruction(this.provider.ctx.settings?.(), meta))) : undefined;
     let q: Query;
     let input: PushQueue<SDKUserMessage>;
     const owner: WarmOwner = warm?.owner ?? { scope: this.provider.scope(meta.options?.readOnly ? 'check' : meta.id.startsWith('sub-') ? 'sub-agent' : 'chat') };

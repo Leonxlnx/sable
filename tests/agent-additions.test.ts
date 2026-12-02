@@ -14,6 +14,7 @@ import { DEFAULT_SETTINGS, type AppSettings, type ProviderId } from '@shared/pro
 import { ClaudeProvider } from '../server/providers/claude';
 import { CodexProvider } from '../server/providers/codex';
 import type { ProviderContext } from '../server/providers/types';
+import { resetPinnedProfiles } from '../server/core/pinned-prompt';
 
 const PROFILE = 'About the user, from their profile in Sable.\n<user_profile>\n- Writes in English\n</user_profile>';
 
@@ -110,5 +111,43 @@ describe('what Sable adds to a Codex chat', () => {
     const always = JSON.stringify(a.filter((t) => t.type !== 'namespace')).length;
     note(`[additions] codex: tools in every request ${always} chars, deferred ${deferred} chars`);
     expect(always).toBeLessThan(14_000);
+  });
+});
+
+describe('the profile a conversation began with', () => {
+  /** A profile an agent of any chat may add a fact to meanwhile. */
+  function live() {
+    const box = { text: PROFILE, on: true };
+    const c = { ...ctx(), profile: () => ({ enabled: () => box.on, prompt: () => (box.on ? box.text : ''), remember: () => ({ ok: true, text: '' }) }) } as unknown as ProviderContext;
+    return { box, c };
+  }
+  const added = PROFILE.replace('</user_profile>', '- Uses pnpm\n</user_profile>');
+
+  afterEach(() => resetPinnedProfiles());
+
+  it('stays the same bytes for that conversation when a fact is learned meanwhile (Claude Code)', async () => {
+    const { box, c } = live();
+    const p = new ClaudeProvider(c);
+    const first = (await claudeTools(p, { ...meta, id: 'chat-p' })).append;
+    // Its first turn named the conversation; another chat's agent learns a fact.
+    const resumed = { ...meta, id: 'chat-p', providerSessionId: 'conv-1' };
+    box.text = added;
+    expect((await claudeTools(p, resumed)).append).toBe(first);
+    // A new chat, and a new conversation of the same chat, take the profile as it is now.
+    expect((await claudeTools(p, { ...meta, id: 'chat-q' })).append).toContain('Uses pnpm');
+    expect((await claudeTools(p, { ...resumed, providerSessionId: 'conv-2' })).append).toContain('Uses pnpm');
+    // Turned off, it goes at once.
+    box.on = false;
+    expect((await claudeTools(p, { ...resumed, providerSessionId: 'conv-2' })).append).not.toContain('user_profile');
+  });
+
+  it('stays the same bytes for that conversation in Codex developer instructions', async () => {
+    const { box, c } = live();
+    const p = new CodexProvider(c);
+    (p as unknown as { client: () => Promise<unknown> }).client = async () => ({ request: async () => ({ config: {} }) });
+    const first = await p.developerInstructions(process.cwd(), { id: 'chat-c', providerSessionId: 'thread-1' });
+    box.text = added;
+    expect(await p.developerInstructions(process.cwd(), { id: 'chat-c', providerSessionId: 'thread-1' })).toBe(first);
+    expect(await p.developerInstructions(process.cwd(), { id: 'chat-d' })).toContain('Uses pnpm');
   });
 });
