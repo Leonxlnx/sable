@@ -76,6 +76,7 @@ import { claimStep } from '../core/sub-agent';
 import { record, type AuthScope, type EndReason, type StartReason } from '../core/auth-journal';
 import { GATE, type GatedProcess, authFailurePending, authGate, gateKey, noteAuthFailure, refusedForSignIn } from '../core/auth-gate';
 import { compactScope, WHERE, withScope } from '../core/permission-scope';
+import { noteResume, resumeLine, resumeReading, type ResumeWhy } from '../core/cache-watch';
 
 type Obj = Record<string, any>;
 
@@ -1674,6 +1675,9 @@ class ClaudeSession implements ProviderSession {
   private cancelledInputs = new Set<string>();
   /** A new agent process has not said hello yet (system/init): the live line says "Starting", not "Thinking". */
   private booting = false;
+  /** Why this conversation's last process went, and the resume whose first reply is still to be read (server/core/cache-watch.ts). */
+  private wentBy?: ResumeWhy;
+  private resumeWatch?: { why: ResumeWhy; since?: number };
   private idleTimer?: NodeJS.Timeout;
   /**
    * Live tasks of this process (agents, shells, monitors), by task id, from three kinds of word
@@ -2030,6 +2034,10 @@ class ClaudeSession implements ProviderSession {
       q = sessionQuery(input, this.provider.agentOptions(meta, owner, this.resumeAt), owner);
     }
     this.booting = !warm;
+    // A conversation taken up again: its first reply says whether the provider's prompt cache still held.
+    this.resumeWatch = meta.providerSessionId && !meta.options?.readOnly && !meta.id.startsWith('sub-')
+      ? { why: this.wentBy ?? 'start', since: rt.items.findLast((i) => i.type === 'turn' && !i.parentId)?.ts }
+      : undefined;
     this.resumeAt = undefined;
     this.q = q;
     this.input = input;
@@ -2301,6 +2309,7 @@ class ClaudeSession implements ProviderSession {
     this.releaseQueryReceipts(q);
     const lost = this.rt.tasksLost('process', 'death');
     this.rt.endDelegateGeneration();
+    this.wentBy = 'died';
     this.q = undefined;
     this.input = undefined;
     this.resetProcessState();
@@ -2558,7 +2567,9 @@ class ClaudeSession implements ProviderSession {
    * caller to tell (`tellLost`).
    */
   private shutdown(why: LostWhy = 'process', trigger?: LossTrigger, end?: EndReason): string[] {
-    if (this.owner?.child) this.owner.child.endReason = end ?? (this.provider.ctx.closing?.() ? 'quit' : trigger === 'capability' ? 'capability' : why === 'limit' ? 'limit' : this.rt.stopRequested ? 'stop' : 'close');
+    const reason = end ?? (this.provider.ctx.closing?.() ? 'quit' : trigger === 'capability' ? 'capability' : why === 'limit' ? 'limit' : this.rt.stopRequested ? 'stop' : 'close');
+    if (this.owner?.child) this.owner.child.endReason = reason;
+    if (this.q) this.wentBy = reason;
     this.owner = undefined;
     clearTimeout(this.idleTimer);
     clearTimeout(this.wakeNet);
@@ -3707,6 +3718,13 @@ class ClaudeSession implements ProviderSession {
     // Local command output carries zero usage: it says nothing about the context size.
     if (!parentId && !synthetic) {
       const u = msg.usage as Obj | undefined;
+      const watch = this.resumeWatch;
+      const reading = watch && resumeReading(u, watch.why, watch.since ? Date.now() - watch.since : undefined);
+      if (reading) {
+        this.resumeWatch = undefined;
+        noteResume(reading);
+        this.log(`claude: ${resumeLine(reading)}`);
+      }
       const ctx = m.context_usage as Obj | undefined;
       const patch: Partial<SessionUsage> = {};
       if (ctx?.total_tokens) {
