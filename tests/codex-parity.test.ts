@@ -11,6 +11,7 @@ import type { ToolItem, TimelineItem } from '@shared/protocol';
 import { App } from '../server/app';
 import { CodexProvider, receiverStepId } from '../server/providers/codex';
 import { CodexRpc } from '../server/providers/codex-rpc';
+import { BROWSER_HINT } from '../server/providers/browser-tool';
 import { doingNow, progressIndex, readProgress } from '../src/features/rail/now-model';
 
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -28,7 +29,7 @@ async function until(pred: () => boolean, what: string, ms = 4000) {
 
 type Answers = Partial<Record<string, (params: Record<string, unknown>, n: number) => unknown>>;
 
-async function codexFake(answers: Answers = {}, settings: Record<string, unknown> = {}) {
+async function codexFake(answers: Answers = {}, settings: Record<string, unknown> = {}, options?: Record<string, unknown>) {
   const home = mkdtempSync(path.join(tmpdir(), 'sable-codex-parity-'));
   cleanups.push(() => rmSync(home, { recursive: true, force: true }));
   const cwd = path.join(home, 'proj');
@@ -75,7 +76,7 @@ async function codexFake(answers: Answers = {}, settings: Record<string, unknown
   });
   cleanups.push(() => app.dispose());
   if (Object.keys(settings).length) await app.call('app.setSettings', { patch: settings });
-  const snap = await app.call('session.create', { provider: 'codex', cwd, mode: 'default', model: 'm' });
+  const snap = await app.call('session.create', { provider: 'codex', cwd, mode: 'default', model: 'm', ...(options ? { options } : {}) });
   const id = snap.session.id;
   const rt = app.runtime(id);
   const notify = (method: string, p: Record<string, unknown>) => (provider as unknown as { onNotification(m: string, p: unknown): void }).onNotification(method, { threadId: 'th1', ...p });
@@ -147,5 +148,59 @@ describe('Codex sub-agents in the Agents tab', () => {
     const before = h.rt.items.length;
     h.notify('item/started', { threadId: 'stranger', turnId: 'x', item: command('c9', 'ls', h.rt.meta.cwd) });
     expect(h.rt.items.length).toBe(before);
+  });
+});
+
+describe('Codex instructions follow the tools the thread has', () => {
+  const instr = (c: { params: Record<string, unknown> }) => String(c.params.developerInstructions ?? '');
+  const hasBrowserTools = (c: { params: Record<string, unknown> }) => JSON.stringify(c.params.dynamicTools ?? []).includes('browser_read');
+
+  it('keeps the same bytes and never names tools the thread lacks after the Browser switch changes', async () => {
+    const h = await codexFake();
+    await h.send('look at the page');
+    await until(() => h.rt.turnActive, 'the turn');
+    const start = h.calls.find((c) => c.method === 'thread/start')!;
+    expect(hasBrowserTools(start)).toBe(true);
+    expect(instr(start)).toContain(BROWSER_HINT);
+    h.notify('turn/completed', { turn: { id: 'turn1', status: 'completed', items: [] } });
+    await until(() => !h.rt.turnActive, 'the end of the turn');
+
+    // Off, then the process goes and the thread is resumed: the thread keeps its tools, so the words stay.
+    await h.app.call('session.setOptions', { sessionId: h.id, options: { ...h.rt.meta.options, browserTab: false } });
+    h.serverDied();
+    await h.send('carry on');
+    await until(() => h.calls.some((c) => c.method === 'thread/resume'), 'the resume');
+    expect(instr(h.calls.find((c) => c.method === 'thread/resume')!)).toBe(instr(start));
+  });
+
+  it('a thread started without the Browser tab is not told of its tools when the switch goes on', async () => {
+    const h = await codexFake({}, {}, { browserTab: false });
+    await h.send('first');
+    await until(() => h.rt.turnActive, 'the turn');
+    const start = h.calls.find((c) => c.method === 'thread/start')!;
+    expect(hasBrowserTools(start)).toBe(false);
+    expect(instr(start)).not.toContain(BROWSER_HINT);
+    h.notify('turn/completed', { turn: { id: 'turn1', status: 'completed', items: [] } });
+    await until(() => !h.rt.turnActive, 'the end of the turn');
+    await h.app.call('session.setOptions', { sessionId: h.id, options: { ...h.rt.meta.options, browserTab: true } });
+    h.serverDied();
+    await h.send('second');
+    await until(() => h.calls.some((c) => c.method === 'thread/resume'), 'the resume');
+    expect(instr(h.calls.find((c) => c.method === 'thread/resume')!)).toBe(instr(start));
+  });
+
+  it('a thread that must be started again takes the tools and words of now', async () => {
+    const h = await codexFake({ 'thread/resume': () => { throw new Error('no rollout found for thread th1'); } });
+    await h.send('first');
+    await until(() => h.rt.turnActive, 'the turn');
+    h.notify('turn/completed', { turn: { id: 'turn1', status: 'completed', items: [] } });
+    await until(() => !h.rt.turnActive, 'the end of the turn');
+    await h.app.call('session.setOptions', { sessionId: h.id, options: { ...h.rt.meta.options, browserTab: false } });
+    h.serverDied();
+    await h.send('second');
+    await until(() => h.calls.filter((c) => c.method === 'thread/start').length === 2, 'the new thread');
+    const again = h.calls.filter((c) => c.method === 'thread/start')[1];
+    expect(hasBrowserTools(again)).toBe(false);
+    expect(instr(again)).not.toContain(BROWSER_HINT);
   });
 });

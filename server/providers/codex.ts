@@ -1273,6 +1273,8 @@ class CodexSession implements ProviderSession {
   threadId = '';
   /** The thread is loaded in the current app-server process. */
   private loaded = false;
+  /** The Browser tab's and the device's tools of the thread in hand, as it was started with them in this run (or first resumed). */
+  private threadTools?: { thread: string; browser: boolean; device: boolean };
   private closed = false;
   private turnId?: string;
   private turnUserId?: string;
@@ -1467,8 +1469,14 @@ class CodexSession implements ProviderSession {
     const p = preset(rt.workMode);
     const rev = this.policyRev;
     const config = this.threadConfig();
-    const developerInstructions = await this.provider.developerInstructions(rt.meta.cwd, rt.meta);
-    const params = {
+    // The tools a thread has are the ones it was started with (dynamic tools exist only on thread/start), so its
+    // instructions name the Browser tab and the device as it has them: a switch toggled since never tells the agent
+    // of tools it lacks, and the instructions stay the same bytes from one resume to the next (the prompt cache).
+    const now = { browser: browserTabEnabled(rt.meta), device: deviceEnabled(rt.meta) };
+    let tools = threadId && this.threadTools?.thread === threadId ? this.threadTools : now;
+    const withTools = (t: { browser: boolean; device: boolean }) => ({ ...rt.meta, options: { ...rt.meta.options, browserTab: t.browser, device: t.device } });
+    const developerInstructions = await this.provider.developerInstructions(rt.meta.cwd, withTools(tools));
+    let params: Record<string, unknown> = {
       cwd: rt.meta.cwd,
       approvalPolicy: p.approval,
       sandbox: p.sandbox,
@@ -1492,8 +1500,17 @@ class CodexSession implements ProviderSession {
       }
     }
     // Dynamic tools exist only on thread/start (a resumed thread keeps what it was started with).
-    const dynamicTools = this.provider.dynamicTools(rt.meta);
-    resp ??= await rpc.request<ThreadStartResponse>('thread/start', dynamicTools ? { ...params, dynamicTools } : params, THREAD_TIMEOUT);
+    if (!resp) {
+      if (tools.browser !== now.browser || tools.device !== now.device) {
+        tools = now;
+        const fresh = await this.provider.developerInstructions(rt.meta.cwd, withTools(now));
+        const { developerInstructions: _old, ...rest } = params;
+        params = { ...rest, ...(fresh ? { developerInstructions: fresh } : {}) };
+        this.sentParams = params;
+      }
+      const dynamicTools = this.provider.dynamicTools(rt.meta);
+      resp = await rpc.request<ThreadStartResponse>('thread/start', dynamicTools ? { ...params, dynamicTools } : params, THREAD_TIMEOUT);
+    }
     this.provider.threadWriters.set(resp.thread.id, rpc);
     // Still wanted? Only then is anything of it committed.
     if (epoch !== undefined && (this.closed || epoch !== this.loadEpoch)) {
@@ -1503,6 +1520,7 @@ class CodexSession implements ProviderSession {
     }
     if (this.threadId && this.threadId !== resp.thread.id && this.provider.sessions.get(this.threadId) === this) this.provider.sessions.delete(this.threadId);
     this.threadId = resp.thread.id;
+    this.threadTools = { thread: resp.thread.id, ...tools };
     this.loaded = true;
     if (rev === this.policyRev) this.policyDirty = false;
     this.provider.sessions.set(this.threadId, this);
