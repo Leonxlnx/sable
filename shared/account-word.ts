@@ -23,10 +23,12 @@ export const OTHER_ACCOUNT = 'another account';
  */
 export function hideLabels(labels: readonly (string | undefined)[]): (text: string) => string {
   const hidden = [...new Set(labels.map((l) => l?.trim() ?? '').filter((l) => l && emailLike(l)))].sort((a, b) => b.length - a.length);
-  if (!hidden.length) return (text) => text;
   return (text) => {
     let out = text;
     for (const l of hidden) if (out.includes(l)) out = out.split(l).join(OTHER_ACCOUNT);
-    return out;
+    // A row written under a label that was since renamed or removed still holds it: any email-shaped run goes too.
+    return out.includes('@') ? out.replace(EMAIL_RUN, OTHER_ACCOUNT) : out;
   };
 }
+
+const EMAIL_RUN = /[^\s@<>()"'`]+@[^\s@<>()"'`]+\.[^\s@<>()"'`.,;:!?]+/g;
