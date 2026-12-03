@@ -2193,6 +2193,25 @@ describe('Sable delegates in a Claude turn', () => {
     expect(h.rt.items.some(i => i.type === 'notice' && i.text.startsWith('Reports wait'))).toBe(false);
   });
 
+  it('a report the agent never takes is tried again once after a minute, not on a timer for ever', async () => {
+    const h = await setup();
+    h.result([h.first]);
+    await tick(20);
+    const c = h.start('codex', 'stuck', true);
+    await c.result;
+    const send = vi.spyOn(h.rt.handle!, 'send').mockImplementation(() => new Promise(() => {}));
+    const wakes = vi.spyOn(h.app as unknown as { wakeAfterLoss(rt: SessionRuntime): Promise<void> }, 'wakeAfterLoss');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    c.finish();
+    await vi.advanceTimersByTimeAsync(20 * 60_000);
+    vi.useRealTimers();
+    expect(c.row()).toMatchObject({ delegateReport: 'pending', delegateWait: 'provider' });
+    // The first wake and one retry after a minute; no wake every two and a half minutes for ever.
+    expect(wakes.mock.calls.length).toBeLessThanOrEqual(3);
+    expect(h.rt.items.filter(i => i.type === 'notice' && i.text === 'Report pending')).toHaveLength(1);
+    send.mockRestore();
+  });
+
   it('holds reports past the ceiling until the next personal message, said once', async () => {
     const was = REPORT_WAKES.perMessage;
     REPORT_WAKES.perMessage = 2;

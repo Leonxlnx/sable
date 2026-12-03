@@ -2704,8 +2704,9 @@ export class App {
     } catch (err) {
       if (reports && err instanceof DeadlineExceeded) {
         // Said once per hold, tried again once in a minute; after that the next wake or message takes it.
-        const fresh = [...before].filter(id => rt.pendingDelegateReports.has(id) && !rt.get<ToolItem>(id)?.delegateReceiptState && rt.get<ToolItem>(id)?.delegateWait !== 'provider');
-        for (const id of fresh) rt.patch<ToolItem>(id, { delegateWait: 'provider' });
+        const held = [...before].filter(id => rt.pendingDelegateReports.has(id) && !rt.get<ToolItem>(id)?.delegateReceiptState);
+        for (const id of held) rt.patch<ToolItem>(id, { delegateWait: 'provider' });
+        const fresh = this.firstProviderHold(rt, held);
         if (fresh.length) {
           rt.notice('info', 'Report pending', 'The agent did not start in time. Sable tries again in a minute.');
           this.scheduleLossWake(rt, 60_000);
@@ -2746,6 +2747,17 @@ export class App {
         throw new DeliveryMissed('The agent ended before confirming the message.');
       }
     } finally { finish(false); }
+  }
+
+  /** Rows the provider failed to take once already (per chat): only a first hold says so and earns the retry after a minute. */
+  private providerHolds = new WeakMap<SessionRuntime, Set<string>>();
+
+  private firstProviderHold(rt: SessionRuntime, ids: string[]) {
+    let seen = this.providerHolds.get(rt);
+    if (!seen) this.providerHolds.set(rt, (seen = new Set()));
+    const fresh = ids.filter((id) => !seen.has(id));
+    for (const id of fresh) seen.add(id);
+    return fresh;
   }
 
   /** The ceiling of report wakes is reached: later reports wait for the person, said once per personal message. */
@@ -2944,6 +2956,7 @@ export class App {
     let receiptTimer: NodeJS.Timeout | undefined;
     const offers: Extract<DelegateRecord, { attempt: unknown }>[] = [];
     const releasedOffers = new Map<string, NonNullable<ToolItem['delegateAttempt']>>();
+    let newlyHeld = false;
     const issueReport = reports.length ? () => {
       if (settled || !ownsReports() || this.disposed || this.stopsOf(rt) !== stops || rt.handle !== handle) throw new NotNow('The report was withdrawn before dispatch.');
       if (offered) return;
@@ -3012,14 +3025,19 @@ export class App {
       settleReports(false);
       out.release?.();
       receipt?.(false);
-      // A report the provider would not take is tried again within a minute, not in a tight loop.
-      if (unissued && reports.length) this.scheduleLossWake(rt, reports.some(id => rt.get<ToolItem>(id)?.delegateWait === 'provider') ? 60_000 : 1500);
+      // A report the provider would not take is tried once more after a minute when it was newly held; after that
+      // the next wake or message takes it, never a timer loop.
+      if (unissued && reports.length) {
+        if (!reports.some(id => rt.get<ToolItem>(id)?.delegateWait === 'provider')) this.scheduleLossWake(rt, 1500);
+        else if (newlyHeld) this.scheduleLossWake(rt, 60_000);
+      }
     } : out.release;
     if (reports.length) {
       receiptTimer = setTimeout(() => {
         if (!offered && this.sessions.get(rt.id) === rt && ownsReports()) {
-          const fresh = reports.filter(id => rt.get<ToolItem>(id)?.delegateWait !== 'provider');
-          for (const id of fresh) rt.patch<ToolItem>(id, { delegateWait: 'provider' });
+          for (const id of reports) rt.patch<ToolItem>(id, { delegateWait: 'provider' });
+          const fresh = this.firstProviderHold(rt, reports);
+          newlyHeld = fresh.length > 0;
           if (fresh.length) rt.notice('info', 'Report pending', 'The agent did not take the report in time. Sable sends it again shortly.');
         }
         release?.(offered ? undefined : true);
