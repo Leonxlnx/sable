@@ -2680,8 +2680,12 @@ export class App {
       const handle = await within(this.ensureHandle(rt, false, reports ? deadline : undefined));
       if (!ready(1)) recheck();
       if (await within(this.heldForCredits(rt))) {
-        const reset = this.creditsWindow(rt).resetsAt;
-        if (reset) this.scheduleLossWake(rt, Math.max(1, reset - Date.now()));
+        const full = this.creditsWindow(rt);
+        if (full.resetsAt) this.scheduleLossWake(rt, Math.max(1, full.resetsAt - Date.now()));
+        // At rest the wake is refused at the limit as the agent would refuse it: the limit card is
+        // decided as any background limit (the next account by use first, the reports travelling with
+        // the carry-on). Held silently until the reset, the chat stopped with its reports unread.
+        if (!running && ready(1)) this.limitInBackground(rt, { window: full.window, resetsAt: full.resetsAt });
         return;
       }
       if (!ready(1)) recheck();

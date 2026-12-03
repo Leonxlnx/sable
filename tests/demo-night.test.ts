@@ -139,4 +139,41 @@ describe('a limit reached mid-turn (demo.capNow)', () => {
     await until(() => rt.meta.status === 'idle' && said(rt.items).length > before && said(rt.items).at(-1)!.includes('Starting job 3'), 'the report after the move', 20_000);
     expect(rt.meta.accountId).toBe(lab.id);
   });
+
+  it('a report that wakes a chat whose account filled at rest is refused, moves the chat and travels with the carry-on', { timeout: 60_000 }, async () => {
+    const t = table();
+    const { app, home } = start(0, t.probe);
+    await app.call('app.setSettings', { patch: { continueAtLimit: true } });
+    const add = async (label: string) => {
+      const { account } = await app.call('account.add', { provider: 'demo', label });
+      writeFileSync(path.join(account.dir!, 'demo-auth.json'), JSON.stringify({ email: `${label.toLowerCase()}@example.dev`, plan: 'Max', limits: 'light' }));
+      await app.call('auth.refresh', { provider: 'demo', accountId: account.id });
+      return account;
+    };
+    const team = await add('Team');
+    await add('Lab');
+    const snap = await app.call('session.create', { provider: 'demo', cwd: path.join(home, 'proj'), mode: 'bypassPermissions', accountId: team.id });
+    const rt = app.runtime(snap.session.id);
+    await app.call('session.send', { sessionId: rt.id, text: 'run the night 4' });
+    await until(() => rt.meta.status === 'idle' && jobs(rt.items).length === 2, 'the first two jobs');
+    expect(await app.call('demo.capNow', { accountId: team.id })).toEqual({ ok: true });
+    const first = jobs(rt.items).find((r) => r.title.startsWith('Night job 1 of 4'))!;
+    t.gone.add(first.tracked!.pid);
+    await tracker(app).tick();
+    await until(() => rt.items.some((i) => i.type === 'notice' && !!(i as NoticeItem).limit), 'the limit card', 10_000);
+    await until(() => rt.meta.accountId !== team.id && rt.meta.status === 'idle' && said(rt.items).some((x) => x.includes('Night job 1 of 4 reported')), 'the carry-on with the report', 20_000);
+    expect(rt.items.filter((i) => i.type === 'user')).toHaveLength(1);
+  });
+});
+
+describe("the night's reply reads only the reports", () => {
+  it('a carry-on whose summary quotes earlier job titles names no job that has not reported', async () => {
+    const t = table();
+    const { app, home } = start(0, t.probe);
+    const snap = await app.call('session.create', { provider: 'demo', cwd: path.join(home, 'proj'), mode: 'bypassPermissions' });
+    const rt = app.runtime(snap.session.id);
+    await app.call('session.send', { sessionId: rt.id, text: `${RESUME_UNDER_ANOTHER}\n\nEarlier: Night job 1 of 4: Codex sweeps the auth tests started.` });
+    await until(() => rt.meta.status === 'idle' && said(rt.items).length > 0, 'the reply');
+    expect(said(rt.items).at(-1)).toBe('Carrying on here from where the last turn stopped.');
+  });
 });
