@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { STANDARD_SPEED, type Effort, type ModeInfo, type ModeTone, type ProviderId } from '@shared/protocol';
 import { effortName } from '@desk/lib/models';
 import { haptic } from '@m/lib/native';
+import { sheetModelName } from '@m/lib/chat-rules';
 import { Icon, type IconName } from '@m/ui/icons';
 import { PROVIDER_NAME, ProviderMark } from '@m/ui/marks';
 import { Sheet } from '@m/ui/Sheet';
@@ -35,6 +36,8 @@ export interface SetupState {
   othersOff?: boolean;
   /** The other agent's model the chat switches to once its turn ends (`SessionMeta.switchDue`), as `provider:model`. */
   otherDue?: string;
+  /** The chat's model as the bar names it (`chosenName`: a variant says so), for the sheet's title. */
+  modelName?: string;
 }
 
 /**
@@ -242,7 +245,7 @@ export function ModelSheet({ open, onClose, s }: { open: boolean; onClose: () =>
   if (open) shown.current.speed ||= hasSpeed;
   const speedRow = hasSpeed || shown.current.speed;
   const [preview, setPreview] = useState<string | null>(null);
-  const name = s.models.find((m) => m.id === s.model)?.name;
+  const name = sheetModelName(s.modelName, s.models, s.model);
   const levels = s.efforts.map((e) => effortName(e));
   const level = hasEffort ? (preview ?? (s.effort ? effortName(s.effort) : undefined)) : undefined;
   return (
