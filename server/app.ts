@@ -3519,14 +3519,18 @@ export class App {
    * (Claude Code woke by itself during the wait) is decided again once the chat rests, so continue at a
    * limit never ends with the chat resting on the account at its limit. Never after the person's Stop.
    */
-  private limitAgain(rt: SessionRuntime): boolean {
-    const card = this.openLimit(rt);
+  /** Cards decided with a next account that did not move because a turn ran then, with the chat's Stop count at that moment. */
+  private deferredLimits = new WeakMap<SessionRuntime, { card: string; stops: number }>();
+
+  private limitAgain(rt: SessionRuntime) {
+    const deferred = this.deferredLimits.get(rt);
+    const card = deferred && this.openLimit(rt, deferred.card);
     const limit = card?.limit;
-    if (!card || !limit?.provider || !limit.next || limit.moving || !this.store.state.settings.continueAtLimit) return false;
-    if (rt.turnActive || rt.stopRequested || this.limitPending(rt) || this.moving.has(rt.id) || rt.meta.spare?.refusalId === card.id) return false;
-    if ((limit.accountId ?? DEFAULT_ACCOUNT) !== (rt.meta.accountId ?? DEFAULT_ACCOUNT) || !this.limitHoldsWake(rt)) return false;
+    if (!card || !limit?.next || limit.moving || !this.store.state.settings.continueAtLimit) return;
+    if (rt.turnActive || rt.stopRequested || this.limitPending(rt) || this.moving.has(rt.id) || this.stopsOf(rt) !== deferred.stops) return;
+    if ((limit.accountId ?? DEFAULT_ACCOUNT) !== (rt.meta.accountId ?? DEFAULT_ACCOUNT) || !this.limitHoldsWake(rt)) return;
+    this.deferredLimits.delete(rt);
     void this.onLimitHit(rt, card, false, 0).catch((err) => this.log('limit follow-up failed', (err as Error).message));
-    return true;
   }
 
   private pendingPersonal(rt: SessionRuntime) {
@@ -3585,6 +3589,7 @@ export class App {
       // No other account takes over: the chat waits for this account's reset and then carries on by itself.
       if (this.store.state.settings.continueAtReset) this.spare.atReset(rt, notice.id);
     }
+    if (moves && rt.turnActive && !stopped()) this.deferredLimits.set(rt, { card: notice.id, stops });
     if (!moves || rt.turnActive || stopped()) return;
     if (tried.has(next)) return;
     tried.add(next);
@@ -3605,6 +3610,7 @@ export class App {
           await this.settleBackground(rt, limit, settleMs);
           const prior = this.accountMoves.get(rt.id);
           if (prior) await prior.catch(() => {});
+          if (rt.turnActive && !stopped()) this.deferredLimits.set(rt, { card: notice.id, stops });
           if (stopped() || rt.turnActive || this.moving.has(rt.id) || !this.openLimit(rt, notice.id) || !open()) return;
           if (!this.store.state.settings.continueAtLimit) {
             if (this.store.state.settings.continueAtReset) this.spare.atReset(rt, notice.id);
@@ -5796,8 +5802,6 @@ export class App {
           if (!this.bgLimits.has(rt.id) && this.autoContinued.get(rt) === chain) this.autoContinued.delete(rt);
         });
       }
-      // A limit decided while a turn ran (a wake began during its wait) did not move: decided again now, at rest.
-      if (!this.limitAgain(rt))
       // Past its cap now: the session moves before anything else goes out (a queued message waits for it).
       void this.checkCap(rt);
       // Spare's own turns never go on with credits or another account (a spare turn on credits is stopped).
@@ -5808,6 +5812,9 @@ export class App {
     // What the turn took (nothing of a failed or stopped one, nor of one whose end is not known).
     const consumed = this.consumed(rt, !error && !rt.stopRequested && !hold);
     if (consumed.length) rt.patch<UserItem>(consumed[consumed.length - 1], { completedPersonalTurn: true });
+    // A limit decided while a turn ran (a wake began during its wait) did not move: decided again now, at
+    // rest. Not after a turn of the person's that went through: the account evidently has room.
+    if (!hit && !consumed.length) this.limitAgain(rt);
     const heldCard = this.refusalQueues.get(rt);
     if (!hit && heldCard && consumed.length) {
       const at = rt.items.findIndex(i => i.id === heldCard);

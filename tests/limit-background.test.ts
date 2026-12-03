@@ -1229,6 +1229,30 @@ describe('it goes on by itself after a move at a limit (N17)', { timeout: 25_000
     expect(onUltra(h)[0].text.startsWith(RESUME_UNDER_ANOTHER)).toBe(true);
   });
 
+  it('a deferred decision is not taken up again after the person stopped the wake, nor after their own turn', async () => {
+    const h = await crewOnMax3();
+    let entered = false, release!: () => void;
+    const stop = new Promise<void>(r => { release = r; });
+    (h.rt.handle as ProviderSession & { stopBackgroundWork(): Promise<boolean> }).stopBackgroundWork = async () => { entered = true; await stop; return false; };
+    h.rt.limitInBackground(hit(1));
+    await until(() => entered, 'the background stop');
+    h.rt.beginTurn('Thinking', { keepHold: true });
+    release();
+    await until(() => !cards(h.rt.items)[0]?.limit?.moving && !!cards(h.rt.items)[0]?.limit?.provider, 'the deferred decision');
+    await h.app.call('session.interrupt', { sessionId: h.rt.id });
+    if (h.rt.turnActive) h.rt.endTurn();
+    await tick(400);
+    expect(h.rt.meta.accountId).toBe(h.max3.id);
+    expect(onUltra(h)).toHaveLength(0);
+    // The person goes on on Max3 (another model with room there): their turn goes through, nothing moves.
+    await setProfile(h.app, h.max3, 'Max3', 'light');
+    await h.app.call('session.send', { sessionId: h.rt.id, text: 'hi' });
+    await until(() => h.sent.length > 0 && !h.rt.turnActive && h.rt.meta.status === 'idle', 'the person’s turn');
+    await tick(400);
+    expect(h.rt.meta.accountId).toBe(h.max3.id);
+    expect(onUltra(h)).toHaveLength(0);
+  });
+
   it('a wake that begins during the decision does not leave the chat resting on the old account', async () => {
     const h = await crewOnMax3();
     let entered = false, release!: () => void;
