@@ -144,7 +144,8 @@ describe('migrateQuietDefault (rev 4)', () => {
   it('leaves every field the user changed alone', () => {
     const custom = { ...OLD, source: 'image', image: 'abcdef123456', pattern: 'aurora', style: 'ascii', amount: 40, sessionAmount: 22, focus: { x: 0.1, y: 0.2 }, reach: 50, detail: 60, speed: 70, angle: 90, colour: 'custom', hue: 200, saturation: 30, react: false };
     const s = load('custom', custom);
-    expect(s.backdropConfig).toEqual({ ...custom, image: null, effect: 'none', effectAmount: DEFAULT_BACKDROP.effectAmount });
+    // The picture's id stays although no list names it: the backdrop service's look at the folder decides.
+    expect(s.backdropConfig).toEqual({ ...custom, effect: 'none', effectAmount: DEFAULT_BACKDROP.effectAmount });
     // Only the fields at the old value move; the rest of a partly changed config stays.
     expect(migrateQuietDefault({ ...OLD, amount: 30 })).toMatchObject({ amount: 30, sessionAmount: DEFAULT_BACKDROP.sessionAmount, reach: DEFAULT_BACKDROP.reach });
   });
@@ -278,6 +279,44 @@ describe('backdrop images', () => {
     await again.call('backdrop.get', { id: listed });
     expect(again.store.state.settings.backdropImages.map((i) => i.id)).toEqual([lost, lostGif, listed, moved]);
     expect(later).not.toContain('settings.updated');
+    await again.dispose?.();
+  });
+
+  it('keeps the chosen picture when state.json lost its entry but the file is there, and clears a choice whose file is gone', async () => {
+    const home = path.join(base, 'chosen');
+    const dir = path.join(home, 'backdrops');
+    mkdirSync(dir, { recursive: true });
+    const listed = '343434343434343434343434';
+    const chosen = '565656565656565656565656';
+    const newer = '787878787878787878787878';
+    writeFileSync(path.join(dir, `${listed}.png`), PNG);
+    writeFileSync(path.join(dir, `${chosen}.png`), Buffer.concat([PNG, Buffer.from([1])]));
+    writeFileSync(path.join(dir, `${newer}.png`), Buffer.concat([PNG, Buffer.from([2])]));
+    const old = (Date.now() - 86_400_000) / 1000;
+    utimesSync(path.join(dir, `${chosen}.png`), old, old);
+    utimesSync(path.join(dir, `${newer}.png`), old + 60, old + 60);
+    const img = (i: string) => ({ id: i, type: 'image/png', width: 1, height: 1, bytes: PNG.length, addedAt: 1 });
+    const state = (image: string) =>
+      writeFileSync(path.join(home, 'state.json'), JSON.stringify({ projects: [], sessions: [], accounts: [], settings: { onboarded: true, rev: 5, backdropImages: [img(listed)], backdropConfig: { ...DEFAULT_BACKDROP, source: 'image', image } } }));
+    state(chosen);
+    // The store alone keeps the id: only the folder's listing may decide.
+    expect(new Store(home).state.settings.backdropConfig.image).toBe(chosen);
+    const app = new App({ home, providers: [], quiet: true });
+    registerServices(app, { userHome: base });
+    await app.call('backdrop.get', { id: chosen });
+    expect(app.store.state.settings.backdropImages.map((i) => i.id)).toContain(chosen);
+    expect(app.store.state.settings.backdropConfig).toMatchObject({ source: 'image', image: chosen });
+    await app.dispose?.();
+
+    // A choice whose file is gone is settled by the look even when the list needs nothing else.
+    rmSync(path.join(dir, `${chosen}.png`));
+    rmSync(path.join(dir, `${newer}.png`));
+    state('9a9a9a9a9a9a9a9a9a9a9a9a');
+    const again = new App({ home, providers: [], quiet: true });
+    registerServices(again, { userHome: base });
+    await again.call('backdrop.get', { id: listed });
+    expect(again.store.state.settings.backdropImages.map((i) => i.id)).toEqual([listed]);
+    expect(again.store.state.settings.backdropConfig).toMatchObject({ source: 'image', image: listed });
     await again.dispose?.();
   });
 

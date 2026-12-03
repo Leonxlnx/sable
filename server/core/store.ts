@@ -326,10 +326,10 @@ export class Store {
       versioned.rev = 5;
     }
     versioned.backdropImages = (Array.isArray(versioned.backdropImages) ? versioned.backdropImages : []).filter((i) => isBackdropImageId(i?.id));
-    versioned.backdropConfig = normalizeBackdrop(
-      versioned.backdropConfig,
-      versioned.backdropImages.map((i) => i.id),
-    );
+    // The chosen picture's id is kept even when the list lost its entry: the backdrop service lists
+    // the folder at start (server/services/backdrop.ts `restore`) and lists the picture again under
+    // its own id, or clears the choice when the file is gone. Cleared here, the choice was lost first.
+    versioned.backdropConfig = normalizeBackdrop(versioned.backdropConfig);
     this.state.projects ??= [];
     this.state.sessions ??= [];
     this.state.accounts ??= [];

@@ -3091,6 +3091,8 @@ export interface RpcMethods {
   'spare.startNow': { params: { sessionId: string }; result: { ok: boolean } };
   /** Development only (the Demo agent): the demo account's full windows reset `ms` from now (they never do by themselves). */
   'demo.limitResetIn': { params: { accountId: string; ms: number }; result: { ok: boolean } };
+  /** Development only (the Demo agent): the demo account's 5-hour window is full from now (`on: false` takes it back), so a running turn is refused at its next step. */
+  'demo.capNow': { params: { accountId: string; on?: boolean }; result: { ok: boolean } };
 
   /**
    * Replaces a queued message's text, and its attachments when `attachments` is given (an empty

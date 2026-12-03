@@ -137,6 +137,7 @@ export const WEB_DESK: Record<RpcName, DeskDecision> = {
   'spare.cancel': no(SPENDS),
   'spare.startNow': no(SPENDS),
   'demo.limitResetIn': no(SHELL),
+  'demo.capNow': no(SHELL),
   'queue.update': yes("The chat's own queued rows: words through requireWebMessage, only the row's own attachments (narrow), webSteerRefusal."),
   'queue.remove': yes("A row of that chat's queue, webSteerRefusal."),
   'queue.take': yes("The phone's two-phase take (phone.ts deskTake): the row is reserved, never removed, while the reply goes; it leaves the queue only when the window says it kept the words (its releaseReceipt, as phone.takeDone), else it goes back after 45 s. No attachments, webSteerRefusal, this device's own operation ids only."),

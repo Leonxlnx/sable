@@ -56,6 +56,14 @@ export class Aborted extends Error {
   }
 }
 
+/** The account reached its plan limit mid-turn (`ScriptEnv.refused`): the next model request is refused. */
+export class Refused extends Error {
+  constructor() {
+    super('You have reached your usage limit.');
+    this.name = 'Refused';
+  }
+}
+
 /** A prompt was dismissed without an answer (null): stop quietly. */
 export class Halt extends Error {
   constructor() {
@@ -142,6 +150,8 @@ export interface ScriptEnv {
   thinking: boolean;
   /** A plan window this account just reached (a sub-agent on another model hit its weekly limit). */
   onLimit?: (limit: RateLimit) => void;
+  /** Whether the account is at its limit now (made full mid-turn): the next step is refused. */
+  refused?: () => boolean;
 }
 
 export interface ToolSpec {
@@ -289,8 +299,9 @@ export class Script {
 
   // ── usage accounting ──
 
-  /** One model request: the whole context is re-read, mostly from cache. */
+  /** One model request: the whole context is re-read, mostly from cache. Refused at a limit reached mid-turn. */
   step() {
+    if (this.env.refused?.()) throw new Refused();
     const ctx = this.usage.contextTokens ?? BASE_CONTEXT;
     const fresh = Math.min(ctx, Math.round(between(350, 1400)));
     const cached = ctx - fresh;
