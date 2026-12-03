@@ -263,3 +263,13 @@ export function foldTarget(turn: Pick<TurnLike, 'segments'>, id: string): FoldTa
   }
   return { found: false, fold: false, run: null };
 }
+
+/**
+ * The name the model sheet's title gives the chat's model: the bar's own words when the composer has
+ * them (`chosenName`: a `[1m]` id shown on its plain row reads "Opus 5.5 (1M context)", desktop 0.2.63),
+ * else the checked row's name. Before, the sheet titled such a chat plain "Opus 5.5" right under a bar
+ * that said "Opus 5.5 (1M context)".
+ */
+export function sheetModelName(barName: string | undefined, rows: readonly { id: string; name: string }[], checked: string | undefined): string | undefined {
+  return barName || rows.find((m) => m.id === checked)?.name;
+}

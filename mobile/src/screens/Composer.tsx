@@ -186,6 +186,7 @@ export function Composer({ sid }: { sid: string }) {
     agent: s.provider,
     models: models.map((m) => ({ id: m.id, name: modelName(m, models) ?? m.name })),
     model: model?.id ?? s.model,
+    ...(model || s.model ? { modelName: modelLabel } : {}),
     onModel: (id) => choose('model', id, () => conn.call('session.setModel', { sessionId: sid, model: id })),
     efforts,
     effort,
