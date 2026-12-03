@@ -189,7 +189,7 @@ describe('OpenCode shared process exit', () => {
     h.die();
     await new Promise(resolve => setTimeout(resolve, 25));
     expect(resting.get<ToolItem>(next)?.task?.state).toBe('lost');
-    expect(resting.meta.lossWake?.blocked).toBe(true);
+    expect(resting.meta.lossWake?.blocked).toEqual(expect.any(Number));
     expect(h.processes).toHaveLength(2);
     expect(resting.items.filter(i => i.type === 'notice' && i.early)).toHaveLength(1);
   });
@@ -245,7 +245,7 @@ describe('OpenCode shared process exit', () => {
     expect(h.processes).toHaveLength(2);
     expect(h.current().prompts()).toHaveLength(0);
     expect(h.current().calls.filter(c => c.method === 'session/new')).toHaveLength(0);
-    expect(rt.meta.lossWake?.blocked).toBe(true);
+    expect(rt.meta.lossWake?.blocked).toEqual(expect.any(Number));
     expect(rt.pendingLost().count).toBe(1);
     expect(rt.turnActive).toBe(false);
     expect(rt.items.filter(i => i.type === 'notice' && i.early)).toMatchObject([{ early: 'died' }]);

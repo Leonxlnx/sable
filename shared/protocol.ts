@@ -525,7 +525,8 @@ export interface SessionMeta {
   /** Work the person stopped from the Agents tab (`session.stopAgent`), by name, until the agent is told with its next message. */
   personStops?: { key: string; name: string }[];
   /** Recent automatic lost-work sends and the permanent hold after a recovery process died promptly. */
-  lossWake?: { attempts: number[]; blocked?: true; delivered?: string };
+  /** `blocked`: when a process died right after a wake (ms); `true` from older versions reads as expired. `crashes`: such blocks in a row since the person's last message. */
+  lossWake?: { attempts: number[]; blocked?: true | number; crashes?: number; delivered?: string };
   /** The limit handover moved this session here from this account (its preferred one). */
   movedFrom?: string;
   /** When `movedFrom` is expected to take work again (the reset of the window that moved the chat): the chat returns then, at rest or before the next message (`App.returnAfterLimit`). */

@@ -537,7 +537,7 @@ describe('with an agent (the Demo)', () => {
     expect(rt.items.filter((i) => i.type === 'user')).toHaveLength(1);
   });
 
-  it('a crash block from a wake long ago holds no report: it lifts with the window of that wake', async () => {
+  it.each([['saved by an older version', true], ['eleven minutes old', -11]] as const)('a crash block %s holds no report, whatever wakes ran in the last minutes', async (_, block) => {
     const home = temp('sable-track-app-');
     const cwd = path.join(home, 'proj');
     mkdirSync(cwd);
@@ -550,8 +550,8 @@ describe('with an agent (the Demo)', () => {
     const rt = app.runtime(id);
     await app.call('session.send', { sessionId: id, text: 'hi' });
     await until(() => rt.meta.status === 'idle' && rt.items.some((i) => i.type === 'text'));
-    // Saved by an earlier version: blocked for good after a process died right after a wake an hour ago.
-    rt.update({ lossWake: { attempts: [Date.now() - 60 * 60_000], blocked: true } });
+    // Report wakes ran a minute ago and just now (each records an attempt): a block is timed from its own death.
+    rt.update({ lossWake: { attempts: [Date.now() - 60_000, Date.now() - 5_000], blocked: block === true ? true : Date.now() + block * 60_000 } });
     rt.add<ToolItem>(step('job'));
     tracker(app).track(rt, { title: 'Build', pid: 7 }, 'job');
     live = false;

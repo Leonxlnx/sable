@@ -298,9 +298,10 @@ const REPORTS_WAIT = 'Reports wait for your next message';
 const LOSS_WAKE_WINDOW_MS = 10 * 60_000;
 const LOSS_WAKE_CRASH_MS = 2 * 60_000;
 const recentLossWakes = (rt: SessionRuntime, now = Date.now()) => (rt.meta.lossWake?.attempts ?? []).filter(at => now - at < LOSS_WAKE_WINDOW_MS);
-/** A process that died soon after a wake blocks the next wake only within the window of that wake: it lifts by itself. */
-const lossBlocked = (rt: SessionRuntime, now = Date.now()) => !!rt.meta.lossWake?.blocked && recentLossWakes(rt, now).length > 0;
-const lossBlockLifts = (rt: SessionRuntime, now = Date.now()) => Math.max(1, Math.max(...recentLossWakes(rt, now)) + LOSS_WAKE_WINDOW_MS - now);
+/** A process that died soon after a wake blocks the next wake for ten minutes from that death, then lifts by itself (a saved `true` has no time: lifted). */
+const blockedAt = (rt: SessionRuntime) => (typeof rt.meta.lossWake?.blocked === 'number' ? rt.meta.lossWake.blocked : 0);
+const lossBlocked = (rt: SessionRuntime, now = Date.now()) => now - blockedAt(rt) < LOSS_WAKE_WINDOW_MS;
+const lossBlockLifts = (rt: SessionRuntime, now = Date.now()) => Math.max(1, blockedAt(rt) + LOSS_WAKE_WINDOW_MS - now);
 const accountKey = (provider: ProviderId, accountId: string) => `${provider}:${accountId}`;
 type KnownLimits = Map<string, { limits?: RateLimit[]; planLimits?: boolean }>;
 
@@ -2490,7 +2491,7 @@ export class App {
     const last = this.wakeProcesses.get(rt);
     if (this.disposed) return;
     if (cause === 'death' && last && last.handle === rt.handle && last.generation === rt.processGeneration && Date.now() - last.at < LOSS_WAKE_CRASH_MS) {
-      rt.update({ lossWake: { attempts: [], ...rt.meta.lossWake, blocked: true } });
+      rt.update({ lossWake: { attempts: [], ...rt.meta.lossWake, blocked: Date.now() } });
     }
     if (!count || rt.stopRequested) return;
     this.pendingLossWake.set(rt, { id: randomUUID(), cause, stops: this.stopsOf(rt), account: rt.meta.accountId });
