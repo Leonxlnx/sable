@@ -393,7 +393,8 @@ class DemoSession implements ProviderSession {
     private rt: SessionRuntime,
     private speed: number,
     private ctx: ProviderContext,
-    private limitProfile: () => DemoLimitProfile | undefined = () => undefined,
+    /** The account's `turnProfile`: what a turn meets now (an account at its cap is free again after a reset). */
+    private turnProfile: () => DemoLimitProfile | undefined = () => undefined,
     private windows: (profile: DemoLimitProfile) => RateLimit[] = (profile) => rateLimits(Date.now(), profile),
   ) {
     this.model = rt.meta.model;
@@ -434,10 +435,10 @@ class DemoSession implements ProviderSession {
       allowed: this.allowed,
       thinking: effort !== 'minimal',
       // An account made full mid-turn (`capNow`): its next model request is refused, as a real agent's.
-      refused: () => capsUsed && this.limitProfile() === 'cap',
+      refused: () => capsUsed && this.turnProfile() === 'cap',
       // Said like a turn's rate-limit event: every window as known, this one at its cap.
       onLimit: (limit) => {
-        const profile = this.limitProfile();
+        const profile = this.turnProfile();
         const known = profile ? rateLimits(Date.now(), profile).filter((l) => l.id !== limit.id) : [];
         this.ctx.emit({ type: 'limits.updated', provider: 'demo', limits: [...known, limit], meta: { planLimits: true } });
       },
@@ -449,7 +450,7 @@ class DemoSession implements ProviderSession {
     if (rotated) this.rotation++;
     let error: string | undefined;
     // An account at its cap refuses the turn the way a real agent does: the limit is reported, nothing runs.
-    const profile = this.limitProfile();
+    const profile = this.turnProfile();
     // One model's own week used up (`modelcap`): only a turn on that model is refused.
     if (profile === 'cap' || (profile === 'modelcap' && model === DEMO_HELD_MODEL)) {
       await s.sleep(300).catch(() => {});

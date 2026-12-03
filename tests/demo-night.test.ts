@@ -166,6 +166,29 @@ describe('a limit reached mid-turn (demo.capNow)', () => {
   });
 });
 
+describe('a reset account after capNow elsewhere', () => {
+  it('runs its turns: a capNow on one account never refuses the steps of an account that was reset', { timeout: 30_000 }, async () => {
+    const t = table();
+    const { app, home } = start(0, t.probe);
+    const add = async (label: string, limits: string) => {
+      const { account } = await app.call('account.add', { provider: 'demo', label });
+      writeFileSync(path.join(account.dir!, 'demo-auth.json'), JSON.stringify({ email: `${label.toLowerCase()}@example.dev`, plan: 'Max', limits }));
+      await app.call('auth.refresh', { provider: 'demo', accountId: account.id });
+      return account;
+    };
+    const full = await add('Full', 'cap');
+    const other = await add('Other', 'light');
+    expect(await app.call('provider.useReset', { provider: 'demo', accountId: full.id, key: 'k1' })).toEqual({ outcome: 'reset' });
+    expect(await app.call('demo.capNow', { accountId: other.id })).toEqual({ ok: true });
+    const snap = await app.call('session.create', { provider: 'demo', cwd: path.join(home, 'proj'), mode: 'bypassPermissions', accountId: full.id });
+    const rt = app.runtime(snap.session.id);
+    await app.call('session.send', { sessionId: rt.id, text: 'refactor the session module' });
+    await until(() => rt.meta.status === 'idle' && said(rt.items).length > 0, 'the answer', 20_000);
+    expect(rt.items.some((i) => i.type === 'notice' && !!(i as NoticeItem).limit)).toBe(false);
+    expect(rt.items.some((i) => i.type === 'tool')).toBe(true);
+  });
+});
+
 describe("the night's reply reads only the reports", () => {
   it('a carry-on whose summary quotes earlier job titles names no job that has not reported', async () => {
     const t = table();
