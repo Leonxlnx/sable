@@ -302,6 +302,10 @@ const recentLossWakes = (rt: SessionRuntime, now = Date.now()) => (rt.meta.lossW
 const blockedAt = (rt: SessionRuntime) => (typeof rt.meta.lossWake?.blocked === 'number' ? rt.meta.lossWake.blocked : 0);
 const lossBlocked = (rt: SessionRuntime, now = Date.now()) => now - blockedAt(rt) < LOSS_WAKE_WINDOW_MS;
 const lossBlockLifts = (rt: SessionRuntime, now = Date.now()) => Math.max(1, blockedAt(rt) + LOSS_WAKE_WINDOW_MS - now);
+/** When the person last wrote to the chat (a message of their own that went out), 0 when never. */
+const lastPersonalAt = (rt: SessionRuntime) => rt.items.findLast((i): i is UserItem => i.type === 'user' && !i.parentId && i.state !== 'queued' && !i.until && !syntheticOf(i))?.ts ?? 0;
+/** Two crash blocks in a row since the person's last message: lost-work wakes stop until they write (reports still wake). */
+const lossGivenUp = (rt: SessionRuntime) => (rt.meta.lossWake?.crashes ?? 0) >= 2 && lastPersonalAt(rt) <= blockedAt(rt);
 const accountKey = (provider: ProviderId, accountId: string) => `${provider}:${accountId}`;
 type KnownLimits = Map<string, { limits?: RateLimit[]; planLimits?: boolean }>;
 
@@ -2491,7 +2495,10 @@ export class App {
     const last = this.wakeProcesses.get(rt);
     if (this.disposed) return;
     if (cause === 'death' && last && last.handle === rt.handle && last.generation === rt.processGeneration && Date.now() - last.at < LOSS_WAKE_CRASH_MS) {
-      rt.update({ lossWake: { attempts: [], ...rt.meta.lossWake, blocked: Date.now() } });
+      // Blocks in a row since the person's last message: after the second, lost work waits for them.
+      const crashes = lastPersonalAt(rt) > blockedAt(rt) ? 1 : (rt.meta.lossWake?.crashes ?? 0) + 1;
+      rt.update({ lossWake: { attempts: [], ...rt.meta.lossWake, blocked: Date.now(), crashes } });
+      if (crashes === 2) rt.notice('info', 'Lost work waits for your next message', "The agent's process ended twice soon after Sable woke it. Your next message tells it what was lost.");
     }
     if (!count || rt.stopRequested) return;
     this.pendingLossWake.set(rt, { id: randomUUID(), cause, stops: this.stopsOf(rt), account: rt.meta.accountId });
@@ -2622,6 +2629,11 @@ export class App {
     const running = reports && rt.turnActive;
     const stops = this.stopsOf(rt);
     if (!reports && (!batch || !rt.pendingLost().count)) return this.preparePersonalReports(rt);
+    if (!reports && lossGivenUp(rt)) {
+      // The losses stay owed and go with the person's next message.
+      this.pendingLossWake.delete(rt);
+      return this.preparePersonalReports(rt);
+    }
     // A process that died right after the last wake: the next one waits until that wake's window is over, then goes.
     if (!running && !retry && lossBlocked(rt)) {
       this.preparePersonalReports(rt);
