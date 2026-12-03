@@ -19,6 +19,7 @@ import { leaveRow, liftRow } from './leave';
 import { NameField } from './NameField';
 import { hasReview, reviewFigure, reviewLabel } from '../session/review-word';
 import { holdFocus, onCloseAutoFocus, ownName, rowClickOpens } from './rename';
+import { resume, useStopped } from '@/features/stopall/stopped';
 
 // ── shared row state (rename / delete confirm) ──
 
@@ -257,7 +258,11 @@ function toggleArchive(s: SessionMeta) {
 
 function rowActions(s: SessionMeta, ctx: RowCtx): MenuAction[] {
   const running = s.status === 'running' || s.status === 'starting' || s.status === 'awaiting';
+  const mark = useStopped.getState();
+  const stopped = !!mark.stopped[s.id]?.settled && !mark.resuming[s.id] && statusTone(s) !== 'working' && !running;
   const list: MenuAction[] = [
+    // Stopped by "Stop all chats" and at rest: the way back leads the menu.
+    ...(stopped ? [{ icon: 'play', label: 'Resume', run: () => void resume(s.id) } as MenuAction] : []),
     { icon: 'pencil', label: 'Rename', run: () => ctx.setRenaming(s.id) },
     { icon: s.pinned ? 'pin-off' : 'pin', label: s.pinned ? 'Unpin' : 'Pin', run: () => togglePin(s) },
   ];
@@ -406,16 +411,21 @@ export const SessionRow = memo(function SessionRow({ id, enter, mix }: { id: str
   const [given, setGiven] = useState<string | null>(null);
   const rowRef = useRef<HTMLDivElement>(null);
   useStartBeat(rowRef, !!session?.spare, !!session && statusTone(session) === 'working');
+  const stoppedMark = useStopped((s) => !!s.stopped[id]?.settled && !s.resuming[id]);
   if (!session) return null;
   const tone = statusTone(session);
   const title = given ?? session.title;
   // Waiting to start by itself (Spare): a small clock where the time or the status mark sits. A chat
   // that stopped at a limit and now waits for its reset shows the wait, not the limit's error.
   const waits = !!session.spare && tone !== 'working' && tone !== 'awaiting';
+  // Stopped by "Stop all chats" and at rest since (features/stopall): a quiet pause where the time
+  // stands, and Resume leading the row's tools. The row's own state decides "at rest": no second
+  // subscription to the chats per row.
+  const stopped = stoppedMark && tone !== 'working' && tone !== 'awaiting';
   const review = hasReview(session.review, session.reviewMany);
   const reviewFig = reviewFigure(session.review, session.reviewMany);
   const reviewText = reviewLabel(session.review, session.reviewMany);
-  const label = waits ? spareLabel(session) : statusLabel(session);
+  const label = waits ? spareLabel(session) : stopped ? 'Stopped' : statusLabel(session);
   const who = whoLabel(session, mix);
   const arm = armed ? undefined : () => setArmed(true);
   const openMenu = () => {
@@ -519,6 +529,10 @@ export const SessionRow = memo(function SessionRow({ id, enter, mix }: { id: str
             <span className="srow-state" data-tone="spare">
               <SpareClock size={12} />
             </span>
+          ) : stopped ? (
+            <span className="srow-state" data-tone="spare">
+              <Icon name="pause" size={11} weight="fill" />
+            </span>
           ) : tone === 'idle' && review ? (
             // Changed files not looked at since they changed: the Changes tab's mark and their count, where the time stands.
             <span className="srow-time srow-review num">
@@ -535,6 +549,11 @@ export const SessionRow = memo(function SessionRow({ id, enter, mix }: { id: str
           {armed && (
             <span className="srow-acts">
               <RowAccount session={session} />
+              {stopped && (
+                <button type="button" className="srow-act" tabIndex={-1} aria-label="Resume" title="Resume" onClick={() => void resume(session.id)}>
+                  <Icon name="play" size={13} />
+                </button>
+              )}
               <button type="button" className="srow-act" tabIndex={-1} aria-label={session.pinned ? 'Unpin' : 'Pin'} onClick={() => togglePin(session)}>
                 <Icon name={session.pinned ? 'pin-off' : 'pin'} size={14} />
               </button>

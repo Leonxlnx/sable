@@ -5892,7 +5892,7 @@ export class App {
       // An until loop waits for the next turn.
       this.until.turnHeld(rt);
       if (personStop) this.drainAfterStop(rt);
-      else if (rt.queue.length && !rt.meta.queuePaused && (error || hold)) rt.update({ queuePaused: error ? 'failed' : 'ended' });
+      else if (rt.queue.length && !rt.meta.queuePaused && (error || hold || this.heldStops.get(rt) === this.stopsOf(rt))) rt.update({ queuePaused: error ? 'failed' : 'ended' });
       // "After this turn": the turn is over, however it ended.
       this.dueSoon(rt);
       return;
@@ -5929,6 +5929,8 @@ export class App {
 
   /** The stop count at the person's last own Stop (`session.interrupt`): a close or Sable's own stop is another count. */
   private personStops = new WeakMap<SessionRuntime, number>();
+  /** The stop count at a Stop of every chat at once (`session.interrupt` with `hold`): its queue waits for the person. */
+  private heldStops = new WeakMap<SessionRuntime, number>();
   /** Queue ids being sent again by Sable itself, with the Delivery ID their note names (`resentNote`). */
   private resendNotes = new Map<string, string>();
 
@@ -7375,16 +7377,22 @@ export class App {
       }
       if (rt.meta.queuePaused) rt.update({ queuePaused: undefined });
       rt.unreadQueueHeld = false;
-      if (!rt.turnActive && rt.queue.length) setTimeout(() => this.sendNextQueued(rt), 0);
+      // After a Stop of every chat (a held Stop) the person's Resume is what lets the queue go.
+      const held = this.heldStops.get(rt) === this.stopsOf(rt);
+      if (!rt.turnActive && rt.queue.length) setTimeout(() => this.sendNextQueued(rt, held), 0);
       return { ok: true };
     });
 
-    this.register('session.interrupt', async ({ sessionId }, ctx) => {
+    this.register('session.interrupt', async ({ sessionId, hold }, ctx) => {
       const rt = this.runtime(sessionId);
       rt.stopRequested = true;
       this.stopped(rt);
-      // The person's own Stop (not a close): the queue goes on once the stopped turn settles.
-      this.personStops.set(rt, this.stopsOf(rt));
+      // The person's own Stop (not a close): the queue goes on once the stopped turn settles. Not
+      // when every chat was stopped at once ("Stop all chats", `hold`): then the queue waits for them.
+      if (hold === true) {
+        this.personStops.delete(rt);
+        this.heldStops.set(rt, this.stopsOf(rt));
+      } else this.personStops.set(rt, this.stopsOf(rt));
       if (this.lazy.has(sessionId)) {
         await this.hydrateAsync(rt);
         still(ctx);

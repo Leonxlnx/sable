@@ -17,6 +17,8 @@ import { createLane } from '@/features/session/lane';
 import { openRace, raceFolder, raceKey } from '@/features/race/race';
 import { goToMessage, goToMessageTarget } from '@/features/timeline/nav-bus';
 import { useStore, type RailTab } from '@/state/store';
+import { confirmWords, toStop } from '@/features/stopall/model';
+import { mayStopAll, resumableNow, resumeAll, stopAll } from '@/features/stopall/stopped';
 
 export type PaletteGroup = 'Recent' | 'Sessions' | 'Projects' | 'Prompts' | 'Actions' | 'Panel' | 'Settings' | 'Commands' | 'Skills' | 'Messages';
 
@@ -38,6 +40,11 @@ export interface PaletteItem {
   hit?: MessageHit;
   /** Choosing it keeps the palette open in this mode. */
   mode?: PaletteMode;
+  /**
+   * Asked once in place before it runs: the first choice turns the row into these words ("Stop 3
+   * chats") and the second runs it; moving off the row lets it go.
+   */
+  confirm?: string;
   run: () => void;
 }
 
@@ -166,6 +173,13 @@ export function buildItems(opts: {
       act('stop', 'Stop the current session', 'stop', () => void interrupt(id), { keywords: 'interrupt cancel halt', tone: 'var(--red)' });
     }
   }
+
+  // Stop all chats (features/stopall): every running turn and all background work, asked once in
+  // place; the chats it stopped offer Resume, and "Resume all chats" is here while any does.
+  const working = mayStopAll() ? toStop(opts.sessions).length : 0;
+  if (working) act('stop-all', 'Stop all chats', 'stop', () => void stopAll(), { confirm: confirmWords(working), keywords: 'pause halt interrupt cancel every everything all sessions agents background' });
+  const stopped = mayCall('session.send') ? resumableNow().length : 0;
+  if (stopped) act('resume-all', stopped === 1 ? 'Resume the stopped chat' : 'Resume all chats', 'play', () => void resumeAll(), { keywords: 'resume continue carry on stopped paused all sessions' });
 
   // Race: one task to two agents at once, each in a lane of its own made from this folder.
   const racing = opts.active?.race && !opts.active.race.outcome ? opts.active.race : null;
