@@ -103,16 +103,21 @@
      the two lower corners are drawn by the pieces below. */
 }
 
-/* The body clips as a rectangle that reaches up behind the top bar: home's field lies under the
-   bar's controls (home.css), as it did while the stage itself clipped. `overflow: hidden` here cut
-   the field at the bar's lower edge, so home stood under a plain black bar. A rectangular clip-path
-   is no rounded clip: the scrollers inside still hit test on the compositor. The bar stays above
-   (its own z-index); the stage's top corners are the field's own radius (`.home > .dither`). */
+/* The body clips its sides only: what is wider than the stage (the session's band, a frozen view
+   sliding) is cut at its edges, and home's field still reaches up behind the bar's controls
+   (home.css), as it did while the stage itself clipped. `overflow: hidden` here cut the field at
+   the bar's lower edge, so home stood under a plain black bar. Never a clip-path: under one,
+   Chromium's backdrop blur of every glass inside the body (the composer's frost, "Jump to latest",
+   the find bar) left the conversation out, so its words read sharp through the pane (0.2.45 to
+   0.2.66; tests/glass-blur.test.ts).
+   `overflow-x: clip` is no scroll container and no rounded clip: the scrollers inside still hit
+   test on the compositor. The bar stays above (its own z-index); the stage's top corners are the
+   field's own radius (`.home > .dither`). */
 .stage-body {
   position: relative;
   flex: 1;
   min-height: 0;
-  clip-path: inset(calc(var(--topbar-h) * -1) 0 0 0);
+  overflow-x: clip;
 }
 
 /* The view-change veil covers the strip under the bar too, so the field there dissolves with the
