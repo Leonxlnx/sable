@@ -214,7 +214,9 @@ export function registerBackdrop(app: App) {
     // Read again now: an upload or a removal may have happened while the folder was read.
     const back = now ? found.filter((i) => !listedIds.has(i.id) && now.has(`${i.id}.${EXT[i.type]}`)) : [];
     const same = present.length === s.backdropImages.length && present.every((img, i) => img === s.backdropImages[i]);
-    if (!back.length && same) return;
+    // The store keeps a chosen id the list lacks until this look: settled here, unless the folder could not be read.
+    const chosen = s.backdropConfig.image;
+    if (!back.length && same && (!chosen || !now || present.some((i) => i.id === chosen))) return;
     s.backdropImages = [...back, ...present];
     // An image backdrop whose picture was lost with the list shows the newest picture found again.
     const cfg = s.backdropConfig;
