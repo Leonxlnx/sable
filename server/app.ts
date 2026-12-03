@@ -3710,6 +3710,16 @@ export class App {
       rt.patch<NoticeItem>(personal.id, { limit: { ...personal.limit, wakeWindow: hit.window, resetsAt: Math.max(hit.resetsAt ?? 0, personal.limit.resetsAt ?? 0) || undefined } });
       return;
     }
+    // A card decided while a turn ran, its move put off until the chat rests (`deferredLimits`): this
+    // refusal is the same limit of the same account. It joins that card, which makes the move and carries
+    // its message; a card of its own would move without it and leave it open, holding every later wake.
+    const deferred = this.deferredLimits.get(rt);
+    const held = deferred && this.openLimit(rt, deferred.card);
+    if (held?.limit && (held.limit.accountId ?? accountId) === accountId) {
+      if (!hit.stepId) rt.patch<NoticeItem>(held.id, { limit: { ...held.limit, wakeWindow: hit.window ?? held.limit.wakeWindow, resetsAt: Math.max(hit.resetsAt ?? 0, held.limit.resetsAt ?? 0) || undefined } });
+      this.limitAgain(rt);
+      return;
+    }
     const now = Date.now();
     let open = rt.limitCard ? rt.get<NoticeItem>(rt.limitCard) : undefined;
     if (open?.limit?.continuedWith) open = undefined;
@@ -5616,6 +5626,16 @@ export class App {
     try {
       const continued = await carryOn();
       if (open && continued !== false) this.closeLimitCards(rt, accountId, open.id);
+      // Moved by itself at a limit: no card of the account it left stays open to hold the wakes here. A
+      // personal refusal not decided yet goes next on its own card (`pendingPersonal`).
+      if (opts.automatic && continued !== false) {
+        for (const it of rt.items) {
+          if (it.type !== 'notice' || it.parentId || !it.limit || it.limit.continuedWith || it.limit.accountId !== fromId) continue;
+          if (it.limit.userItemId && !it.limit.provider) continue;
+          rt.patch<NoticeItem>(it.id, { limit: { ...it.limit, moving: undefined, continuedWith: accountId } });
+          this.releaseRefusalQueue(rt, it.id);
+        }
+      }
     } catch (err) {
       this.retryOwners.delete(rt);
       // An unnamed completion may already have answered on the destination. Keep its transcript
