@@ -2212,6 +2212,29 @@ describe('Sable delegates in a Claude turn', () => {
     send.mockRestore();
   });
 
+  it('a report whose agent never starts opens it twice, then waits for the person', async () => {
+    const h = await setup();
+    h.result([h.first]);
+    await tick(20);
+    const claudeProvider = h.app.provider('claude') as ClaudeProvider;
+    const c = h.start('codex', 'cold', true);
+    await c.result;
+    h.result([]);
+    await until(() => !h.rt.turnActive, 'rest');
+    const open = vi.spyOn(claudeProvider, 'open').mockImplementation(() => new Promise(() => {}));
+    h.rt.handle = undefined;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    c.finish();
+    await vi.advanceTimersByTimeAsync(20 * 60_000);
+    vi.useRealTimers();
+    // The wake's own opening and one retry a minute after it ran out of time; no process every 90 s for ever.
+    expect(open.mock.calls.length).toBe(2);
+    expect(c.row()).toMatchObject({ delegateReport: 'pending', delegateWait: 'provider' });
+    expect(h.rt.items.filter(i => i.type === 'notice' && i.text === 'Report pending')).toHaveLength(1);
+    expect(h.rt.items.filter(i => i.type === 'notice' && i.text === 'Reports wait for your next message')).toHaveLength(1);
+    open.mockRestore();
+  });
+
   it('holds reports past the ceiling until the next personal message, said once', async () => {
     const was = REPORT_WAKES.perMessage;
     REPORT_WAKES.perMessage = 2;

@@ -1207,6 +1207,70 @@ describe('it goes on by itself after a move at a limit (N17)', { timeout: 25_000
     await until(() => onUltra(h).length > before && onUltra(h).at(-1)!.text.includes('Report of rep3'), 'the next report wake on Ultra3');
   });
 
+  it('a wake refused while a decided card waits for rest folds into that card: it moves, carries the message and holds nothing', async () => {
+    const h = await crewOnMax3();
+    let entered = false, released = false, release!: () => void;
+    const stop = new Promise<void>(r => { release = () => { released = true; r(); }; });
+    (h.rt.handle as ProviderSession & { stopBackgroundWork(): Promise<boolean> }).stopBackgroundWork = async () => {
+      if (released) return true;
+      entered = true;
+      await stop;
+      return false;
+    };
+    // The person's message is refused on Max3: card D, next Ultra3.
+    await h.app.call('session.send', { sessionId: h.rt.id, text: 'go on with the audit' });
+    await until(() => entered, 'the background stop before the move');
+    // Claude Code wakes by itself meanwhile: D is decided, its move put off until the chat rests.
+    h.rt.beginTurn('Thinking', { keepHold: true });
+    release();
+    await until(() => { const d = cards(h.rt.items)[0]; return !!d?.limit?.provider && !d.limit.moving; }, 'the deferred decision');
+    expect(cards(h.rt.items)[0].limit).toMatchObject({ origin: 'user', next: h.ultra3.id });
+    expect(h.rt.meta.accountId).toBe(h.max3.id);
+    // The wake is refused too.
+    h.rt.settle('error');
+    h.rt.endTurn('You have reached your usage limit.', { hold: true, backgroundLimit: true });
+    h.rt.limitInBackground({ window: '5-hour limit', resetsAt: Date.now() + 60_000 });
+    await until(() => onUltra(h).length > 0, 'the carry-on on Ultra3');
+    // D made the move and carried the person's message; no card is left open on Max3.
+    expect(onUltra(h)[0].text).toContain('go on with the audit');
+    expect(cards(h.rt.items)).toHaveLength(1);
+    expect(cards(h.rt.items)[0].limit?.continuedWith).toBe(h.ultra3.id);
+    await until(() => !h.rt.turnActive && h.rt.meta.status === 'idle', 'at rest on Ultra3');
+    for (let i = 1; i <= 7; i++) h.rt.patch<ToolItem>(`toolu_${i}`, { result: { agent: { background: 'done' } } });
+    const before = onUltra(h).length;
+    report(h.rt, 'rep5');
+    await until(() => onUltra(h).length > before && onUltra(h).at(-1)!.text.includes('Report of rep5'), 'the next report wake on Ultra3');
+  });
+
+  it('an automatic move closes every open card of the account it left', async () => {
+    const h = await restingOnMax3();
+    const asked = h.rt.items.find((i): i is UserItem => i.type === 'user')!;
+    // An earlier card of Max3, decided and still open (its move never happened).
+    h.rt.add<NoticeItem>({ type: 'notice', variant: 'error', text: 'You have reached your usage limit.', limit: { window: '5-hour limit', origin: 'user', userItemId: asked.id, accountId: h.max3.id, provider: 'demo', next: h.ultra3.id } });
+    h.rt.add({ type: 'text', text: 'Still here.', streaming: false });
+    h.rt.limitInBackground({ window: '5-hour limit', resetsAt: Date.now() + 60_000 });
+    await until(() => onUltra(h).length > 0, 'the carry-on on Ultra3');
+    expect(cards(h.rt.items)).toHaveLength(2);
+    expect(cards(h.rt.items).map((c) => c.limit?.continuedWith)).toEqual([h.ultra3.id, h.ultra3.id]);
+  });
+
+  it("a carry-on Sable started keeps a phone's held switch to a mode that never asks for the person's next message", async () => {
+    const h = await restingOnMax3();
+    // A phone switched the chat to Bypass while work ran: held until the person's next message.
+    h.rt.heldMode = 'default';
+    h.rt.dangerHeld = true;
+    h.rt.limitInBackground({ window: '5-hour limit', resetsAt: Date.now() + 60_000 });
+    await until(() => onUltra(h).length > 0, 'the carry-on on Ultra3');
+    expect(onUltra(h)[0].text.startsWith(RESUME_UNDER_ANOTHER)).toBe(true);
+    expect(h.rt.dangerHeld).toBe(true);
+    expect(h.rt.workMode).toBe('default');
+    await until(() => !h.rt.turnActive && h.rt.meta.status === 'idle', 'at rest on Ultra3');
+    await h.app.call('session.send', { sessionId: h.rt.id, text: 'go on' });
+    await until(() => onUltra(h).some((s) => s.text.startsWith('go on')), 'the person on Ultra3');
+    expect(h.rt.dangerHeld).toBe(false);
+    expect(h.rt.workMode).toBe('bypassPermissions');
+  });
+
   it('a report wake whose turn ended normally is not sent again by a later limit', async () => {
     const h = await restingOnMax3();
     await setProfile(h.app, h.max3, 'Max3', 'light');

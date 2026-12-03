@@ -1726,6 +1726,35 @@ describe('a move Sable makes by itself waits for work in the background (D1, E3)
     await until(() => h.ctl.sent.length === 3, 'the message of the person');
     expect(h.ctl.sent[2].text).toContain('"third"');
   });
+  it('counts crashes in a row: a wake whose process outlived the crash window starts the count again', async () => {
+    const h = start(), rt = await chat(h, DEFAULT_ACCOUNT);
+    await tick();
+    vi.useFakeTimers();
+    try {
+      const lose = async (id: string) => {
+        command(rt, id, id);
+        rt.tasksLost('process', 'capability');
+        await vi.advanceTimersByTimeAsync(1000);
+      };
+      await lose('first');
+      rt.tasksLost('process', 'death');
+      expect(rt.meta.lossWake?.crashes).toBe(1);
+      await lose('second');
+      await vi.advanceTimersByTimeAsync(600000);
+      expect(h.ctl.sent).toHaveLength(2);
+      // The second wake's process lives on past the crash window.
+      await vi.advanceTimersByTimeAsync(180000);
+      await lose('third');
+      expect(h.ctl.sent).toHaveLength(3);
+      // The third wake's process dies at once: one crash, not two in a row.
+      rt.tasksLost('process', 'death');
+      expect(rt.meta.lossWake?.crashes).toBe(1);
+      expect(notices(rt.items).filter((n) => n.text === 'Lost work waits for your next message')).toHaveLength(0);
+      await lose('fourth');
+      await vi.advanceTimersByTimeAsync(600000);
+      expect(h.ctl.sent).toHaveLength(4);
+    } finally { vi.useRealTimers(); }
+  });
   it.each(['pnpm test', 'pnpm dev'])('the return waits for a young %s process and goes once it ends', async cmd => {
     const h = start();
     const { rt, studio, work } = await owingReturn(h);
