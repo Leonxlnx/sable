@@ -5601,8 +5601,9 @@ export class App {
       }
       const retry = this.resumeMessage(rt, refused, carried, limitCard!, ended);
       // The carry-on after a limit is no lost-work wake: it goes once per refusal and account (the decision's own
-      // bound), whatever wakes came before; the losses ride on it as their note.
-      await this.applyModeDue(rt, handle);
+      // bound), whatever wakes came before; the losses ride on it as their note. One Sable started (no message
+      // of the person's) leaves a phone's held switch to a mode that never asks for the person's next message.
+      if (person || !rt.dangerHeld) await this.applyModeDue(rt, handle);
       live();
       if (this.stopsOf(rt) !== stops) return;
       const stopped = new NotNow('The chat was stopped during the move.');

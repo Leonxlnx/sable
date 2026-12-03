@@ -1254,6 +1254,23 @@ describe('it goes on by itself after a move at a limit (N17)', { timeout: 25_000
     expect(cards(h.rt.items).map((c) => c.limit?.continuedWith)).toEqual([h.ultra3.id, h.ultra3.id]);
   });
 
+  it("a carry-on Sable started keeps a phone's held switch to a mode that never asks for the person's next message", async () => {
+    const h = await restingOnMax3();
+    // A phone switched the chat to Bypass while work ran: held until the person's next message.
+    h.rt.heldMode = 'default';
+    h.rt.dangerHeld = true;
+    h.rt.limitInBackground({ window: '5-hour limit', resetsAt: Date.now() + 60_000 });
+    await until(() => onUltra(h).length > 0, 'the carry-on on Ultra3');
+    expect(onUltra(h)[0].text.startsWith(RESUME_UNDER_ANOTHER)).toBe(true);
+    expect(h.rt.dangerHeld).toBe(true);
+    expect(h.rt.workMode).toBe('default');
+    await until(() => !h.rt.turnActive && h.rt.meta.status === 'idle', 'at rest on Ultra3');
+    await h.app.call('session.send', { sessionId: h.rt.id, text: 'go on' });
+    await until(() => onUltra(h).some((s) => s.text.startsWith('go on')), 'the person on Ultra3');
+    expect(h.rt.dangerHeld).toBe(false);
+    expect(h.rt.workMode).toBe('bypassPermissions');
+  });
+
   it('a report wake whose turn ended normally is not sent again by a later limit', async () => {
     const h = await restingOnMax3();
     await setProfile(h.app, h.max3, 'Max3', 'light');
