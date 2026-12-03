@@ -1684,9 +1684,17 @@ describe('a move Sable makes by itself waits for work in the background (D1, E3)
       } else {
         // A process that crashes without any new tasks must still trip the guard.
         rt.tasksLost('process', 'death');
+        if (guard === 'early death') {
+          // Within the window of the wake whose process died: held, never dropped; it goes once that window is over.
+          await lose('second', 'capability');
+          expect(h.ctl.sent).toHaveLength(1);
+          await vi.advanceTimersByTimeAsync(600000);
+          expect(h.ctl.sent).toHaveLength(2);
+          return;
+        }
         await vi.advanceTimersByTimeAsync(600000);
         await lose('second', 'capability');
-        expect(h.ctl.sent).toHaveLength(guard === 'early death' ? 1 : 2);
+        expect(h.ctl.sent).toHaveLength(2);
       }
     } finally { vi.useRealTimers(); }
   });

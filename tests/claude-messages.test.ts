@@ -21,7 +21,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS, REPLY_FIRST_PROMPT, STEER_FIRST_BLOCK, type NoticeItem, type SessionMeta, type TextItem, type TimelineItem, type ToolItem, type TurnItem, type UserItem } from '@shared/protocol';
 import { HANDOVER_HEAD_ACCOUNT, HANDOVER_JOIN, STEER_NOW_BLOCK, delegateReport, nativePersonalPrompt, parseSynthetic, HANDOVER_TAIL, lostTasksNote, stripWrappers } from '@shared/synthetic';
-import { App } from '../server/app';
+import { App, REPORT_WAKES } from '../server/app';
 import { claudeFolderKey } from '../server/core/lanes';
 import { resultDigest } from '../server/core/delegate-result';
 import { Store } from '../server/core/store';
@@ -2141,7 +2141,7 @@ describe('Sable delegates in a Claude turn', () => {
 
   it('carries a prepared budget-held report after a crash without charging it', async () => {
     const h = await setup();
-    h.rt.patch<UserItem>(users(h.rt)[0].id, { delegateContinuations: 2 });
+    h.rt.patch<UserItem>(users(h.rt)[0].id, { delegateContinuations: REPORT_WAKES.perMessage });
     const c = h.start('codex', 'prepared', true);
     await c.result;
     c.finish();
@@ -2151,7 +2151,7 @@ describe('Sable delegates in a Claude turn', () => {
     await until(() => !!restarted.rt.get('prepared'), 'restored hold');
     await tick(50);
     expect(restarted.rt.get<ToolItem>('prepared')?.delegateReceiptState).toBeFalsy();
-    expect(users(restarted.rt)[0].delegateContinuations).toBe(2);
+    expect(users(restarted.rt)[0].delegateContinuations).toBe(REPORT_WAKES.perMessage);
     await restarted.send('carry it');
     expect(restarted.pushed[0].message.content).toContain('Report for prepared');
   });
@@ -2174,7 +2174,29 @@ describe('Sable delegates in a Claude turn', () => {
     expect(holds(restarted.app, restarted.rt)).toBe(true);
   });
 
-  it('holds the third report continuation until the next personal message', async () => {
+  it('wakes the resting chat for every report, far past the old allowance of two', async () => {
+    const h = await setup();
+    h.result([h.first]);
+    await tick(20);
+    for (let n = 1; n <= 5; n++) {
+      const c = h.start('codex', 'night-' + n, true);
+      await c.result;
+      c.finish();
+      await until(() => h.pushed.length === n + 1, 'report wake ' + n);
+      const m = h.pushed[n];
+      expect(m.message.content).toContain('Report for night-' + n);
+      h.replay(m.uuid, m.message.content as string);
+      h.result([m.uuid]);
+      await until(() => !h.rt.turnActive && c.row().delegateReport === 'delivered', 'rest after wake ' + n);
+    }
+    expect(users(h.rt)[0].delegateContinuations).toBe(5);
+    expect(h.rt.items.some(i => i.type === 'notice' && i.text.startsWith('Reports wait'))).toBe(false);
+  });
+
+  it('holds reports past the ceiling until the next personal message, said once', async () => {
+    const was = REPORT_WAKES.perMessage;
+    REPORT_WAKES.perMessage = 2;
+    cleanups.push(() => { REPORT_WAKES.perMessage = was; });
     const h = await setup();
     for (let n = 1; n <= 3; n++) {
       const c = h.start('codex', 'chain-' + n, true);
@@ -2189,6 +2211,7 @@ describe('Sable delegates in a Claude turn', () => {
         expect(c.row().delegateReport).toBe('pending');
         expect(phoneItem(c.row())).toMatchObject({ delegateReport: 'pending', delegateWait: 'budget', status: 'done' });
         expect(h.pushed).toHaveLength(3);
+        expect(h.rt.items.filter(i => i.type === 'notice' && i.text === 'Reports wait for your next message')).toHaveLength(1);
       }
     }
     h.result(h.pushed.map(m => m.uuid));

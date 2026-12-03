@@ -508,6 +508,57 @@ describe('with an agent (the Demo)', () => {
     expect(second.runtime(id).meta.status).toBe('idle');
   });
 
+  it('every end wakes the resting agent, one after another, with no message of the person between', async () => {
+    const home = temp('sable-track-app-');
+    const cwd = path.join(home, 'proj');
+    mkdirSync(cwd);
+    const alive = new Set([1, 2, 3, 4]);
+    const probe: ProcessProbe = { alive: (pid) => alive.has(pid), bornAll: async (pids) => new Map(pids.filter((p) => alive.has(p)).map((p) => [p, 'b'])) };
+    const app = make(home, probe);
+    cleanups.push(() => app.dispose());
+    const snap = await app.call('session.create', { provider: 'demo', cwd, mode: 'bypassPermissions' });
+    const id = snap.session.id;
+    const rt = app.runtime(id);
+    await app.call('session.send', { sessionId: id, text: 'hi' });
+    await until(() => rt.meta.status === 'idle' && rt.items.some((i) => i.type === 'text'));
+    // Four builds the agent started and asked Sable to watch, then it ended its turn.
+    for (let pid = 1; pid <= 4; pid++) {
+      rt.add<ToolItem>(step(`job-${pid}`));
+      expect(tracker(app).track(rt, { title: `Build ${pid}`, pid }, `job-${pid}`)).toMatchObject({ ok: true });
+    }
+    for (let pid = 1; pid <= 4; pid++) {
+      const turns = rt.items.filter((i) => i.type === 'turn').length;
+      alive.delete(pid);
+      await tracker(app).tick();
+      await until(() => rt.get<ToolItem>(`job-${pid}`)?.delegateReport === 'delivered', 8000);
+      await until(() => rt.meta.status === 'idle' && rt.items.filter((i) => i.type === 'turn').length > turns, 8000);
+      expect(rt.get<ToolItem>(`job-${pid}`)?.delegateWait).toBeFalsy();
+    }
+    expect(rt.items.filter((i) => i.type === 'user')).toHaveLength(1);
+  });
+
+  it('a crash block from a wake long ago holds no report: it lifts with the window of that wake', async () => {
+    const home = temp('sable-track-app-');
+    const cwd = path.join(home, 'proj');
+    mkdirSync(cwd);
+    let live = true;
+    const probe: ProcessProbe = { alive: () => live, bornAll: async (pids) => new Map(pids.map((p) => [p, 'b'])) };
+    const app = make(home, probe);
+    cleanups.push(() => app.dispose());
+    const snap = await app.call('session.create', { provider: 'demo', cwd, mode: 'bypassPermissions' });
+    const id = snap.session.id;
+    const rt = app.runtime(id);
+    await app.call('session.send', { sessionId: id, text: 'hi' });
+    await until(() => rt.meta.status === 'idle' && rt.items.some((i) => i.type === 'text'));
+    // Saved by an earlier version: blocked for good after a process died right after a wake an hour ago.
+    rt.update({ lossWake: { attempts: [Date.now() - 60 * 60_000], blocked: true } });
+    rt.add<ToolItem>(step('job'));
+    tracker(app).track(rt, { title: 'Build', pid: 7 }, 'job');
+    live = false;
+    await tracker(app).tick();
+    await until(() => rt.get<ToolItem>('job')?.delegateReport === 'delivered', 8000);
+  });
+
   it('after a restart the chat is read by itself and its row attaches to the living process again', async () => {
     const home = temp('sable-track-app-');
     const cwd = path.join(home, 'proj');
