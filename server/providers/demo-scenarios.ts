@@ -19,6 +19,7 @@ import { demoSite, LOOKS, siteCss, siteHtml } from './demo-site';
 import { AUTH_FIXED, AUTH_JS, SESSION_FIXED, SESSION_JS, seedUntilFixture, untilFixture } from './demo-until';
 import { briefFiles, CHECK_LEAD, NO_PROBLEMS } from '../core/check';
 import { TRACK_TOOL_ID } from './track-tool';
+import { stripWrappers } from '../../shared/synthetic';
 import path from 'node:path';
 
 // ───────────────────────────────── content file ─────────────────────────────────
@@ -2173,9 +2174,136 @@ const tracked: Scenario = async ({ s, prompt, track }) => {
 };
 
 /** The hidden message that brings a report (a delegated child's, or tracked work's end): a short turn of the agent's own. */
-const reported: Scenario = async ({ s }) => {
-  await s.say('The job is done: the sign-in fix is in and its tests pass. I will review the diff next.');
+const reported: Scenario = async (ctx) => {
+  if (await nightReply(ctx)) return;
+  await ctx.s.say('The job is done: the sign-in fix is in and its tests pass. I will review the diff next.');
+  ctx.s.finish();
+};
+
+/**
+ * A night on its own (3 Dec: "the chat stops after a couple of reports"): the agent hands out
+ * `total` jobs (8 unless the prompt names a number, "night 12"), two at a time, each a real,
+ * harmless process Sable tracks (`track_work`), and ends its turn. Each job's end wakes it with a
+ * report; its reply turn names the job and starts the one two places on, so the night goes on
+ * with no message of the person's until the last report. "watch" also leaves a test watcher
+ * running in the background, for a limit or a move to take away. A job runs 150 to 240 seconds at
+ * speed 1, scaled by SABLE_DEMO_SPEED (at least 6 seconds: Sable looks every 3).
+ */
+const night: Scenario = async ({ s, prompt, track }) => {
+  const total = Math.min(24, Math.max(2, Number(/\bnight\s+(\d{1,2})\b/i.exec(prompt)?.[1]) || 8));
+  await s.say(`A night of ${total} jobs. I will run them two at a time as tracked jobs and pick up each report as it comes in.`);
+  if (/\bwatch\b/i.test(prompt)) await nightWatcher(s, total);
+  for (const job of [1, 2]) await nightJob(s, track, job, total);
+  // A little work of its own before the turn ends (room for a limit reached mid-turn).
+  await s.read('src/auth/session.ts', C.SESSION_TS);
+  await s.pause(1500, 2000);
+  await s.read('src/auth/middleware.ts', C.MIDDLEWARE_TS);
+  await s.pause(1500, 2000);
+  await s.read('src/server/routes.ts', C.ROUTES_TS);
+  await s.say('Jobs 1 and 2 are running. I will carry on as each one reports.');
   s.finish();
+};
+
+const NIGHT_JOB = /\bNight job (\d{1,2}) of (\d{1,2})\b/g;
+const NIGHT_WORK = [
+  'Codex sweeps the auth tests',
+  'Codex profiles the session store',
+  'Codex checks the token refresh',
+  'Codex reviews the webhook retries',
+  'Codex tightens the rate limiter',
+  'Codex audits the admin routes',
+  'Codex updates the error bodies',
+  'Codex reruns the whole suite',
+];
+const nightSeconds = (job: number) => {
+  const k = Number(process.env.SABLE_DEMO_SPEED);
+  return Math.max(6, Math.round((150 + 45 * (job % 3)) * (process.env.SABLE_DEMO_SPEED !== undefined && Number.isFinite(k) && k >= 0 ? k : 1)));
+};
+
+/** A process Sable can watch: this Node, asleep for `seconds`, writing `lines` to `log` now and then. 0 when it could not start. */
+function sleeper(seconds: number, lines: string[], log?: string): number {
+  const every = Math.max(700, Math.round((seconds * 1000) / (lines.length + 1)));
+  const job = `const fs=require('fs');const f=process.argv[1];const L=${JSON.stringify(lines)};let i=0;const w=()=>{if(f&&i<L.length)try{fs.appendFileSync(f,L[i]+String.fromCharCode(10))}catch{}i++};w();setInterval(w,${every});setTimeout(()=>process.exit(0),${seconds * 1000});`;
+  try {
+    const child = spawn(process.execPath, ['-e', job, log ?? ''], { detached: true, stdio: 'ignore', windowsHide: true, cwd: tmpdir(), env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } });
+    child.on('error', () => {});
+    child.unref();
+    return child.pid ?? 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** One night job: started from a shell, then handed to Sable to watch. */
+async function nightJob(s: Script, track: ScenarioContext['track'], job: number, total: number) {
+  const what = NIGHT_WORK[(job - 1) % NIGHT_WORK.length];
+  const title = `Night job ${job} of ${total}: ${what}`;
+  const cmd = `nohup codex exec "${what.replace(/^Codex /, '')}" > night-${job}.log 2>&1 &`;
+  const start = await s.tool({ name: 'Bash', kind: 'bash', title: `Start night job ${job}`, detail: { command: cmd, description: `Start night job ${job}`, cwd: s.cwd }, input: { command: cmd, description: `Start night job ${job}` } });
+  s.start(start);
+  const pid = sleeper(nightSeconds(job), ['Reading the code', 'Making the change', 'Running the tests', `Night job ${job}: done, tests pass`]);
+  await s.pause(200, 300);
+  s.complete(start, { text: `[${job}] ${pid}` });
+  const input = { title, pid, by: 'Codex' };
+  const row = await s.tool({ name: TRACK_TOOL_ID, kind: 'other', title, detail: { description: 'Codex' }, input });
+  s.start(row);
+  const answer = track?.(input, row) ?? { ok: false, text: 'Sable cannot track work in this session.' };
+  await s.pause(100, 160);
+  s.complete(row, { text: answer.text, ...(answer.ok ? {} : { isError: true }) }, answer.ok ? 'done' : 'error');
+}
+
+/** A test watcher left running in the background for the night (it ends by itself after the last job). */
+async function nightWatcher(s: Script, total: number) {
+  const cmd = 'pnpm test --watch';
+  const t = await s.tool({ name: 'Bash', kind: 'bash', title: 'Watch the tests', detail: { command: cmd, description: 'Watch the tests', cwd: s.cwd }, input: { command: cmd, description: 'Watch the tests', run_in_background: true } });
+  s.start(t);
+  await s.pause(120, 220);
+  const taskId = 'n8wch01';
+  s.complete(t, { text: `Command running in background with ID: ${taskId}. Output is being written to: ${path.join(tmpdir(), 'claude', 'relay-api', 'tasks', `${taskId}.output`)}` });
+  s.patchTool(t, { task: { id: taskId, kind: 'command', state: 'running', since: Date.now() } });
+  const rt = s.rt;
+  setTimeout(() => {
+    try {
+      const it = rt.get<ToolItem>(t);
+      if (it?.task?.state === 'running') rt.patch<ToolItem>(t, { task: { ...it.task, state: 'done', endedAt: Date.now() } });
+    } catch {
+      /* the chat was closed meanwhile */
+    }
+  }, (Math.ceil(total / 2) + 1) * nightSeconds(2) * 1000).unref?.();
+}
+
+/** Sable's carry-on texts after a limit, a move or lost work (shared/synthetic.ts), as such a message begins. */
+const CARRY_ON = /^(?:The last turn was cut off by a usage limit|The usage limit has reset|Check what the lost background work finished)/;
+
+/**
+ * The reply to the night's reports (and to a carry-on, which may bring them): names each job that
+ * reported and starts the one two places on, and says what a limit or a move took away. False
+ * when the message holds no night report and is no carry-on: another scenario answers it.
+ */
+async function nightReply({ s, prompt, track }: ScenarioContext): Promise<boolean> {
+  const jobs = [...prompt.matchAll(NIGHT_JOB)].map((m) => ({ job: Number(m[1]), total: Number(m[2]) }));
+  const lost = /(?:went away|before they finished): ([^\n]{1,400}?)\. /.exec(prompt)?.[1];
+  const carry = CARRY_ON.test(stripWrappers(prompt).trim());
+  if (!jobs.length && !carry) return false;
+  const total = jobs[0]?.total ?? 0;
+  const said = [...new Set(jobs.map((j) => j.job))].sort((a, b) => a - b);
+  const next = said.map((j) => j + 2).filter((j) => j <= total);
+  const parts: string[] = [];
+  if (carry) parts.push(lost ? `Carrying on here. The switch took ${lost} with it; I will check what it left before starting it again.` : 'Carrying on here from where the last turn stopped.');
+  if (said.length) parts.push(`Night job${said.length > 1 ? 's' : ''} ${said.join(' and ')} of ${total} reported: done, the tests pass.`);
+  if (next.length) parts.push(`Starting job${next.length > 1 ? 's' : ''} ${next.join(' and ')}.`);
+  else if (said.includes(total)) parts.push(`That was the last of the ${total} jobs.`);
+  await s.say(parts.join(' '));
+  for (const job of next) await nightJob(s, track, job, total);
+  s.finish();
+  return true;
+}
+
+/** A carry-on of Sable's: the night's reply when it is one, else a short one of its own. */
+const carryOn: Scenario = async (ctx) => {
+  if (await nightReply(ctx)) return;
+  await ctx.s.say('Carrying on from where the last turn stopped.');
+  ctx.s.finish();
 };
 
 // ─────────────────────────────────── selection ──────────────────────────────────
@@ -2185,6 +2313,8 @@ export const SCENARIOS = {
   outlive,
   tracked,
   reported,
+  night,
+  carryOn,
   plan,
   questions,
   agents,
@@ -2234,12 +2364,17 @@ const KEYWORDS: [RegExp, ScenarioId][] = [
   // Until green: Sable's message for a failing check, and the project to loop on (demo-until.ts).
   [/^The check `[^`]+` failed/, 'untilFix'],
   [/\buntil[\s-]+green\b/i, 'untilSetup'],
+  // Work started outside the agent's tools and tracked (`track_work`), and the report that follows its end.
+  [/^A background sub-agent reported\./, 'reported'],
+  // Sable's own carry-on after a limit, a move or lost work (it may bring reports with it).
+  [CARRY_ON, 'carryOn'],
   // Background tasks finishing and local commands, as Claude Code writes them in the person's place.
   [/\bnotifications?\b/i, 'notifications'],
   // Work that goes on after its turn: background commands, a monitor, a workflow (day 7).
   [/\b(outlive|lingering)\b/i, 'outlive'],
-  // Work started outside the agent's tools and tracked (`track_work`), and the report that follows its end.
-  [/^A background sub-agent reported\./, 'reported'],
+  // A night of tracked jobs that report one after another (3 Dec).
+  [/\b(night|overnight)\b/i, 'night'],
+  // Work started outside the agent's tools and tracked (`track_work`).
   [/\b(track(ed|ing)?|detached)\b/i, 'tracked'],
   // Before / after captures of a local page (demo-site.ts).
   [/\bbefore\s*\/?\s*after\b|\bbeforeafter\b/i, 'beforeafter'],

@@ -49,7 +49,7 @@ import { pickScenario, SCENARIOS, deniedReply } from './demo-scenarios';
 import { stripBrowserLine } from './browser-tool';
 import { stripWrappers } from '../../shared/synthetic';
 import { runsTask, worksInBackground } from '../../shared/background';
-import { Aborted, BASE_CONTEXT, CONTEXT_WINDOW, Denied, Halt, Script } from './demo-script';
+import { Aborted, BASE_CONTEXT, CONTEXT_WINDOW, Denied, Halt, Refused, Script } from './demo-script';
 
 export interface DemoOptions {
   /** Delay multiplier: 1 = realistic pacing, 0 = instant (tests). */
@@ -111,7 +111,39 @@ export class DemoProvider implements Provider {
 
   /** The plan-limit state of this account (for the made-up usage too); undefined when signed out. */
   limitProfile(): DemoLimitProfile | undefined {
-    return this.person()?.limits;
+    const limits = this.person()?.limits;
+    if (!limits) return limits;
+    // Made full with `capNow` (development only), until a reset after that.
+    const capped = this.cappedAt();
+    return capped !== undefined && !((this.resetState().at ?? 0) > capped) ? 'cap' : limits;
+  }
+
+  /** When `capNow` filled this account's 5-hour window (development only); undefined: it did not. */
+  private cappedAt(): number | undefined {
+    if (!this.authFile || !capsUsed) return undefined;
+    try {
+      const at = (JSON.parse(readFileSync(path.join(path.dirname(this.authFile), 'demo-cap.json'), 'utf8')) as { at?: number }).at;
+      return typeof at === 'number' ? at : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * Development only (`demo.capNow`): this account's 5-hour window is full from now on, as when a
+   * real account reaches its limit in the middle of a turn: the chat's next model request is refused.
+   * A reset (`limitResetIn`, a spent reset) frees it again; `on: false` takes it back.
+   */
+  capNow(on = true) {
+    if (!this.authFile) return false;
+    const file = path.join(path.dirname(this.authFile), 'demo-cap.json');
+    if (on) {
+      capsUsed = true;
+      writeFileSync(file, JSON.stringify({ at: Date.now() }));
+      rmSync(path.join(path.dirname(this.authFile), 'demo-window.json'), { force: true });
+    } else rmSync(file, { force: true });
+    void this.limits();
+    return true;
   }
 
   async info(): Promise<ProviderInfo> {
@@ -210,7 +242,7 @@ export class DemoProvider implements Provider {
   /** The limit state a turn meets: an account at its cap is free again after a reset. */
   private turnProfile(): DemoLimitProfile | undefined {
     const profile = this.limitProfile();
-    return profile === 'cap' && this.resetState().at ? 'light' : profile;
+    return profile === 'cap' && (this.resetState().at ?? 0) > (this.cappedAt() ?? 0) ? 'light' : profile;
   }
 
   async limits(): Promise<RateLimit[]> {
@@ -218,6 +250,8 @@ export class DemoProvider implements Provider {
     if (!profile) return [];
     const now = Date.now();
     const state = this.resetState();
+    // A reset before `capNow` is no reset of the window it filled.
+    if (state.at && state.at <= (this.cappedAt() ?? 0)) state.at = undefined;
     const limits = state.at ? freshLimits(rateLimits(state.at, profile), state.at) : this.windowsNow(profile, now);
     const granted = this.authFile ? demoResetCredits(profile) : 0;
     // After a reset the account is off credits again (said explicitly: the limits book keeps what a read leaves out).
@@ -339,6 +373,9 @@ function transcript(rt: SessionRuntime, providerSessionId: string): TimelineItem
   return items;
 }
 
+/** Whether `capNow` was used in this process: until then no turn looks for it (no file read per step). */
+let capsUsed = false;
+
 class DemoSession implements ProviderSession {
   private queue: UserItem[] = [];
   private current?: AbortController;
@@ -396,6 +433,8 @@ class DemoSession implements ProviderSession {
       pricing: PRICING[model] ?? PRICING[DEFAULT_MODEL],
       allowed: this.allowed,
       thinking: effort !== 'minimal',
+      // An account made full mid-turn (`capNow`): its next model request is refused, as a real agent's.
+      refused: () => capsUsed && this.limitProfile() === 'cap',
       // Said like a turn's rate-limit event: every window as known, this one at its cap.
       onLimit: (limit) => {
         const profile = this.limitProfile();
@@ -419,6 +458,13 @@ class DemoSession implements ProviderSession {
       this.rt.add<NoticeItem>({ type: 'notice', variant: 'error', text: 'You have reached your usage limit.', limit: { resetsAt: full?.resetsAt, window: full?.label } });
       return this.complete(ctrl, 'You have reached your usage limit.');
     }
+    const refuse = () => {
+      const limits = this.windows('cap');
+      this.ctx.emit({ type: 'limits.updated', provider: 'demo', limits, meta: { planLimits: true } });
+      const full = limits.find((l) => l.percent >= 100);
+      this.rt.add<NoticeItem>({ type: 'notice', variant: 'error', text: 'You have reached your usage limit.', limit: { resetsAt: full?.resetsAt, window: full?.label } });
+      return 'You have reached your usage limit.';
+    };
     try {
       await s.sleep(250 + Math.random() * 350);
       if (id !== 'command') s.step();
@@ -429,6 +475,10 @@ class DemoSession implements ProviderSession {
       if (this.current !== ctrl || err instanceof Aborted) {
         // Interrupted or closed: interrupt() already settled the timeline.
         if (this.current === ctrl) this.rt.settle('cancelled');
+      } else if (err instanceof Refused) {
+        error = refuse();
+        // Parallel branches of the scenario (sub-agents) stop with it.
+        ctrl.abort();
       } else if (err instanceof Halt) {
         this.rt.settle('cancelled');
       } else if (err instanceof Denied) {

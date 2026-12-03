@@ -7486,6 +7486,12 @@ export class App {
       p.limitResetIn(Math.max(0, Number(ms) || 0));
       return { ok: true };
     });
+    // Development only: a Demo account reaches its 5-hour limit now, mid-turn if a turn runs.
+    this.register('demo.capNow', ({ accountId, on }) => {
+      if (!this.providers.has('demo')) throw new Error('The Demo agent is not available');
+      const p = this.provider('demo', accountId) as Provider & { capNow?: (on?: boolean) => boolean };
+      return { ok: !!p.capNow?.(on !== false) };
+    });
 
     // Lanes (server/core/lanes.ts).
     this.register('git.worktrees', ({ cwd }) => gitWorktrees(cwd));
