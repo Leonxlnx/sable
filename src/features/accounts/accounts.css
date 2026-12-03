@@ -134,6 +134,7 @@
 }
 
 .acs-tip-reset,
+.acs-tip-pace,
 .acs-tip-pool {
   font-weight: var(--w-regular);
   color: var(--text-3);
@@ -141,6 +142,15 @@
 
 .acs-tip-reset {
   white-space: nowrap;
+}
+
+/* A window's pace stands right under its row; the next window keeps a little more air above it. */
+.acs-tip-pace {
+  margin-top: -2px;
+}
+
+.acs-tip-pace + .acs-tip-row {
+  margin-top: 3px;
 }
 
 /* Every row of this menu is one height (accounts, the agents' heads, "Add account", "Manage
