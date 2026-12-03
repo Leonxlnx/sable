@@ -29,7 +29,7 @@ import { shallow } from 'zustand/shallow';
 import { useLaggedStore } from '@/lib/lagged';
 import { railTabAt } from '@/features/rail/tabs';
 import { railOf } from '@/state/rail-memory';
-import { isNarrow } from '@/lib/narrow';
+import { isNarrow, onNarrowInputs } from '@/lib/narrow';
 import { useStore } from '@/state/store';
 import { IconButton, Tip, TipProvider, Toasts } from '@/ui';
 import { CapabilitiesButton } from './Capabilities';
@@ -124,18 +124,25 @@ const Onboarding = lazy(() => import('@/features/onboarding/Onboarding').then((m
  */
 function useNarrow(): boolean {
   const zoom = useStore((s) => s.settings.fontScale);
+  const railOpen = useStore((s) => s.ui.railOpen);
   const [narrow, setNarrow] = useState(isNarrow);
   useEffect(() => {
-    const on = () => {
+    // A crossing by the window (a resize, the Interface size) snaps; one by the sidebar's own width eases.
+    const on = (snap: boolean) => {
       const now = isNarrow();
-      if (lastNarrow !== null && now !== lastNarrow) snapSide();
+      if (snap && lastNarrow !== null && now !== lastNarrow) snapSide();
       lastNarrow = now;
       setNarrow(now);
     };
-    on();
-    window.addEventListener('resize', on);
-    return () => window.removeEventListener('resize', on);
+    on(true);
+    return onNarrowInputs((cause) => on(cause === 'window'));
   }, [zoom]);
+  // Every input of `isNarrow` is followed above, so this state is what the live readers
+  // (freezeForRail, railSteps, the sidebar's toggle) read; read once more as the panel opens or closes.
+  useEffect(() => {
+    lastNarrow = isNarrow();
+    setNarrow(lastNarrow);
+  }, [railOpen]);
   return narrow;
 }
 

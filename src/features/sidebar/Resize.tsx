@@ -48,7 +48,10 @@ function readWidth(): number | null {
   }
 }
 
-function saveWidth(w: number | null) {
+/** Said on the window after the chosen width changed (a drag's release, a key, a reset): the narrow line (lib/narrow.ts) moves with it. */
+export const SIDE_WIDTH_EVENT = 'sable:side-width';
+
+export function saveSideWidth(w: number | null) {
   chosen = w === null ? null : clampSideWidth(w);
   try {
     if (w === null) localStorage.removeItem(WIDTH_KEY);
@@ -56,6 +59,7 @@ function saveWidth(w: number | null) {
   } catch {
     /* private mode */
   }
+  window.dispatchEvent(new Event(SIDE_WIDTH_EVENT));
 }
 
 /**
@@ -107,7 +111,7 @@ export function SideResize() {
 
   const commit = useCallback((w: number | null) => {
     applyWidth(w);
-    saveWidth(w);
+    saveSideWidth(w);
   }, []);
 
   // A drag that ends outside the window, or an unmount mid-drag, must not leave the cursor behind.

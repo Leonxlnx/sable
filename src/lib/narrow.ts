@@ -1,5 +1,5 @@
 import { useStore } from '@/state/store';
-import { chosenSideWidth } from '@/features/sidebar/Resize';
+import { chosenSideWidth, SIDE_WIDTH_EVENT } from '@/features/sidebar/Resize';
 
 /**
  * A window too narrow for three columns keeps two: while the side panel is open there, the sidebar
@@ -28,3 +28,19 @@ export const NARROW_PX = 1060;
 /** Narrower than three columns need, in CSS pixels (the Interface size zooms the page). */
 export const isNarrow = () => window.innerWidth / (useStore.getState().settings.fontScale || 1) < narrowAt(chosenSideWidth());
 
+
+/**
+ * Calls `on` whenever what `isNarrow` reads changes outside the store: the window's size ('window')
+ * and the sidebar's chosen width ('side', said by Resize.tsx after a drag, a key or a reset). The
+ * Interface size is a setting: a hook re-subscribes on it. Every reader then agrees with `isNarrow()`.
+ */
+export function onNarrowInputs(on: (cause: 'window' | 'side') => void): () => void {
+  const resized = () => on('window');
+  const side = () => on('side');
+  window.addEventListener('resize', resized);
+  window.addEventListener(SIDE_WIDTH_EVENT, side);
+  return () => {
+    window.removeEventListener('resize', resized);
+    window.removeEventListener(SIDE_WIDTH_EVENT, side);
+  };
+}
