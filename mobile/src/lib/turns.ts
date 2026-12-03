@@ -74,6 +74,8 @@ export interface Segment {
   errors: string[];
   /** Lead-ins folded since the last piece in view, oldest first: the live line names the newest. */
   narr: string[];
+  /** Nothing but notices standing by themselves (a compaction, a model change), as the desktop's `Segment.lone`. */
+  lone?: boolean;
 }
 
 export type TurnState = 'running' | 'done' | 'failed' | 'interrupted';
@@ -365,6 +367,7 @@ function buildSegment(raw: RawSeg, index: number, turnKey: string, failed: boole
     notes: [],
     errors,
     narr,
+    ...(lone && flow.length ? { lone: true } : {}),
   };
 }
 

@@ -1201,6 +1201,10 @@ describe('it goes on by itself after a move at a limit (N17)', { timeout: 25_000
     expect(onUltra(h)[0].text.startsWith(RESUME_UNDER_ANOTHER)).toBe(true);
     expect(onUltra(h)[0].text).toContain('Report of rep1');
     await until(() => h.rt.get<ToolItem>('rep1')?.delegateReport === 'delivered' && !h.rt.turnActive, 'delivered and at rest');
+    // The next report after the move wakes the chat on the new account: nothing of the limit holds it.
+    const before = onUltra(h).length;
+    report(h.rt, 'rep3');
+    await until(() => onUltra(h).length > before && onUltra(h).at(-1)!.text.includes('Report of rep3'), 'the next report wake on Ultra3');
   });
 
   it('reports that arrive during the decision wait and go with the carry-on on the new account', async () => {
