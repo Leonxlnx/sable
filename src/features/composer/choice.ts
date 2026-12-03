@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DEFAULT_ACCOUNT, STANDARD_SPEED, type Capabilities, type Effort, type ModeInfo, type ModelInfo, type ProviderId, type SessionMeta, type SpeedInfo } from '@shared/protocol';
-import { defaultableSpeeds, findModel, isPaidSpeed, modelNameById, modelSpeeds, offeredSpeeds, speedFor, visibleModels } from '@/lib/models';
+import { chosenName, defaultableSpeeds, findModel, isPaidSpeed, modelSpeeds, offeredSpeeds, speedFor, visibleModels } from '@/lib/models';
 import { useLimitsReport } from '@/state/hooks';
 import { homeAccountId, setEffort as setSessionEffort, setMode as setSessionMode, setModel as setSessionModel, setSettings, setSpeed as setSessionSpeed } from '@/state/actions';
 import { useShallow } from 'zustand/react/shallow';
@@ -50,7 +50,10 @@ export interface Choice {
   /** What the model menu lists: the visible models plus the one in use. */
   models: ModelInfo[];
   model?: ModelInfo;
+  /** The listed row the model in use stands as (its check in the menu, its levels). */
   modelId?: string;
+  /** The exact id the chat or home is set to: what a pick is compared with ('claude-opus-5-5[1m]' while `modelId` is the plain row). */
+  chosenId?: string;
   /** The model's display name ("Fable 5.2"; an alias reads as what it resolves to). */
   modelLabel?: string;
   effort?: Effort;
@@ -186,9 +189,12 @@ export function useChoice(sessionId: string | null): Choice {
       const fits = (e: Effort | undefined) => (e && next?.efforts?.includes(e) ? e : undefined);
       const e = fits(chosen) ?? (next ? rememberedEffort(provider, next) : undefined) ?? fits(effort) ?? next?.defaultEffort;
       if (chosen && fits(chosen)) remember(provider, id, chosen);
-      write(id === modelId ? undefined : id, e && e !== effort ? e : id !== modelId ? e : undefined);
+      // Compared with the exact id, not the row it stands as: a chat on 'claude-opus-5-5[1m]' shown
+      // on the plain Opus 5.5 row switches to it when that row is clicked.
+      const same = id === chosenId;
+      write(same ? undefined : id, e && e !== effort ? e : !same ? e : undefined);
     },
-    [all, provider, effort, modelId, write],
+    [all, provider, effort, chosenId, write],
   );
 
   const setEffort = useCallback(
@@ -236,10 +242,10 @@ export function useChoice(sessionId: string | null): Choice {
     [sessionId, provider],
   );
 
-  const modelLabel = modelNameById(modelId, all);
+  const modelLabel = chosenName(chosenId, model, all);
   // One object per distinct choice, so memoized controls skip renders when only the draft changed.
   return useMemo(
-    () => ({ provider, accountId, sessionId, caps, capsPending, models, model, modelId, modelLabel, effort, effortChosen, mode, pickModel, setEffort, clearEffort: sessionId ? undefined : clearEffort, setMode, speeds: shownSpeeds, speed, setSpeed }),
-    [provider, accountId, caps, capsPending, models, model, modelId, modelLabel, effort, effortChosen, mode, pickModel, setEffort, clearEffort, sessionId, setMode, shownSpeeds, speed, setSpeed],
+    () => ({ provider, accountId, sessionId, caps, capsPending, models, model, modelId, chosenId, modelLabel, effort, effortChosen, mode, pickModel, setEffort, clearEffort: sessionId ? undefined : clearEffort, setMode, speeds: shownSpeeds, speed, setSpeed }),
+    [provider, accountId, caps, capsPending, models, model, modelId, chosenId, modelLabel, effort, effortChosen, mode, pickModel, setEffort, clearEffort, sessionId, setMode, shownSpeeds, speed, setSpeed],
   );
 }

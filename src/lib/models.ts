@@ -218,9 +218,34 @@ export function findModel(models: readonly ModelInfo[] | undefined, id: string |
   const name = modelNameById(id, models as ModelInfo[]);
   if (!name || !VERSION.test(name)) return undefined;
   const same = models.filter((m) => modelName(m, models) === name);
-  const suffix = /\[[^\]]*\]$/.exec(id)?.[0] ?? '';
-  const sameSuffix = (m: ModelInfo) => (/\[[^\]]*\]$/.exec(m.id)?.[0] ?? '') === suffix;
+  const suffix = variantOf(id);
+  const sameSuffix = (m: ModelInfo) => variantOf(m.id) === suffix;
   return same.find((m) => sameSuffix(m) && m.efforts?.length) ?? same.find(sameSuffix) ?? same.find((m) => m.efforts?.length) ?? same[0];
+}
+
+/** The `[…]` variant an id names ('claude-opus-5-5[1m]' → '[1m]'), '' for none. */
+export const variantOf = (id: string | undefined): string => /\[[^\]]*\]$/.exec(id ?? '')?.[0] ?? '';
+
+/** A variant in words: '[1m]' → "1M context"; anything else by its own word. */
+function variantWords(v: string): string {
+  const inner = v.slice(1, -1);
+  return /^\d+[km]$/i.test(inner) ? `${inner.toUpperCase()} context` : inner;
+}
+
+/**
+ * What to call the model a chat or a default is set to, given the listed row `findModel` found for
+ * it. A row of another variant stands in for its levels, but the name says the variant the id runs:
+ * 'claude-opus-5-5[1m]' found as the plain Opus 5.5 row reads "Opus 5.5 (1M context)", never plain
+ * "Opus 5.5", which is the row a click switches to.
+ */
+export function chosenName(id: string | undefined, row: ModelInfo | undefined, models: ModelInfo[] | undefined): string | undefined {
+  if (!id) return row ? modelName(row, models) : undefined;
+  const name = row ? modelName(row, models) : modelNameById(id, models);
+  const v = variantOf(id);
+  if (!name || !v || (row && variantOf(row.id) === v)) return name;
+  // A row whose own name already says it ("Opus (1M context)") or an unlisted id named by readableId.
+  const words = variantWords(v);
+  return name.toLowerCase().includes(words.toLowerCase()) ? name : `${name} (${words})`;
 }
 
 /** The families in the order a person reads them, the largest first. */

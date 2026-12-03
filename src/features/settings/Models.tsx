@@ -3,7 +3,7 @@ import { DropdownMenu as RM } from 'radix-ui';
 import type { Effort, ModelInfo, ProviderId } from '@shared/protocol';
 import { PROVIDER_NAME } from '@/art/Logo';
 import { Icon, MODE_ICON } from '@/icons';
-import { aliasTarget, currentGeneration, defaultableSpeeds, effortName, findModel, inMenuOrder, modelName, visibilityKey, visibleModels } from '@/lib/models';
+import { aliasTarget, chosenName, currentGeneration, defaultableSpeeds, effortName, findModel, inMenuOrder, modelName, visibilityKey, visibleModels } from '@/lib/models';
 import { setSettings } from '@/state/actions';
 import { useActiveProvider } from '@/state/hooks';
 import { useStore } from '@/state/store';
@@ -21,8 +21,9 @@ export function useInitialProvider(): ProviderId {
 }
 
 /** A compact picker for one value: the current name on a raised button, a plain list with a check. */
-function Pick<T extends string>({ label, value, options, onChange }: { label: string; value: T | undefined; options: { value: T; label: string; icon?: Parameters<typeof Icon>[0]['name'] }[]; onChange: (v: T) => void }) {
-  const cur = options.find((o) => o.value === value);
+function Pick<T extends string>({ label, value, shown, options, onChange }: { label: string; value: T | undefined; /** The trigger's words when they are not the row's own (a `[1m]` default on its plain row). */ shown?: string; options: { value: T; label: string; icon?: Parameters<typeof Icon>[0]['name'] }[]; onChange: (v: T) => void }) {
+  const found = options.find((o) => o.value === value);
+  const cur = found && shown ? { ...found, label: shown } : found;
   return (
     <RM.Root>
       <RM.Trigger asChild>
@@ -167,7 +168,7 @@ export function Models() {
           <>
             {visible.length > 0 && (
               <Row label="Model">
-                <Pick label="Model" value={model?.id ?? modelId} options={visible.map((m) => ({ value: m.id, label: modelName(m, visible) ?? m.id }))} onChange={(id) => patch('defaultModels', id)} />
+                <Pick label="Model" value={model?.id ?? modelId} shown={chosenName(modelId, model, visible)} options={visible.map((m) => ({ value: m.id, label: modelName(m, visible) ?? m.id }))} onChange={(id) => patch('defaultModels', id)} />
               </Row>
             )}
             {efforts.length > 0 && (

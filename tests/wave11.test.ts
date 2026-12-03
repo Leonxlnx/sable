@@ -155,7 +155,7 @@ describe('#12: no freeze when the sidebar\'s column does not move', () => {
     expect(skip).toBeLessThan(hook.indexOf('flyBrand(opening, ms, easing)'));
     expect(skip).toBeLessThan(hook.indexOf("body.dataset.freeze = 'side'"));
     // One rule for "narrow", shared with the app shell.
-    expect(read('src/app/App.tsx')).toContain("import { isNarrow } from '@/lib/narrow';");
+    expect(read('src/app/App.tsx')).toMatch(/import \{ isNarrow(, onNarrowInputs)? \} from '@\/lib\/narrow';/);
     expect(read('src/lib/narrow.ts')).toContain('export const NARROW_PX = 1060;');
   });
 });

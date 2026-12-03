@@ -8,6 +8,7 @@
  * takes no message mid-turn: a message sent while it works waits in the queue.
  */
 import { existsSync } from 'node:fs';
+import { amended } from '../core/caps-guess';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import type {
@@ -933,7 +934,7 @@ class OpenCodeSession implements ProviderSession {
       case 'available_commands_update': {
         const commands = commandsOf(u.availableCommands);
         this.provider.setCommands(commands);
-        if (rt.caps) rt.setCaps({ ...rt.caps, commands, features: { ...rt.caps.features, compact: commands.some((c) => c.name === 'compact') } });
+        if (rt.caps) rt.setCaps(amended(rt.caps, { ...rt.caps, commands, features: { ...rt.caps.features, compact: commands.some((c) => c.name === 'compact') } }));
         return;
       }
       default:

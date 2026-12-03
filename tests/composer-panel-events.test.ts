@@ -64,7 +64,7 @@ function render() {
   const onClosed = vi.fn();
   vi.stubGlobal('document', { activeElement: {}, body: {} });
   vi.stubGlobal('window', globalThis);
-  const choice = { provider: 'demo', caps: { models: [model] }, model, modelId: 'large',
+  const choice = { provider: 'demo', caps: { models: [model] }, model, modelId: 'large', chosenId: 'large',
     models: [model, { ...model, id: 'deep' }], effort: 'high', speeds: [], pickModel: vi.fn() } as unknown as Choice;
   renderToStaticMarkup(createElement(ModelEffort, { choice, side: 'top', onClosed,
     ultraOffered: false }));

@@ -58,7 +58,7 @@ import { killTree, retireReader, runCli, spawnCli } from '../util/proc';
 import { agentLimitOf, appPictures, backgroundTaskOf, baseName, describeTool, flattenContent, mapResult, mergeWorkflow, normalizeTodos, peekPartialInput, plainWords, previewDiff, taskKindOf, wakeOf, workflowStart, type TaskKind } from './claude-tools';
 import type { Provider, ProviderContext, ProviderSession, SendOptions, WarmChoice } from './types';
 import { limitsAfterTurn } from '../core/limit-refresh';
-import { isGuess, markGuess } from '../core/caps-guess';
+import { amended, isGuess, markGuess } from '../core/caps-guess';
 import { claudeFamilyOnly, claudePlan, type PlanName } from './plans';
 import { carryClaudeConversation } from '../accounts/handover';
 import { chatReplyInstruction, CONCISE_REPLIES_PROMPT, STEER_FIRST_BLOCK } from '../../shared/protocol';
@@ -4764,12 +4764,12 @@ class ClaudeSession implements ProviderSession {
         if (rt.caps && this.skillNames.length) {
           const names = new Set(this.skillNames);
           const commands = rt.caps.commands.map((c) => (names.has(c.name) ? { ...c, kind: 'skill' as const } : c));
-          rt.setCaps({ ...rt.caps, commands, skills: commands.filter((c) => c.kind === 'skill').map((c) => ({ name: c.name, description: c.description })), tools: m.tools ?? [] });
+          rt.setCaps(amended(rt.caps, { ...rt.caps, commands, skills: commands.filter((c) => c.kind === 'skill').map((c) => ({ name: c.name, description: c.description })), tools: m.tools ?? [] }));
         }
         // Ultracode runs through the Workflow tool: without it (workflows off) there is nothing to switch.
         if (rt.caps && Array.isArray(m.tools) && m.tools.length) {
           const ultracode = m.tools.includes('Workflow');
-          if (rt.caps.features.ultracode !== ultracode) rt.setCaps({ ...rt.caps, features: { ...rt.caps.features, ultracode } });
+          if (rt.caps.features.ultracode !== ultracode) rt.setCaps(amended(rt.caps, { ...rt.caps, features: { ...rt.caps.features, ultracode } }));
         }
         break;
       }
@@ -4919,7 +4919,7 @@ class ClaudeSession implements ProviderSession {
       case 'commands_changed':
         if (rt.caps && Array.isArray(m.commands)) {
           const commands = this.provider.buildCaps({ commands: m.commands }, [], this.skillNames).commands;
-          rt.setCaps({ ...rt.caps, commands, skills: commands.filter((c) => c.kind === 'skill').map((c) => ({ name: c.name, description: c.description })) });
+          rt.setCaps(amended(rt.caps, { ...rt.caps, commands, skills: commands.filter((c) => c.kind === 'skill').map((c) => ({ name: c.name, description: c.description })) }));
         }
         break;
       case 'session_state_changed': {
