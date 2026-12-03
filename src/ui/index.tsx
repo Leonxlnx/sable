@@ -926,8 +926,11 @@ const TOAST_OUT = 140;
 /** A toast that arrives is whole at this share of its slide's way. */
 const TOAST_FADE = 0.55;
 
-/** A toast's place: how far its lower edge stands above the stack's (the stack grows upward from there). */
-type ToastPlace = { el: HTMLElement; up: number };
+/**
+ * A toast's place: how far its lower edge stands above the stack's (the stack grows upward from
+ * there), and its size as laid out, which its dead copy keeps when it leaves.
+ */
+type ToastPlace = { el: HTMLElement; up: number; w: number; h: number };
 
 /**
  * A slide of a toast that is under way. Two can run on one toast and add up, one on `translate` and
@@ -1012,9 +1015,9 @@ export function Toasts() {
     // Reads: each toast's place in the new layout.
     const height = host.offsetHeight;
     const gap = parseFloat(getComputedStyle(host).rowGap) || 0;
-    const read = els.map((el) => ({ el, id: el.dataset.toast!, up: height - el.offsetTop - el.offsetHeight, h: el.offsetHeight }));
+    const read = els.map((el) => ({ el, id: el.dataset.toast!, up: height - el.offsetTop - el.offsetHeight, w: el.offsetWidth, h: el.offsetHeight }));
     const gone = [...before].filter(([id]) => !read.some((r) => r.id === id)).map(([, was]) => was);
-    for (const r of read) now.set(r.id, { el: r.el, up: r.up });
+    for (const r of read) now.set(r.id, { el: r.el, up: r.up, w: r.w, h: r.h });
     places.current = now;
     if (reducedMotion()) return;
     // Writes.
@@ -1027,11 +1030,14 @@ export function Toasts() {
       const shown = Math.min(shownOf(slides[0], at), shownOf(slides[1], at));
       for (const s of slides) s?.anim.cancel();
       // React has let go of it: the element itself is the copy, back in the stack but out of its flow,
-      // under the others (one that comes up into its place while it goes covers it).
+      // under the others (one that comes up into its place while it goes covers it). It keeps the size
+      // it stood at: out of the flow it would be fitted into the stack's box, which is as wide as the
+      // toasts that stay (no width at all once it was the last), and it was squeezed into a column a
+      // word wide and many lines tall for the moment it faded.
       el.setAttribute('data-gone', '');
       el.setAttribute('aria-hidden', 'true');
       el.inert = true;
-      el.style.cssText = `position:absolute;right:0;bottom:${was.up}px;z-index:-1;margin:0;pointer-events:none;`;
+      el.style.cssText = `position:absolute;right:0;bottom:${was.up}px;z-index:-1;margin:0;pointer-events:none;box-sizing:border-box;width:${was.w}px;height:${was.h}px;max-width:none;`;
       host.appendChild(el);
       const out = play(el, [{ opacity: shown, translate: `0 ${held}px` }, { opacity: 0, translate: `0 ${held + TOAST_SINK}px` }], { duration: TOAST_OUT, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'both' });
       const off = () => el.remove();
@@ -1055,7 +1061,13 @@ export function Toasts() {
   const shown = toasts.length > 0;
   useEffect(() => {
     if (!shown) return;
-    const on = () => box.current && placeToasts(box.current);
+    const on = () => {
+      if (!box.current) return;
+      placeToasts(box.current);
+      // A narrower window may wrap a toast anew: the place and size its copy keeps when it leaves follow.
+      const height = box.current.offsetHeight;
+      for (const p of places.current.values()) if (p.el.isConnected) Object.assign(p, { up: height - p.el.offsetTop - p.el.offsetHeight, w: p.el.offsetWidth, h: p.el.offsetHeight });
+    };
     window.addEventListener('resize', on);
     return () => window.removeEventListener('resize', on);
   }, [shown]);
