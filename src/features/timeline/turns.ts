@@ -106,6 +106,8 @@ export interface Segment {
   errors: string[];
   /** The lead-ins folded into the work since the last piece in view, oldest first: the live line names the newest. */
   narr: string[];
+  /** Nothing but notices standing by themselves (a compaction, a model change): nothing of the agent's own is in view. */
+  lone?: boolean;
 }
 
 export type TurnState = 'running' | 'done' | 'failed' | 'interrupted';
@@ -490,6 +492,7 @@ function buildSegment(raw: Open['segs'][number], index: number, turnKey: string,
     notes: [],
     errors,
     narr,
+    ...(lone && flow.length ? { lone: true } : {}),
   };
 }
 
@@ -849,7 +852,7 @@ export function liveBelowCards(turn: Pick<TurnGroup, 'segments' | 'liveSegment'>
  * nothing) shows no figures of its own either: a cost standing alone under a message reads as a fault.
  */
 export function turnShows(turn: Pick<TurnGroup, 'segments'>): boolean {
-  return turn.segments.some((s) => s.work.length > 0 || s.flow.length > 0 || !!s.answer || !!s.reply || !!s.last || s.tail.length > 0 || s.errors.length > 0);
+  return turn.segments.some((s) => s.work.length > 0 || (s.flow.length > 0 && !s.lone) || !!s.answer || !!s.reply || !!s.last || s.tail.length > 0 || s.errors.length > 0);
 }
 
 /**

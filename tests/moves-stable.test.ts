@@ -1684,9 +1684,17 @@ describe('a move Sable makes by itself waits for work in the background (D1, E3)
       } else {
         // A process that crashes without any new tasks must still trip the guard.
         rt.tasksLost('process', 'death');
+        if (guard === 'early death') {
+          // Within the window of the wake whose process died: held, never dropped; it goes once that window is over.
+          await lose('second', 'capability');
+          expect(h.ctl.sent).toHaveLength(1);
+          await vi.advanceTimersByTimeAsync(600000);
+          expect(h.ctl.sent).toHaveLength(2);
+          return;
+        }
         await vi.advanceTimersByTimeAsync(600000);
         await lose('second', 'capability');
-        expect(h.ctl.sent).toHaveLength(guard === 'early death' ? 1 : 2);
+        expect(h.ctl.sent).toHaveLength(2);
       }
     } finally { vi.useRealTimers(); }
   });
@@ -2239,5 +2247,36 @@ describe('the words, pure', () => {
   it('the note after a move says nothing else changed only when nothing was lost', () => {
     expect(moveNote([], [])).toContain('Nothing else changed');
     expect(moveNote([], [], { lost: true })).not.toContain('Nothing else changed');
+  });
+});
+
+/**
+ * N17 (3 Dec): a long render with a background command; the chat compacted, moved ("from a summary ·
+ * 1 background command lost") and then rested on the new account until the person wrote "weiter".
+ * Whatever moved it by itself (a pick made for after the turn, a cap, credits), the chat carries on
+ * on the new account with one hidden message naming what was lost.
+ */
+describe('a move Sable makes by itself carries on after it lost work (N17)', { timeout: 20000 }, () => {
+  const resumed = (h: H, account: string) => h.ctl.sent.filter((s) => s.account === account && s.text.startsWith('Check what the lost background work finished'));
+
+  it.each(['after this turn', 'cap'] as const)('%s: compacts, moves, loses the command, and the agent hears it on the new account', async (kind) => {
+    const h = start();
+    const { studio, work } = await twoAccounts(h, kind === 'cap' ? 'near' : 'light');
+    const rt = await chat(h, studio.id, { tokens: 696_000 });
+    const step = command(rt, 'Wait for the test and assemble', 'b1', 31 * 60_000, 'node render.mjs');
+    if (kind === 'cap') {
+      await h.app.call('app.setSettings', { patch: { accountCaps: { [`demo:${studio.id}`]: { weekly: 70 } } } });
+      await internals(h.app).checkCap(rt);
+    } else h.app.setSwitchDue(rt, { kind: 'account', accountId: work.id });
+    await until(() => rt.meta.accountId === work.id, 'the move');
+    expect(h.ctl.sent.filter((s) => s.account === studio.id).map((s) => s.text)).toContain('/compact');
+    expect(rt.get<ToolItem>(step.id)!.task).toMatchObject({ state: 'lost', why: 'move' });
+    await until(() => resumed(h, work.id).length === 1, 'the carry-on on the new account');
+    expect(resumed(h, work.id)[0].text).toContain('"Wait for the test and assemble" (command, task b1)');
+    await until(() => rt.meta.status === 'idle' && !rt.turnActive, 'rest');
+    await tick(100);
+    expect(resumed(h, work.id)).toHaveLength(1);
+    // Nothing of the person's stands for it.
+    expect(rt.items.filter((i) => i.type === 'user' && i.text.includes('lost background work'))).toHaveLength(0);
   });
 });

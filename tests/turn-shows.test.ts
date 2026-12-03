@@ -25,6 +25,17 @@ describe('whether a turn has anything in view', () => {
     }
   });
 
+  it('a compaction (or a model change) standing alone is no figure of its own: no bare "$0.30" under it (N17)', () => {
+    for (const shape of ['UnT', 'unT', 'nT']) {
+      const turns = turnsOf(shape);
+      expect(turns.every((t) => !turnShows(t)), shape).toBe(true);
+    }
+    // As the owner saw it: a finished turn, then Sable's hidden /compact with its divider and its record, then the move's line.
+    expect(turnsOf('UtwtTunTn').map((t) => turnShows(t))).toEqual([true, false]);
+    expect(turnsOf('UnwT').map((t) => turnShows(t))).toEqual([true]);
+    expect(turnsOf('UneT').map((t) => turnShows(t))).toEqual([true]);
+  });
+
   it('an empty record after a finished turn adds no turn, and a message after it begins one that shows nothing yet', () => {
     expect(turnsOf('UtTT').map((t) => turnShows(t))).toEqual([true]);
     expect(turnsOf('UtTUT').map((t) => turnShows(t))).toEqual([true, false]);

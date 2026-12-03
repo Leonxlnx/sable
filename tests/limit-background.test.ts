@@ -1151,3 +1151,96 @@ describe('working means working', () => {
     expect(statusTone(meta({ status: 'error' }))).toBe('error');
   });
 });
+
+/**
+ * N17 (3 Dec): after an automatic move at a limit the chat must carry on by itself on the new account,
+ * whatever was refused and however long the decision took, and reports that waited go along.
+ */
+describe('it goes on by itself after a move at a limit (N17)', { timeout: 25_000 }, () => {
+  /** A chat on Max3 at rest, no background work; Max3 at its limit, Ultra3 with room. */
+  async function restingOnMax3() {
+    const h = await crewOnMax3();
+    for (let i = 1; i <= 7; i++) h.rt.patch<ToolItem>(`toolu_${i}`, { result: { agent: { background: 'done' } } });
+    expect(h.rt.meta.background ?? 0).toBe(0);
+    return h;
+  }
+  /** A delegated child that finished: its report pending on its row, as `core/sub-agent.ts` leaves it. */
+  function report(rt: SessionRuntime, id: string) {
+    rt.add<ToolItem>({ id, ts: Date.now(), type: 'tool', name: 'mcp__sable__delegate_to_codex', kind: 'agent', title: `Review ${id}`, status: 'done', detail: {}, result: { text: `Report of ${id}` }, delegateReport: 'pending', delegateDeliveryId: '11111111-1111-4111-8111-11111111111' + id.slice(-1) });
+    rt.pendingDelegateReports.add(id);
+    rt.onDelegateReport?.();
+  }
+  const onUltra = (h: Awaited<ReturnType<typeof crewOnMax3>>) => h.sent.filter((s) => s.account === h.ultra3.id);
+
+  it('a report wake refused at the limit: the move, the carry-on, and the report read on the new account', async () => {
+    const h = await restingOnMax3();
+    // Max3 still reads as having room: the wake goes there and is refused (as a 429 says it).
+    await setProfile(h.app, h.max3, 'Max3', 'light');
+    const handle = h.rt.handle!;
+    const send = handle.send.bind(handle);
+    let refused = false;
+    handle.send = async (item, o) => {
+      if (refused) return send(item, o);
+      refused = true;
+      h.sent.push({ text: item.text, account: h.rt.meta.accountId ?? DEFAULT_ACCOUNT });
+      o?.issueReport?.();
+      o?.taken?.();
+      h.rt.beginTurn('Thinking', { keepHold: true });
+      await setProfile(h.app, h.max3, 'Max3', 'cap');
+      h.rt.add<NoticeItem>({ type: 'notice', variant: 'error', text: 'You have reached your usage limit.', limit: { window: '5-hour limit', resetsAt: Date.now() + 60_000 } });
+      h.rt.settle('error');
+      h.rt.endTurn('You have reached your usage limit.');
+    };
+    report(h.rt, 'rep1');
+    await until(() => onUltra(h).length > 0, 'the carry-on on Ultra3');
+    expect(h.sent[0].account).toBe(h.max3.id);
+    expect(h.sent[0].text).toContain('Report of rep1');
+    const card = cards(h.rt.items).at(-1)!;
+    expect(card.limit).toMatchObject({ continuedWith: h.ultra3.id });
+    // The refused wake was never read by a model: its report goes again with the carry-on.
+    expect(onUltra(h)[0].text.startsWith(RESUME_UNDER_ANOTHER)).toBe(true);
+    expect(onUltra(h)[0].text).toContain('Report of rep1');
+    await until(() => h.rt.get<ToolItem>('rep1')?.delegateReport === 'delivered' && !h.rt.turnActive, 'delivered and at rest');
+    // The next report after the move wakes the chat on the new account: nothing of the limit holds it.
+    const before = onUltra(h).length;
+    report(h.rt, 'rep3');
+    await until(() => onUltra(h).length > before && onUltra(h).at(-1)!.text.includes('Report of rep3'), 'the next report wake on Ultra3');
+  });
+
+  it('reports that arrive during the decision wait and go with the carry-on on the new account', async () => {
+    const h = await restingOnMax3();
+    h.rt.limitInBackground({ window: '5-hour limit', resetsAt: Date.now() + 60_000 });
+    report(h.rt, 'rep2');
+    await until(() => onUltra(h).length > 0, 'the carry-on on Ultra3');
+    expect(h.sent.filter((s) => s.account === h.max3.id)).toHaveLength(0);
+    await until(() => onUltra(h).some((s) => s.text.includes('Report of rep2')), 'the report on Ultra3');
+    // Carried by the carry-on: nothing charged to the reports' ceiling.
+    expect(h.rt.items.filter((i): i is UserItem => i.type === 'user').every((u) => !u.delegateContinuations)).toBe(true);
+  });
+
+  it('a lost command and two recent wakes do not keep the carry-on back', async () => {
+    const h = await restingOnMax3();
+    const step = h.rt.add<ToolItem>({ type: 'tool', name: 'Bash', kind: 'bash', title: 'Render the film', status: 'done', detail: { command: 'node render.mjs', background: true } } as Omit<ToolItem, 'id' | 'ts'>);
+    h.rt.taskStarted(step.id, { id: 'b1', kind: 'command' });
+    h.rt.update({ lossWake: { attempts: [Date.now() - 60_000, Date.now() - 30_000] } });
+    h.rt.limitInBackground({ window: '5-hour limit', resetsAt: Date.now() + 60_000 });
+    await until(() => h.rt.meta.accountId === h.ultra3.id, 'the move');
+    await until(() => onUltra(h).length > 0, 'the carry-on on Ultra3');
+    expect(onUltra(h)[0].text.startsWith(RESUME_UNDER_ANOTHER)).toBe(true);
+  });
+
+  it('a wake that begins during the decision does not leave the chat resting on the old account', async () => {
+    const h = await crewOnMax3();
+    let entered = false, release!: () => void;
+    const stop = new Promise<void>(r => { release = r; });
+    (h.rt.handle as ProviderSession & { stopBackgroundWork(): Promise<boolean> }).stopBackgroundWork = async () => { entered = true; await stop; return false; };
+    h.rt.limitInBackground(hit(1));
+    await until(() => entered, 'the background stop');
+    // Claude Code begins a turn by itself (a task notification) and it ends with nothing refused.
+    h.rt.beginTurn('Thinking', { keepHold: true });
+    release();
+    await tick(100);
+    h.rt.endTurn();
+    await until(() => onUltra(h).length > 0, 'the carry-on on Ultra3', 8000);
+  });
+});
