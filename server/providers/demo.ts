@@ -47,7 +47,7 @@ import {
 } from './demo-catalog';
 import { pickScenario, SCENARIOS, deniedReply } from './demo-scenarios';
 import { stripBrowserLine } from './browser-tool';
-import { stripWrappers } from '../../shared/synthetic';
+import { RESUME_SUMMARY_TRAILER, stripWrappers } from '../../shared/synthetic';
 import { runsTask, worksInBackground } from '../../shared/background';
 import { Aborted, BASE_CONTEXT, CONTEXT_WINDOW, Denied, Halt, Refused, Script } from './demo-script';
 
@@ -444,7 +444,8 @@ class DemoSession implements ProviderSession {
     });
     this.script = s;
     // The line Sable adds about the Browser tab, and its notes for the agent, are not the user's words: they never pick a scenario.
-    const { id, rotated } = pickScenario(stripWrappers(stripBrowserLine(item.text)), this.rt.meta.mode || this.mode, this.rotation);
+    // A carry-on from a summary after a limit is the person's words again with Sable's trailer: carried on, not begun again.
+    const { id, rotated } = item.text.includes(RESUME_SUMMARY_TRAILER) ? { id: 'carryOn' as const, rotated: false } : pickScenario(stripWrappers(stripBrowserLine(item.text)), this.rt.meta.mode || this.mode, this.rotation);
     if (rotated) this.rotation++;
     let error: string | undefined;
     // An account at its cap refuses the turn the way a real agent does: the limit is reported, nothing runs.

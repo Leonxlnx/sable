@@ -14,7 +14,7 @@ import { App } from '../server/app';
 import type { ProcessProbe } from '../server/core/track';
 import { DemoProvider } from '../server/providers/demo';
 import { pickScenario } from '../server/providers/demo-scenarios';
-import { RESUME_LOST, RESUME_UNDER_ANOTHER, lostTasksNote, stripWrappers } from '@shared/synthetic';
+import { RESUME_LOST, RESUME_SUMMARY_TRAILER, RESUME_UNDER_ANOTHER, lostTasksNote, resumeBackgroundNote, stripWrappers } from '@shared/synthetic';
 
 const cleanups: (() => Promise<void> | void)[] = [];
 let speed: string | undefined;
@@ -175,5 +175,16 @@ describe("the night's reply reads only the reports", () => {
     await app.call('session.send', { sessionId: rt.id, text: `${RESUME_UNDER_ANOTHER}\n\nEarlier: Night job 1 of 4: Codex sweeps the auth tests started.` });
     await until(() => rt.meta.status === 'idle' && said(rt.items).length > 0, 'the reply');
     expect(said(rt.items).at(-1)).toBe('Carrying on here from where the last turn stopped.');
+  });
+
+  it("a carry-on from a summary (the person's words again with Sable's trailer) carries on and does not start the night over", async () => {
+    const t = table();
+    const { app, home } = start(0, t.probe);
+    const snap = await app.call('session.create', { provider: 'demo', cwd: path.join(home, 'proj'), mode: 'bypassPermissions' });
+    const rt = app.runtime(snap.session.id);
+    await app.call('session.send', { sessionId: rt.id, text: `run the night 6${RESUME_SUMMARY_TRAILER}${resumeBackgroundNote(['Watch the tests'])}` });
+    await until(() => rt.meta.status === 'idle' && said(rt.items).length > 0, 'the reply');
+    expect(said(rt.items).at(-1)).toBe('Carrying on here. The switch took Watch the tests with it; I will check what it left before starting it again.');
+    expect(jobs(rt.items)).toHaveLength(0);
   });
 });

@@ -19,7 +19,7 @@ import { demoSite, LOOKS, siteCss, siteHtml } from './demo-site';
 import { AUTH_FIXED, AUTH_JS, SESSION_FIXED, SESSION_JS, seedUntilFixture, untilFixture } from './demo-until';
 import { briefFiles, CHECK_LEAD, NO_PROBLEMS } from '../core/check';
 import { TRACK_TOOL_ID } from './track-tool';
-import { stripWrappers } from '../../shared/synthetic';
+import { RESUME_SUMMARY_TRAILER, stripWrappers } from '../../shared/synthetic';
 import path from 'node:path';
 
 // ───────────────────────────────── content file ─────────────────────────────────
@@ -2285,7 +2285,7 @@ async function nightReply({ s, prompt, track }: ScenarioContext): Promise<boolea
   const reports = [...prompt.matchAll(/<system-reminder>A background sub-agent reported\.\n([^\n]*)/g)].map((m) => m[1]).join('\n');
   const jobs = [...reports.matchAll(NIGHT_JOB)].map((m) => ({ job: Number(m[1]), total: Number(m[2]) }));
   const lost = /(?:went away|before they finished): ([^\n]{1,400}?)\. /.exec(prompt)?.[1];
-  const carry = CARRY_ON.test(stripWrappers(prompt).trim());
+  const carry = CARRY_ON.test(stripWrappers(prompt).trim()) || prompt.includes(RESUME_SUMMARY_TRAILER);
   if (!jobs.length && !carry) return false;
   const total = jobs[0]?.total ?? 0;
   const said = [...new Set(jobs.map((j) => j.job))].sort((a, b) => a - b);
