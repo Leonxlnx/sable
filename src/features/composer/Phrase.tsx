@@ -142,10 +142,10 @@ const Phrase = forwardRef<PhraseHandle, Props & { late: boolean }>(function Phra
   useEffect(() => {
     if (!sid) return;
     if (!busy) ranWith.delete(sid);
-    else if (!ranWith.has(sid)) ranWith.set(sid, choice.modelId);
+    else if (!ranWith.has(sid)) ranWith.set(sid, choice.chosenId);
   }, [busy, sid]); // eslint-disable-line react-hooks/exhaustive-deps
   // A model picked while the turn runs: the bar names it in the waiting tone until the next message.
-  const due = modelDue(busy, !!sid && ranWith.has(sid), sid ? ranWith.get(sid) : undefined, choice.modelId);
+  const due = modelDue(busy, !!sid && ranWith.has(sid), sid ? ranWith.get(sid) : undefined, choice.chosenId);
 
   // Only while the panel is open: a closing panel still under the pointer can take focus once more.
   const preview = open ? pointed : null;
@@ -313,7 +313,7 @@ const Phrase = forwardRef<PhraseHandle, Props & { late: boolean }>(function Phra
       choice.pickModel(m.id);
       // Another model with a scale: the scale takes its levels in place and the panel stays, so
       // the person may go on to its level. The model in use again, or one with no scale: done.
-      if (m.id !== choice.modelId && (m.efforts?.length ?? 0) > 1) ev?.preventDefault();
+      if (m.id !== choice.chosenId && (m.efforts?.length ?? 0) > 1) ev?.preventDefault();
       return;
     }
     // Another agent's model switches the chat to that agent, in place. While a turn runs the switch

@@ -2,7 +2,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { STANDARD_SPEED, type Attachment, type ProviderId, type ProviderInfo, type QueuedMessage, type SessionMeta } from '@shared/protocol';
 import { offeredSpeeds, speedFor } from '@shared/speed';
-import { effortName, findModel, modelName, modelNameById, visibleModels } from '@desk/lib/models';
+import { chosenName, effortName, findModel, modelName, modelNameById, visibleModels } from '@desk/lib/models';
 import { keepByHandWord, keptByHand, rowActs, rowDelivery, trayActs } from '@desk/features/composer/queue-rows';
 import { conn } from '@m/lib/conn';
 import { claimFlight, dropFlight, inFlight, launchFlight } from '@m/lib/flight';
@@ -160,7 +160,8 @@ export function Composer({ sid }: { sid: string }) {
   const effort = s.effort ?? model?.defaultEffort;
   const speeds = offeredSpeeds(model, false);
   const speed = speedFor(model, s.speed);
-  const modelLabel = modelName(model, caps?.models) ?? modelNameById(s.model, caps?.models) ?? 'Model';
+  // A `[1m]` id shown on its plain row says the variant it runs (the desktop's rule).
+  const modelLabel = chosenName(s.model, model, caps?.models) ?? 'Model';
   const away = AGENTS.filter((p) => p !== s.provider && signedIn(providers[p]));
   // Every choice shows at once (the store holds it against older answers). Accepted, it is the field's
   // truth; refused, the field goes back to what the desktop last said, but only for the newest choice
