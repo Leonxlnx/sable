@@ -10,7 +10,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { NoticeItem, TimelineItem, TurnItem } from '@shared/protocol';
+import type { NoticeItem, TimelineItem, ToolItem, TurnItem } from '@shared/protocol';
 import { App } from '../server/app';
 import { DemoProvider } from '../server/providers/demo';
 import type { ProviderContext, ProviderSession } from '../server/providers/types';
@@ -288,6 +288,31 @@ describe('a big chat that moves at a limit', { timeout: 20_000 }, () => {
     expect(moveLines(rt).pop()!.move!.context).toMatch(/^context 740k → \d+k$/);
     // The process's switch to the compaction's model is not the chat's: no model line.
     expect(notices(rt.items).some((n) => n.variant === 'model')).toBe(false);
+  });
+});
+
+describe('continue at a limit with a compaction first (N17)', { timeout: 30_000 }, () => {
+  it('compacts by the model that still runs, moves by itself, loses the command, and the refused message goes on the new account', async () => {
+    const { app, home, sent } = start();
+    await app.call('app.setSettings', { patch: { continueAtLimit: true } });
+    const held = await demoAccount(app, 'Studio', 'modelcap');
+    const work = await demoAccount(app, 'Work', 'light');
+    const snap = await app.call('session.create', { provider: 'demo', cwd: path.join(home, 'p'), accountId: held.id, model: 'demo-large', mode: 'bypassPermissions' });
+    const rt = app.runtime(snap.session.id);
+    rt.add({ type: 'user', text: 'render the film in 4k', state: 'sent' });
+    rt.add({ type: 'text', text: 'The test render still runs.', streaming: false });
+    const step = rt.add<ToolItem>({ type: 'tool', name: 'Bash', kind: 'bash', title: 'Wait for the test and assemble', status: 'done', detail: { command: 'node render.mjs', background: true } } as Omit<ToolItem, 'id' | 'ts'>);
+    rt.taskStarted(step.id, { id: 'b1', kind: 'command' });
+    rt.update({ providerSessionId: 'conv-1', usage: { ...rt.meta.usage, contextTokens: 696_000, contextWindow: 1_000_000 } });
+    await app.call('session.send', { sessionId: rt.id, text: 'go on with the quality pass' });
+    await until(() => rt.meta.accountId === work.id && sent.some((s) => s.home.includes(path.basename(work.dir!))) && rt.meta.status === 'idle' && !rt.turnActive, 'the move and the carry-on', 15_000);
+    const onStudio = sent.filter((s) => s.home.includes(path.basename(held.dir!))).map((s) => s.text);
+    expect(onStudio).toContain('/compact');
+    const onWork = sent.filter((s) => s.home.includes(path.basename(work.dir!)));
+    expect(onWork).toHaveLength(1);
+    expect(onWork[0].text.startsWith('go on with the quality pass')).toBe(true);
+    expect(onWork[0].text).toContain('"Wait for the test and assemble" (command, task b1)');
+    expect(card(rt)!.limit).toMatchObject({ continuedWith: work.id });
   });
 });
 

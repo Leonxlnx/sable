@@ -2980,7 +2980,16 @@ export class App {
     if (resent) blocks.unshift(resentNote(resent));
     if (blocks.length) out.item = { ...out.item, text: [out.item.text, ...blocks].join('\n\n') };
     const confirms = rt.meta.provider === 'claude' || rt.meta.provider === 'codex' || (rt.meta.provider === 'opencode' && (!!out.count || reports.length > 0));
-    const taken = receipt || reports.length ? () => { settleReports(true); out.taken?.(); receipt?.(true); } : out.taken;
+    // Where the wake stood: a limit that refuses its turn before the agent did anything means no model read the reports.
+    const mark = reportWake && reports.length ? rt.items.findLast((i) => !i.parentId)?.id : undefined;
+    const wakeEntry: { ids: string[]; mark: string; refused?: boolean } | undefined = mark ? { ids: [...reports], mark } : undefined;
+    const taken = receipt || reports.length ? () => {
+      settleReports(true);
+      // Refused before the receipt came (a provider that confirms after its turn ended): pending again now.
+      if (wakeEntry?.refused) this.reportsAgain(rt, wakeEntry.ids);
+      out.taken?.();
+      receipt?.(true);
+    } : out.taken;
     const release = receipt || reports.length ? (unissued?: true) => {
       if (unissued && offered && !settled) {
         try { this.delegateJournal.save(rt.id, offers.map(record => ({ ...record, unissued: true }))); }
@@ -3016,6 +3025,7 @@ export class App {
         rt.update({ lossWake: { ...rt.meta.lossWake, attempts: [...recentLossWakes(rt, at), at] } });
       }
       if (!confirms) issueReport?.();
+      if (wakeEntry) this.refusableWakes.set(rt, wakeEntry);
       const sending = handle.send(browser ? this.withBrowserPage(rt, out.item) : out.item, { issueReport, steerNow, personal, personalOffset: personal && card.text === item.text ? out.personalOffset ?? 0 : undefined, delegateReport: reportWake, check: maySend, taken: confirms ? taken : undefined, release, uncertain });
       await (reports.length ? withDeadline(sending, 90_000, 'Report offer') : sending);
       if (!confirms) taken?.();
@@ -3430,7 +3440,40 @@ export class App {
     return this.limitDecisions.has(rt.id) || this.bgLimits.has(rt.id);
   }
 
+  /** The last report wake the provider took, per chat: its rows and the root that stood before it. */
+  private refusableWakes = new WeakMap<SessionRuntime, { ids: string[]; mark: string; refused?: boolean }>();
+
+  /**
+   * A limit refused the turn a report wake began before the agent said or did anything: the provider
+   * took the input, but no model read it. Its reports are pending again, so the carry-on on the next
+   * account (or the next wake) brings them; their text tells the agent to ignore a copy it has.
+   */
+  private reportsRefused(rt: SessionRuntime, notice: NoticeItem) {
+    const wake = this.refusableWakes.get(rt);
+    if (!wake) return;
+    this.refusableWakes.delete(rt);
+    const from = rt.items.findIndex((i) => i.id === wake.mark);
+    const to = rt.items.indexOf(notice);
+    if (from < 0 || to <= from) return;
+    if (rt.items.slice(from + 1, to).some((i) => !i.parentId && (i.type === 'user' || i.type === 'text' || i.type === 'tool'))) return;
+    wake.refused = true;
+    this.reportsAgain(rt, wake.ids);
+  }
+
+  private reportsAgain(rt: SessionRuntime, ids: string[]) {
+    let changed = false;
+    for (const id of ids) {
+      const row = rt.get<ToolItem>(id);
+      if (row?.delegateReport !== 'delivered') continue;
+      rt.patch<ToolItem>(id, { delegateReport: 'pending', delegateAttempt: undefined });
+      rt.pendingDelegateReports.add(id);
+      changed = true;
+    }
+    if (changed) void rt.persistDelegate?.().catch((err) => this.log('refused report save failed', err));
+  }
+
   private async onLimitHit(rt: SessionRuntime, notice: NoticeItem, spare = false, settleMs = this.backgroundLimitMs?.settle ?? BACKGROUND_LIMIT_SETTLE_MS, manualOnly = false) {
+    this.reportsRefused(rt, notice);
     if (!notice.limit?.origin) {
       const user = this.refusedMessage(rt, notice);
       rt.patch<NoticeItem>(notice.id, { limit: { ...notice.limit, origin: user ? 'user' : 'background', userItemId: user?.id } });
@@ -3456,6 +3499,21 @@ export class App {
         if (next) await this.onLimitHit(rt, next, spare, settleMs);
       }
     }
+  }
+
+  /**
+   * A limit card that named the next account but did not move because a turn ran when it was decided
+   * (Claude Code woke by itself during the wait) is decided again once the chat rests, so continue at a
+   * limit never ends with the chat resting on the account at its limit. Never after the person's Stop.
+   */
+  private limitAgain(rt: SessionRuntime): boolean {
+    const card = this.openLimit(rt);
+    const limit = card?.limit;
+    if (!card || !limit?.provider || !limit.next || limit.moving || !this.store.state.settings.continueAtLimit) return false;
+    if (rt.turnActive || rt.stopRequested || this.limitPending(rt) || this.moving.has(rt.id) || rt.meta.spare?.refusalId === card.id) return false;
+    if ((limit.accountId ?? DEFAULT_ACCOUNT) !== (rt.meta.accountId ?? DEFAULT_ACCOUNT) || !this.limitHoldsWake(rt)) return false;
+    void this.onLimitHit(rt, card, false, 0).catch((err) => this.log('limit follow-up failed', (err as Error).message));
+    return true;
   }
 
   private pendingPersonal(rt: SessionRuntime) {
@@ -5480,7 +5538,8 @@ export class App {
         return false;
       }
       const retry = this.resumeMessage(rt, refused, carried, limitCard!, ended);
-      if (auto && !rt.get(retry.id) && rt.pendingLost().count && (rt.dangerHeld || rt.meta.lossWake?.blocked || recentLossWakes(rt).length >= 2)) return;
+      // The carry-on after a limit is no lost-work wake: it goes once per refusal and account (the decision's own
+      // bound), whatever wakes came before; the losses ride on it as their note.
       await this.applyModeDue(rt, handle);
       live();
       if (this.stopsOf(rt) !== stops) return;
@@ -5724,6 +5783,8 @@ export class App {
           if (!this.bgLimits.has(rt.id) && this.autoContinued.get(rt) === chain) this.autoContinued.delete(rt);
         });
       }
+      // A limit decided while a turn ran (a wake began during its wait) did not move: decided again now, at rest.
+      if (!this.limitAgain(rt))
       // Past its cap now: the session moves before anything else goes out (a queued message waits for it).
       void this.checkCap(rt);
       // Spare's own turns never go on with credits or another account (a spare turn on credits is stopped).
