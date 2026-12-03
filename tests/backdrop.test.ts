@@ -7,7 +7,7 @@ import { DEFAULT_SETTINGS } from '@shared/protocol';
 import { App } from '../server/app';
 import { Store } from '../server/core/store';
 import { registerServices } from '../server/services';
-import { imageSize, sniffImage } from '../server/services/backdrop';
+import { BackdropImages, imageSize, sniffImage } from '../server/services/backdrop';
 
 const base = mkdtempSync(path.join(tmpdir(), 'sable-backdrop-'));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
@@ -279,6 +279,51 @@ describe('backdrop images', () => {
     expect(again.store.state.settings.backdropImages.map((i) => i.id)).toEqual([lost, lostGif, listed, moved]);
     expect(later).not.toContain('settings.updated');
     await again.dispose?.();
+  });
+
+  it('drops a listed picture only when the folder was read and holds no file of it, and lists it again when it is back', async () => {
+    const home = path.join(base, 'transient');
+    const dir = path.join(home, 'backdrops');
+    mkdirSync(dir, { recursive: true });
+    const id = 'abababababababababababab';
+    const upload = 'cdcdcdcdcdcdcdcdcdcdcdcd';
+    writeFileSync(path.join(dir, `${id}.png`), PNG);
+    const old = (Date.now() - 86_400_000) / 1000;
+    utimesSync(path.join(dir, `${id}.png`), old, old);
+    const img = (i: string) => ({ id: i, type: 'image/png', width: 1, height: 1, bytes: PNG.length, addedAt: 1 });
+    const images = new BackdropImages(home);
+    const listed = [img(id), img(upload)];
+    // The folder could not be read (a lock, a share not ready): nothing is known missing.
+    expect(images.present(listed, null).map((i) => i.id)).toEqual([id, upload]);
+    // Read, and without the file: it leaves; an entry listed after the folder was read stays.
+    expect(images.present(listed, new Set(), new Set([id])).map((i) => i.id)).toEqual([upload]);
+    // Read, with the file: it stays.
+    expect(images.present(listed, await images.names(), new Set([id, upload])).map((i) => i.id)).toEqual([id]);
+    // Missing from one listing but on disk again: found under its own id, so an image backdrop keeps it.
+    const found = await images.unlisted(images.present([img(id)], new Set()), Date.now());
+    expect(found.map((i) => i.id)).toEqual([id]);
+    expect(readdirSync(dir)).toEqual([`${id}.png`]);
+  });
+
+  it('an image backdrop keeps its picture when the folder cannot be read at start', async () => {
+    const home = path.join(base, 'unreadable');
+    mkdirSync(home, { recursive: true });
+    const id = 'efefefefefefefefefefefef';
+    const other = '121212121212121212121212';
+    const img = (i: string) => ({ id: i, type: 'image/png', width: 1, height: 1, bytes: 10, addedAt: 1 });
+    // A file where the folder should be: readdir fails, as for a share that is not ready.
+    writeFileSync(path.join(home, 'backdrops'), 'not a folder');
+    writeFileSync(
+      path.join(home, 'state.json'),
+      JSON.stringify({ projects: [], sessions: [], accounts: [], settings: { onboarded: true, rev: 5, backdropImages: [img(other), img(id)], backdropConfig: { ...DEFAULT_BACKDROP, source: 'image', image: other } } }),
+    );
+    const app = new App({ home, providers: [], quiet: true });
+    registerServices(app, { userHome: base });
+    await expect(app.call('backdrop.get', { id })).rejects.toThrow();
+    const s = app.store.state.settings;
+    expect(s.backdropImages.map((i) => i.id)).toEqual([other, id]);
+    expect(s.backdropConfig.image).toBe(other);
+    await app.dispose?.();
   });
 
   it('reads the size from the header of each kind', () => {

@@ -1,5 +1,4 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { isBackdropImageId, normalizeBackdrop } from '../../shared/backdrop';
@@ -116,18 +115,36 @@ export class BackdropImages {
     return found.sort((a, b) => a.addedAt - b.addedAt);
   }
 
-  /** The listed pictures whose file is in the folder (under its id, any extension this writes), with the type that file has. */
-  present(listed: readonly BackdropImage[]): BackdropImage[] {
-    // No folder at all (never made, or not reachable now): nothing is known missing.
-    if (!existsSync(this.dir)) return [...listed];
+  /** The folder's entries, or null when it cannot be read now (never made, locked, a share not ready). */
+  async names(): Promise<Set<string> | null> {
+    try {
+      return new Set(await readdir(this.dir));
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * The listed pictures whose file is in the folder's listing `names` (under its id, any extension
+   * this writes), with the type that file has. An entry leaves only when the folder was read and
+   * holds no file of its id: a listing that failed (`null`) knows nothing missing, and an entry not
+   * in `checked` (listed after the folder was read: an upload) stays. A single failed look at one
+   * file (a lock, a share not ready) once dropped a picture and moved an image backdrop elsewhere.
+   */
+  present(listed: readonly BackdropImage[], names: ReadonlySet<string> | null, checked?: ReadonlySet<string>): BackdropImage[] {
+    if (!names) return [...listed];
     const out: BackdropImage[] = [];
     for (const img of listed) {
       if (!isBackdropImageId(img.id)) continue;
-      if (EXT[img.type] && existsSync(this.file(img))) {
+      if (checked && !checked.has(img.id)) {
         out.push(img);
         continue;
       }
-      const type = Object.keys(EXT).find((t) => existsSync(this.file({ id: img.id, type: t })));
+      if (EXT[img.type] && names.has(`${img.id}.${EXT[img.type]}`)) {
+        out.push(img);
+        continue;
+      }
+      const type = Object.keys(EXT).find((t) => names.has(`${img.id}.${EXT[t]}`));
       if (type) out.push({ ...img, type });
     }
     return out;
@@ -184,12 +201,18 @@ export function registerBackdrop(app: App) {
   // Pictures on disk that the list lost come back once per start, off the start-up path.
   const startedAt = Date.now();
   const restore = async () => {
-    const found = await images.unlisted(settings().backdropImages, startedAt);
+    // What the folder holds decides, from one listing each time: a listed picture whose file is not
+    // in the first is looked for as unlisted, so one that is back is listed again under its own id
+    // (and an image backdrop keeps it); the second, read last, decides what stays and what comes back.
+    const first = await images.names();
+    const found = await images.unlisted(images.present(settings().backdropImages, first), startedAt);
+    const checked = new Set(settings().backdropImages.map((i) => i.id));
+    const now = await images.names();
     const s = settings();
-    const present = images.present(s.backdropImages);
+    const present = images.present(s.backdropImages, now, checked);
     const listedIds = new Set(present.map((i) => i.id));
     // Read again now: an upload or a removal may have happened while the folder was read.
-    const back = found.filter((i) => !listedIds.has(i.id) && existsSync(path.join(images.dir, `${i.id}.${EXT[i.type]}`)));
+    const back = now ? found.filter((i) => !listedIds.has(i.id) && now.has(`${i.id}.${EXT[i.type]}`)) : [];
     const same = present.length === s.backdropImages.length && present.every((img, i) => img === s.backdropImages[i]);
     if (!back.length && same) return;
     s.backdropImages = [...back, ...present];
