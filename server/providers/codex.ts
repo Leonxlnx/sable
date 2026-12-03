@@ -2,6 +2,7 @@ import { terminateDelegateProcess } from '../util/proc';
 import { VERSION } from '../version';
 import { record, type AuthScope, type StartReason } from '../core/auth-journal';
 import { authGate, gateKey, noteAuthFailure } from '../core/auth-gate';
+import { amended } from '../core/caps-guess';
 import { execFile } from 'node:child_process';
 import { isDeepStrictEqual } from 'node:util';
 import { existsSync } from 'node:fs';
@@ -1674,7 +1675,7 @@ class CodexSession implements ProviderSession {
   }
 
   updateMcp(list: McpServerInfo[]) {
-    if (this.rt.caps && !this.closed) this.rt.setCaps({ ...this.rt.caps, mcpServers: list, features: { ...this.rt.caps.features, ...this.provider.optionalFeatures(list) } });
+    if (this.rt.caps && !this.closed) this.rt.setCaps(amended(this.rt.caps, { ...this.rt.caps, mcpServers: list, features: { ...this.rt.caps.features, ...this.provider.optionalFeatures(list) } }));
     this.showCuaState();
   }
 

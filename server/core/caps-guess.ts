@@ -13,3 +13,11 @@ export function markGuess<T extends Capabilities>(caps: T): T {
 }
 
 export const isGuess = (caps: Capabilities | undefined): boolean => !!caps && guesses.has(caps);
+
+/**
+ * A copy of `from` with some fields changed (a new command list, the MCP inventory) keeps its mark:
+ * the models in it are still the guess, so it must never be stored or announced over a real answer.
+ */
+export function amended<T extends Capabilities>(from: Capabilities, to: T): T {
+  return isGuess(from) ? markGuess(to) : to;
+}

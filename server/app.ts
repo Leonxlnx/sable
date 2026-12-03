@@ -59,7 +59,7 @@ import { SessionRuntime, autoTitle, lostLine, pendingPrompts, type BackgroundLim
 import { Store, type StoredAccount } from './core/store';
 import { chatRecord } from './core/state-recovery';
 import { DiskCache } from './core/cache';
-import { isGuess } from './core/caps-guess';
+import { amended, isGuess } from './core/caps-guess';
 import { isLight, recentStart, RECENT_TURNS, sessionPatchForJson, SNAPSHOT_THRESHOLD, snapshotEnd, snapshotPage } from './core/trim';
 import { BACKGROUND_LIMIT_SETTLE_MS, backgroundLimitDue, capReached, capReason, creditsKey, decideAtLimit, dueResets, hasCap, limitStoppedAgents, nextResetAlert, readingShowsRoom, RETURN_AT_START_MS, RETURN_RECHECK_MS, returnRetryMs, returnsAtStart, returnTarget, runningOnCredits } from './core/limit-policy';
 import { rankAccount } from '../shared/use-first';
@@ -6321,7 +6321,7 @@ export class App {
     // Codex's MCP inventory (and so its browser / computer-use plugin) arrives much later.
     if (rt.meta.provider === 'codex' && !rt.caps.mcpServers.length && cached.mcpServers.length) {
       const f = cached.features;
-      rt.setCaps({ ...rt.caps, mcpServers: cached.mcpServers, features: { ...rt.caps.features, browser: f.browser, computerUse: f.computerUse, linkedBrowserComputer: f.linkedBrowserComputer } });
+      rt.setCaps(amended(rt.caps, { ...rt.caps, mcpServers: cached.mcpServers, features: { ...rt.caps.features, browser: f.browser, computerUse: f.computerUse, linkedBrowserComputer: f.linkedBrowserComputer } }));
     }
   }
 
@@ -7752,7 +7752,7 @@ export class App {
       const fresh = await rt.handle?.mcp?.();
       if (!fresh) return rt.caps?.mcpServers ?? [];
       // Keep the session's capabilities in step with what was just read.
-      if (rt.caps) rt.setCaps({ ...rt.caps, mcpServers: fresh });
+      if (rt.caps) rt.setCaps(amended(rt.caps, { ...rt.caps, mcpServers: fresh }));
       return fresh;
     });
 
