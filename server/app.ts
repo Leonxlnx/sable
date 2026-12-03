@@ -3486,7 +3486,7 @@ export class App {
     const from = rt.items.findIndex((i) => i.id === wake.mark);
     const to = rt.items.indexOf(notice);
     if (from < 0 || to <= from) return;
-    if (rt.items.slice(from + 1, to).some((i) => !i.parentId && (i.type === 'user' || i.type === 'text' || i.type === 'tool'))) return;
+    if (rt.items.slice(from + 1, to).some((i) => !i.parentId && (i.type === 'user' || i.type === 'text' || i.type === 'tool' || i.type === 'thinking'))) return;
     wake.refused = true;
     this.reportsAgain(rt, wake.ids);
   }
@@ -5812,6 +5812,8 @@ export class App {
       if (refusedSpare) this.spareLimitHit(rt, refusedSpare, hit);
       void this.onLimitHit(rt, hit, !!refusedSpare).catch((err) => this.log('limit follow-up failed', (err as Error).message));
     } else {
+      // The wake's turn ended with nothing refused: its reports were read.
+      if (!error && !hold) this.refusableWakes.delete(rt);
       if (!error && !hold && !rt.stopRequested) {
         const chain = this.autoContinued.get(rt);
         // A wake's refusal is published just after endTurn. Give the provider that

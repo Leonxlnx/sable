@@ -1207,6 +1207,18 @@ describe('it goes on by itself after a move at a limit (N17)', { timeout: 25_000
     await until(() => onUltra(h).length > before && onUltra(h).at(-1)!.text.includes('Report of rep3'), 'the next report wake on Ultra3');
   });
 
+  it('a report wake whose turn ended normally is not sent again by a later limit', async () => {
+    const h = await restingOnMax3();
+    await setProfile(h.app, h.max3, 'Max3', 'light');
+    report(h.rt, 'rep4');
+    await until(() => h.rt.get<ToolItem>('rep4')?.delegateReport === 'delivered' && !h.rt.turnActive && h.rt.meta.status === 'idle', 'the report read on Max3');
+    await setProfile(h.app, h.max3, 'Max3', 'cap');
+    h.rt.limitInBackground({ window: '5-hour limit', resetsAt: Date.now() + 60_000 });
+    await until(() => onUltra(h).length > 0, 'the carry-on on Ultra3');
+    expect(onUltra(h)[0].text).not.toContain('Report of rep4');
+    expect(h.rt.get<ToolItem>('rep4')?.delegateReport).toBe('delivered');
+  });
+
   it('reports that arrive during the decision wait and go with the carry-on on the new account', async () => {
     const h = await restingOnMax3();
     h.rt.limitInBackground({ window: '5-hour limit', resetsAt: Date.now() + 60_000 });
