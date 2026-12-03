@@ -3064,8 +3064,11 @@ export class App {
       }
       if ((wake || reportWake) && !rt.turnActive) {
         const at = Date.now();
+        // The last wake's process outlived the crash window (no block since it): crashes are counted in a row.
+        const last = this.wakeProcesses.get(rt);
+        const survived = !!rt.meta.lossWake?.crashes && !!last && at - last.at >= LOSS_WAKE_CRASH_MS && blockedAt(rt) < last.at;
         this.wakeProcesses.set(rt, { handle, generation: rt.processGeneration, at });
-        rt.update({ lossWake: { ...rt.meta.lossWake, attempts: [...recentLossWakes(rt, at), at] } });
+        rt.update({ lossWake: { ...rt.meta.lossWake, attempts: [...recentLossWakes(rt, at), at], ...(survived ? { crashes: 0 } : {}) } });
       }
       if (!confirms) issueReport?.();
       if (wakeEntry) this.refusableWakes.set(rt, wakeEntry);
