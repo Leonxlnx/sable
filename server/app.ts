@@ -204,6 +204,11 @@ interface MoveOptions {
   limitReturn?: { at?: number; models?: (string | undefined)[] } | 'selectedNotice';
   /** A big chat whose old account can run nothing: carry the whole conversation, or go on from a summary (absent: `AppSettings.moveContext`). */
   context?: 'summary' | 'whole';
+  /**
+   * Sable makes the move by itself though the person chose it (a pick made "after this turn", applied
+   * when the chat rests): work it loses wakes the agent on the new account, as for any move Sable decides.
+   */
+  sable?: boolean;
 }
 
 /** A message's words and pictures as a send or a queue edit takes them: words a string, pictures a list or nothing. */
@@ -4073,7 +4078,7 @@ export class App {
     try {
       if (due.kind === 'account') {
         if ((rt.meta.accountId ?? DEFAULT_ACCOUNT) === due.accountId) return;
-        await this.switchAccount(rt, due.accountId);
+        await this.switchAccount(rt, due.accountId, { sable: true });
       } else {
         if (rt.meta.provider === due.provider) return;
         const r = await this.switchAgent(rt, due.provider, { model: due.model, accountId: due.accountId });
@@ -5276,7 +5281,7 @@ export class App {
     rt.cancelPrompts();
     const working = rt.items.filter((i) => worksInBackground(i)).map((i) => i.id);
     if (rt.meta.commands || rt.meta.serving) attempt.lostSteps = rt.items.filter(runsTask).map((i) => i.id);
-    const lost = rt.tasksLost('move', auto ? 'move' : undefined);
+    const lost = rt.tasksLost('move', auto || opts.sable ? 'move' : undefined);
     const old = rt.handle;
     rt.handle = undefined;
     // Its Remote Control was live: the new account's process takes it over once the move is done (D3).
@@ -5424,7 +5429,7 @@ export class App {
       // earlier move that no message took yet stays (review wave 8, #22).
       const prev = rt.meta.moveNote;
       const summary = summaryAt && line ? { summary: line.id, ...(refused ? { skip: refused.id } : {}) } : prev?.summary ? { summary: prev.summary, ...(prev.skip ? { skip: prev.skip } : {}) } : {};
-      if (!auto && !opts.line) this.cancelLossWake(rt);
+      if (!auto && !opts.line && !opts.sable) this.cancelLossWake(rt);
       rt.update({ ...destination, ...usage, accountId: accountId === DEFAULT_ACCOUNT ? undefined : accountId, status: 'idle', lastError: undefined, ...(anchor ? { moveNote: { line: anchor, ...summary } } : {}) });
       committed = true;
       if (openingCaps) rt.setCaps(openingCaps);
