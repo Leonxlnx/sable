@@ -2281,7 +2281,9 @@ const CARRY_ON = /^(?:The last turn was cut off by a usage limit|The usage limit
  * when the message holds no night report and is no carry-on: another scenario answers it.
  */
 async function nightReply({ s, prompt, track }: ScenarioContext): Promise<boolean> {
-  const jobs = [...prompt.matchAll(NIGHT_JOB)].map((m) => ({ job: Number(m[1]), total: Number(m[2]) }));
+  // Only the reports count: a carry-on's summary of the conversation quotes job titles too.
+  const reports = [...prompt.matchAll(/<system-reminder>A background sub-agent reported\.\n([^\n]*)/g)].map((m) => m[1]).join('\n');
+  const jobs = [...reports.matchAll(NIGHT_JOB)].map((m) => ({ job: Number(m[1]), total: Number(m[2]) }));
   const lost = /(?:went away|before they finished): ([^\n]{1,400}?)\. /.exec(prompt)?.[1];
   const carry = CARRY_ON.test(stripWrappers(prompt).trim());
   if (!jobs.length && !carry) return false;
