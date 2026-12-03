@@ -1698,6 +1698,34 @@ describe('a move Sable makes by itself waits for work in the background (D1, E3)
       }
     } finally { vi.useRealTimers(); }
   });
+  it('stops waking for lost work after two crashes in a row, says so once, and the message of the person carries the losses', async () => {
+    const h = start(), rt = await chat(h, DEFAULT_ACCOUNT);
+    await tick();
+    vi.useFakeTimers();
+    try {
+      const lose = async (id: string) => {
+        command(rt, id, id);
+        rt.tasksLost('process', 'capability');
+        await vi.advanceTimersByTimeAsync(1000);
+      };
+      await lose('first');
+      expect(h.ctl.sent).toHaveLength(1);
+      rt.tasksLost('process', 'death');
+      await lose('second');
+      await vi.advanceTimersByTimeAsync(600000);
+      expect(h.ctl.sent).toHaveLength(2);
+      // The process of the second wake dies at once too: two in a row.
+      rt.tasksLost('process', 'death');
+      expect(notices(rt.items).filter((n) => n.text === 'Lost work waits for your next message')).toHaveLength(1);
+      await lose('third');
+      await vi.advanceTimersByTimeAsync(3 * 600000);
+      expect(h.ctl.sent).toHaveLength(2);
+    } finally { vi.useRealTimers(); }
+    await until(() => !rt.turnActive, 'rest');
+    await h.app.call('session.send', { sessionId: rt.id, text: 'go on' });
+    await until(() => h.ctl.sent.length === 3, 'the message of the person');
+    expect(h.ctl.sent[2].text).toContain('"third"');
+  });
   it.each(['pnpm test', 'pnpm dev'])('the return waits for a young %s process and goes once it ends', async cmd => {
     const h = start();
     const { rt, studio, work } = await owingReturn(h);

@@ -298,9 +298,14 @@ const REPORTS_WAIT = 'Reports wait for your next message';
 const LOSS_WAKE_WINDOW_MS = 10 * 60_000;
 const LOSS_WAKE_CRASH_MS = 2 * 60_000;
 const recentLossWakes = (rt: SessionRuntime, now = Date.now()) => (rt.meta.lossWake?.attempts ?? []).filter(at => now - at < LOSS_WAKE_WINDOW_MS);
-/** A process that died soon after a wake blocks the next wake only within the window of that wake: it lifts by itself. */
-const lossBlocked = (rt: SessionRuntime, now = Date.now()) => !!rt.meta.lossWake?.blocked && recentLossWakes(rt, now).length > 0;
-const lossBlockLifts = (rt: SessionRuntime, now = Date.now()) => Math.max(1, Math.max(...recentLossWakes(rt, now)) + LOSS_WAKE_WINDOW_MS - now);
+/** A process that died soon after a wake blocks the next wake for ten minutes from that death, then lifts by itself (a saved `true` has no time: lifted). */
+const blockedAt = (rt: SessionRuntime) => (typeof rt.meta.lossWake?.blocked === 'number' ? rt.meta.lossWake.blocked : 0);
+const lossBlocked = (rt: SessionRuntime, now = Date.now()) => now - blockedAt(rt) < LOSS_WAKE_WINDOW_MS;
+const lossBlockLifts = (rt: SessionRuntime, now = Date.now()) => Math.max(1, blockedAt(rt) + LOSS_WAKE_WINDOW_MS - now);
+/** When the person last wrote to the chat (a message of their own that went out), 0 when never. */
+const lastPersonalAt = (rt: SessionRuntime) => rt.items.findLast((i): i is UserItem => i.type === 'user' && !i.parentId && i.state !== 'queued' && !i.until && !syntheticOf(i))?.ts ?? 0;
+/** Two crash blocks in a row since the person's last message: lost-work wakes stop until they write (reports still wake). */
+const lossGivenUp = (rt: SessionRuntime) => (rt.meta.lossWake?.crashes ?? 0) >= 2 && lastPersonalAt(rt) <= blockedAt(rt);
 const accountKey = (provider: ProviderId, accountId: string) => `${provider}:${accountId}`;
 type KnownLimits = Map<string, { limits?: RateLimit[]; planLimits?: boolean }>;
 
@@ -2490,7 +2495,10 @@ export class App {
     const last = this.wakeProcesses.get(rt);
     if (this.disposed) return;
     if (cause === 'death' && last && last.handle === rt.handle && last.generation === rt.processGeneration && Date.now() - last.at < LOSS_WAKE_CRASH_MS) {
-      rt.update({ lossWake: { attempts: [], ...rt.meta.lossWake, blocked: true } });
+      // Blocks in a row since the person's last message: after the second, lost work waits for them.
+      const crashes = lastPersonalAt(rt) > blockedAt(rt) ? 1 : (rt.meta.lossWake?.crashes ?? 0) + 1;
+      rt.update({ lossWake: { attempts: [], ...rt.meta.lossWake, blocked: Date.now(), crashes } });
+      if (crashes === 2) rt.notice('info', 'Lost work waits for your next message', "The agent's process ended twice soon after Sable woke it. Your next message tells it what was lost.");
     }
     if (!count || rt.stopRequested) return;
     this.pendingLossWake.set(rt, { id: randomUUID(), cause, stops: this.stopsOf(rt), account: rt.meta.accountId });
@@ -2621,6 +2629,11 @@ export class App {
     const running = reports && rt.turnActive;
     const stops = this.stopsOf(rt);
     if (!reports && (!batch || !rt.pendingLost().count)) return this.preparePersonalReports(rt);
+    if (!reports && lossGivenUp(rt)) {
+      // The losses stay owed and go with the person's next message.
+      this.pendingLossWake.delete(rt);
+      return this.preparePersonalReports(rt);
+    }
     // A process that died right after the last wake: the next one waits until that wake's window is over, then goes.
     if (!running && !retry && lossBlocked(rt)) {
       this.preparePersonalReports(rt);
@@ -2691,8 +2704,9 @@ export class App {
     } catch (err) {
       if (reports && err instanceof DeadlineExceeded) {
         // Said once per hold, tried again once in a minute; after that the next wake or message takes it.
-        const fresh = [...before].filter(id => rt.pendingDelegateReports.has(id) && !rt.get<ToolItem>(id)?.delegateReceiptState && rt.get<ToolItem>(id)?.delegateWait !== 'provider');
-        for (const id of fresh) rt.patch<ToolItem>(id, { delegateWait: 'provider' });
+        const held = [...before].filter(id => rt.pendingDelegateReports.has(id) && !rt.get<ToolItem>(id)?.delegateReceiptState);
+        for (const id of held) rt.patch<ToolItem>(id, { delegateWait: 'provider' });
+        const fresh = this.firstProviderHold(rt, held);
         if (fresh.length) {
           rt.notice('info', 'Report pending', 'The agent did not start in time. Sable tries again in a minute.');
           this.scheduleLossWake(rt, 60_000);
@@ -2733,6 +2747,17 @@ export class App {
         throw new DeliveryMissed('The agent ended before confirming the message.');
       }
     } finally { finish(false); }
+  }
+
+  /** Rows the provider failed to take once already (per chat): only a first hold says so and earns the retry after a minute. */
+  private providerHolds = new WeakMap<SessionRuntime, Set<string>>();
+
+  private firstProviderHold(rt: SessionRuntime, ids: string[]) {
+    let seen = this.providerHolds.get(rt);
+    if (!seen) this.providerHolds.set(rt, (seen = new Set()));
+    const fresh = ids.filter((id) => !seen.has(id));
+    for (const id of fresh) seen.add(id);
+    return fresh;
   }
 
   /** The ceiling of report wakes is reached: later reports wait for the person, said once per personal message. */
@@ -2931,6 +2956,7 @@ export class App {
     let receiptTimer: NodeJS.Timeout | undefined;
     const offers: Extract<DelegateRecord, { attempt: unknown }>[] = [];
     const releasedOffers = new Map<string, NonNullable<ToolItem['delegateAttempt']>>();
+    let newlyHeld = false;
     const issueReport = reports.length ? () => {
       if (settled || !ownsReports() || this.disposed || this.stopsOf(rt) !== stops || rt.handle !== handle) throw new NotNow('The report was withdrawn before dispatch.');
       if (offered) return;
@@ -2999,14 +3025,19 @@ export class App {
       settleReports(false);
       out.release?.();
       receipt?.(false);
-      // A report the provider would not take is tried again within a minute, not in a tight loop.
-      if (unissued && reports.length) this.scheduleLossWake(rt, reports.some(id => rt.get<ToolItem>(id)?.delegateWait === 'provider') ? 60_000 : 1500);
+      // A report the provider would not take is tried once more after a minute when it was newly held; after that
+      // the next wake or message takes it, never a timer loop.
+      if (unissued && reports.length) {
+        if (!reports.some(id => rt.get<ToolItem>(id)?.delegateWait === 'provider')) this.scheduleLossWake(rt, 1500);
+        else if (newlyHeld) this.scheduleLossWake(rt, 60_000);
+      }
     } : out.release;
     if (reports.length) {
       receiptTimer = setTimeout(() => {
         if (!offered && this.sessions.get(rt.id) === rt && ownsReports()) {
-          const fresh = reports.filter(id => rt.get<ToolItem>(id)?.delegateWait !== 'provider');
-          for (const id of fresh) rt.patch<ToolItem>(id, { delegateWait: 'provider' });
+          for (const id of reports) rt.patch<ToolItem>(id, { delegateWait: 'provider' });
+          const fresh = this.firstProviderHold(rt, reports);
+          newlyHeld = fresh.length > 0;
           if (fresh.length) rt.notice('info', 'Report pending', 'The agent did not take the report in time. Sable sends it again shortly.');
         }
         release?.(offered ? undefined : true);
@@ -3455,7 +3486,7 @@ export class App {
     const from = rt.items.findIndex((i) => i.id === wake.mark);
     const to = rt.items.indexOf(notice);
     if (from < 0 || to <= from) return;
-    if (rt.items.slice(from + 1, to).some((i) => !i.parentId && (i.type === 'user' || i.type === 'text' || i.type === 'tool'))) return;
+    if (rt.items.slice(from + 1, to).some((i) => !i.parentId && (i.type === 'user' || i.type === 'text' || i.type === 'tool' || i.type === 'thinking'))) return;
     wake.refused = true;
     this.reportsAgain(rt, wake.ids);
   }
@@ -3506,14 +3537,18 @@ export class App {
    * (Claude Code woke by itself during the wait) is decided again once the chat rests, so continue at a
    * limit never ends with the chat resting on the account at its limit. Never after the person's Stop.
    */
-  private limitAgain(rt: SessionRuntime): boolean {
-    const card = this.openLimit(rt);
+  /** Cards decided with a next account that did not move because a turn ran then, with the chat's Stop count at that moment. */
+  private deferredLimits = new WeakMap<SessionRuntime, { card: string; stops: number }>();
+
+  private limitAgain(rt: SessionRuntime) {
+    const deferred = this.deferredLimits.get(rt);
+    const card = deferred && this.openLimit(rt, deferred.card);
     const limit = card?.limit;
-    if (!card || !limit?.provider || !limit.next || limit.moving || !this.store.state.settings.continueAtLimit) return false;
-    if (rt.turnActive || rt.stopRequested || this.limitPending(rt) || this.moving.has(rt.id) || rt.meta.spare?.refusalId === card.id) return false;
-    if ((limit.accountId ?? DEFAULT_ACCOUNT) !== (rt.meta.accountId ?? DEFAULT_ACCOUNT) || !this.limitHoldsWake(rt)) return false;
+    if (!card || !limit?.next || limit.moving || !this.store.state.settings.continueAtLimit) return;
+    if (rt.turnActive || rt.stopRequested || this.limitPending(rt) || this.moving.has(rt.id) || this.stopsOf(rt) !== deferred.stops) return;
+    if ((limit.accountId ?? DEFAULT_ACCOUNT) !== (rt.meta.accountId ?? DEFAULT_ACCOUNT) || !this.limitHoldsWake(rt)) return;
+    this.deferredLimits.delete(rt);
     void this.onLimitHit(rt, card, false, 0).catch((err) => this.log('limit follow-up failed', (err as Error).message));
-    return true;
   }
 
   private pendingPersonal(rt: SessionRuntime) {
@@ -3572,6 +3607,7 @@ export class App {
       // No other account takes over: the chat waits for this account's reset and then carries on by itself.
       if (this.store.state.settings.continueAtReset) this.spare.atReset(rt, notice.id);
     }
+    if (moves && rt.turnActive && !stopped()) this.deferredLimits.set(rt, { card: notice.id, stops });
     if (!moves || rt.turnActive || stopped()) return;
     if (tried.has(next)) return;
     tried.add(next);
@@ -3592,6 +3628,7 @@ export class App {
           await this.settleBackground(rt, limit, settleMs);
           const prior = this.accountMoves.get(rt.id);
           if (prior) await prior.catch(() => {});
+          if (rt.turnActive && !stopped()) this.deferredLimits.set(rt, { card: notice.id, stops });
           if (stopped() || rt.turnActive || this.moving.has(rt.id) || !this.openLimit(rt, notice.id) || !open()) return;
           if (!this.store.state.settings.continueAtLimit) {
             if (this.store.state.settings.continueAtReset) this.spare.atReset(rt, notice.id);
@@ -5775,6 +5812,8 @@ export class App {
       if (refusedSpare) this.spareLimitHit(rt, refusedSpare, hit);
       void this.onLimitHit(rt, hit, !!refusedSpare).catch((err) => this.log('limit follow-up failed', (err as Error).message));
     } else {
+      // The wake's turn ended with nothing refused: its reports were read.
+      if (!error && !hold) this.refusableWakes.delete(rt);
       if (!error && !hold && !rt.stopRequested) {
         const chain = this.autoContinued.get(rt);
         // A wake's refusal is published just after endTurn. Give the provider that
@@ -5783,8 +5822,6 @@ export class App {
           if (!this.bgLimits.has(rt.id) && this.autoContinued.get(rt) === chain) this.autoContinued.delete(rt);
         });
       }
-      // A limit decided while a turn ran (a wake began during its wait) did not move: decided again now, at rest.
-      if (!this.limitAgain(rt))
       // Past its cap now: the session moves before anything else goes out (a queued message waits for it).
       void this.checkCap(rt);
       // Spare's own turns never go on with credits or another account (a spare turn on credits is stopped).
@@ -5795,6 +5832,9 @@ export class App {
     // What the turn took (nothing of a failed or stopped one, nor of one whose end is not known).
     const consumed = this.consumed(rt, !error && !rt.stopRequested && !hold);
     if (consumed.length) rt.patch<UserItem>(consumed[consumed.length - 1], { completedPersonalTurn: true });
+    // A limit decided while a turn ran (a wake began during its wait) did not move: decided again now, at
+    // rest. Not after a turn of the person's that went through: the account evidently has room.
+    if (!hit && !consumed.length) this.limitAgain(rt);
     const heldCard = this.refusalQueues.get(rt);
     if (!hit && heldCard && consumed.length) {
       const at = rt.items.findIndex(i => i.id === heldCard);

@@ -164,7 +164,7 @@ describe('Codex native process exit', () => {
       receiverThreadIds: ['child2'], prompt: 'Check again', agentsStates: { child2: { status: 'running' } } } });
     h.serverDied();
     await tick();
-    expect(h.rt.meta.lossWake?.blocked).toBe(true);
+    expect(h.rt.meta.lossWake?.blocked).toEqual(expect.any(Number));
     expect(h.rt.pendingLost().names.join()).toContain('spawn2');
     expect(h.rt.items.filter(i => i.type === 'notice' && i.early)).toHaveLength(1);
     expect(h.processes()).toBe(2);
@@ -181,7 +181,7 @@ describe('Codex native process exit', () => {
     } finally { reply.open(undefined); }
     await tick();
     expect(h.rt.turnActive).toBe(false);
-    expect(h.rt.meta.lossWake?.blocked).toBe(true);
+    expect(h.rt.meta.lossWake?.blocked).toEqual(expect.any(Number));
     expect(h.rt.pendingLost().count).toBe(1);
     expect(h.count('turn/start')).toBe(1);
     expect(h.rt.items.filter(i => i.type === 'notice' && i.early)).toMatchObject([{ early: 'died' }]);
