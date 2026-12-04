@@ -2270,6 +2270,14 @@ export interface PhoneDevice {
 }
 
 export const WEB_SHIPS = false;
+/**
+ * A browser's refusal when the computer does not know the pairing it presents (dropped by an unclean quit
+ * or a restart that could not see Tailscale let go, revoked earlier, or made by another Sable): signed as
+ * every refusal is, and the page shows "Pair this iPad again" for exactly these words.
+ */
+export const WEB_PAIRING_UNKNOWN = 'This computer does not know this browser’s pairing.';
+/** A browser's refusal when it was removed on the desktop while it was connected. */
+export const WEB_REMOVED = 'This browser was removed on the desktop.';
 /** A network web access can serve on: a Wi-Fi by its name, an Ethernet by its adapter's (server/services/web-networks.ts). */
 export interface WebNetwork { id: string; name: string; address: string; kind?: 'wifi' | 'ethernet' }
 /** `AppSettings.webNetwork` for Tailscale: published inside the tailnet by `tailscale serve` (server/services/web-tailscale.ts). */

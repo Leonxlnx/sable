@@ -16,7 +16,7 @@ import { App, type AppOptions } from '../server/app';
 import { DemoProvider } from '../server/providers/demo';
 import { registerPhone } from '../server/services/phone';
 import { PHONE_CUSTOM_REFUSED } from '../server/services/custom';
-import { WEB_METHODS, type WebState } from '../shared/protocol';
+import { WEB_METHODS, WEB_PAIRING_UNKNOWN, WEB_REMOVED, type WebState } from '../shared/protocol';
 import type { WebOptions } from '../server/services/web-remote';
 import { pskOfKey, pskOfToken, startHandshake } from '../mobile/src/lib/secure';
 import { beside, fingerprintIn, handshake, keyOf, pairSecure, wireClient } from './phone-wire';
@@ -880,6 +880,21 @@ it('drops queued authority on restart when disabling could not save its generati
   await restarted.app.call('session.snapshot', { sessionId: session.id });
   await expect(restarted.app.call('queue.sendNow', { sessionId: session.id, id: entry.id })).rejects.toThrow(/removed/);
   expect(restarted.sent).toEqual([]);
+});
+
+// The owner's iPad (4 Dec): a page that keeps a pairing this computer no longer has (dropped by a quit that
+// could not see Tailscale let go, revoked earlier) is told so in words of its own, signed, so it shows
+// "Pair this iPad again"; a browser removed while connected hears that it was removed.
+it('tells a browser whose pairing it does not know so, and one removed while connected that it was removed', async () => {
+  const h = await setup(), p = await h.pair();
+  const stranger = h.wire();
+  expect(await handshake(stranger, 'hello', p.fp, await pskOfToken('a token it never gave'), 'gone-device')).toEqual({ denied: WEB_PAIRING_UNKNOWN });
+  expect(await stranger.closed).toBe(4001);
+  await h.app.call('web.revoke', { deviceId: p.deviceId });
+  expect((await p.c.next(f => typeof f.denied === 'string')).denied).toBe(WEB_REMOVED);
+  // The same browser coming back after it: the computer does not know it any more.
+  const back = h.wire();
+  expect(await handshake(back, 'hello', p.fp, await pskOfToken(p.token), p.deviceId)).toEqual({ denied: WEB_PAIRING_UNKNOWN });
 });
 
 it('lists and revokes a saved device on a clean offline restart', async () => {

@@ -19,6 +19,8 @@ import {
   PHONE_PATH,
   PHONE_PORT,
   PAIR_LINK_PREFIX,
+  WEB_PAIRING_UNKNOWN,
+  WEB_REMOVED,
   type AppState,
   type Attachment,
   type BridgeEvent,
@@ -1512,7 +1514,7 @@ export class PhoneService {
     // A message it was taking back stays in the queue as it was.
     this.releaseTakes(deviceId);
     for (const link of this.live.get(deviceId) ?? []) {
-      if (tell) this.sendFrame(link, { denied: 'This phone was removed on the desktop' });
+      if (tell) this.sendFrame(link, { denied: this.web ? WEB_REMOVED : 'This phone was removed on the desktop' });
       link.close(4001, 'revoked');
     }
     this.live.delete(deviceId);
@@ -2124,7 +2126,7 @@ export class PhoneService {
       const device = this.data.devices.find((d) => d.id === sec.id);
       if (!device) {
         this.failed(ip);
-        return refuse('This phone is not paired with this computer', 4001);
+        return refuse(this.web ? WEB_PAIRING_UNKNOWN : 'This phone is not paired with this computer', 4001);
       }
       psk = Buffer.from(device.tokenHash, 'hex');
     } else {
@@ -2172,7 +2174,7 @@ export class PhoneService {
       const ok = !!device && (sec ? sec.kind === 'hello' && device.id === sec.deviceId : !device.secure);
       if (!ok) {
         this.failed(ip);
-        this.sendFrame(link, { denied: 'This phone is not paired with this computer' });
+        this.sendFrame(link, { denied: this.web ? WEB_PAIRING_UNKNOWN : 'This phone is not paired with this computer' });
         return link.close(4001, 'unknown token');
       }
       this.fails.delete(ip);
