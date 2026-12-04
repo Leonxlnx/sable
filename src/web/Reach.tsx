@@ -4,7 +4,13 @@ import { Spinner } from '@/ui';
 import { conn } from '../../mobile/src/lib/conn';
 import { IdentityError } from '../../mobile/src/lib/secure';
 import { deviceNoun, reachNext, reachOf, unreachableWords, type ReachInput } from '../../mobile/src/web/reach';
-import { bridge } from './bridge-web';
+import { bridge as windowBridge } from '@/lib/bridge';
+import type { Bridge } from './bridge-web';
+
+// The window's own bridge, as every other part of the page imports it (the build swaps `src/lib/bridge.ts` for
+// bridge-web.ts by that name): a direct import of './bridge-web' made a second module, a second Bridge that
+// never started, and a card that said "Can't reach" beside a working page.
+const bridge = windowBridge as unknown as Bridge;
 
 const IDENTITY = new IdentityError().message;
 

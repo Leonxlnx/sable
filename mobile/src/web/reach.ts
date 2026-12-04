@@ -84,7 +84,7 @@ export function deviceNoun(ua: string, touchPoints = 0): string {
  * access there, Show pairing code, scan it or paste the link), `link` (a new pairing link from there).
  */
 export function pairWords(why: PairWhy, noun: string): { title: string; lead?: string; how: 'scan' | 'link' } {
-  if (why === 'unknown') return { title: `Pair this ${noun} again`, lead: `The computer no longer knows this ${noun}.`, how: 'scan' };
+  if (why === 'unknown') return { title: `Pair this ${noun} again`, lead: `Your computer no longer knows this ${noun}.`, how: 'scan' };
   if (why === 'removed') return { title: `This ${noun} was removed on the desktop.`, how: 'link' };
   if (why === 'other') return { title: `Pair this ${noun} again`, lead: 'Something else answered at this address.', how: 'scan' };
   return { title: `Pair this ${noun} with your computer`, how: 'scan' };

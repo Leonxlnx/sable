@@ -69,7 +69,7 @@ describe('the words', () => {
   });
 
   it('says why the pairing screen shows, and what to do at the computer', () => {
-    expect(pairWords('unknown', 'iPad')).toEqual({ title: 'Pair this iPad again', lead: 'The computer no longer knows this iPad.', how: 'scan' });
+    expect(pairWords('unknown', 'iPad')).toEqual({ title: 'Pair this iPad again', lead: 'Your computer no longer knows this iPad.', how: 'scan' });
     expect(pairWords('removed', 'iPad')).toEqual({ title: 'This iPad was removed on the desktop.', how: 'link' });
     expect(pairWords('none', 'browser').title).toBe('Pair this browser with your computer');
     expect(pairWords('other', 'iPad').title).toBe('Pair this iPad again');

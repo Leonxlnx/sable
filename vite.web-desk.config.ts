@@ -1,4 +1,4 @@
-import { defineConfig, type PluginOption } from 'vite';
+import { defineConfig, normalizePath, type PluginOption } from 'vite';
 import react from '@vitejs/plugin-react';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -22,7 +22,9 @@ const r = (p: string) => fileURLToPath(new URL(p, import.meta.url));
  */
 function bridgeSwap(): PluginOption {
   const real = path.normalize(r('./src/lib/bridge.ts')).toLowerCase();
-  const web = r('./src/web/bridge-web.ts');
+  // Vite's own form of the id (forward slashes): a module that imports bridge-web.ts by its path gets the same
+  // one module, never a second copy with a Bridge of its own.
+  const web = normalizePath(r('./src/web/bridge-web.ts'));
   return {
     name: 'sable:web-bridge',
     enforce: 'pre',

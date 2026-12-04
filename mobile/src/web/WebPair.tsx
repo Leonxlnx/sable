@@ -132,10 +132,10 @@ export function WebPair({ link, onLinkUsed, onLinkDone, removed }: { link?: stri
             <>To pair it again, open a new pairing link from {WHERE}, or paste it here.</>
           ) : w.lead ? (
             <>
-              {w.lead} On your computer, open {WHERE}, choose Show pairing code and scan it.
+              {w.lead} {why === 'unknown' ? <>Open {WHERE} there</> : <>On your computer, open {WHERE}</>}, choose Show pairing code and scan it.
             </>
           ) : (
-            <>Open {WHERE} on your computer, choose Show pairing code and scan it, or paste the link here.</>
+            <>Open {WHERE} on your computer, choose Show pairing code and scan it.</>
           )}
         </p>
       </>

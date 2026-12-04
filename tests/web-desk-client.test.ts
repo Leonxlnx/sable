@@ -123,7 +123,15 @@ describe('the desk build', () => {
         expect(body.trim()).toBe('');
       }
       for (const [, src] of html.matchAll(/(?:src|href)="([^"]+)"/g)) expect(existsSync(path.join(outDir, src.replace(/^\/desk\//, '')))).toBe(true);
-      const js = readdirSync(path.join(outDir, 'assets')).filter((n) => n.endsWith('.js')).map((n) => readFileSync(path.join(outDir, 'assets', n), 'utf8')).join('\n');
+      // The shell stands before any script (React replaces it): a quiet line, and a way out to this same page
+      // for scripts that never ran (4 Dec: the owner's iPad over Tailscale stood on an empty page).
+      expect(html).toMatch(/<div id="root"><div class="boot" role="status"><p class="boot-line">Loading Sable<\/p>/);
+      expect(html).toContain('<a href="">Try again</a>');
+      // One bridge in the page: a module that imports bridge-web.ts by its path shares the window's (the reach
+      // card once read a second Bridge that never started, and said "Can't reach" beside a working page).
+      const chunks = readdirSync(path.join(outDir, 'assets')).filter((n) => n.endsWith('.js'));
+      expect(chunks.filter((n) => readFileSync(path.join(outDir, 'assets', n), 'utf8').includes('HELLO_RETRY_MAX_MS'))).toHaveLength(1);
+      const js = chunks.map((n) => readFileSync(path.join(outDir, 'assets', n), 'utf8')).join('\n');
       // The sealed channel, never the desktop's local bridge socket or its boot script.
       expect(js).toContain('/sable-web');
       expect(js).not.toContain('/__sable');
