@@ -400,7 +400,7 @@ export const TurnList = memo(function TurnList({ ids }: { ids: string[] }) {
       continue;
     }
     const g = groups[i];
-    rows.push(g.kind === 'item' ? <ItemRow key={g.key} id={g.id} /> : <TurnView key={g.key} turn={g} newest={i === groups.length - 1} />);
+    rows.push(g.kind === 'item' ? <ItemRow key={g.key} id={g.id} /> : <TurnView key={g.key} turn={g} />);
   }
 
   return (
@@ -459,7 +459,7 @@ const SKELETON = (
  * turns into the summary): a piece folds by closing a wrapper of its own, so nothing is made again
  * when a checkpoint closes or the turn ends.
  */
-const TurnView = memo(function TurnView({ turn, newest = false }: { turn: TurnGroup; newest?: boolean }) {
+const TurnView = memo(function TurnView({ turn }: { turn: TurnGroup }) {
   const { sessionId } = useTimeline();
   const last = turn.segments.length - 1;
   const running = turn.state === 'running';
@@ -521,15 +521,10 @@ const TurnView = memo(function TurnView({ turn, newest = false }: { turn: TurnGr
   // switch to the chat (scratch/day7/open). The height it had keeps a reading place restored in it
   // exact: with the estimate the place was counted from the end over the estimate, and landed
   // thousands of lines off once the turn was laid out.
-  // The newest turn is in view whenever a conversation opens at its end: it is laid out for real from
-  // its first commit, never stood in for. The commit keeps the end of what it lays out, and a stand-in
-  // that was wrong there (a long answer mounts in pieces, so the height it had when its view went is
-  // its whole length, not what its first frame holds) moved the end in that frame: the tome's first
-  // frame stood 1,030 px above its end and the next jumped there.
   const sizeKey = `${sessionId}|${turn.key}`;
   const standIn = useMemo(
-    () => (running || newest ? undefined : (turnSizes.get(sizeKey) ?? Math.max(34, Math.round(groupHeight(turn, useStore.getState().data[sessionId]?.items ?? emptyIndex, estimate))))),
-    [running, newest, turn, sessionId, sizeKey],
+    () => (running ? undefined : (turnSizes.get(sizeKey) ?? Math.max(34, Math.round(groupHeight(turn, useStore.getState().data[sessionId]?.items ?? emptyIndex, estimate))))),
+    [running, turn, sessionId, sizeKey],
   );
   const box = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
@@ -538,7 +533,7 @@ const TurnView = memo(function TurnView({ turn, newest = false }: { turn: TurnGr
     return () => rememberTurnSize(sizeKey, el?.offsetHeight ?? 0);
   }, [sizeKey]);
   return (
-    <section ref={box} className="tg" data-state={turn.state} data-turn={turn.key} data-open={open || undefined} data-newest={newest || undefined} style={standIn ? { containIntrinsicSize: `auto ${standIn}px` } : undefined}>
+    <section ref={box} className="tg" data-state={turn.state} data-turn={turn.key} data-open={open || undefined} style={standIn ? { containIntrinsicSize: `auto ${standIn}px` } : undefined}>
       {rows}
       {turn.early && <EndedEarly turn={turn} />}
       <TurnFoot turn={turn} />

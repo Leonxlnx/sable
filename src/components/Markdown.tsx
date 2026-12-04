@@ -377,7 +377,7 @@ export const Markdown = memo(function Markdown({ text, streaming = false, head, 
     return (
       <div className={`md ${className ?? ''}`} data-pieces={more || undefined}>
         {pieces.slice(Math.max(0, pieces.length - shown)).map(([a, b]) => (
-          <div key={a} className="md md-piece" data-end={b === pieces[pieces.length - 1][1] || undefined} style={b === pieces[pieces.length - 1][1] ? undefined : { containIntrinsicSize: `auto ${pieceHeight(sizes, a, b)}px` }}>
+          <div key={a} className="md md-piece" style={{ containIntrinsicSize: `auto ${pieceHeight(sizes, a, b)}px` }}>
             {blocks.slice(a, b).map((bl, j) => (bl.token.type === 'space' ? null : <Block key={a + j} raw={bl.raw} token={bl.token} live={false} tail={false} />))}
           </div>
         ))}
