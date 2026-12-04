@@ -4,6 +4,7 @@ import { chosenName, defaultableSpeeds, findModel, isPaidSpeed, modelSpeeds, off
 import { useLimitsReport } from '@/state/hooks';
 import { homeAccountId, setEffort as setSessionEffort, setMode as setSessionMode, setModel as setSessionModel, setSettings, setSpeed as setSessionSpeed } from '@/state/actions';
 import { useShallow } from 'zustand/react/shallow';
+import { defaultLevel } from '@shared/effort';
 import { useCapsState } from '@/state/hooks';
 import { accountLiveCaps, useStore, type Store } from '@/state/store';
 import { pathKey } from '@/features/sidebar/groups';
@@ -160,10 +161,11 @@ export function useChoice(sessionId: string | null): Choice {
   const models = useMemo(() => visibleModels(provider, all, visibility, modelId), [provider, all, visibility, modelId]);
   const modeId = meta ? (picked?.mode ?? meta.mode) : (homeMode ?? caps?.modes[0]?.id);
   const mode = caps?.modes.find((m) => m.id === modeId);
-  // No choice anywhere and no model default means the agent picks: show none rather than invent one.
+  // No choice anywhere: a model with levels runs at its default level (High, shared/effort.ts), which
+  // the bridge gives the chat and its agent too; never the agent's own "Default".
   let effort = meta ? (picked?.effort ?? meta.effort) : homeEffort;
   const effortChosen = !!(effort && model?.efforts?.includes(effort));
-  if (model?.efforts?.length && (!effort || !model.efforts.includes(effort))) effort = model.defaultEffort;
+  if (model?.efforts?.length && (!effort || !model.efforts.includes(effort))) effort = defaultLevel(model.efforts);
   if (model && !model.efforts?.length) effort = undefined;
 
   const write = useCallback(
@@ -187,7 +189,7 @@ export function useChoice(sessionId: string | null): Choice {
     (id: string, chosen?: Effort) => {
       const next = all.find((m) => m.id === id);
       const fits = (e: Effort | undefined) => (e && next?.efforts?.includes(e) ? e : undefined);
-      const e = fits(chosen) ?? (next ? rememberedEffort(provider, next) : undefined) ?? fits(effort) ?? next?.defaultEffort;
+      const e = fits(chosen) ?? (next ? rememberedEffort(provider, next) : undefined) ?? fits(effort) ?? defaultLevel(next?.efforts);
       if (chosen && fits(chosen)) remember(provider, id, chosen);
       // Compared with the exact id, not the row it stands as: a chat on 'claude-opus-5-5[1m]' shown
       // on the plain Opus 5.5 row switches to it when that row is clicked.

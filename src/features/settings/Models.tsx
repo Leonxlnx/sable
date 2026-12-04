@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { DropdownMenu as RM } from 'radix-ui';
 import type { Effort, ModelInfo, ProviderId } from '@shared/protocol';
+import { defaultLevel } from '@shared/effort';
 import { PROVIDER_NAME } from '@/art/Logo';
 import { Icon, MODE_ICON } from '@/icons';
 import { aliasTarget, chosenName, currentGeneration, defaultableSpeeds, effortName, findModel, inMenuOrder, modelName, visibilityKey, visibleModels } from '@/lib/models';
@@ -69,8 +70,8 @@ export function Models() {
   // on its own); the saved choice is never rewritten here.
   const listedEfforts = model?.efforts ?? [];
   const efforts = effort && listedEfforts.length && !listedEfforts.includes(effort) ? [...listedEfforts, effort] : listedEfforts;
-  // Nothing chosen and no model default: the agent decides, so nothing is selected.
-  const effortValue = effort && efforts.includes(effort) ? effort : (model?.defaultEffort ?? null);
+  // Nothing chosen: the default level new chats start at (High, shared/effort.ts), never the agent's own.
+  const effortValue = effort && efforts.includes(effort) ? effort : (defaultLevel(listedEfforts) ?? null);
   const modeId = settings.defaultModes[provider] ?? caps?.modes[0]?.id;
   // A speed billed outside the plan (Claude's fast mode) is never a default: a session turns it on.
   const listedSpeeds = defaultableSpeeds(model);

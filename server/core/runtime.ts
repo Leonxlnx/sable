@@ -1577,9 +1577,13 @@ export class SessionRuntime {
     this.update({ updatedAt: Date.now() });
   }
 
+  /** Told after every change of `caps` (the bridge gives a chat with no effort its default level then). */
+  onCaps?: () => void;
+
   setCaps(caps: Capabilities) {
     this.caps = caps;
     this.emit({ type: 'session.caps', id: this.id, caps });
+    this.onCaps?.();
   }
 
   setTodos(todos: Todo[]) {

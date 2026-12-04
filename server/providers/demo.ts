@@ -9,6 +9,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { defaultLevel } from '../../shared/effort';
 import type {
   SessionOptions,
   AuthState,
@@ -287,7 +288,8 @@ export class DemoProvider implements Provider {
     const patch: Parameters<SessionRuntime['update']>[0] = {};
     if (!rt.meta.model) patch.model = DEFAULT_MODEL;
     const model = MODELS.find((m) => m.id === (patch.model ?? rt.meta.model)) ?? MODELS[0];
-    if (!rt.meta.effort) patch.effort = model.defaultEffort;
+    // Nobody chose one: the default level every agent's chat starts at (High), as the bridge gives it.
+    if (!rt.meta.effort) patch.effort = defaultLevel(model.efforts) ?? model.defaultEffort;
     if (rt.meta.usage.contextWindow === undefined) {
       patch.usage = { ...rt.meta.usage, contextTokens: rt.meta.usage.contextTokens ?? BASE_CONTEXT, contextWindow: CONTEXT_WINDOW };
     }
