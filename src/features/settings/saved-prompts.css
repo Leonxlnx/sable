@@ -21,9 +21,10 @@
   list-style: none;
 }
 
-/* A new prompt being written sits above the list, a hairline between. */
+/* A new prompt being written sits above the list, a hairline between. In the card its Collapse
+   stands only while the new prompt does (SavedPrompts.tsx): the Collapse itself says it, no :has(). */
 .sp-new + .sp-list,
-.collapse:has(.sp-new) + .sp-list {
+.sp-card > .collapse + .sp-list {
   border-top: 1px solid var(--line);
 }
 
@@ -44,8 +45,9 @@
   cursor: grabbing;
 }
 
+/* (Above it the line is its own top border: `.a:has(+ .b) + .b` is `.a + .b`.) */
 .sp-item[data-lifted] + .sp-item,
-.sp-item:has(+ .sp-item[data-lifted]) + .sp-item[data-lifted] {
+.sp-item + .sp-item[data-lifted] {
   border-top-color: transparent;
 }
 

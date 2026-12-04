@@ -20,8 +20,9 @@
 
 /* While the bar is open the conversation starts under it: the first message stood with its top
    edge under the bar's rim (the bar ends 50 px down, the first card began at 48). The bar's bottom
-   plus one row's gap; scrolled anywhere but the top, scroll anchoring keeps what is read in place. */
-.session:has(> .cfind) .tl-content {
+   plus one row's gap; scrolled anywhere but the top, scroll anchoring keeps what is read in place.
+   The bar marks the session while it stands (FindBar.tsx `data-find`): no :has() on the session. */
+.session[data-find] .tl-content {
   padding-top: 44px;
 }
 

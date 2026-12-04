@@ -1,4 +1,4 @@
-import { createContext, Fragment, useCallback, useContext, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { animate, AnimatePresence, motion, useAnimate, useMotionTemplate, useMotionValue, usePresence, useReducedMotion, type Transition, type Variants } from 'motion/react';
 import { Backdrop } from '@/art/Backdrop';
 import { MARK_CELLS, markCell, Ring } from '@/art/Logo';
@@ -7,6 +7,7 @@ import { connectableAgents, isSignedIn } from '@/features/connect/plan';
 import { Icon } from '@/icons';
 import { bridge } from '@/lib/bridge';
 import { tildePath } from '@/lib/format';
+import { markHolder } from '@/lib/holder-mark';
 import { addProject, goHome, setSettings } from '@/state/actions';
 import { focusComposer } from '@/state/hooks';
 import { quietFocus } from '@/lib/quiet-focus';
@@ -51,6 +52,9 @@ export function Onboarding() {
   stepRef.current = step;
   const [scope, run] = useAnimate();
   const [present, safeToRemove] = usePresence();
+  // While the welcome is in the page (its leaving too) the root says so: app.css hides the window
+  // controls' hairline by it (`html[data-onb]`, in place of `body:has(.onb)`).
+  useLayoutEffect(() => markHolder(document.documentElement, 'data-onb'), []);
 
   const done = useCallback(async (path?: string) => {
     if (leaving.current) return;

@@ -46,8 +46,9 @@
 
 /* The first message from home: the conversation fades in over the home screen while its field is
    still leaving, and this fade would draw a dark band across the field under the top bar. It
-   waits until the home view has gone (by then it lies on its own colour: nothing to see). */
-.stage-body:has(> .stage-view > .home) .tl::before {
+   waits until the home view has gone (by then it lies on its own colour: nothing to see). Home
+   marks the stage body while it stands there (Home.tsx): no :has() on the stage. */
+.stage-body[data-home] .tl::before {
   opacity: 0;
 }
 
@@ -145,8 +146,9 @@
 
 /* A widget that arrives whole opens from nothing to its height. An answer that follows it within a
    moment waits out of the flow until the widget has drawn, then fades in once it has opened, at its
-   final place: nothing slides down under the reader. Fresh items only (history never hides). */
-.tl-item[data-k='widget'][data-fresh]:has(.gw-box[data-phase='wait']) + :is(.tl-item[data-t='text'], .fold-text) {
+   final place: nothing slides down under the reader. Fresh items only (history never hides). The
+   widget marks its item while it waits (WidgetFrame.tsx `data-gw-wait`, in place of a :has()). */
+.tl-item[data-k='widget'][data-fresh][data-gw-wait] + :is(.tl-item[data-t='text'], .fold-text) {
   display: none;
 }
 

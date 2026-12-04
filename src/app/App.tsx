@@ -539,7 +539,8 @@ export function App() {
     // Under reduced motion every motion/react element keeps its fades and drops its moves and springs.
     <MotionConfig reducedMotion="user">
       <TipProvider>
-        <div className="app" data-provider={provider} data-sidebar={sidebarOpen}>
+        {/* data-rail: the panel's own data-open, for the top bar's rule in app.css (in place of a :has()). */}
+        <div className="app" data-provider={provider} data-sidebar={sidebarOpen} data-rail={railShown || undefined}>
           <aside className="app-side" aria-hidden={!sidebarOpen || onboarding} inert={onboarding}>
             {built && <Sidebar />}
           </aside>

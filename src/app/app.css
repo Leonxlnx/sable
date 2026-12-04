@@ -774,8 +774,10 @@ html[data-wc] {
   transition: opacity var(--d-2) var(--ease);
 }
 
-/* Nothing of the app's sits beside the controls on the welcome: no hairline to separate. */
-body:has(.onb) .wc-sep {
+/* Nothing of the app's sits beside the controls on the welcome: no hairline to separate. The
+   welcome marks the root while it is in the page (Onboarding.tsx): a `body:has(.onb)` anchored
+   Chrome's :has() invalidation on the whole document (lib/keys-within.ts says why). */
+html[data-onb] .wc-sep {
   opacity: 0;
 }
 
@@ -850,8 +852,9 @@ html[data-wc] .topbar {
   padding-right: max(8px, calc(var(--wc-w) - var(--gap) - 1px - var(--rail-live, 0px)));
 }
 
-/* A panel that was open at start-up never animated: the controls are over its header already. */
-html[data-wc] .app:has(> .app-rail[data-open]) .topbar {
+/* A panel that was open at start-up never animated: the controls are over its header already.
+   (`.app[data-rail]` is the panel's own `data-open`, set beside it in App.tsx: no :has().) */
+html[data-wc] .app[data-rail] .topbar {
   --rail-live: 999px;
 }
 
@@ -886,7 +889,7 @@ html[data-desktop='darwin']:not([data-fs]) .app[data-sidebar='false'] .topbar {
 /* ── toasts ── */
 
 /* On the stage's bottom-right inset, above the composer in a chat (`placeToasts` in ui/index.tsx
-   measures both; the numbers here are its first frame's). */
+   measures both before any toast is painted; these numbers stand only until then). */
 .toasts {
   position: fixed;
   right: var(--toast-r, 18px);
@@ -897,12 +900,6 @@ html[data-desktop='darwin']:not([data-fs]) .app[data-sidebar='false'] .topbar {
   align-items: flex-end;
   gap: 8px;
   pointer-events: none;
-}
-
-/* In a session they rise above the composer (its rest height and the stage's gap), so a toast never
-   covers the send key, the model or the mode while it is up. */
-body:has(.stage-dock) .toasts {
-  bottom: var(--toast-b, calc(var(--gap) + 124px));
 }
 
 .toast {

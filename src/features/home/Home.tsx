@@ -10,6 +10,7 @@ import { Composer } from '@/features/composer/Composer';
 import { ConnectBanner } from '@/features/connect/Connect';
 import { AwayCard } from '@/features/away/AwayCard';
 import { bootMark } from '@/lib/boot';
+import { markHolder } from '@/lib/holder-mark';
 import { EASE_OUT, play, reducedMotion } from '@/lib/motion';
 import { usePrewarm } from '@/state/hooks';
 import { useStore } from '@/state/store';
@@ -114,6 +115,14 @@ export const Home = memo(function Home() {
   usePrewarm('.home-composer');
   useArrival(mark, title, composer);
   useLastFolder();
+  // While home stands on the stage (its leaving too) the stage body says so: a conversation fading
+  // in over it keeps its top fade back (timeline.css `.stage-body[data-home]`, in place of a :has()).
+  const root = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const view = root.current?.parentElement;
+    const body = view?.matches('.stage-view') ? view.parentElement : null;
+    return markHolder(body?.matches('.stage-body') ? body : null, 'data-home');
+  }, []);
 
   // The mark listens: each keystroke in the composer glints one of its missing corner cells.
   useEffect(() => {
@@ -130,7 +139,7 @@ export const Home = memo(function Home() {
   }, []);
 
   return (
-    <div className="home" data-leaving={leaving || undefined}>
+    <div className="home" ref={root} data-leaving={leaving || undefined}>
       <Backdrop surface="home" />
       <div className="home-veil" />
       <div className="home-col scroll">

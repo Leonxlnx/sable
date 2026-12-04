@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { SessionLane } from '@shared/protocol';
 import { plural } from '@/lib/format';
+import { markHolder } from '@/lib/holder-mark';
 import { reducedMotion, uiZoom } from '@/lib/motion';
 import { useStore } from '@/state/store';
 import { Tip } from '@/ui';
@@ -87,6 +88,15 @@ export function LaneMark({ sessionId }: { sessionId: string }) {
     if (!peeling || !el) return;
     glide(el.nextElementSibling, -(el.getBoundingClientRect().width / uiZoom() + 4));
   }, [peeling]);
+
+  // While the mark stands in the crumbs (its last moment too) the crumbs say so: the folder's name
+  // and the account keep their width beside it (lane.css `.topbar-crumb[data-lane]`, in place of a :has()).
+  const present = !!shown;
+  useLayoutEffect(() => {
+    if (!present) return;
+    const crumb = btn.current?.parentElement;
+    return markHolder(crumb?.matches('.topbar-crumb') ? crumb : null, 'data-lane');
+  }, [present]);
 
   const entry = useLaneForecast(sessionId, lane?.path);
   if (!shown) return null;
