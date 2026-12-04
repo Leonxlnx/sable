@@ -38,6 +38,7 @@ import { NO_QUEUE, QueueTray, expectQueued, takeBackRow } from './QueueTray';
 import { UntilStrip } from './UntilStrip';
 import { TaskSlot } from '@/features/prompts/TaskStrip';
 import { SpareStrip } from './SpareStrip';
+import { ResumeStrip } from '@/features/stopall/ResumeStrip';
 import { CustomStrip } from '@/features/customize/CustomStrip';
 import { ReviewBar } from '@/features/review/ReviewBar';
 import { SendKey } from './SendKey';
@@ -1071,6 +1072,7 @@ export const Composer = memo(function Composer({ sessionId, variant, autoFocus }
       {variant === 'session' && sessionId && <TaskSlot sessionId={sessionId} />}
       {variant === 'session' && sessionId && <UntilStrip sessionId={sessionId} />}
       {variant === 'session' && sessionId && <SpareStrip sessionId={sessionId} />}
+      {variant === 'session' && sessionId && <ResumeStrip sessionId={sessionId} />}
       {variant === 'session' && sessionId && <CustomStrip sessionId={sessionId} />}
       {variant === 'session' && sessionId && <ReviewBar sessionId={sessionId} />}
       {variant === 'session' && sessionId && <QueueTray sessionId={sessionId} queue={queue} running={busy} steerable={steerable} onEdit={editQueued} onFocusComposer={focus} />}

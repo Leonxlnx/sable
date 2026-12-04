@@ -7,6 +7,7 @@ import { accountName, useLimitsReport } from '@/state/hooks';
 import { accountKey, useStore } from '@/state/store';
 import { cx, IconButton, Switch, Tip } from '@/ui';
 import { clock, duration, exactTime, isApiKey, NUMBER_LOCALE, orderWindows, STALE_MS, windowLevel, windowNote } from './format';
+import { evenPaceLine } from './even-pace';
 import { LimitsTable } from './LimitsTable';
 import { planShort } from './plans';
 import { planBeside } from '@/features/connect/plan';
@@ -31,6 +32,7 @@ export const WindowLine = memo(function WindowLine({ limit, pace, now }: { limit
   const pct = usedPercent(limit, now);
   const level = windowLevel(limit, now);
   const note = windowNote(limit, pace, now);
+  const even = evenPaceLine(limit, now);
   return (
     <div className="ulw" data-level={level} data-past={past || undefined}>
       <span className="ulw-label truncate">{limit.label}</span>
@@ -45,6 +47,12 @@ export const WindowLine = memo(function WindowLine({ limit, pace, now }: { limit
         <span className="ulw-note" data-warn={note.warn || undefined}>
           {note.warn && <span className="ul-pace-mark" aria-hidden />}
           {note.text}
+        </span>
+      )}
+      {/* Against an even pace to the reset (even-pace.ts): a line of its own, from where the meter starts. */}
+      {even && (
+        <span className="ulw-note ulw-even num" data-after={note ? '' : undefined}>
+          {even}
         </span>
       )}
     </div>

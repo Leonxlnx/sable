@@ -211,9 +211,21 @@ function PaletteBody({ onRun }: { onRun: (item: PaletteItem) => void }) {
     }
   });
 
+  // A command asked once in place (`PaletteItem.confirm`): armed by its first choice, let go when
+  // the cursor leaves its row or the query changes.
+  const [armed, setArmed] = useState<string | null>(null);
+  const cursorId = all[safe]?.item.id;
+  useEffect(() => {
+    setArmed((a) => (a && a !== cursorId ? null : a));
+  }, [cursorId, q]);
+
   const choose = (item: PaletteItem) => {
     if (item.mode === 'save-prompt') {
       setSaving(draft);
+      return;
+    }
+    if (item.confirm && armed !== item.id) {
+      setArmed(item.id);
       return;
     }
     onRun(item);
@@ -291,7 +303,7 @@ function PaletteBody({ onRun }: { onRun: (item: PaletteItem) => void }) {
           <div className="palette-empty">{q ? `Nothing matches “${q}”.` : 'Nothing here yet.'}</div>
         ) : (
           all.map((row, i) => (
-            <PaletteRowView key={`${row.group}:${row.item.id}`} row={row} index={i} active={i === safe} pill={i === safe ? pill : undefined} showHead={i === 0 || all[i - 1].group !== row.group} onHover={setCursor} onRun={choose} />
+            <PaletteRowView key={`${row.group}:${row.item.id}`} row={row} index={i} active={i === safe} pill={i === safe ? pill : undefined} showHead={i === 0 || all[i - 1].group !== row.group} armed={armed === row.item.id} onHover={setCursor} onRun={choose} />
           ))
         )}
         {searching ? (
@@ -325,6 +337,7 @@ function PaletteRowView({
   active,
   pill,
   showHead,
+  armed,
   onHover,
   onRun,
 }: {
@@ -333,6 +346,8 @@ function PaletteRowView({
   active: boolean;
   pill?: RefObject<HTMLSpanElement>;
   showHead: boolean;
+  /** Its confirmation is being asked: the row reads as what the next Enter does. */
+  armed?: boolean;
   onHover: (i: number) => void;
   onRun: (item: PaletteItem) => void;
 }) {
@@ -351,6 +366,7 @@ function PaletteRowView({
         data-index={index}
         data-active={active || undefined}
         data-group={row.group}
+        data-armed={armed || undefined}
         className={cx('palette-row', item.session?.archived && 'is-archived')}
         onMouseMove={() => !active && onHover(index)}
         onClick={() => onRun(item)}
@@ -371,11 +387,11 @@ function PaletteRowView({
         <span className="palette-text">
           <span className="palette-title truncate">
             {item.hit?.role === 'user' && <span className="palette-you">You: </span>}
-            <Highlight text={item.title} indices={row.indices} />
+            {armed && item.confirm ? item.confirm : <Highlight text={item.title} indices={row.indices} />}
           </span>
           {item.sub && (item.group === 'Projects' ? <PathLabel fit path={item.sub} className="palette-sub" /> : <span className="palette-sub truncate">{item.sub}</span>)}
         </span>
-        <span className="palette-end">{item.hit ? <HitEnd hit={item.hit} /> : item.session ? <SessionEnd session={item.session} /> : item.keys ? <Kbd combo={item.keys} /> : null}</span>
+        <span className="palette-end">{armed ? <span className="palette-confirm" role="status">Confirm<Kbd combo="enter" /></span> : item.hit ? <HitEnd hit={item.hit} /> : item.session ? <SessionEnd session={item.session} /> : item.keys ? <Kbd combo={item.keys} /> : null}</span>
       </div>
     </>
   );

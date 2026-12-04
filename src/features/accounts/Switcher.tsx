@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { mayCall } from '@/lib/remote';
 import { DropdownMenu as RM } from 'radix-ui';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
@@ -19,6 +19,7 @@ import { Figures, FiguresHead, figuresWords, useModelInUse, useWindows } from '.
 import { chatBusy, pendingMove, pickForChat, rowAct, type ChatPick } from './move-pick';
 import { poolUsedPercent } from '@/features/usage/plans';
 import { planBeside } from '@/features/connect/plan';
+import { evenPaceLine } from '@/features/usage/even-pace';
 import { resetsText, usedForModel, usedPercent, usedText } from '@/features/usage/words';
 import { accountAgents, accountInUse, accountMark, accountsOf, markWords, openAddAccount, planWord } from './model';
 import { signedOut } from '@/lib/sign-in';
@@ -364,15 +365,22 @@ function TriggerTip({ provider, account, several, plan, pool }: { provider: Prov
   return (
     <span className="acs-tip">
       <span className="acs-tip-head">{head}</span>
-      {windows.map((l) => (
-        <span key={l.id} className="acs-tip-row">
-          <span className="acs-tip-label">{l.label}</span>
-          <span className="acs-tip-pct num" data-level={windowLevel(l, now)}>
-            {usedText(usedPercent(l, now))}
-          </span>
-          <span className="acs-tip-reset num">{resetsText(l.resetsAt, now) ?? ''}</span>
-        </span>
-      ))}
+      {windows.map((l) => {
+        const even = evenPaceLine(l, now);
+        return (
+          <Fragment key={l.id}>
+            <span className="acs-tip-row">
+              <span className="acs-tip-label">{l.label}</span>
+              <span className="acs-tip-pct num" data-level={windowLevel(l, now)}>
+                {usedText(usedPercent(l, now))}
+              </span>
+              <span className="acs-tip-reset num">{resetsText(l.resetsAt, now) ?? ''}</span>
+            </span>
+            {/* Against an even pace to its reset (usage/even-pace.ts), under the window it belongs to. */}
+            {even && <span className="acs-tip-pace num">{even}</span>}
+          </Fragment>
+        );
+      })}
       {pool && <span className="acs-tip-pool num">{usedText(poolUsedPercent(pool))} across its accounts</span>}
     </span>
   );

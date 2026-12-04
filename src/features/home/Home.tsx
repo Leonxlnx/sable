@@ -8,6 +8,7 @@ import { launchArrival, resolveGlyphs } from '@/art/LaunchLayer';
 import { buildMark, LogoMark, markEcho } from '@/art/Logo';
 import { Composer } from '@/features/composer/Composer';
 import { ConnectBanner } from '@/features/connect/Connect';
+import { AwayCard } from '@/features/away/AwayCard';
 import { bootMark } from '@/lib/boot';
 import { EASE_OUT, play, reducedMotion } from '@/lib/motion';
 import { usePrewarm } from '@/state/hooks';
@@ -147,6 +148,8 @@ export const Home = memo(function Home() {
             <Composer sessionId={null} variant="home" autoFocus />
           </div>
           <ConnectBanner />
+          {/* While you were away: hung under whatever stands last, taking no room (away.css). */}
+          <AwayCard />
         </div>
       </div>
     </div>

@@ -24,6 +24,7 @@ import { veilChange, veilFirst } from '@m/ui/screen-veil';
 import { Pull } from '@m/ui/Pull';
 import { usePending } from '@m/lib/pending';
 import { onForget } from '@m/lib/forget';
+import { AwaySlot } from './Away';
 import { HomeDock } from './HomeDock';
 import { levelOf, scoped } from './Limits';
 import { SearchResults } from './Search';
@@ -446,6 +447,7 @@ export function Home({ under }: { under: boolean }) {
               <AnimatePresence initial={false}>
                 {hasStrip && <WaitingStrip key="strip" ref={stripRef} onOpen={() => setDeck(true)} />}
               </AnimatePresence>
+              <AwaySlot />
               <LiveNow ids={now.order} done={now.done} />
               <Filters value={filter} onChange={setFilter} />
               <HomeList filter={filter} skip={doneKey} quiet={now.order.length > 0} onMenu={(id, rect) => setPeek({ id, rect })} onClearFilter={() => setFilter('')} />

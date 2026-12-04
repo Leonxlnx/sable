@@ -230,6 +230,15 @@
   color: var(--text-3);
 }
 
+/* A command asked once in place: what the next Enter does, said at the row's end. */
+.palette-confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--t-small);
+  color: var(--text-2);
+}
+
 .palette-status.is-amber {
   color: var(--amber);
 }

@@ -121,3 +121,5 @@ const subscribe = (l: () => void) => {
 };
 
 export const useNav = () => useSyncExternalStore(subscribe, () => stack);
+/** Runs `l` after every change of the open screens (outside React). */
+export const subscribeNav = subscribe;

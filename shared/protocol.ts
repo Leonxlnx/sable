@@ -3016,7 +3016,11 @@ export interface RpcMethods {
   'session.switchAgent': { params: { sessionId: string; provider: ProviderId; model?: string; accountId?: string }; result: { ok: boolean; undone?: boolean } };
   /** "After this turn": a move or an agent switch made once the chat rests (`SessionMeta.switchDue`); `null` drops it. Made at once when the chat already rests. */
   'session.setSwitchDue': { params: { sessionId: string; due: SwitchDue | null }; result: { ok: boolean; now?: boolean } };
-  'session.interrupt': { params: { sessionId: string }; result: { ok: boolean } };
+  /**
+   * The person's Stop. `hold` (the window's "Stop all chats"): the chat is to rest until the person says
+   * otherwise, so what is queued does not go as the next turn: the queue waits (`queuePaused: 'ended'`).
+   */
+  'session.interrupt': { params: { sessionId: string; hold?: boolean }; result: { ok: boolean } };
   /** Interrupt for this unread Claude steer. False when the selected card was not redelivered. */
   'session.steerNow': { params: { sessionId: string; itemId: string }; result: { ok: boolean } };
   'session.setModel': { params: { sessionId: string; model: string }; result: { ok: boolean } };
