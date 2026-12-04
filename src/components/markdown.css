@@ -738,3 +738,10 @@ a.md-file:focus-visible,
 .md-piece {
   content-visibility: auto;
 }
+
+/* The text's last piece goes on the page first, where a conversation opens: in view, laid out for real
+   from its first commit (`data-end`). Stood in for at its estimate, the end the opening commit kept was
+   the estimate's, and the first frame of a 4,000-line answer stood 1,030 px above its real end. */
+.md-piece[data-end] {
+  content-visibility: visible;
+}
