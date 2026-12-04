@@ -2110,8 +2110,9 @@ button:hover > .row-caret {
 /* A settled turn skips style, layout and paint as a whole while it is out of view: one boundary per
    turn instead of one per row, so the browser's visibility check, run every frame of a scroll or a
    stream, has a few dozen boxes to place in a long conversation rather than hundreds. The running
-   turn draws in full. */
-.tg:not([data-state='running']) {
+   turn draws in full, and so does the newest (TurnView.tsx `newest`): it is in view whenever the
+   conversation opens at its end, and the end the opening commit keeps must be its real end. */
+.tg:not([data-state='running'], [data-newest]) {
   content-visibility: auto;
 }
 

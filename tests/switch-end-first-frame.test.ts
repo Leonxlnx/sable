@@ -17,3 +17,14 @@ describe('the end of a conversation that opens', () => {
     expect(src.slice(open, open + 'useLayoutEffect'.length)).toBe('useLayoutEffect');
   });
 });
+
+describe('the newest turn of a conversation that opens', () => {
+  it('is laid out for real from its first commit, never stood in for', () => {
+    const src = read('src/features/timeline/TurnView.tsx');
+    expect(src).toMatch(/<TurnView key=\{g\.key\} turn=\{g\} newest=\{i === groups\.length - 1\} \/>/);
+    expect(src).toMatch(/running \|\| newest \? undefined :/);
+    expect(src).toMatch(/data-newest=\{newest \|\| undefined\}/);
+    const css = read('src/features/timeline/timeline.css');
+    expect(css).toMatch(/\.tg:not\(\[data-state='running'\], \[data-newest\]\) \{\s*content-visibility: auto;/);
+  });
+});
