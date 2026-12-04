@@ -13,8 +13,8 @@ import { reducedMotion, spring } from '@/lib/motion';
 import { interrupt, openSession, prefetchSession, renameSession, updateSession } from '@/state/actions';
 import { accountName } from '@/state/hooks';
 import { useStore } from '@/state/store';
-import { AHEAD_REST_MS, dropAhead, wantAhead } from '@/app/ahead';
-import { openCued } from '@/app/open-cue';
+import { AHEAD_REST_MS, dropAhead, releaseAhead, wantAhead } from '@/app/ahead';
+import { onOpenWait, openCued } from '@/app/open-cue';
 import { cx } from '@/ui';
 import type { Mix } from './groups';
 import { leaveRow, liftRow } from './leave';
@@ -171,9 +171,38 @@ function RowTime({ ts }: { ts: number }) {
 let pillMove: { to: string; dy: number; at: number } | null = null;
 let pillWatched = false;
 
+/**
+ * The click's answer at the row, in the click: the open of a chat whose conversation is here waits one
+ * frame for the veil (open-cue.ts `openCued`), and the row the person clicked would show nothing until
+ * the conversation came. The pill that is drawn sets off for that row now, by a transform alone, from
+ * where it stands; the row's own pill, when React puts it in, takes the same glide over at the point it
+ * has reached (`pillLead`: one curve from the click to the row, never a second start).
+ */
+let pillLead: { to: string; from: number; at: number } | null = null;
+
+function leadPill(to: string) {
+  pillLead = null;
+  if (reducedMotion()) return;
+  const old = document.querySelector<HTMLElement>('.side-list .srow-pill');
+  const row = document.querySelector(`.side-list .srow-main[data-id="${CSS.escape(to)}"]`)?.closest<HTMLElement>('.srow');
+  if (!old || !row || row.contains(old) || typeof old.animate !== 'function') return;
+  // Where it is drawn (a glide under way included) and where it lies: the difference is the transform it has.
+  const drawn = old.getBoundingClientRect().top;
+  for (const a of old.getAnimations()) a.cancel();
+  const lies = old.getBoundingClientRect().top;
+  const dy = row.getBoundingClientRect().top - lies;
+  if (Math.abs(dy) < 0.5 || Math.abs(dy) >= window.innerHeight) return;
+  const glide = old.animate([{ transform: `translateY(${(drawn - lies).toFixed(2)}px)` }, { transform: `translateY(${dy.toFixed(2)}px)` }], { duration: PILL_GLIDE.duration, easing: PILL_GLIDE.easing, fill: 'forwards' });
+  // On the clock of the click, like the veil: not of the frame that first shows it.
+  const at = performance.now();
+  glide.startTime = at;
+  pillLead = { to, from: drawn - lies - dy, at };
+}
+
 function watchPill() {
   if (pillWatched || typeof document === 'undefined') return;
   pillWatched = true;
+  onOpenWait(leadPill);
   useStore.subscribe((s, p) => {
     const to = s.ui.activeSessionId;
     if (!to || to === p.ui.activeSessionId) return;
@@ -193,6 +222,17 @@ function ActivePill({ id }: { id: string }) {
   watchPill();
   useLayoutEffect(() => {
     const el = ref.current;
+    // The pill set off for this row in the click (`leadPill`): the same glide, from where it has got to.
+    const lead = pillLead;
+    if (el && lead && lead.to === id) {
+      pillLead = null;
+      pillMove = null;
+      if (performance.now() - lead.at < PILL_GLIDE.duration && typeof el.animate === 'function') {
+        const glide = el.animate([{ transform: `translateY(${lead.from.toFixed(2)}px)` }, { transform: 'translateY(0px)' }], { duration: PILL_GLIDE.duration, easing: PILL_GLIDE.easing });
+        glide.startTime = lead.at;
+      }
+      return;
+    }
     const move = pillMove;
     if (!el || !move || move.to !== id) return;
     pillMove = null;
@@ -497,7 +537,8 @@ export const SessionRow = memo(function SessionRow({ id, enter, mix }: { id: str
       onBlur={() => restOff(id)}
       // Pressed before it rested: the fetch starts with the press, not with the click a moment later.
       // And its view is asked for ahead: a press held for a moment finds part of the work done at the click.
-      onPointerDown={(e) => e.button === 0 && (prefetchSession(id), wantAhead(id))}
+      // One built already stops being inert here, not in the click (ahead.ts `releaseAhead`).
+      onPointerDown={(e) => e.button === 0 && (prefetchSession(id), wantAhead(id), releaseAhead())}
     >
       {active && <ActivePill id={session.id} />}
       {/* The hover strip takes the pointer while it shows (its fade and the account's word lie over the

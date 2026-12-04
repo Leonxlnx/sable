@@ -166,9 +166,9 @@
    `will-change` is what has it painted: without it the browser paints nothing of an element at no
    opacity, and the click would pay for the paint. Over the stage's own inline opacity, hence
    important; the veil's animation takes over in the commit that shows it, where this mark is gone.
-   It lies under the view on screen, whose box takes every pointer above it (and focus is refused in
-   App.tsx). Never `pointer-events` or `inert` here: both are inherited, and taking them off in
-   the click restyled every element of the conversation (400 to 550 elements, 26 to 45 ms, N27). */
+   It lies under the view on screen and is inert (App.tsx); the row's press takes the inertness off
+   ahead of the click (ahead.ts). Never `pointer-events` here: it is inherited, and taking it off in
+   the click restyled every element of the conversation. */
 .stage-view[data-ahead] {
   opacity: 0 !important;
   will-change: opacity;

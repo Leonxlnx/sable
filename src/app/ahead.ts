@@ -16,8 +16,8 @@ import type { SessionStatus } from '@shared/protocol';
  * It is one view at most and a guess: built in a transition (React yields to input while it renders,
  * and a pointer that moves on abandons it), only for a chat whose conversation is in the window and
  * that is at rest, only from a chat (home and a race change by the full cover), and it goes when the
- * pointer leaves the row. A view built ahead hears no key and shows no map or find bar until it is
- * the one on screen (`useAhead`).
+ * pointer leaves the row. A view built ahead is inert (no Tab, no pointer, nothing read out), hears no
+ * key and shows no map or find bar until it is the one on screen (`useAhead`).
  */
 
 /** How long the pointer (or focus) rests on a row before its view is built ahead (ms): passing over rows builds nothing. */
@@ -43,6 +43,19 @@ export function dropAhead(sessionId?: string) {
   if (wanted === null || (sessionId !== undefined && wanted !== sessionId)) return;
   wanted = null;
   for (const l of listeners) l(null);
+}
+
+/**
+ * The row is pressed: the click is a moment away. The view built ahead stops being inert now, in the
+ * press. Inertness is inherited: taking it off restyles every element of the conversation (400 to 550
+ * elements, 20 to 40 ms in the packaged app), which in the click's own commit was most of what that
+ * commit had left to do. Between a press and its click nothing can reach the view anyway: it lies
+ * under the view on screen, unseen, and the hand is on the mouse. A press that ends in no click leaves
+ * it so until the pointer leaves the row and the view goes.
+ */
+export function releaseAhead() {
+  if (typeof document === 'undefined') return;
+  document.querySelector('.stage-view[data-ahead][inert]')?.removeAttribute('inert');
 }
 
 export function onAhead(l: Listener): () => void {

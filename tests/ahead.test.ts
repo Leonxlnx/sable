@@ -63,10 +63,10 @@ describe('a view built ahead of its click', () => {
     expect(views).toContain('<motion.div key={key} className="stage-view" data-view={key} data-ahead={isAhead || undefined}');
     // Asked for in a transition: React yields to input while it renders it.
     expect(views).toContain('onAhead((id) => startTransition(() => setAsked(id)))');
-    // Never inert and never without pointer events: both are inherited, and taking them off in the click
-    // restyled every element of the conversation.
-    expect(views).not.toMatch(/\binert=/);
-    expect(views).toContain('onFocusCapture={isAhead ? refuseFocus : undefined}');
+    // Inert while it waits: no Tab, no pointer, nothing read out.
+    expect(views).toContain('aria-hidden={isAhead || undefined} inert={isAhead}');
+    // Inertness is inherited: it comes off in the row's press, ahead of the click's commit.
+    expect(read('src/app/ahead.ts')).toContain("document.querySelector('.stage-view[data-ahead][inert]')?.removeAttribute('inert');");
     const css = read('src/app/app.css');
     const rule = css.slice(css.indexOf('.stage-view[data-ahead] {'), css.indexOf('}', css.indexOf('.stage-view[data-ahead] {')));
     expect(rule).toContain('opacity: 0 !important;');
@@ -91,7 +91,12 @@ describe('a view built ahead of its click', () => {
     expect(AHEAD_REST_MS).toBeGreaterThanOrEqual(100);
     expect(row).toContain('aheadTimer = setTimeout(() => wantAhead(id), AHEAD_REST_MS);');
     expect(row).toMatch(/function restOff\(id: string\) \{\s*dropAhead\(id\);/);
-    expect(row).toContain('onPointerDown={(e) => e.button === 0 && (prefetchSession(id), wantAhead(id))}');
+    expect(row).toContain('onPointerDown={(e) => e.button === 0 && (prefetchSession(id), wantAhead(id), releaseAhead())}');
+    // The pill answers the click in the click, and the row's own pill takes the same glide over.
+    expect(row).toContain('onOpenWait(leadPill);');
+    expect(row).toContain('glide.startTime = lead.at;');
+    const cue = read('src/app/open-cue.ts');
+    expect(cue).toContain('if (frame) for (const l of waits) l(sessionId);');
   });
 });
 

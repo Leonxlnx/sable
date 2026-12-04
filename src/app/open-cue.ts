@@ -35,11 +35,25 @@ const waiting: (() => void)[] = [];
 export function openCued(sessionId: string, open: (sessionId: string) => void) {
   const frame = cueOpen(sessionId);
   if (!frame && !waiting.length) return open(sessionId);
+  // The open is a frame away: what answers the click at once does so now (the sidebar's pill).
+  if (frame) for (const l of waits) l(sessionId);
   waiting.push(() => open(sessionId));
   if (waiting.length > 1) return;
   afterFrame(() => {
     for (const go of waiting.splice(0)) go();
   });
+}
+
+const waits = new Set<(sessionId: string) => void>();
+
+/**
+ * Told in the click whose open waits for its frame: the click's own answer outside the stage is given
+ * here, without React (the sidebar moves its pill to the row: SessionRow.tsx `leadPill`), so it is on
+ * screen with the veil's first frame and not with the conversation, 150 to 250 ms later.
+ */
+export function onOpenWait(l: (sessionId: string) => void): () => void {
+  waits.add(l);
+  return () => void waits.delete(l);
 }
 
 export function onOpenCue(l: Listener): () => void {

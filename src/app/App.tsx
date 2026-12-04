@@ -441,15 +441,6 @@ function useShownView(live: StageView, body: RefObject<HTMLElement | null>): { s
  * view asked for ahead renders this list and nothing else of the app, in a transition: React yields
  * to input while it renders, and a pointer that has moved on by then abandons it.
  */
-/**
- * A view built ahead takes no focus. Not `inert`: inertness is inherited, and taking the attribute off
- * in the click restyled every element of the conversation (38 to 44 ms of the commit that only had to
- * show it, N27). It takes no pointer (app.css), and focus that would enter it by Tab is let go.
- */
-function refuseFocus(e: { target: EventTarget }) {
-  if (e.target instanceof HTMLElement) e.target.blur();
-}
-
 const StageViews = memo(function StageViews({ viewKey, sessionId, raceId, mode, swapping, opening }: { viewKey: string | null; sessionId: string | null; raceId: string | null; mode: ViewMode; swapping: boolean; opening: string | null }) {
   const [asked, setAsked] = useState<string | null>(aheadWanted);
   useEffect(() => onAhead((id) => startTransition(() => setAsked(id))), []);
@@ -457,8 +448,10 @@ const StageViews = memo(function StageViews({ viewKey, sessionId, raceId, mode, 
     asked && mayBuildAhead({ target: asked, shown: sessionId, opening, swapping, loaded: !!s.data[asked]?.loaded, status: s.sessions[asked]?.status, reduced: reducedMotion(), handoff: handoffActive() }) ? asked : null,
   );
   // One shape for both, whatever the view holds: the element built ahead stays as it becomes the view.
+  // Built ahead it is inert: no key, no Tab and no pointer reaches it, and it is hidden from a screen
+  // reader. The row's press takes the inertness off ahead of the click (ahead.ts `releaseAhead`).
   const view = (key: string, sid: string | null, rid: string | null, isAhead: boolean) => (
-    <motion.div key={key} className="stage-view" data-view={key} data-ahead={isAhead || undefined} aria-hidden={isAhead || undefined} onFocusCapture={isAhead ? refuseFocus : undefined} custom={mode} variants={VIEW} initial="initial" animate="animate" exit="exit">
+    <motion.div key={key} className="stage-view" data-view={key} data-ahead={isAhead || undefined} aria-hidden={isAhead || undefined} inert={isAhead} custom={mode} variants={VIEW} initial="initial" animate="animate" exit="exit">
       <HoldForVeil />
       <AheadCtx.Provider value={isAhead}>
         {sid ? (
