@@ -1,4 +1,4 @@
-import { createContext, memo, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type Dispatch, type KeyboardEvent, type ReactNode, type SetStateAction } from 'react';
+import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type Dispatch, type KeyboardEvent, type ReactNode, type SetStateAction } from 'react';
 import { may, mayCall } from '@/lib/remote';
 import { ContextMenu as RC, DropdownMenu as RM } from 'radix-ui';
 import { DEFAULT_ACCOUNT, type SessionMeta } from '@shared/protocol';
@@ -9,6 +9,7 @@ import { SpareClock, spareLine } from '@/features/composer/SpareStrip';
 import { Icon, type IconName } from '@/icons';
 import { clickIntent, keepsSelection, markClickOpen, takeClickOpen } from '@/lib/click-chain';
 import { timeAgo } from '@/lib/format';
+import { reducedMotion, spring } from '@/lib/motion';
 import { interrupt, openSession, prefetchSession, renameSession, updateSession } from '@/state/actions';
 import { accountName } from '@/state/hooks';
 import { useStore } from '@/state/store';
@@ -158,34 +159,38 @@ function RowTime({ ts }: { ts: number }) {
 // ── sliding active pill ──
 
 /**
- * Where the pill was drawn last, in the list's scroll coordinates, so the next one can slide in
- * from there (a one-element FLIP). Measured in the frame after mounting, never during a commit:
- * forcing layout while a session view is being built is what made opening one slow.
+ * Where the pill that is going was drawn, in the viewport, read as it goes (the old row's pill is
+ * taken out in the same commit that puts the new one in), glide included: a switch made while the
+ * pill still travels sets off from where it stands. Read in the click's own commit, where only the
+ * sidebar has changed (the stage builds the new view a frame later, App.tsx `useShownView`), so the
+ * read costs the sidebar's layout and nothing more.
  */
-let lastPill: number | null = null;
+let pillWas: { top: number; at: number } | null = null;
+
+/** The list's spring (the sidebar's folders, moves and closes travel on it). */
+const PILL_GLIDE = spring(440, 40);
 
 function ActivePill() {
   const ref = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = ref.current;
-    if (!el) return;
-    const raf = requestAnimationFrame(() => {
+    const was = pillWas;
+    pillWas = null;
+    if (el && was && performance.now() - was.at < 400 && !reducedMotion()) {
+      // The pill slides from where the old one stood to its row, on the compositor; the first frame
+      // painted already has it there (nothing is hidden for a frame, nothing waits for one).
+      const dy = was.top - el.getBoundingClientRect().top;
       const list = el.closest('.side-list');
-      if (!list) return;
-      const top = el.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop;
-      const dy = lastPill === null ? 0 : lastPill - top;
-      lastPill = top;
-      el.style.opacity = '';
-      if (dy && Math.abs(dy) < 480 && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 300, easing: 'cubic-bezier(0.2, 0.9, 0.25, 1.02)' });
+      if (Math.abs(dy) >= 0.5 && Math.abs(dy) < (list?.clientHeight ?? 800)) {
+        el.animate([{ transform: `translateY(${dy.toFixed(2)}px)` }, { transform: 'translateY(0px)' }], { duration: PILL_GLIDE.duration, easing: PILL_GLIDE.easing });
       }
-    });
-    return () => cancelAnimationFrame(raf);
+    }
+    return () => {
+      // As it goes: where it was drawn, for the pill that takes over.
+      if (el?.isConnected) pillWas = { top: el.getBoundingClientRect().top, at: performance.now() };
+    };
   }, []);
-  // Hidden for the one frame before it knows where it slides from. Decided once at mount: reading
-  // `lastPill` on a later render (after the frame above set it) would hide the pill again.
-  const [hidden] = useState(() => lastPill !== null);
-  return <span ref={ref} className="srow-pill" style={hidden ? { opacity: 0 } : undefined} />;
+  return <span ref={ref} className="srow-pill" />;
 }
 
 // ── status mark ──
