@@ -137,4 +137,4 @@ export function useResumableCount(): number {
 }
 
 // Development: headless checks can look at the marks.
-if (import.meta.env.DEV) Object.assign(window, { sableStopped: useStopped });
+if (import.meta.env.DEV && typeof window !== 'undefined') Object.assign(window, { sableStopped: useStopped });
