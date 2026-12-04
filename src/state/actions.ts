@@ -635,8 +635,11 @@ export function arrangeSidebar(top: string[], inside?: Record<string, string[]>)
     ].sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity));
     [...named, ...rest].forEach((e, i) => e.set(i));
   }
-  useStore.setState({ projects, groups, chatsOrder });
-  if ((s.settings.folderOrder ?? 'manual') !== 'manual' && top.length) void setSettings({ folderOrder: 'manual' });
+  // A new order of the person's own is the manual order: the list shows it from this frame on, also
+  // while it was sorted by activity or name (the setting's answer only confirms it).
+  const manual = (s.settings.folderOrder ?? 'manual') !== 'manual' && top.length > 0;
+  useStore.setState({ projects, groups, chatsOrder, ...(manual ? { settings: { ...s.settings, folderOrder: 'manual' as const } } : {}) });
+  if (manual) void setSettings({ folderOrder: 'manual' });
   return bridge.call('project.arrange', { top, ...(inside ? { inside } : {}) }).catch(fail);
 }
 

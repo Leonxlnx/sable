@@ -293,6 +293,17 @@ export function holdGroups(prev: SidebarGroups, next: SidebarGroups): SidebarGro
   return { ...next, pinned, top, projects, chats: chatsEntry?.kind === 'chats' ? chatsEntry.chats : next.chats };
 }
 
+/**
+ * The held list with the person's own arrangement taken in at once (a folder or project dropped in a
+ * new place, Alt+Up or Alt+Down, a folder into or out of a project): the sections and a project's
+ * folders stand in `next`'s order, while every folder's chats keep the order the person sees and the
+ * rest holds as `holdGroups` holds it. The hold is for orders that change by themselves, never for
+ * the person's own drag: held, a drop stayed where it was until the pointer left the list.
+ */
+export function arrangedHold(prev: SidebarGroups, next: SidebarGroups): SidebarGroups {
+  return holdGroups({ ...prev, top: next.top }, next);
+}
+
 const folderSig = (p: ProjectGroup) => `${p.key}|${p.name}|${p.path}|${p.pinned ? 1 : 0}|${p.mix ?? ''}|${p.attention ?? ''}|${idsOf(p.sessions)}|${idsOf(p.archived)}`;
 
 /** Everything the list's structure shows: order, membership, names, marks. Rows show the rest themselves. */
