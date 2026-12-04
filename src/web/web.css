@@ -11,6 +11,39 @@ html[data-web] body {
   -webkit-tap-highlight-color: transparent;
 }
 
+/* The shell (index.html), standing until the scripts run: nothing for a fast load, a quiet line after a
+   moment, and after 15 s the way out. Scripts that never ran (a file the link lost) end there, never in an
+   empty page. */
+.boot {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 6px;
+  padding: 24px;
+  text-align: center;
+  font-family: var(--font-sans);
+}
+
+.boot-line,
+.boot-late {
+  margin: 0;
+  font-size: var(--t-ui);
+  color: var(--text-3);
+  animation: fade-in var(--d-4) var(--ease-out) 1.2s both;
+}
+
+.boot-late {
+  font-size: var(--t-small);
+  animation-delay: 15s;
+}
+
+.boot-late a {
+  color: var(--text);
+  text-underline-offset: 3px;
+}
+
 /* Exactly the visible part of the page: the keyboard shortens the window, never vh. */
 html[data-web] #root {
   position: fixed;

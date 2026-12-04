@@ -8,7 +8,9 @@
     <title>Sable</title>
   </head>
   <body>
-    <div id="root"></div>
+    <!-- The shell, before any script (web.css): the ink at once, a quiet line if the scripts take a while, and a
+         way out if they never run (a link to this same page). React replaces it on its first commit. -->
+    <div id="root"><div class="boot" role="status"><p class="boot-line">Loading Sable</p><p class="boot-late">This is taking longer than it should. <a href="">Try again</a></p></div></div>
     <script type="module" src="./desk-main.tsx"></script>
   </body>
 </html>
