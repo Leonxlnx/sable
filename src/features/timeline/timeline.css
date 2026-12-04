@@ -25,10 +25,11 @@
   scrollbar-gutter: stable both-edges;
   /* A scroll moves one composited layer: a long transcript is not re-layerized on every frame. */
   will-change: scroll-position;
-  /* What scrolls under the composer ends where its cove begins (--dock-cut, measured by the dock
-     from the stage's bottom edge, SessionView.tsx `coveTop`): words still pass behind the frosted
-     pane's upper part, never through the channel round the send key or beside the pane's lower
-     corners. A plain rectangle on the scroller's own clip: the layout and the follower are untouched. */
+  /* What scrolls under the dock ends where the dock's contents begin (--dock-cut, measured by the
+     dock from the stage's bottom edge, SessionView.tsx `dockTop`): no word stands behind the pane,
+     its strips or a prompt card, where the glass showed it half through; the pane is glass over
+     the field alone. A plain rectangle on the scroller's own clip: the layout and the follower are
+     untouched. */
   clip-path: inset(0 0 max(0px, calc(var(--dock-cut, 0px) - var(--tl-foot))) 0);
 }
 

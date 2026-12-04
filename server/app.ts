@@ -65,6 +65,7 @@ import { BACKGROUND_LIMIT_SETTLE_MS, backgroundLimitDue, capReached, capReason, 
 import { rankAccount } from '../shared/use-first';
 import { defaultChatsRoot, makeChatFolder, removeEmptyChatFolder } from './core/chats';
 import { speedFor, startSpeedFor } from '../shared/speed';
+import { defaultLevel, listedModel } from '../shared/effort';
 import { resultDigest, type WantedReceipts } from './core/delegate-result';
 import { DelegateJournal, type DelegateRecord } from './core/delegate-journal';
 import type { DelegateReceipts, Provider, ProviderContext, ProviderSession } from './providers/types';
@@ -1699,6 +1700,34 @@ export class App {
     return chosen === STANDARD_SPEED ? {} : { speed: chosen, fast: true };
   }
 
+  /**
+   * The effort a new chat starts at when nobody chose one (shared/effort.ts): its model's default
+   * level, High where it has it, as far as the account's models are known. None when they are not:
+   * the chat gets it once they are (`fillEffort`).
+   */
+  private startEffort(provider: ProviderId, accountId: string, cwd: string, model: string | undefined) {
+    const caps = this.cachedCaps(provider, accountId, path.resolve(cwd)) ?? this.cachedCaps(provider, accountId);
+    return defaultLevel(listedModel(caps?.models ?? this.modelsSeen.get(accountKey(provider, accountId)), model)?.efforts);
+  }
+
+  /** The models each account's agent last listed, from any folder (a chat's own folder is new to the cache). */
+  private modelsSeen = new Map<string, ModelInfo[]>();
+
+  /**
+   * A chat with no effort of its own on a model whose levels are known gets its default level
+   * (High): the chat's from now on, shown everywhere and told to its agent (Claude Code's effort,
+   * Codex's reasoning effort with the next turn). Old chats too, so no chat runs on the agent's own
+   * "Default" by itself. True when it set one (the caller sends it to a running agent).
+   */
+  private fillEffort(rt: SessionRuntime): boolean {
+    if (rt.meta.effort || rt.id.startsWith('sub-')) return false;
+    const caps = rt.caps ?? this.cachedCaps(rt.meta.provider, rt.meta.accountId ?? DEFAULT_ACCOUNT, rt.meta.cwd);
+    const effort = defaultLevel(listedModel(caps?.models, rt.meta.model)?.efforts);
+    if (!effort) return false;
+    rt.update({ effort });
+    return true;
+  }
+
   private async capsFast(provider: ProviderId, cwd: string | undefined, accountId = DEFAULT_ACCOUNT, refresh = false): Promise<Capabilities> {
     const p = this.provider(provider, accountId);
     const generation = this.signInGen.get(accountKey(provider, accountId));
@@ -1739,6 +1768,7 @@ export class App {
   }
 
   private storeCaps(provider: ProviderId, accountId: string, cwd: string | undefined, caps: Capabilities) {
+    if (caps.models?.length && !isGuess(caps)) this.modelsSeen.set(accountKey(provider, accountId), caps.models);
     const since = this.limitsForgottenAt(provider, accountId);
     return this.cache.set(capsCacheKey(provider, accountId, cwd), since ? { since, caps } : caps);
   }
@@ -1760,7 +1790,7 @@ export class App {
       cwd: path.resolve(p.cwd),
       model: p.model ?? settings.defaultModels[p.provider],
       mode: p.mode ?? settings.defaultModes[p.provider] ?? 'default',
-      effort: p.effort ?? settings.defaultEfforts[p.provider],
+      effort: p.effort ?? settings.defaultEfforts[p.provider] ?? this.startEffort(p.provider, accountId, p.cwd, p.model ?? settings.defaultModels[p.provider]),
       options: settings.sessionOptions?.[p.provider],
       ultracode: p.ultracode || undefined,
     });
@@ -1854,6 +1884,10 @@ export class App {
       return () => this.delegateJournal.forget(rt.id, [delivery]);
     };
     rt.promote = item => this.store.promote(rt.id, item);
+    // Its models known (or another model's): a chat with no effort of its own gets its default level.
+    rt.onCaps = () => {
+      if (this.fillEffort(rt) && rt.handle) void this.applyEffort(rt, rt.handle);
+    };
     rt.canBeginTurn = () => !this.disposed && !this.updates?.installing;
     rt.onTurnEnd = (r, error, opts) => this.afterTurn(r, error, opts?.hold, opts?.backgroundLimit);
     // Background work met a plan limit with no turn running: the chat's limit, decided once (limit-policy.ts).
@@ -3152,6 +3186,9 @@ export class App {
   /** A model chosen since the agent started goes to it now (never into a running turn: a steer leaves it for the next message). */
   private async applyDue(rt: SessionRuntime, handle: ProviderSession) {
     await this.applyModeDue(rt, handle);
+    // No effort of its own yet (a chat started before its models were known, an older chat): its
+    // default level goes with this message.
+    if (this.fillEffort(rt)) this.effortDue.add(rt.id);
     const due = this.modelDue.get(rt.id);
     if (!due || rt.turnActive) {
       // An effort the running agent did not take when it was chosen goes with this message (a change
@@ -5747,7 +5784,7 @@ export class App {
       provider,
       providerSessionId: keeps ? target!.providerSessionId : undefined,
       model,
-      effort: keeps ? target!.effort : settings.defaultEfforts[provider],
+      effort: keeps ? target!.effort : settings.defaultEfforts[provider] ?? this.startEffort(provider, accountId, cwd, model),
       mode: keeps ? target!.mode : subAgentMode(provider, rt.meta.mode),
       accountId: accountId === DEFAULT_ACCOUNT ? undefined : accountId,
       speed: undefined,
@@ -6582,7 +6619,7 @@ export class App {
       title: p.title ?? 'New session',
       titleSource: p.title ? 'user' : 'auto',
       model: p.model ?? settings.defaultModels[p.provider] ?? '',
-      effort: p.effort ?? settings.defaultEfforts[p.provider],
+      effort: p.effort ?? settings.defaultEfforts[p.provider] ?? this.startEffort(p.provider, accountId, cwd, p.model ?? settings.defaultModels[p.provider]),
       mode: p.mode ?? settings.defaultModes[p.provider] ?? 'default',
       ...(p.ultracode ? { ultracode: true } : {}),
       ...this.startSpeed(p.provider, accountId, cwd, p.model ?? settings.defaultModels[p.provider], p.speed ?? settings.defaultSpeeds?.[p.provider]),

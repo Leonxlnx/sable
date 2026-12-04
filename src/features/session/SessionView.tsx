@@ -8,6 +8,7 @@ import { useStore } from '@/state/store';
 import { HistoryStatus } from './HistoryStatus';
 import { ConversationFind } from './FindBar';
 import { useStaged } from './staged';
+import { dockTop } from './dock-top';
 import './session.css';
 
 /**
@@ -62,21 +63,6 @@ export function SessionLight({ sessionId }: { sessionId: string }) {
 }
 
 /**
- * How high above the dock's bottom edge the composer's cove begins (the pane's lower edge plus its
- * `--cove-cut`), read from the layout, never from a drawn box: the composer may be gliding in. The
- * conversation ends there (timeline.css `.tl-scroll` clip): nothing of it shows in the cove round
- * the send key or beside the pane's lower corners. 0 when there is no composer.
- */
-function coveTop(dock: HTMLElement): number {
-  const card = dock.querySelector<HTMLElement>('.cmp-card');
-  if (!card) return 0;
-  let top = 0;
-  for (let n: HTMLElement | null = card; n && n !== dock; n = n.offsetParent as HTMLElement | null) top += n.offsetTop;
-  const cut = parseFloat(getComputedStyle(card).getPropertyValue('--cove-cut')) || 0;
-  return Math.max(0, dock.offsetHeight - top - card.offsetHeight) + cut;
-}
-
-/**
  * What waits above the conversation's end: the prompt cards and the composer. One instance for
  * every session (App keeps it mounted across switches); its contents follow the session.
  */
@@ -101,12 +87,12 @@ export function SessionDock({ sessionId }: { sessionId: string }) {
     // after that observer had been served in this frame, and Chromium reported "ResizeObserver loop
     // completed with undelivered notifications" (a limit card, a permission, the composer's lines). It
     // follows in the next frame, where the field eases its light to it anyway; the conversation's end
-    // (--dock-h) and the cove's cut stay in this frame.
+    // (--dock-h) and its cut (--dock-cut) stay in this frame.
     let band = 0;
     const ro = new ResizeObserver(() => {
       const h = el.offsetHeight;
       host.style.setProperty('--dock-h', `${h}px`);
-      host.style.setProperty('--dock-cut', `${coveTop(el)}px`);
+      host.style.setProperty('--dock-cut', `${dockTop(el)}px`);
       cancelAnimationFrame(band);
       band = requestAnimationFrame(() => host.style.setProperty('--dock-band', `${h}px`));
     });
@@ -130,7 +116,7 @@ export function SessionDock({ sessionId }: { sessionId: string }) {
     if (!el || !host || !composer) return;
     host.style.setProperty('--dock-h', `${el.offsetHeight}px`);
     host.style.setProperty('--dock-band', `${el.offsetHeight}px`);
-    host.style.setProperty('--dock-cut', `${coveTop(el)}px`);
+    host.style.setProperty('--dock-cut', `${dockTop(el)}px`);
   }, [exists, composer]);
 
   if (!exists) return null;

@@ -1,6 +1,7 @@
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties, type DragEvent, type FocusEvent, type HTMLAttributes, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import { useMayCall } from '@/lib/remote';
 import { MotionConfig } from 'motion/react';
+import { flushSync } from 'react-dom';
 import { ContextMenu as RC, DropdownMenu as RM } from 'radix-ui';
 import type { SessionMeta } from '@shared/protocol';
 import { afterLaunch } from '@/art/LaunchLayer';
@@ -21,7 +22,7 @@ import { Flip } from './flip';
 import { FoldBody, foldCue, screenful, Unfolding } from './fold';
 import { nudgeFolder, pressFolder, releaseFolderDrag, type FolderDrop } from './folder-drag';
 import { holdListEnd, leaveRow } from './leave';
-import { createGroupsSelector, holdGroups, idsOf, loadCollapsed, pathKey, saveCollapsed, toggleCollapsed, unfoldKeys, type ChatsGroup, type Mix, type ProjectGroup, type SetGroup, type TopEntry } from './groups';
+import { arrangedHold, createGroupsSelector, holdGroups, idsOf, loadCollapsed, pathKey, saveCollapsed, toggleCollapsed, unfoldKeys, type ChatsGroup, type Mix, type ProjectGroup, type SetGroup, type SidebarGroups, type TopEntry } from './groups';
 import { arrive, cued, moveCue } from './move';
 import { NameField } from './NameField';
 import { holdFocus, onCloseAutoFocus } from './rename';
@@ -126,6 +127,18 @@ const SidebarTop = memo(function SidebarTop() {
 const selectGroups = createGroupsSelector();
 const LAG = { gate: afterSend };
 
+/** The list's ears for the person's own arrangement (`personArranged`). */
+const arrangedBy = new Set<() => void>();
+
+/**
+ * The person arranged the list themselves (a drop, Alt+Up or Alt+Down, a folder into or out of a
+ * project; the store already holds it): the list takes it in this frame, past its hold and its lag,
+ * so the sections land where they were let go and slide from there (folder-drag.ts, Flip).
+ */
+function personArranged() {
+  for (const take of arrangedBy) take();
+}
+
 /** When the list first drew its rows: sections that mount later (a folder moved into a project) come in. */
 let listDrawnAt = 0;
 const lateMount = () => listDrawnAt > 0 && performance.now() - listDrawnAt > 400;
@@ -146,7 +159,21 @@ function SidebarList(props: HTMLAttributes<HTMLDivElement> & { ref?: Ref<HTMLDiv
     setHolding(inside.current.pointer || inside.current.keys);
   };
   const shownRef = useRef(live);
-  const groups = useMemo(() => (holding ? holdGroups(shownRef.current, live) : live), [live, holding]);
+  // The person's own arrangement, read from the store in the frame of the drop (the lagged groups
+  // follow a task later and then include it): its order is shown at once, also while held.
+  const [own, setOwn] = useState<{ groups: SidebarGroups; over: SidebarGroups } | null>(null);
+  const liveRef = useRef(live);
+  liveRef.current = live;
+  useEffect(() => {
+    const take = () => flushSync(() => setOwn({ groups: selectGroups(useStore.getState()), over: liveRef.current }));
+    arrangedBy.add(take);
+    return () => void arrangedBy.delete(take);
+  }, []);
+  const mine = own && own.over === live ? own.groups : null;
+  const groups = useMemo(() => {
+    if (mine) return holding ? arrangedHold(shownRef.current, mine) : mine;
+    return holding ? holdGroups(shownRef.current, live) : live;
+  }, [live, holding, mine]);
   shownRef.current = groups;
   const ready = useStore((s) => s.ready);
   // The open session's folder, not its id: switching sessions within a folder does not re-render the list.
@@ -230,7 +257,7 @@ function SidebarList(props: HTMLAttributes<HTMLDivElement> & { ref?: Ref<HTMLDiv
           {/* The first chat ever: the empty state fades where it stood while the first row comes in after it. */}
           {leaving && <SideEmpty onGone={() => setLeaving(false)} />}
           <div className="side-shield" aria-hidden />
-          <Flip order={order} className="side-rows" beforeMeasure={releaseFolderDrag} exit>
+          <Flip order={order} className="side-rows" beforeMeasure={releaseFolderDrag} exit keepView=".side-list">
             {groups.pinned.length > 0 && (
               <PinnedSection>
                 <div className="sgroup-head sgroup-head-static">
@@ -1057,6 +1084,7 @@ function moveTop(blockKeys: string[]) {
   const pinnedBlock = block.some(isPinned);
   const ordered = pinnedBlock ? [...block, ...others] : [...others.filter(isPinned), ...block, ...others.filter((e) => !isPinned(e))];
   void arrangeSidebar(ordered.map(arrangeKey));
+  personArranged();
 }
 
 /** What a drag at the top does: a new order, or a loose folder into a project. */
@@ -1067,6 +1095,7 @@ const TOP_DROP: FolderDrop = {
     if (!f || !into.startsWith('group:')) return;
     moveCue(key);
     void addToGroup(f.path, into.slice(6));
+    personArranged();
   },
 };
 
@@ -1076,7 +1105,10 @@ function innerDrop(setId: string): FolderDrop {
   let d = innerDrops.get(setId);
   if (!d) {
     d = {
-      reorder: (keys) => void arrangeSidebar([], { [setId]: keys.flatMap((k) => folderByKey(k)?.path ?? []) }),
+      reorder: (keys) => {
+        void arrangeSidebar([], { [setId]: keys.flatMap((k) => folderByKey(k)?.path ?? []) });
+        personArranged();
+      },
       out: (key, from, side) => {
         const f = folderByKey(key);
         if (!f) return;
@@ -1085,6 +1117,7 @@ function innerDrop(setId: string): FolderDrop {
         const at = top.indexOf(from);
         top.splice(at < 0 ? top.length : side === 'before' ? at : at + 1, 0, f.path);
         void arrangeSidebar(top);
+        personArranged();
       },
     };
     innerDrops.set(setId, d);

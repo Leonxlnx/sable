@@ -1396,7 +1396,9 @@ class CodexSession implements ProviderSession {
     rt.update({
       providerSessionId: this.threadId,
       model: rt.meta.model || resp.model || resp.thread.model || '',
-      effort: rt.meta.effort ?? toEffort(resp.reasoningEffort ?? resp.thread.reasoningEffort),
+      // A thread opened again keeps the effort it ran at; a new one with none chosen is given the
+      // default level (High) by the bridge, never Codex's own default (shared/effort.ts).
+      effort: rt.meta.effort ?? (resumed ? toEffort(resp.reasoningEffort ?? resp.thread.reasoningEffort) : undefined),
     });
     const epoch = this.loadEpoch;
     const capsReady = this.provider.caps(rt.meta.cwd).then(caps => {

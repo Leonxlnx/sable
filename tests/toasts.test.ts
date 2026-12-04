@@ -156,6 +156,24 @@ describe('the stack moves as one body, on the compositor', () => {
     // Reduced motion: places are kept, nothing is animated.
     expect(toasts.indexOf('if (reducedMotion()) return;')).toBeLessThan(toasts.indexOf('// Writes.'));
   });
+
+  it('lets a toast leave at the size it stood at, never squeezed into the stack that stays (4 Dec)', () => {
+    // Out of the flow, a copy with no size of its own was fitted into the stack's box: as wide as the
+    // toasts that stay, or no width at all once it was the last, so its words stood a word per line,
+    // many lines tall, for the moment it faded ("zusammengedrückt und dann erst weg").
+    expect(toasts).toContain('type ToastPlace = { el: HTMLElement; up: number; w: number; h: number };');
+    // Its size is read with its place, while it is still laid out in the stack.
+    expect(toasts).toContain('w: el.offsetWidth, h: el.offsetHeight }));');
+    expect(toasts).toContain('now.set(r.id, { el: r.el, up: r.up, w: r.w, h: r.h });');
+    // The copy keeps it, padding and rim included, and no max-width cuts it again.
+    expect(toasts).toMatch(/el\.style\.cssText = `position:absolute;right:0;bottom:\$\{was\.up\}px;z-index:-1;margin:0;pointer-events:none;box-sizing:border-box;width:\$\{was\.w\}px;height:\$\{was\.h\}px;max-width:none;`;/);
+    // A window that changes size while toasts stand reads their size again.
+    expect(toasts).toMatch(/window\.addEventListener\('resize', on\)/);
+    expect(toasts).toContain('w: p.el.offsetWidth, h: p.el.offsetHeight });');
+    // It leaves by fading and sinking only: no scale, no height.
+    const leave = toasts.slice(toasts.indexOf('const out = play(el,'), toasts.indexOf('const off = () => el.remove();'));
+    expect(leave).not.toMatch(/scale|height|width/);
+  });
 });
 
 describe('a queued message removed leaves in the frame of the click', () => {

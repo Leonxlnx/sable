@@ -1,6 +1,6 @@
 /**
  * Home's field lies under the top bar's controls (home.css draws `.home` a bar's height above the
- * stage's body). The body must clip as a rectangle that reaches up behind the bar: `overflow:
+ * stage's body). The body must not cut the strip behind the bar: `overflow:
  * hidden` there cut the field at the bar's lower edge, so every way to the new-chat view (a
  * folder's or a project's new chat, the palette, the logo) stood under a plain black bar.
  */
@@ -24,10 +24,13 @@ describe('the strip under the top bar on home', () => {
     expect(rule(home, '.home')).toMatch(/inset:\s*calc\(var\(--topbar-h\) \* -1\) 0 0 0/);
   });
 
-  it('the stage body clips as a rectangle that includes the bar, never with overflow', () => {
+  it('the stage body clips its sides only, so the bar keeps the field, never with overflow: hidden', () => {
     const body = rule(app, '.stage-body');
-    expect(body).not.toMatch(/overflow\s*:/);
-    expect(body).toMatch(/clip-path:\s*inset\(calc\(var\(--topbar-h\) \* -1\) 0 0 0\)/);
+    expect(body).not.toMatch(/(^|[^-])overflow\s*:/);
+    expect(body).not.toMatch(/overflow-y\s*:/);
+    expect(body).toMatch(/overflow-x:\s*clip;/);
+    // A clip-path here took the conversation out of every glass's blur (tests/glass-blur.test.ts).
+    expect(body).not.toMatch(/clip-path\s*:/);
     // A rounded clip over the scrollers would send every wheel step to the main thread.
     expect(body).not.toMatch(/round/);
   });

@@ -1,5 +1,7 @@
 import { DEFAULT_ACCOUNT, type AccountCap, type AccountInfo, type Attachment, type FolderGroup, type Project, type BackdropConfig, type BackdropImage, type BrowserAnswer, type Effort, type ProviderId, type QueuedMessage, type SessionMeta, type SessionOptions, type SwitchDue } from '@shared/protocol';
 import { DEFAULT_BACKDROP, normalizeBackdrop } from '@shared/backdrop';
+import { defaultLevel } from '@shared/effort';
+import { findModel } from '@/lib/models';
 import { bridge } from '@/lib/bridge';
 import { accountsOf } from '@/features/accounts/model';
 import { heldForLimits, isApiKeyAuth } from '../../server/core/limit-refresh';
@@ -285,8 +287,10 @@ export function homeChoice(): NewSessionChoice | null {
   const caps = providerCaps[capsKey(provider, ui.homeCwd, accountId)];
   const model = ui.homeModel[provider] ?? settings.defaultModels[provider] ?? caps?.models.find((m) => m.isDefault)?.id ?? caps?.models[0]?.id;
   const mode = ui.homeMode[provider] ?? settings.defaultModes[provider] ?? caps?.modes[0]?.id;
-  const effort = ui.homeEffort[provider] ?? settings.defaultEfforts[provider];
   const offered = accountLiveCaps(providerCaps, provider, ui.homeCwd, accountId) ?? seenCaps(provider, accountId);
+  // Nothing chosen: the default level the composer shows for the model (High, shared/effort.ts), so
+  // the chat starts with what was on the bar (the bridge gives it the same when it knows the model).
+  const effort = ui.homeEffort[provider] ?? settings.defaultEfforts[provider] ?? defaultLevel(findModel((caps ?? offered ?? undefined)?.models ?? [], model)?.efforts);
   const ultracode = ui.homeUltracode && ultraOffered(provider, offered ?? undefined) ? true : undefined;
   return { provider, cwd: ui.homeCwd, model, mode, effort, accountId, ...(ultracode ? { ultracode } : {}), ...(ui.homeChat ? { chat: {} } : {}) };
 }
@@ -631,8 +635,11 @@ export function arrangeSidebar(top: string[], inside?: Record<string, string[]>)
     ].sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity));
     [...named, ...rest].forEach((e, i) => e.set(i));
   }
-  useStore.setState({ projects, groups, chatsOrder });
-  if ((s.settings.folderOrder ?? 'manual') !== 'manual' && top.length) void setSettings({ folderOrder: 'manual' });
+  // A new order of the person's own is the manual order: the list shows it from this frame on, also
+  // while it was sorted by activity or name (the setting's answer only confirms it).
+  const manual = (s.settings.folderOrder ?? 'manual') !== 'manual' && top.length > 0;
+  useStore.setState({ projects, groups, chatsOrder, ...(manual ? { settings: { ...s.settings, folderOrder: 'manual' as const } } : {}) });
+  if (manual) void setSettings({ folderOrder: 'manual' });
   return bridge.call('project.arrange', { top, ...(inside ? { inside } : {}) }).catch(fail);
 }
 

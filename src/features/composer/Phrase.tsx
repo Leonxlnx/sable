@@ -1,6 +1,7 @@
 import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { DropdownMenu as RM } from 'radix-ui';
 import { STANDARD_SPEED, type Effort, type ModelInfo, type ProviderId, type SpeedInfo } from '@shared/protocol';
+import { defaultLevel } from '@shared/effort';
 import { ProviderMark, PROVIDER_NAME } from '@/art/Logo';
 import { Icon } from '@/icons';
 import { fuzzy, type FuzzyMatch } from '@/lib/fuzzy';
@@ -154,8 +155,9 @@ const Phrase = forwardRef<PhraseHandle, Props & { late: boolean }>(function Phra
   // Ultracode is a switch of its own (its chip): it never changes what the phrase names or a level.
   const now: Setting = { level: committed ? efforts.indexOf(committed) : -1, ultra: false };
   const shownLevel = preview ?? committed;
-  // A model with levels and none set (the agent decides): "Default", as the agent's own picker says.
-  const word = shownLevel ? effortName(shownLevel) : efforts.length ? 'Default' : undefined;
+  // A model with levels always names one (choice.ts gives it its default level, High, when none is
+  // chosen): never "Default". A model with none names no level.
+  const word = shownLevel ? effortName(shownLevel) : undefined;
   const name = choice.modelLabel ?? 'Model';
 
   // A step by key rolls the word the way it went; anything else changes it in place.
@@ -302,7 +304,7 @@ const Phrase = forwardRef<PhraseHandle, Props & { late: boolean }>(function Phra
   /** The level a model comes back at: the one last used with it, else the one in use where it fits, else its default (choice.ts `pickModel`). */
   const levelFor = (p: ProviderId, m: ModelInfo): Effort | undefined => {
     const fits = (e: Effort | undefined) => (e && m.efforts?.includes(e) ? e : undefined);
-    return rememberedEffort(p, m) ?? (p === choice.provider ? fits(choice.effort) : undefined) ?? m.defaultEffort;
+    return rememberedEffort(p, m) ?? (p === choice.provider ? fits(choice.effort) : undefined) ?? defaultLevel(m.efforts);
   };
 
   /** A row's pick: the panel stays open for a model of this agent whose scale is to follow, and for a refusal. */
@@ -339,8 +341,9 @@ const Phrase = forwardRef<PhraseHandle, Props & { late: boolean }>(function Phra
   // ── the effort scale ──
 
   const stopNames = useMemo(() => efforts.map((e) => effortName(e)), [efforts]);
-  // The thumb: the level in use, else the model's own default (the bar says "Default").
-  const scaleAt = committed ? efforts.indexOf(committed) : choice.model?.defaultEffort ? efforts.indexOf(choice.model.defaultEffort) : -1;
+  // The thumb: the level in use, else the model's default level (shared/effort.ts).
+  const fallback = defaultLevel(efforts);
+  const scaleAt = committed ? efforts.indexOf(committed) : fallback ? efforts.indexOf(fallback) : -1;
   const shownIdx = shownLevel ? efforts.indexOf(shownLevel) : scaleAt;
   /** Dragged to a stop: the bar names it, a step dimmer, rolling the way it went. */
   const slide = (i: number) => {
