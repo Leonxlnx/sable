@@ -499,7 +499,9 @@ textarea.field {
   border-color: var(--line-2);
 }
 
-.field-wrap:has(:focus-visible) {
+/* Focus-visible inside (`data-keys`, lib/keys-within.ts: in place of :has(:focus-visible), which
+   before a combinator joined Chrome's one :has() invalidation set). */
+.field-wrap[data-keys] {
   border-color: var(--focus-field);
   background-color: var(--well-strong);
   transition-duration: var(--d-2);
@@ -510,7 +512,7 @@ textarea.field {
   transition: color var(--d-1) var(--ease);
 }
 
-.field-wrap:has(:focus-visible) > svg {
+.field-wrap[data-keys] > svg {
   color: var(--text-2);
 }
 
@@ -671,7 +673,7 @@ textarea.field {
 }
 
 .slider:hover .slider-range,
-.slider:has(:focus-visible) .slider-range {
+.slider[data-keys] .slider-range {
   background-color: var(--text);
 }
 
@@ -1173,7 +1175,7 @@ svg[data-icon='dot'] {
   z-index: 0;
   /* As the rows: the pane's radius less its padding. */
   border-radius: var(--r-lg);
-  background-color: var(--hl);
+  background-color: var(--glide-held, var(--hl));
   opacity: 0;
   pointer-events: none;
   transition:
@@ -1195,17 +1197,22 @@ svg[data-icon='dot'] {
 }
 
 .menu-glide[data-tone='danger'] {
-  background-color: var(--red-dim);
+  background-color: var(--glide-held-danger, var(--red-dim));
 }
 
 /* Held, the highlight steps up one fill in the same frame; picked, it keeps that light while the
-   menu leaves (glide.ts sets data-picked, --d-pick holds the menu). Light, never a give in scale. */
-.pop:has(.menu-item:active:not([data-disabled])) > .menu-glide,
+   menu leaves (glide.ts sets data-picked, --d-pick holds the menu). Light, never a give in scale.
+   Held is the pane's own rule, read by the highlight (`--glide-held`): a `.pop:has(…) > .menu-glide`
+   joined Chrome's one :has() invalidation set (lib/keys-within.ts says why). */
+.pop:has(.menu-item:active:not([data-disabled])) {
+  --glide-held: var(--fill-4);
+  --glide-held-danger: color-mix(in oklab, var(--red) 22%, transparent);
+}
+
 .pop[data-picked] > .menu-glide {
   background-color: var(--fill-4);
 }
 
-.pop:has(.menu-item:active:not([data-disabled])) > .menu-glide[data-tone='danger'],
 .pop[data-picked] > .menu-glide[data-tone='danger'] {
   background-color: color-mix(in oklab, var(--red) 22%, transparent);
 }

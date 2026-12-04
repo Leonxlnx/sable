@@ -273,7 +273,7 @@
 /* Focus, part two: the hairline a step clearer, on the rim's own pixels, all the way round. */
 .cmp-rim-lift {
   z-index: 1;
-  opacity: 0;
+  opacity: var(--cmp-held, 0);
   transition: opacity 240ms var(--ease-out);
 }
 
@@ -348,10 +348,11 @@
    chip that opened it says so; the chips under the home composer count): opening a menu takes
    focus out of the field, and a pane that let its ink go at that moment went lighter under the
    menu. Held, it keeps what focus gave it; it never goes lighter on a press, on focus or while a
-   menu is open. (A card that stands alone, as in the gallery, holds itself.) */
-:is(.composer, .cmp-card):is(:focus-within, :has([aria-expanded='true'])) .cmp-rim-lift,
-:is(.composer, .cmp-card):is(:focus-within, :has([aria-expanded='true'])) .cmp-glass > .gl-ink {
-  opacity: 1;
+   menu is open. (A card that stands alone, as in the gallery, holds itself.)
+   The holder's own rule says it (`--cmp-held`, below with `--cmp-ph`) and the layers read it: a
+   `…:has(…) .cmp-rim-lift` joined Chrome's one :has() invalidation set (lib/keys-within.ts). */
+.cmp-glass > .gl-ink {
+  opacity: var(--cmp-held, 0);
 }
 
 /* The pointer on the bar: the whole rim steps up a little, evenly (the ring's own fill, faded in
@@ -482,9 +483,11 @@
    (a menu of the bar is open), so nothing on the pane comes forward under a menu. The state sets a
    property on the holder and the placeholder reads it: written as one selector that ends in the
    pseudo-element (`…:has(…) .cmp-input::placeholder`), Chrome restyled every element of the document
-   on every insertion anywhere (a streamed item, a menu, a toast: 40 to 60 ms each with a chat open). */
+   on every insertion anywhere (a streamed item, a menu, a toast: 40 to 60 ms each with a chat open).
+   The same for the focus layers (`--cmp-held`) and the rolled placeholder (it reads `--cmp-ph`). */
 :is(.composer, .cmp-card):is(:focus-within, :has([aria-expanded='true'])) {
   --cmp-ph: rgb(122 121 117 / 0.72);
+  --cmp-held: 1;
 }
 
 .cmp-input:focus,
@@ -562,16 +565,13 @@
   color: var(--text);
 }
 
+/* In a held pane the rolled copy has the tone the real placeholder has there (`--cmp-ph`, set by the
+   holder), so the two swap unseen. */
 .cmp-roll > .cmp-roll-ph {
   position: absolute;
   inset: 0 0 auto;
-  color: var(--text-3);
+  color: var(--cmp-ph, var(--text-3));
   white-space: nowrap;
-}
-
-/* In a held pane the rolled copy has the tone the real placeholder has there, so the two swap unseen. */
-:is(.composer, .cmp-card):is(:focus-within, :has([aria-expanded='true'])) .cmp-roll > .cmp-roll-ph {
-  color: rgb(122 121 117 / 0.72);
 }
 
 /* ── a sent message as signal (flight.ts, signal.ts, signal-shape.ts, signal-draw.ts) ──
@@ -1435,8 +1435,9 @@
   color: var(--text-2);
 }
 
+/* Held, it steps up as every menu's does (ui.css `--glide-held`). */
 .mx > .menu-glide {
-  background-color: var(--fill-1);
+  background-color: var(--glide-held, var(--fill-1));
 }
 
 .mx .mm-search {
@@ -2734,9 +2735,10 @@ button.hc:is(:active, [aria-expanded='true']) {
 }
 
 /* An agent with accounts nested under it stands a little apart from its neighbours; agents with
-   one account each are plain rows, 28px apart as in the mode, model and folder menus. */
-.hc-group:has(.hc-acct) + .hc-group,
-.hc-group + .hc-group:has(.hc-acct) {
+   one account each are plain rows, 28px apart as in the mode, model and folder menus. (The group
+   says it holds accounts, Controls.tsx `data-accounts`: no :has().) */
+.hc-group[data-accounts] + .hc-group,
+.hc-group + .hc-group[data-accounts] {
   margin-top: 2px;
 }
 

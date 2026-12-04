@@ -263,23 +263,24 @@ describe('the shade: the bar casts little, and focus darkens nothing round it', 
     expect(css).not.toContain('shadow-glass-lift');
     expect(css).not.toContain('cmp-shade-lift');
     expect(read('src/features/composer/Cove.tsx')).not.toContain('cmp-shade-lift');
-    // What focus does change lies inside the pane.
-    expect(css).toMatch(/ \.cmp-rim-lift,\n[^\n]* \.cmp-glass > \.gl-ink \{\n  opacity: 1;/);
+    // What focus does change lies inside the pane: the two layers read the holder's `--cmp-held`.
+    expect(css).toMatch(/\n\.cmp-glass > \.gl-ink \{\n  opacity: var\(--cmp-held, 0\);/);
+    expect(css).toMatch(/\n\.cmp-rim-lift \{[^}]*opacity: var\(--cmp-held, 0\);/);
   });
 
   it('never goes lighter: held while one of its menus is open, and dark ink when the blur is shed', () => {
     // Opening a menu takes focus out of the field: the pane keeps what focus gave it. The holder
     // is the composer (the chips under the home composer open menus too), or a card on its own.
     const held = ":is(.composer, .cmp-card):is(:focus-within, :has([aria-expanded='true']))";
-    expect(css).toContain(`${held} .cmp-rim-lift,\n${held} .cmp-glass > .gl-ink {\n  opacity: 1;`);
-    // The placeholder reads the state from a property on the holder: a `:has()` selector that ends in a
-    // pseudo-element makes every insertion anywhere restyle the whole document.
-    expect(css).toContain(`${held} {
-  --cmp-ph:`);
+    // The state is a property on the holder that the layers and placeholders read: a `:has()` before a
+    // combinator joins Chrome's one :has() invalidation set (tests/has-subject.test.ts), and one that
+    // ends in a pseudo-element makes every insertion anywhere restyle the whole document.
+    expect(css).toMatch(new RegExp(`${held.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{\\n  --cmp-ph: [^;]+;\\n  --cmp-held: 1;`));
     expect(css).toContain('color: var(--cmp-ph, var(--text-3));');
+    expect(css).not.toContain(`${held} .`);
     expect(css).not.toMatch(/:has\([^{]*::placeholder\s*\{/);
-    // The copy that flies to the dock never shows it: its rule comes later, with as much weight.
-    expect(css.indexOf('.handoff-ghost .cmp-card > .cmp-rim-lift')).toBeGreaterThan(css.indexOf(`${held} .cmp-rim-lift`));
+    // The copy that flies to the dock never shows it: its rule outweighs the layers' own.
+    expect(css).toMatch(/\.handoff-ghost \.cmp-card > \.cmp-rim-lift,\n\.handoff-ghost \.cmp-card > \.cmp-glass > \.gl-ink \{\n  opacity: 0;/);
     expect(css).not.toContain('textarea.cmp-input:focus)');
     // Under load the glass is opaque: the pane's own tone over the bare stage, not a menu's lighter grey.
     expect(css).toMatch(/:root\[data-quality\] \.cmp-glass \{[^}]*--cmp-fill: var\(--glass-pane-solid\);/s);
