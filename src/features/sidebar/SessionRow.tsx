@@ -1,4 +1,4 @@
-import { createContext, memo, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type Dispatch, type KeyboardEvent, type ReactNode, type SetStateAction } from 'react';
+import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type Dispatch, type KeyboardEvent, type ReactNode, type SetStateAction } from 'react';
 import { may, mayCall } from '@/lib/remote';
 import { ContextMenu as RC, DropdownMenu as RM } from 'radix-ui';
 import { DEFAULT_ACCOUNT, type SessionMeta } from '@shared/protocol';
@@ -9,6 +9,7 @@ import { SpareClock, spareLine } from '@/features/composer/SpareStrip';
 import { Icon, type IconName } from '@/icons';
 import { clickIntent, keepsSelection, markClickOpen, takeClickOpen } from '@/lib/click-chain';
 import { timeAgo } from '@/lib/format';
+import { reducedMotion, spring } from '@/lib/motion';
 import { interrupt, openSession, prefetchSession, renameSession, updateSession } from '@/state/actions';
 import { accountName } from '@/state/hooks';
 import { useStore } from '@/state/store';
@@ -158,34 +159,47 @@ function RowTime({ ts }: { ts: number }) {
 // ── sliding active pill ──
 
 /**
- * Where the pill was drawn last, in the list's scroll coordinates, so the next one can slide in
- * from there (a one-element FLIP). Measured in the frame after mounting, never during a commit:
- * forcing layout while a session view is being built is what made opening one slow.
+ * The pill's way to the chat that opens, read as the open is asked for (the store's write, before
+ * React draws anything of it): where the old pill is drawn (its glide included: a switch made while
+ * it still travels sets off from where it stands) and where the new row stands, in one read of the
+ * page as it is. The new pill glides from there in the commit that puts it in, so its first frame
+ * already has it on its way, and nothing in that commit reads the layout. (It used to measure a frame
+ * late from a place remembered at its last mount, which went stale: on most switches it jumped with
+ * no glide, or slid in from 666 px away, and it stood hidden for that frame.)
  */
-let lastPill: number | null = null;
+let pillMove: { to: string; dy: number; at: number } | null = null;
+let pillWatched = false;
 
-function ActivePill() {
+function watchPill() {
+  if (pillWatched || typeof document === 'undefined') return;
+  pillWatched = true;
+  useStore.subscribe((s, p) => {
+    const to = s.ui.activeSessionId;
+    if (!to || to === p.ui.activeSessionId) return;
+    pillMove = null;
+    const old = document.querySelector<HTMLElement>('.side-list .srow-pill');
+    const row = document.querySelector(`.side-list .srow-main[data-id="${CSS.escape(to)}"]`)?.closest<HTMLElement>('.srow');
+    if (!old || !row) return;
+    pillMove = { to, dy: old.getBoundingClientRect().top - row.getBoundingClientRect().top, at: performance.now() };
+  });
+}
+
+/** The list's spring (the sidebar's folders, moves and closes travel on it). */
+const PILL_GLIDE = spring(440, 40);
+
+function ActivePill({ id }: { id: string }) {
   const ref = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
+  watchPill();
+  useLayoutEffect(() => {
     const el = ref.current;
-    if (!el) return;
-    const raf = requestAnimationFrame(() => {
-      const list = el.closest('.side-list');
-      if (!list) return;
-      const top = el.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop;
-      const dy = lastPill === null ? 0 : lastPill - top;
-      lastPill = top;
-      el.style.opacity = '';
-      if (dy && Math.abs(dy) < 480 && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 300, easing: 'cubic-bezier(0.2, 0.9, 0.25, 1.02)' });
-      }
-    });
-    return () => cancelAnimationFrame(raf);
-  }, []);
-  // Hidden for the one frame before it knows where it slides from. Decided once at mount: reading
-  // `lastPill` on a later render (after the frame above set it) would hide the pill again.
-  const [hidden] = useState(() => lastPill !== null);
-  return <span ref={ref} className="srow-pill" style={hidden ? { opacity: 0 } : undefined} />;
+    const move = pillMove;
+    if (!el || !move || move.to !== id) return;
+    pillMove = null;
+    // Within a window's height (no read of the list's own: nothing here reads the layout).
+    if (performance.now() - move.at > 400 || reducedMotion() || Math.abs(move.dy) < 0.5 || Math.abs(move.dy) >= window.innerHeight) return;
+    el.animate([{ transform: `translateY(${move.dy.toFixed(2)}px)` }, { transform: 'translateY(0px)' }], { duration: PILL_GLIDE.duration, easing: PILL_GLIDE.easing });
+  }, [id]);
+  return <span ref={ref} className="srow-pill" />;
 }
 
 // ── status mark ──
@@ -477,7 +491,7 @@ export const SessionRow = memo(function SessionRow({ id, enter, mix }: { id: str
       // Pressed before it rested: the fetch starts with the press, not with the click a moment later.
       onPointerDown={(e) => e.button === 0 && prefetchSession(id)}
     >
-      {active && <ActivePill />}
+      {active && <ActivePill id={session.id} />}
       {/* The hover strip takes the pointer while it shows (its fade and the account's word lie over the
           title: up to half the row with several accounts), and a press that began on the title can end
           on the strip as it appears. A click in the row that is on no control of it is a click on the

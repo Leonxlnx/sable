@@ -16,6 +16,7 @@ import { remote } from '@/lib/remote';
 import { useGitAutoRefresh } from './git-state';
 import { TasksTab, useOpenTaskCount } from './TasksTab';
 import { KEEP, figure, fitRow, guestFigure, rowSeats, sameFit, type RowFit } from './tab-row';
+import { rowType, type RowType } from './row-type';
 import { RAIL_TABS, railTabKeys, shownTab } from './tabs';
 import { railOf } from '@/state/rail-memory';
 import { runCommand } from './term-store';
@@ -153,16 +154,10 @@ const Pane = memo(function Pane({ id, sessionId, cwd, active }: { id: RailTab; s
   }
 });
 
-/** What the row's own type measures: the longest name's box, a figure's box and each digit after the first. */
-interface RowType {
-  longest: number;
-  count: number;
-  digit: number;
-}
-
 /**
  * Measured in the row itself with its own classes (the real font, weight and paddings), on an
- * element nobody sees: once when the row mounts and again when the fonts have loaded.
+ * element nobody sees: once when the first row mounts and again when the fonts have loaded
+ * (`row-type.ts` keeps it for every row after: rows are made again for every chat).
  */
 function measureType(row: HTMLElement): RowType {
   const probe = document.createElement('span');
@@ -187,6 +182,9 @@ function measureType(row: HTMLElement): RowType {
   probe.remove();
   return { longest: Math.ceil(longest), count: Math.ceil(one), digit: Math.ceil(two - one) };
 }
+
+/** The row's type, measured only when nothing measured fits (row-type.ts). */
+const typeOf = (row: HTMLElement) => rowType(uiZoom(), !document.fonts || document.fonts.status === 'loaded', () => measureType(row));
 
 /** The fit, and whether a tab lent the last seat may show its figure there. */
 type Fit = RowFit & { guest: boolean };
@@ -232,7 +230,7 @@ function useRowFit(ref: React.RefObject<HTMLElement | null>, figures: readonly s
     const el = ref.current;
     if (!el) return;
     let live = true;
-    seen.current = { width: el.clientWidth, type: measureType(el) };
+    seen.current = { width: el.clientWidth, type: typeOf(el) };
     check.current();
     const ro = new ResizeObserver(([e]) => {
       if (!seen.current) return;
@@ -243,7 +241,9 @@ function useRowFit(ref: React.RefObject<HTMLElement | null>, figures: readonly s
     // The names were measured in a fallback font when the interface font had not loaded yet.
     void document.fonts?.ready.then(() => {
       if (!live || !seen.current) return;
-      seen.current.type = measureType(el);
+      const type = typeOf(el);
+      if (type === seen.current.type) return;
+      seen.current.type = type;
       check.current();
     });
     return () => {

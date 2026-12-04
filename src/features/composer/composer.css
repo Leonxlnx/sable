@@ -750,11 +750,35 @@
 }
 
 .cmp-side {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 4px;
   min-width: 0;
   height: 28px;
+}
+
+/* A change of chat: the old bar's words leave as a dead copy laid over each side with the side's own
+   layout (the right side held by its right end, as the phrase holds it) while the new words roll in
+   (bar-roll.ts). Paint only. */
+.bar-ghost {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  /* As wide as the old words were: the side it lies on may be narrower now (a shorter model name). */
+  width: max-content;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  pointer-events: none;
+}
+
+.bar-ghost-left {
+  left: 0;
+}
+
+.bar-ghost-right {
+  right: 0;
 }
 
 /* While a turn runs and the field has words (Composer.tsx `SendHint`): what the two sends do, in
@@ -1101,6 +1125,7 @@
 /* A shell command goes to the terminal, not the agent: its model and effort step out of the way
    (their room is kept, so nothing moves). */
 .cmp-agent {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 4px;

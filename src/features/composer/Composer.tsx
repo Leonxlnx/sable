@@ -46,6 +46,7 @@ import { enterAction, sendKeys } from './enter-keys';
 import { SuggestMenu } from './SuggestMenu';
 import { modelCommand } from './model-command';
 import { UltraChip, UltraEdge } from './Ultracode';
+import { keepBar, rollBar } from './bar-roll';
 import './composer.css';
 
 export interface ComposerProps {
@@ -262,6 +263,16 @@ export const Composer = memo(function Composer({ sessionId, variant, autoFocus }
   const card = useRef<HTMLDivElement>(null);
   // The pane on whole device pixels at 125, 150 and 175% (pixel-snap.ts): its rim even, its words crisp.
   usePixelSnap(card);
+  // A change of chat in the dock: the words of the bar roll over from the old chat's (bar-roll.ts), on
+  // the clock of the title and the conversation; this bar is kept as it goes, for the next chat.
+  useLayoutEffect(() => {
+    const el = card.current;
+    if (variant !== 'session' || !sessionId || !el) return;
+    if (el.closest('.stage-body')?.hasAttribute('data-session-swap')) rollBar(el, sessionId);
+    return () => keepBar(el, sessionId);
+    // At mount only: the dock makes a composer per chat.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   // Whether this is the composer's first render: what joins the bar later comes in, what stands in its first frame is simply there.
   const firstRender = useRef(true);
   useEffect(() => {

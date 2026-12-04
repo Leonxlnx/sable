@@ -26,7 +26,9 @@ import { RaceMark, RaceTitle } from '@/features/race/RaceMark';
 import { raceKey } from '@/features/race/race';
 import { ChatMenu } from '@/features/export/ChatMenu';
 import { shallow } from 'zustand/shallow';
+import { useShallow } from 'zustand/react/shallow';
 import { useLaggedStore } from '@/lib/lagged';
+import { useTitleRoll } from './title-roll';
 import { railTabAt } from '@/features/rail/tabs';
 import { railOf } from '@/state/rail-memory';
 import { isNarrow, onNarrowInputs } from '@/lib/narrow';
@@ -546,7 +548,7 @@ export function App() {
           {built && <SideResize />}
 
           <main className="stage" inert={onboarding}>
-            <Topbar panelShown={railShown} />
+            <Topbar panelShown={railShown} shownId={sessionId} />
             <div className="stage-body" ref={stageBody}>
               {/* Released once there is something under it: the bridge's answer and the view it opens onto. */}
               {launching && <Launch ready={ready && built} onDone={endLaunch} />}
@@ -1032,25 +1034,38 @@ function toggleSidebar(shown: boolean) {
   else setUi({ sidebarOpen: true });
 }
 
-/** What the bar shows of the open session (usage ticks while streaming change the session, not these). */
-function selectBarSession(s: ReturnType<typeof useStore.getState>) {
-  const id = s.ui.activeSessionId;
+/** What the bar shows of a session (usage ticks while streaming change the session, not these). */
+function barOf(s: ReturnType<typeof useStore.getState>, id: string | null | undefined) {
   const m = id ? s.sessions[id] : undefined;
   return m ? { id: m.id, provider: m.provider, accountId: m.accountId, title: m.title, cwd: m.cwd, branch: m.branch, laneFolder: m.lane?.folder, chat: !!m.chat } : undefined;
 }
 
+/** The open session as the bar shows it. */
+const selectBarSession = (s: ReturnType<typeof useStore.getState>) => barOf(s, s.ui.activeSessionId);
+
 /** The bar follows the stage a task behind, and after a sent message has landed (see useLaggedStore). */
 const BAR_LAG = { gate: afterSend };
 
-/** `panelShown`: the side panel is on screen and carries its own toggle, in the place this one leaves. */
-function Topbar({ panelShown }: { panelShown: boolean }) {
+/**
+ * `panelShown`: the side panel is on screen and carries its own toggle, in the place this one leaves.
+ * `shownId`: the chat the stage shows (App's `useShownView`), which in a change of chat is the old one
+ * until the new conversation is built under the veil: the bar names what is on the stage, and its
+ * title and crumbs roll over to the new chat in the commit that shows it (title-roll.ts), never a frame
+ * or two ahead of the conversation (they used to change with the click, over the old conversation).
+ */
+function Topbar({ panelShown, shownId }: { panelShown: boolean; shownId: string | null }) {
   const sidebarOpen = useSidebarShown();
   const railOpen = useStore((s) => s.ui.railOpen);
   const setUi = useStore((s) => s.setUi);
   // A session mounting does not build the bar's crumbs, account and switches in the same task, and
   // the first message from home lands before they are drawn (the meter subscribes itself).
-  const session = useLaggedStore(selectBarSession, shallow, BAR_LAG);
+  const lagged = useLaggedStore(selectBarSession, shallow, BAR_LAG);
+  // Once the bar names a chat at all (after that lag), it names the one on the stage.
+  const shown = useStore(useShallow((s) => barOf(s, shownId)));
+  const session = lagged ? shown : undefined;
   const raceId = useOpenRace(session?.id ?? null);
+  const line = useRef<HTMLDivElement>(null);
+  useTitleRoll(line, session?.id);
   return (
     <header className="topbar">
       {/* The mark first, where the sidebar's own mark stands: closing, it stays (sidebar/brand-flight.ts
@@ -1063,7 +1078,7 @@ function Topbar({ panelShown }: { panelShown: boolean }) {
       <IconButton icon="sidebar" label={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'} keys="mod+b" onClick={() => toggleSidebar(sidebarOpen)} />
 
       {session ? (
-        <div className="topbar-title">
+        <div className="topbar-title" ref={line}>
           {/* The agent's mark, with an arc round it while the chat is at work (its turn, sub-agents, commands). */}
           <AgentWorkMark sessionId={session.id} provider={session.provider} />
           <TitleName key={session.id} id={session.id} title={session.title} />

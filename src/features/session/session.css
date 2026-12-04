@@ -71,9 +71,16 @@
 
 /* One session to another: the dissolve ends at the dock's upper edge. The band of light lies under
    the conversation, so a veil over the whole stage covered it in the ground colour: the light
-   under the composer went out for about 100 ms on every change of chat and came back. */
+   under the composer went out for about 100 ms on every change of chat and came back.
+   And it starts under the top bar: the veil reaches up behind the bar for home's field (app.css),
+   and in a change between two chats, where no field stands there, it dissolved the bar's own
+   controls with the conversation (every icon of the bar stepped to a quarter of its cells and back
+   on every switch). The bar stays; its title line rolls over as the conversation arrives
+   (app/title-roll.ts). */
 .stage-body[data-session-swap] > .veil {
+  top: 0;
   bottom: calc(var(--dock-h, 126px) + 10px);
+  border-radius: 0;
 }
 
 .stage-body[data-session-swap] > .stage-dock {

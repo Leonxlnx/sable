@@ -8,8 +8,14 @@
 /** Groups built at most and at least when a conversation opens. */
 export const TAIL = 8;
 export const MIN_TAIL = 2;
-/** How many views of estimated height the newest groups should fill when it opens. */
-export const VIEWS = 3;
+/**
+ * How many views of estimated height the newest groups should fill when it opens: a view and a half.
+ * The rest are built right after the open's veil has gone, nearest first, one group per task
+ * (TurnView.tsx, the eager build), and a spacer in view meanwhile shows quiet skeleton lines. It was
+ * three views: the first commit of a change of chat built, styled and laid out twice what its first
+ * frame shows, and the style of this app's rows is dear (about 0.1 ms an element in the packaged app).
+ */
+export const VIEWS = 1.5;
 
 /**
  * Where the reader left each conversation they had scrolled away from the end of, as the distance

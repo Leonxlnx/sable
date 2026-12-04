@@ -302,7 +302,13 @@ export function Timeline({ sessionId }: { sessionId: string }) {
   }, [loaded]);
 
   // Whenever the content or the viewport changes size: stay pinned, or re-evaluate the jump button.
-  useEffect(() => {
+  // Observed from the commit that builds the view (a layout effect), so its first answer comes in the
+  // first frame the view is drawn, after that frame's layout and before its paint. A settled turn that
+  // skips layout stands in at its remembered height (`contain-intrinsic-size`), and the end the commit
+  // pinned was the end of those stand-ins; the frame then lays out the turns in view at their real
+  // height. Observed from a passive effect (after the first paint), the first frame of a long answer
+  // showed the conversation 1,030 px above its end and the next one jumped there (N23, the tome).
+  useLayoutEffect(() => {
     const el = scroller.current;
     const inner = content.current;
     if (!el || !inner) return;
