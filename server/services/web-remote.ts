@@ -1,6 +1,7 @@
 import { createServer as https } from 'node:https';
 import { createServer as http, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { pipeline } from 'node:stream/promises';
+import { createGzip } from 'node:zlib';
 import type { Duplex } from 'node:stream';
 import path from 'node:path';
 import { X509Certificate } from 'node:crypto';
@@ -111,7 +112,12 @@ function refuse(socket: NodeJS.WritableStream) {
   socket.end(['HTTP/1.1 403 Forbidden', ...rawHeaders(), 'Connection: close', 'Content-Length: 0', '', ''].join('\r\n'));
 }
 
-async function staticFile(root: string, target: string, res: ServerResponse) {
+/** Text a browser takes compressed: the scripts, styles, the page and the icon's drawing (pictures and fonts are already packed). */
+const PACKED = /^(?:text\/|image\/svg|application\/manifest)/;
+/** Whether the request takes gzip (every browser says so; a tablet far away gets a third of the bytes). */
+const takesGzip = (req: IncomingMessage) => /\bgzip\b/i.test(String(req.headers['accept-encoding'] ?? ''));
+
+async function staticFile(root: string, target: string, res: ServerResponse, gzip = false) {
   const route = decodeURIComponent(target.split('?')[0]);
   const parts = (route === '/' ? '/index.html' : route).slice(1).split('/');
   if (!route.startsWith('/') || parts.some(p => !/^[a-z0-9_-][a-z0-9._-]*$/i.test(p) ||
@@ -122,8 +128,15 @@ async function staticFile(root: string, target: string, res: ServerResponse) {
   const { fh, inside } = await openContained(file, root, true);
   try {
     if (!inside || res.destroyed || (await fh.stat()).size > 8 * 1024 * 1024) throw Error();
-    res.writeHead(200, { 'Content-Type': mime });
-    await pipeline(fh.createReadStream(), res);
+    // Compressed on the way (the work runs off the bridge's thread): the desk's first load is about 2 MB of
+    // script and style, a third of that packed, which a tablet 400 ms away over Tailscale feels.
+    if (gzip && PACKED.test(mime)) {
+      res.writeHead(200, { 'Content-Type': mime, 'Content-Encoding': 'gzip', Vary: 'Accept-Encoding' });
+      await pipeline(fh.createReadStream(), createGzip({ level: 6 }), res);
+    } else {
+      res.writeHead(200, { 'Content-Type': mime });
+      await pipeline(fh.createReadStream(), res);
+    }
   } finally { await fh.close(); }
 }
 
@@ -498,7 +511,7 @@ export function registerWeb(app: App, makeChannel: (channel: WebChannel) => Phon
       if (!accepts(req)) return void res.writeHead(403).end();
       if (req.url === '/ca.cer') return void res.writeHead(200, { 'Content-Type': 'application/pkix-cert' }).end(tls.ca.raw);
       if (!await readSlot(res)) return void (res.destroyed || res.writeHead(503).end());
-      try { await staticFile(assets, req.url ?? '', res); }
+      try { await staticFile(assets, req.url ?? '', res, takesGzip(req)); }
       catch { if (!res.destroyed) res.writeHead(404).end(); }
       finally { freeSlot(); }
     };
@@ -613,7 +626,7 @@ export function registerWeb(app: App, makeChannel: (channel: WebChannel) => Phon
       for (const [k, v] of Object.entries(HEADERS)) res.setHeader(k, v);
       if (!accepts(req)) return void res.writeHead(403).end();
       if (!await readSlot(res)) return void (res.destroyed || res.writeHead(503).end());
-      try { await staticFile(assets, req.url ?? '', res); }
+      try { await staticFile(assets, req.url ?? '', res, takesGzip(req)); }
       catch { if (!res.destroyed) res.writeHead(404).end(); }
       finally { freeSlot(); }
     };

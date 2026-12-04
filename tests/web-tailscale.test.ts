@@ -1,6 +1,7 @@
 import { restoreWebAcl } from './web-acl-fixture';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
+import { gunzipSync } from 'node:zlib';
 import path from 'node:path';
 import WebSocket from 'ws';
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
@@ -521,6 +522,38 @@ it('serves a whole page burst as Tailscale’s HTTP/2 proxy fans it out, on a sl
   const codes = await Promise.all(burst);
   expect(codes.filter(c => c !== 200)).toEqual([]);
 }, 60_000);
+
+// The same tablet 442 ms away: the desk's first load is about 2 MB of script and style, a third of it packed.
+it('sends text packed to a browser that takes gzip, and pictures and fonts as they are', async () => {
+  const { app, home, f } = fixture();
+  mkdirSync(path.join(home, 'bundle', 'assets'), { recursive: true });
+  const script = 'export const answer = 42;\n'.repeat(4000);
+  writeFileSync(path.join(home, 'bundle', 'assets', 'app.js'), script);
+  writeFileSync(path.join(home, 'bundle', 'assets', 'icon.png'), Buffer.alloc(2048, 7));
+  await app.call('app.setSettings', { patch: { webRemote: true } });
+  expect((await app.call('web.state', {})).listening).toBe(true);
+  const port = local(f);
+  const fetchOne = (route: string, gzip: boolean) => new Promise<{ code: number; encoding?: string; body: Buffer }>((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, path: route, headers: { ...PROXY, ...(gzip ? { 'Accept-Encoding': 'gzip, deflate, br' } : {}) }, agent: false }, res => {
+      const parts: Buffer[] = [];
+      res.on('data', (b: Buffer) => parts.push(b));
+      res.on('end', () => resolve({ code: res.statusCode!, encoding: res.headers['content-encoding'], body: Buffer.concat(parts) }));
+    });
+    req.once('error', reject);
+    req.end();
+  });
+  const packed = await fetchOne('/assets/app.js', true);
+  expect([packed.code, packed.encoding]).toEqual([200, 'gzip']);
+  expect(gunzipSync(packed.body).toString()).toBe(script);
+  expect(packed.body.length).toBeLessThan(script.length / 10);
+  expect((await fetchOne('/', true)).encoding).toBe('gzip');
+  // Not asked for: as it is.
+  const plain = await fetchOne('/assets/app.js', false);
+  expect([plain.encoding, plain.body.toString() === script]).toEqual([undefined, true]);
+  // Already packed formats go as they are.
+  const icon = await fetchOne('/assets/icon.png', true);
+  expect([icon.code, icon.encoding, icon.body.length]).toEqual([200, undefined, 2048]);
+});
 
 /** A browser pairs through the proxy's headers and the desktop allows it. */
 async function pairBrowser(app: App, f: FakeTs) {
