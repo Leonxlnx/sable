@@ -844,18 +844,19 @@ it('bounds simultaneous static asset reads before pairing', async () => {
     https.get({ host: '127.0.0.1', servername: h.s.hostname, port: h.s.port, ca: h.ca.toString(), agent: false, headers: { Host: h.host } },
       res => { res.resume(); res.once('end', () => resolve(res.statusCode)); }).on('error', reject);
   });
-  const inFlight = Promise.allSettled(Array.from({ length: 4 }, get));
+  const inFlight = Promise.allSettled(Array.from({ length: 8 }, get));
   let waited: Promise<PromiseSettledResult<number | undefined>[]>;
   try {
-    await vi.waitFor(() => expect(pending).toHaveBeenCalledTimes(4));
-    // More wait for a free read (a page loads its script, styles and fonts at once), never read beside the four.
+    await vi.waitFor(() => expect(pending).toHaveBeenCalledTimes(8));
+    // More wait for a free read (a page loads its script, styles and fonts at once), never read beside the eight.
     waited = Promise.allSettled(Array.from({ length: 16 }, get));
     await new Promise(r => setTimeout(r, 1500));
-    expect(pending).toHaveBeenCalledTimes(4);
-    // Past sixteen waiting: refused at once.
-    expect(await get()).toBe(503);
+    expect(pending).toHaveBeenCalledTimes(8);
+    // Past the 24 connections the home network takes, nothing more is taken (the queue holds a page's burst
+    // over Tailscale, web-tailscale.test.ts; here the connections bound it).
+    expect(await get().then(String, (err: NodeJS.ErrnoException) => err.code)).toBe('ECONNRESET');
   } finally { release(); pending.mockRestore(); }
-  expect(await inFlight).toEqual(Array(4).fill({ status: 'fulfilled', value: 200 }));
+  expect(await inFlight).toEqual(Array(8).fill({ status: 'fulfilled', value: 200 }));
   expect(await waited!).toEqual(Array(16).fill({ status: 'fulfilled', value: 200 }));
 });
 

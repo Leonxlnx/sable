@@ -99,6 +99,12 @@ const HEADERS = {
 const types: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.woff': 'font/woff', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 type Certificates = Awaited<ReturnType<typeof webCertificates>>;
 function rawHeaders() { return Object.entries(HEADERS).map(([key, value]) => key + ': ' + value); }
+/** Files read at once, requests waiting for a read, and how long one may wait (`readSlot`). */
+const READS = 8;
+const READ_QUEUE = 128;
+const READ_WAIT_MS = 60_000;
+/** Connections the Tailscale mode's loopback listener takes: Tailscale's proxy opens one per HTTP/2 stream. */
+const TS_CONNECTIONS = 128;
 /** web.state's error once no look at the networks has succeeded for `hold` (two minutes). */
 const LOST = 'Could not read this computer’s networks for two minutes, so web access stopped. Sable tries again every minute.';
 function refuse(socket: NodeJS.WritableStream) {
@@ -218,20 +224,27 @@ export function registerWeb(app: App, makeChannel: (channel: WebChannel) => Phon
     return opts.loopback ? rows.map(({ private: _, ...r }) => r) : rows;
   }, { ...LOOK_MS, ...opts.lookTimes });
   const connected = () => (hub?.clients.size ?? 0) > 0 || sockets.size > 0;
-  // At most four files are read at once. A page asks for more together (script, styles, fonts on up to six
-  // connections): those wait for a free read, sixteen at most and 5 s each, then 503 (a refusal at once
-  // left a fresh page without its fonts or a lazy chunk).
+  // A few files are read at once (`READS`); a page asks for more together, and those wait for a free read.
+  // Over Tailscale the whole page comes at once: Tailscale Serve speaks HTTP/2 to the tablet and fans every
+  // stream out as a loopback request of its own (the desk's index asks 29 files together), each read as
+  // slowly as the tablet's link takes it. So the queue holds a page's burst and a wait lasts as long as a
+  // slow link may need (`READ_WAIT_MS`): one refused preload and the page never starts (4 Dec: the owner's
+  // iPad over Tailscale, 442 ms away, "loads for ever" with 4 reads, 16 waiting and 5 s). A request that
+  // goes away while it waits leaves the queue.
   const waiting: (() => void)[] = [];
-  const readSlot = () => {
-    if (reads < 4) return (reads++, Promise.resolve(true));
-    if (waiting.length >= 16) return Promise.resolve(false);
+  const readSlot = (res?: ServerResponse) => {
+    if (reads < READS) return (reads++, Promise.resolve(true));
+    if (waiting.length >= READ_QUEUE) return Promise.resolve(false);
     return new Promise<boolean>(resolve => {
-      const go = () => { clearTimeout(late); reads++; resolve(true); };
-      const late = setTimeout(() => { waiting.splice(waiting.indexOf(go) >>> 0, 1); resolve(false); }, 5000);
+      const leave = (ok: boolean) => { clearTimeout(late); res?.off('close', gone); const at = waiting.indexOf(go); if (at >= 0) waiting.splice(at, 1); resolve(ok); };
+      const go = () => { leave(true); reads++; };
+      const gone = () => leave(false);
+      const late = setTimeout(gone, READ_WAIT_MS);
+      res?.once('close', gone);
       waiting.push(go);
     });
   };
-  const freeSlot = () => { reads--; waiting.shift()?.(); };
+  const freeSlot = () => { reads--; waiting[0]?.(); };
   const resources = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
   // The packaged client (`resources/web`, scripts/build-electron.mjs), or a checkout's own web build when
   // the bridge runs from source (the dev server has no resources folder). Missing: web access cannot start.
@@ -484,7 +497,7 @@ export function registerWeb(app: App, makeChannel: (channel: WebChannel) => Phon
       for (const [k, v] of Object.entries(HEADERS)) res.setHeader(k, v);
       if (!accepts(req)) return void res.writeHead(403).end();
       if (req.url === '/ca.cer') return void res.writeHead(200, { 'Content-Type': 'application/pkix-cert' }).end(tls.ca.raw);
-      if (!await readSlot()) return void (res.destroyed || res.writeHead(503).end());
+      if (!await readSlot(res)) return void (res.destroyed || res.writeHead(503).end());
       try { await staticFile(assets, req.url ?? '', res); }
       catch { if (!res.destroyed) res.writeHead(404).end(); }
       finally { freeSlot(); }
@@ -599,7 +612,7 @@ export function registerWeb(app: App, makeChannel: (channel: WebChannel) => Phon
     const handle = async (req: IncomingMessage, res: ServerResponse) => {
       for (const [k, v] of Object.entries(HEADERS)) res.setHeader(k, v);
       if (!accepts(req)) return void res.writeHead(403).end();
-      if (!await readSlot()) return void (res.destroyed || res.writeHead(503).end());
+      if (!await readSlot(res)) return void (res.destroyed || res.writeHead(503).end());
       try { await staticFile(assets, req.url ?? '', res); }
       catch { if (!res.destroyed) res.writeHead(404).end(); }
       finally { freeSlot(); }
@@ -607,7 +620,8 @@ export function registerWeb(app: App, makeChannel: (channel: WebChannel) => Phon
     // Not among `servers`: stop() never closes this listener itself. From its bind on its port is let go
     // only by withdraw(), after Tailscale no longer lists what points at it.
     const server = http({}, handle);
-    server.maxConnections = 24;
+    // One loopback connection per stream the tablet has open through the proxy (a page's burst, the socket).
+    server.maxConnections = TS_CONNECTIONS;
     server.maxRequestsPerSocket = 32;
     server.headersTimeout = server.requestTimeout = 10_000;
     server.on('connection', socket => {

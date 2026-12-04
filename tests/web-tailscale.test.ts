@@ -496,6 +496,32 @@ it('serves only what came through Tailscale’s proxy for this computer’s name
   expect(await upgrade({ Host: NAME, Origin: `https://${NAME}` })).toBe('403');
 });
 
+// The owner's iPad over Tailscale (4 Dec): Tailscale Serve speaks HTTP/2 to Safari (ALPN h2), so a page's
+// whole burst (the desk's index asks 29 files at once: its script, 22 module preloads, 6 stylesheets) reaches
+// this listener at once, one loopback connection per request, read as slowly as the tablet's link takes
+// them. Connections past 24 were dropped (the proxy answers 502) and reads past 4 + 16 waiting got 503
+// (and every waiting one after 5 s): one failed preload and the page never started ("loads for ever").
+it('serves a whole page burst as Tailscale’s HTTP/2 proxy fans it out, on a slow link too', async () => {
+  const { app, home, f } = fixture();
+  mkdirSync(path.join(home, 'bundle', 'assets'), { recursive: true });
+  // Big enough that a paused reader holds its read (the loopback buffers cannot take it all).
+  writeFileSync(path.join(home, 'bundle', 'assets', 'chunk.js'), 'x'.repeat(4 * 1024 * 1024));
+  await app.call('app.setSettings', { patch: { webRemote: true } });
+  expect((await app.call('web.state', {})).listening).toBe(true);
+  const port = local(f);
+  const burst = Array.from({ length: 40 }, (_, i) => new Promise<number | string>(resolve => {
+    const req = http.request({ host: '127.0.0.1', port, path: `/assets/chunk.js?n=${i}`, headers: PROXY, agent: false }, res => {
+      // The tablet's link: nothing taken for 6 s (longer than the old 5 s wait), then all of it.
+      res.pause();
+      setTimeout(() => { res.resume(); res.on('end', () => resolve(res.statusCode!)); }, 6000);
+    });
+    req.once('error', err => resolve((err as NodeJS.ErrnoException).code ?? 'error'));
+    req.end();
+  }));
+  const codes = await Promise.all(burst);
+  expect(codes.filter(c => c !== 200)).toEqual([]);
+}, 60_000);
+
 /** A browser pairs through the proxy's headers and the desktop allows it. */
 async function pairBrowser(app: App, f: FakeTs) {
   const link = new URL((await app.call('web.offer', {})).pairing!.link);
