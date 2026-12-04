@@ -307,7 +307,7 @@ function AgentMenu({ onClosed }: { onClosed: () => void }) {
                   const several = accounts.length > 1;
                   const chosen = accountOf(p.id);
                   return (
-                    <RM.Group key={p.id} className="hc-group">
+                    <RM.Group key={p.id} className="hc-group" data-accounts={several || undefined}>
                       <RM.Item className="menu-item cm-row" onSelect={() => (!signedOut(p.auth) || several ? setUi({ homeProvider: p.id }) : openSettings('accounts'))}>
                         <ProviderMark provider={p.id} size={15} className="hc-mark" />
                         <span className="cm-row-name grow">{PROVIDER_NAME[p.id]}</span>

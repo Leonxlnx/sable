@@ -6,6 +6,7 @@ import { App } from './app/App';
 import { openCustomize } from './features/customize/custom-store';
 import { startCustomLive } from './features/customize/live';
 import { bootMark } from './lib/boot';
+import { startKeysWithin } from './lib/keys-within';
 import { bridge } from './lib/bridge';
 import * as actions from './state/actions';
 import { startBridge, useStore } from './state/store';
@@ -26,6 +27,8 @@ if (desktop?.platform === 'darwin' && desktop.window) {
 
 startBridge();
 startSpot();
+// Keyboard focus inside rows, headers, fields and file cards (data-keys): what :has(:focus-visible) said, without :has().
+startKeysWithin();
 // The person's own stylesheet swapped live, and `custom.ready` (Customize Sable).
 startCustomLive();
 

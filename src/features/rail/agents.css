@@ -37,7 +37,8 @@
   margin: 0 0.36em;
 }
 
-.rail-bar:has(> .agx-head-meta) > .rail-bar-title {
+/* The Agents tab's bar (it always holds the counts): its title never gives way to them. */
+.rail-bar.agx-bar > .rail-bar-title {
   flex-shrink: 0;
 }
 

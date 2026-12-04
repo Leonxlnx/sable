@@ -431,8 +431,9 @@
   transition: opacity 1ms linear 50ms;
 }
 
-.rail-row-host:has(:focus-visible) > .rail-row-acts,
-.rail-row-host:has(:focus-visible) .rail-row-deco {
+/* Reached with the keys (`data-keys`, lib/keys-within.ts: in place of :has(:focus-visible)). */
+.rail-row-host[data-keys] > .rail-row-acts,
+.rail-row-host[data-keys] .rail-row-deco {
   transition-delay: 0s;
 }
 
@@ -1385,8 +1386,9 @@ textarea.field.ch-commit-field {
   container-type: inline-size;
 }
 
+/* (`data-url`: the header holds the address, TerminalTab.tsx; no :has().) */
 @container (max-width: 360px) {
-  .tm-cmd:has(.tm-url) .tm-cmd-sub {
+  .tm-cmd[data-url] .tm-cmd-sub {
     display: none;
   }
 }

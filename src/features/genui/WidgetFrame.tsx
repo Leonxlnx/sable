@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '@/icons';
+import { markHolder } from '@/lib/holder-mark';
 import { Flood, HeightGuard } from './guard';
 import { handlePrompt, linkFrame, postToFrame, type FrameLink } from './host';
 import { trackFrame } from './frames';
@@ -84,6 +85,14 @@ export const WidgetFrame = memo(function WidgetFrame({ cacheKey, code, final, ti
    */
   const [held, setHeld] = useState<number | null>(null);
   const [phase, setPhase] = useState<Phase>('wait');
+  // While it waits, every conversation item round it says so: an answer right after a fresh widget
+  // stays out of the flow until it has drawn (timeline.css `[data-gw-wait]`, in place of a :has()).
+  useLayoutEffect(() => {
+    if (phase !== 'wait') return;
+    const offs: (() => void)[] = [];
+    for (let el = box.current?.parentElement?.closest('.tl-item'); el; el = el.parentElement?.closest('.tl-item')) offs.push(markHolder(el, 'data-gw-wait'));
+    return () => offs.forEach((off) => off());
+  }, [phase]);
   const [stopped, setStopped] = useState<false | 'flood' | 'left'>(false);
   /** Times the widget navigated its frame: once it is rebuilt, twice it is stopped. */
   const [left, setLeft] = useState(0);

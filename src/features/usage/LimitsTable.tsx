@@ -81,7 +81,7 @@ function AgentGroup({ provider, refs, multi, models, total, pending, open, onTog
   return (
     <div className="ulx-group" role="list" aria-label={PROVIDER_NAME[provider]}>
       {multi && (
-        <div className="ulx-row ulx-agent" role="presentation" aria-label={total ? `${PROVIDER_NAME[provider]}: ${poolWeeksText(total)}` : PROVIDER_NAME[provider]}>
+        <div className="ulx-row ulx-agent" data-bare={!total?.short || undefined} role="presentation" aria-label={total ? `${PROVIDER_NAME[provider]}: ${poolWeeksText(total)}` : PROVIDER_NAME[provider]}>
           <ProviderMark provider={provider} size={14} className="ulx-mark" />
           <span className="ulx-who">
             <span className="ulx-name truncate">{PROVIDER_NAME[provider]}</span>

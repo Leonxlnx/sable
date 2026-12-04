@@ -1599,10 +1599,11 @@
   color: var(--text-3);
 }
 
-/* An agent head with nothing across its accounts lets its name run over the empty cells. */
-.ulx-agent > .ulx-who:has(+ span:empty) {
+/* An agent head with nothing across its accounts lets its name run over the empty cells
+   (`data-bare`: no 5-hour figure beside the name, LimitsTable.tsx; no :has()). */
+.ulx-agent[data-bare] > .ulx-who {
   grid-column: 2 / -3;
 }
-.ulx-agent > .ulx-who:has(+ span:empty) ~ span:empty {
+.ulx-agent[data-bare] > .ulx-who ~ span:empty {
   display: none;
 }

@@ -196,7 +196,7 @@ function AgentsList({ sessionId }: { sessionId: string }) {
 
   return (
     <div className="rail-col">
-      <div className="rail-bar">
+      <div className="rail-bar agx-bar">
         <span className="rail-bar-title">Agents</span>
         {/* What works now, and nothing when nothing does: never a total of what ended or failed. */}
         {/* Each count is a piece of its own: one that does not fit goes whole, never cut inside its figure. */}

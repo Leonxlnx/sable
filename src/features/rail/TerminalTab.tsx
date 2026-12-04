@@ -332,7 +332,7 @@ const RunView = memo(function RunView({ run }: { run: TermRun; v: number }) {
 
   return (
     <div className="tm-run" data-tone={tone} data-run={run.id}>
-      <div className="tm-cmd">
+      <div className="tm-cmd" data-url={url ? '' : undefined}>
         <span className="tm-mark" aria-hidden>
           ❯
         </span>

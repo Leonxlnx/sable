@@ -70,8 +70,9 @@
   transition-duration: var(--d-1), 70ms;
 }
 
-/* The keyboard's ring goes around the card: its one button covers it. */
-.fcard:has(.fcard-open:focus-visible) {
+/* The keyboard's ring goes around the card: its one button covers it. (`data-keys`: its open button
+   is focus-visible, lib/keys-within.ts; a waiting card has no button. No :has() before a combinator.) */
+.fcard:not(.fcard-wait)[data-keys] {
   outline: var(--focus-w) solid var(--focus);
   outline-offset: 2px;
 }
@@ -113,7 +114,7 @@
 }
 
 .fcard:not(.fcard-wait):hover .fcard-sheet,
-.fcard:has(.fcard-open:focus-visible) .fcard-sheet {
+.fcard:not(.fcard-wait)[data-keys] .fcard-sheet {
   transform: translateY(-6px);
 }
 
@@ -134,7 +135,7 @@
 }
 
 .fcard:not(.fcard-wait):hover .fcard-fold,
-.fcard:has(.fcard-open:focus-visible) .fcard-fold {
+.fcard:not(.fcard-wait)[data-keys] .fcard-fold {
   transform: scale(1.26);
   transition-delay: 60ms;
 }
@@ -727,9 +728,9 @@ button.fcard-open::after {
     transition-property: background-color;
   }
   .fcard:hover .fcard-sheet,
-  .fcard:has(.fcard-open:focus-visible) .fcard-sheet,
+  .fcard:not(.fcard-wait)[data-keys] .fcard-sheet,
   .fcard:hover .fcard-fold,
-  .fcard:has(.fcard-open:focus-visible) .fcard-fold {
+  .fcard:not(.fcard-wait)[data-keys] .fcard-fold {
     transform: none;
   }
   .fcard *,

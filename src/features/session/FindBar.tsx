@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { setFindMarks, stepMessage } from '@/features/timeline/nav-bus';
 import { revealItem } from '@/features/timeline/reveal';
 import { Icon } from '@/icons';
+import { holderRef } from '@/lib/holder-mark';
 import { useStore } from '@/state/store';
 import { IconButton } from '@/ui';
 import { findHits, jumpTarget, ordinal, startAt, step, totalOf, type Cursor, type FindSource } from './find';
@@ -83,6 +84,9 @@ export function ConversationFind({ sessionId }: { sessionId: string }) {
   const [cursor, setCursor] = useState<Cursor | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const back = useRef<HTMLElement | null>(null);
+  // The bar marks its session while it is in the page (its leaving too): the conversation starts
+  // under it (find.css `.session[data-find]`, in place of a :has()).
+  const [barRef] = useState(() => holderRef((el) => (el.parentElement?.matches('.session') ? el.parentElement : null), 'data-find'));
   // New items while the bar is open (a turn streaming) join the search.
   const size = useStore((s) => (open ? (s.data[sessionId]?.roots.length ?? 0) : 0));
   const settled = useStore((s) => (open ? s.sessions[sessionId]?.status : undefined));
@@ -237,6 +241,7 @@ export function ConversationFind({ sessionId }: { sessionId: string }) {
     <AnimatePresence>
       {open && (
         <motion.div
+          ref={barRef}
           className="cfind glass"
           role="search"
           aria-label="Find in conversation"

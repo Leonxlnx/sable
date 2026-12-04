@@ -10,6 +10,7 @@ import './web.css';
 import { App } from '../app/App';
 import { startBridge, useStore } from '../state/store';
 import { startSpot } from '../ui/spot';
+import { startKeysWithin } from '../lib/keys-within';
 import { startTouch } from './touch';
 import { setRemoteSettings } from '../lib/remote';
 import { DeviceSheet } from './DeviceSheet';
@@ -34,6 +35,7 @@ startPlace({
   subscribe: (listener) => void useStore.subscribe((s, prev) => (s.ui.activeSessionId !== prev.ui.activeSessionId || s.ready !== prev.ready) && listener()),
 });
 startSpot();
+startKeysWithin();
 {
   const root = document.documentElement;
   const mark = () => {

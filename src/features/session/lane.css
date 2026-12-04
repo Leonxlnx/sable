@@ -44,8 +44,10 @@
 }
 
 /* While the lane's name can give way, the folder's name and the account beside it keep theirs (a
-   shrink shared by weight would cut "repo" to "re…" to save a few pixels of a long lane name). */
-.topbar-crumb:has(> .lane-mark) > :is(.topbar-crumb-item, .sa-trigger) {
+   shrink shared by weight would cut "repo" to "re…" to save a few pixels of a long lane name). The
+   mark says it stands there (LaneMark.tsx `data-lane`): no :has() in the top bar. */
+.topbar-crumb[data-lane] > .topbar-crumb-item,
+.topbar-crumb[data-lane] > .sa-trigger {
   flex-shrink: 0;
 }
 
