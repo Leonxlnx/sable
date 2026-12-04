@@ -140,6 +140,11 @@
      No bottom padding: the bottom fade below is the list's own last 30px (see there). */
   padding: 0 0 0 var(--side-inset);
   scrollbar-gutter: stable;
+  /* Never sideways: anything a few pixels wider than the rows (the shield, a copy on its way out)
+     gave the list a horizontal bar while it scrolled, 10 px that took the list's height from under
+     the rows and gave it back 140 ms after the wheel stopped (the list jumped at its end, the bar
+     showed at its foot). */
+  overflow-x: hidden;
   outline: none;
   /* Opaque, so the scroller gets its own layer even at 1x (where a transparent one keeps LCD text by
      repainting on every scroll step instead). */
@@ -172,7 +177,8 @@
 .side-shield::before {
   content: '';
   position: absolute;
-  inset: 0 -4px auto -2px;
+  /* No further right than the rows: past them it made the list wider than its box. */
+  inset: 0 0 auto -2px;
   height: var(--shield-h, 0px);
 }
 

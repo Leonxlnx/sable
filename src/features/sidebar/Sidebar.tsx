@@ -230,7 +230,7 @@ function SidebarList(props: HTMLAttributes<HTMLDivElement> & { ref?: Ref<HTMLDiv
           {/* The first chat ever: the empty state fades where it stood while the first row comes in after it. */}
           {leaving && <SideEmpty onGone={() => setLeaving(false)} />}
           <div className="side-shield" aria-hidden />
-          <Flip order={order} className="side-rows" beforeMeasure={releaseFolderDrag} exit>
+          <Flip order={order} className="side-rows" beforeMeasure={releaseFolderDrag} exit keepView=".side-list">
             {groups.pinned.length > 0 && (
               <PinnedSection>
                 <div className="sgroup-head sgroup-head-static">

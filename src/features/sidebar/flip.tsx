@@ -28,7 +28,41 @@ interface Props {
    * flow and after every other child (never between two sections, `.sgroup + .sgroup`).
    */
   exit?: boolean;
+  /**
+   * The scroller the list stands in (a selector for its closest ancestor). A change of order keeps
+   * what the person sees there where it stands (`holdView`): the browser's own scroll anchoring
+   * followed whichever row it had chosen, and when that row moved to the top with its folder the
+   * list jumped hundreds of pixels to somewhere else (the sidebar, 4 Dec).
+   */
+  keepView?: string;
   children: ReactNode;
+}
+
+/**
+ * What a kept view is read by: the sidebar's rows and section headers, each read by its own box,
+ * outside a row's contents (`.srow-in` skips its layout while out of view, and reading a place inside
+ * it would lay out every row of a long list).
+ */
+const VIEW_MARKS = '.srow[data-row], .sgroup-head';
+
+/** What the person saw in the scroller before a change of order: each item in view and where it stood in its content. */
+type Seen = { scroller: HTMLElement; marks: [HTMLElement, number][] };
+
+/**
+ * Where `el` is laid out in `scroller`'s content (its offsets up to the scroller), in the scroller's
+ * own pixels. Never a drawn box: a list inside has already started its rows' slides from where they
+ * stood when the view is kept, and a drawn box would read them there.
+ */
+export function placeIn(el: HTMLElement, scroller: HTMLElement): number | null {
+  let top = 0;
+  let n: HTMLElement | null = el;
+  while (n && n !== scroller) {
+    top += n.offsetTop;
+    const up = n.offsetParent as HTMLElement | null;
+    if (up && up !== scroller && scroller.contains(up)) top += up.clientTop;
+    n = up;
+  }
+  return n === scroller ? top : null;
 }
 
 interface Box {
@@ -40,7 +74,7 @@ interface Box {
   height: number;
 }
 
-type Snap = { tops: Map<string, number>; order: string[]; boxes: Box[] | null; shrunk: boolean; base: number } | null;
+type Snap = { tops: Map<string, number>; order: string[]; boxes: Box[] | null; shrunk: boolean; base: number; seen?: Seen } | null;
 
 /** Ids in an order string (any run of spaces, colons or line breaks separates them). */
 const count = (order: string) => order.split(/[\s:]+/).filter(Boolean).length;
@@ -76,6 +110,22 @@ export function steady(old: readonly number[]): boolean[] {
   return out;
 }
 
+/**
+ * How far to move a view so that what was in it stands still: the distance most of its items moved
+ * together (to the half pixel); a tie goes to the shorter. 0 when nothing was in view.
+ */
+export function viewShift(moved: readonly number[]): number {
+  const counts = new Map<number, number>();
+  for (const m of moved) {
+    const d = Math.round(m * 2) / 2;
+    counts.set(d, (counts.get(d) ?? 0) + 1);
+  }
+  let best = 0;
+  let most = 0;
+  for (const [d, n] of counts) if (n > most || (n === most && Math.abs(d) < Math.abs(best))) [best, most] = [d, n];
+  return best;
+}
+
 export class Flip extends Component<Props> {
   private el: HTMLDivElement | null = null;
   private ref = (el: HTMLDivElement | null) => {
@@ -87,7 +137,9 @@ export class Flip extends Component<Props> {
   }
 
   getSnapshotBeforeUpdate(prev: Props): Snap {
-    if (prev.order === this.props.order || !this.el || reducedMotion()) return null;
+    if (prev.order === this.props.order || !this.el) return null;
+    const seen = this.seen();
+    if (reducedMotion()) return seen ? { tops: new Map(), order: [], boxes: null, shrunk: false, base: 0, seen } : null;
     const base = this.el.getBoundingClientRect();
     const tops = new Map<string, number>();
     const order: string[] = [];
@@ -99,11 +151,65 @@ export class Flip extends Component<Props> {
       order.push(key);
       if (boxes && r.height > 0) boxes.push({ el: item, key, top: r.top - base.top, left: r.left - base.left, width: r.width, height: r.height });
     }
-    return { tops, order, boxes, shrunk: count(this.props.order) < count(prev.order), base: base.top };
+    return { tops, order, boxes, shrunk: count(this.props.order) < count(prev.order), base: base.top, seen };
+  }
+
+  /**
+   * Before the change: the items in view (rows and headers, `VIEW_MARKS`) and where each stands, and
+   * the scroller's own anchoring off until the change is laid out and the place is kept here. Nothing
+   * at the scroller's top (what comes in above shows there) or while a drop of the person's lands.
+   */
+  private seen(): Seen | undefined {
+    const scroller = this.props.keepView ? this.el?.closest<HTMLElement>(this.props.keepView) : null;
+    if (!scroller) return;
+    const marks: [HTMLElement, number][] = [];
+    // At the top, what comes in above shows; a drop of the person's lands where it was let go.
+    if (scroller.scrollTop > 0 && !scroller.querySelector('[data-dropped]')) {
+      const from = scroller.scrollTop;
+      const to = from + scroller.clientHeight;
+      for (const el of scroller.querySelectorAll<HTMLElement>(VIEW_MARKS)) {
+        const top = placeIn(el, scroller);
+        if (top === null || !el.offsetHeight || top + el.offsetHeight <= from || top >= to || el.closest('[data-gone]')) continue;
+        marks.push([el, top]);
+      }
+    }
+    scroller.style.overflowAnchor = 'none';
+    return { scroller, marks };
+  }
+
+  /**
+   * After the change, before anything slides: the scroller moves by what most of the items that were
+   * in view moved (the rows that only shifted together), so they stand where they stood and only what
+   * really changed its place moves (a row to the top of its folder, a folder to the top of the list).
+   * Returns how far the view moved, in the page's pixels.
+   */
+  private holdView({ scroller, marks }: Seen): number {
+    const moved: number[] = [];
+    for (const [el, top] of marks) {
+      if (!el.isConnected || el.closest('[data-gone]') || !el.offsetHeight) continue;
+      const now = placeIn(el, scroller);
+      if (now !== null) moved.push(now - top);
+    }
+    const best = viewShift(moved);
+    if (!best) return 0;
+    const before = scroller.scrollTop;
+    scroller.scrollTop = before + best;
+    // In the page's pixels, as the slides below measure.
+    return (scroller.scrollTop - before) * uiZoom();
   }
 
   componentDidUpdate(_prev: Props, _state: unknown, snap: Snap) {
     this.props.beforeMeasure?.();
+    const held = snap?.seen ? this.holdView(snap.seen) : 0;
+    try {
+      this.slide(snap, held);
+    } finally {
+      snap?.seen?.scroller.style.removeProperty('overflow-anchor');
+    }
+  }
+
+  /** Each child that moved slides from where it was drawn (`held`: how far the view was moved to keep its place). */
+  private slide(snap: Snap, held: number) {
     const list = this.el;
     if (!snap?.tops.size || !list) return;
     const z = uiZoom();
@@ -134,9 +240,10 @@ export class Flip extends Component<Props> {
     // Something left: the others wait a beat, so its dissolve is seen before the gap closes. Not in a
     // list that moved itself (Pinned appearing above its folder): its section slides at once, and rows
     // that waited rode down with it past their places and came back (8 px) when their beat was over.
-    const delay = snap.shrunk && Math.abs(base.top - snap.base) < 0.5 ? 90 : 0;
+    const delay = snap.shrunk && Math.abs(base.top + held - snap.base) < 0.5 ? 90 : 0;
     moves.forEach(([item, was], i) => {
-      const dy = (was - (rects[i].top - base.top)) / z;
+      // From where it was drawn: its place in the list, and the list moved by the view kept (`holdView`).
+      const dy = (was - (rects[i].top - base.top) + held) / z;
       if (Math.abs(dy) < 0.5) return;
       // A long jump (a row to the top of its folder, a folder to the top of the list) would slide
       // its text across its neighbours': it arrives in place instead, a short drop and a fade. Only
