@@ -4,6 +4,7 @@
  * between is a reconnect for the window, and the page coming back in front wakes the connection.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { WEB_PAIRING_UNKNOWN, WEB_REMOVED } from '../shared/protocol';
 
 const fake = vi.hoisted(() => {
   type L = () => void;
@@ -16,6 +17,8 @@ const fake = vi.hoisted(() => {
     checks: 0,
     wakes: 0,
     sleeps: 0,
+    forgets: 0,
+    error: undefined as string | undefined,
     init: async () => {},
     on(l: (e: unknown) => void) { f.events.add(l); return () => f.events.delete(l); },
     onOpen(l: L) { f.opens.add(l); return () => f.opens.delete(l); },
@@ -24,6 +27,7 @@ const fake = vi.hoisted(() => {
     check() { f.checks++; },
     wake() { f.wakes++; },
     sleep() { f.sleeps++; },
+    async forget() { f.forgets++; f.set('unpaired'); },
     set(s: string) { f.state = s; for (const l of f.states) l(); if (s === 'open') for (const l of f.opens) l(); },
   };
   return f;
@@ -34,7 +38,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
   fake.calls.length = 0;
-  fake.checks = fake.wakes = fake.sleeps = 0;
+  fake.checks = fake.wakes = fake.sleeps = fake.forgets = 0;
+  fake.error = undefined;
   fake.events.clear();
   fake.opens.clear();
   fake.states.clear();
@@ -165,5 +170,72 @@ describe('the desk transport on a connection that says open', () => {
     await vi.advanceTimersByTimeAsync(1001);
     await expect(lost).rejects.toThrow(/timed out/);
     expect(fake.checks).toBe(3);
+  });
+});
+
+// The owner's iPad over Tailscale "loaded for ever" (4 Dec): the desk page knows when to say what.
+describe('the desk transport says how it stands with its computer', () => {
+  it.each([
+    [WEB_PAIRING_UNKNOWN, '/?phone=unknown'],
+    [WEB_REMOVED, '/?phone=removed'],
+  ])('a verified refusal (%s) forgets the pairing here, then goes to the pairing screen with why, once', async (words, path) => {
+    const replace = vi.fn();
+    vi.stubGlobal('location', { replace });
+    const { Bridge } = await import('../src/web/bridge-web');
+    const b = new Bridge();
+    b.start();
+    const waited = b.call('session.snapshot', { sessionId: 's1' } as never);
+    fake.error = words;
+    fake.set('denied');
+    await expect(waited).rejects.toThrow(/lost/);
+    await vi.waitFor(() => expect(replace).toHaveBeenCalled());
+    // Forgotten first, so the pairing screen never knocks again with what the computer refused.
+    expect(fake.forgets).toBe(1);
+    expect(replace.mock.calls).toEqual([[path]]);
+  });
+
+  it('nothing kept: the pairing screen as it is', async () => {
+    const replace = vi.fn();
+    vi.stubGlobal('location', { replace });
+    const { Bridge } = await import('../src/web/bridge-web');
+    new Bridge().start();
+    fake.set('unpaired');
+    expect(fake.forgets).toBe(0);
+    expect(replace.mock.calls).toEqual([['/?phone']]);
+  });
+
+  it('keeps when the link went down and when an attempt failed, and Try again asks the right thing', async () => {
+    vi.stubGlobal('location', { replace: vi.fn() });
+    const { Bridge } = await import('../src/web/bridge-web');
+    const b = new Bridge();
+    const heard: number[] = [];
+    b.onReach(() => heard.push(1));
+    const start = b.downSince;
+    b.start();
+    expect(b.everLinked).toBe(false);
+    // A socket refused at the start (403, closed at once): a failed attempt, the page's start still the mark.
+    fake.set('offline');
+    expect(b.failedAt).toBeGreaterThanOrEqual(start);
+    expect(b.downSince).toBe(start);
+    expect(heard.length).toBeGreaterThan(0);
+    // Try again with no wire: a fresh connection at once.
+    b.retry();
+    expect(fake.wakes).toBe(1);
+    // A wire whose hello does not come: Try again asks the hello again on it (not a new socket).
+    fake.set('open');
+    await Promise.resolve();
+    expect(fake.calls.map((c) => c.method)).toEqual(['app.hello']);
+    b.retry();
+    expect(fake.calls.map((c) => c.method)).toEqual(['app.hello', 'app.hello']);
+    expect(fake.wakes).toBe(1);
+    fake.calls[1].resolve({ sessions: [], remote: {} });
+    await new Promise((r) => setTimeout(r, 0));
+    expect([b.status, b.everLinked, b.failedAt]).toEqual(['open', true, undefined]);
+    // Lost later (the computer restarted): down from now, no failure yet.
+    const before = Date.now();
+    fake.set('connecting');
+    expect(b.status).toBe('closed');
+    expect(b.downSince).toBeGreaterThanOrEqual(before);
+    expect(b.failedAt).toBeUndefined();
   });
 });

@@ -603,6 +603,17 @@
   animation: wempty-in 220ms ease-out 150ms both;
 }
 
+/* the computer not answering before anything was read: on the stage, in place of the sentence */
+.wstage .wunreach {
+  position: relative;
+  z-index: 1;
+  margin: 0;
+}
+
+.wstage .wunreach .unreachable-hint {
+  max-width: 320px;
+}
+
 /* The top bar (44 px, the desktop's): the toggle's room at its start, the title at the desktop's
    size, no fade band (a hairline-free ink bar over the conversation, as the stage's own bar). */
 .wstage .chat-head,

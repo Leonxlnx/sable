@@ -7,6 +7,7 @@ import { launchFrom } from '@m/ui/Launch';
 import { Icon } from '@m/ui/icons';
 import { LogoMark, Ring } from '@m/ui/marks';
 import { cleanDeviceName } from './device';
+import { deviceNoun, pairWhyOf, pairWords, refusalWhy, type PairWhy } from './reach';
 import './pair.css';
 
 type Step =
@@ -41,8 +42,10 @@ export function WebPair({ link, onLinkUsed, onLinkDone, removed }: { link?: stri
   });
   const [name, setName] = useState('');
   const [text, setText] = useState('');
-  // Removed on the desktop: said for as long as this screen is up, also once the pairing is forgotten here.
-  const [wasRemoved] = useState(!!removed);
+  // Why this screen shows, said for as long as it is up, also once the pairing is forgotten here: refused on
+  // this page (`removed`: the computer's own words), or handed over by the desktop's interface (`?phone=<why>`).
+  const [why] = useState<PairWhy>(() => (removed ? refusalWhy(conn.error) : (pairWhyOf(location.search) ?? 'none')));
+  const [noun] = useState(() => deviceNoun(navigator.userAgent, navigator.maxTouchPoints));
   const inFlight = useRef(false);
   const mark = useRef<HTMLDivElement>(null);
   const busy = step.kind === 'connecting' || step.kind === 'waiting';
@@ -119,18 +122,25 @@ export function WebPair({ link, onLinkUsed, onLinkDone, removed }: { link?: stri
   const computer = (o: PairOffer) => o.name ?? 'your computer';
   let lines: ReactNode;
   let tone: string | undefined;
-  if (step.kind === 'idle')
-    lines = wasRemoved ? (
+  if (step.kind === 'idle') {
+    const w = pairWords(why, noun);
+    lines = (
       <>
-        <p className="wp-line wp-strong">This browser was removed on the desktop.</p>
-        <p className="wp-sub">To pair it again, open a new pairing link from {WHERE}, or paste it here.</p>
-      </>
-    ) : (
-      <>
-        <p className="wp-line wp-strong">Pair this browser with your computer</p>
-        <p className="wp-sub">Open the pairing link from {WHERE} on your computer, or paste it here.</p>
+        <p className="wp-line wp-strong">{w.title}</p>
+        <p className="wp-sub">
+          {w.how === 'link' ? (
+            <>To pair it again, open a new pairing link from {WHERE}, or paste it here.</>
+          ) : w.lead ? (
+            <>
+              {w.lead} On your computer, open {WHERE}, choose Show pairing code and scan it.
+            </>
+          ) : (
+            <>Open {WHERE} on your computer, choose Show pairing code and scan it, or paste the link here.</>
+          )}
+        </p>
       </>
     );
+  }
   else if (step.kind === 'ready')
     lines = (
       <>

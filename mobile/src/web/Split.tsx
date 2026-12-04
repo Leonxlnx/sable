@@ -3,7 +3,10 @@ import { chatOf, type Route } from '@m/lib/nav';
 import { useStore } from '@m/lib/store';
 import { Field, paletteFor } from '@m/ui/Field';
 import { Icon } from '@m/ui/icons';
+import { conn } from '@m/lib/conn';
+import { IdentityError } from '@m/lib/secure';
 import { Side } from './Side';
+import { deviceNoun, unreachableWords } from './reach';
 import './split.css';
 
 /**
@@ -19,6 +22,9 @@ export function Split({ stack, children }: { stack: Route[]; children: ReactNode
   const search = useRef<HTMLInputElement>(null);
   const selected = chatOf(stack.find((r) => r.name === 'chat'));
   const provider = useStore((s) => (selected ? s.sessions[selected]?.provider : s.settings?.defaultProvider));
+  // Nothing read from the computer yet and the last attempt failed: said on the stage, with Try again (as the
+  // phone's home says it), never "Choose a chat." beside a list that waits for ever.
+  const away = useStore((s) => (!s.loaded && s.conn === 'offline' ? (s.connError === IDENTITY ? 'other' : 'silent') : null));
   const fold = (v: boolean) => {
     sessionFold = v;
     setFolded(v);
@@ -67,7 +73,7 @@ export function Split({ stack, children }: { stack: Route[]; children: ReactNode
           {stack.length === 0 && (
             <div className="screen wempty">
               <Field palette={paletteFor(provider)} amount={0.32} focusX={0.6} focusY={1.08} spread={0.55} />
-              <p className="wempty-text">Choose a chat.</p>
+              {away ? <Unreachable why={away} /> : <p className="wempty-text">Choose a chat.</p>}
             </div>
           )}
           {children}
@@ -81,6 +87,22 @@ export function Split({ stack, children }: { stack: Route[]; children: ReactNode
         <i className="wcorner" data-at="bl" aria-hidden />
         <i className="wcorner" data-at="br" aria-hidden />
       </main>
+    </div>
+  );
+}
+
+const IDENTITY = new IdentityError().message;
+
+function Unreachable({ why }: { why: 'silent' | 'other' }) {
+  const words = unreachableWords(why, location.host, deviceNoun(navigator.userAgent, navigator.maxTouchPoints));
+  return (
+    <div className="unreachable wunreach" role="alert">
+      <Icon name="offline" size={22} />
+      <p>{words.title}</p>
+      <p className="unreachable-hint">{words.sub}</p>
+      <button type="button" className="btn" onClick={() => conn.wake()}>
+        Try again
+      </button>
     </div>
   );
 }

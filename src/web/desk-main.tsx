@@ -13,6 +13,7 @@ import { startSpot } from '../ui/spot';
 import { startTouch } from './touch';
 import { setRemoteSettings } from '../lib/remote';
 import { DeviceSheet } from './DeviceSheet';
+import { Reach } from './Reach';
 import { startViewport } from './viewport';
 import { startDrawer } from './drawer';
 import { startPlace } from './place';
@@ -46,5 +47,6 @@ startSpot();
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App />
+    <Reach />
   </StrictMode>,
 );

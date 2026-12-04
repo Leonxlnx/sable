@@ -3,6 +3,7 @@ import { DESK_HELLO, DESK_REFUSED, type RemoteCaps } from '@shared/remote';
 import { conn } from '../../mobile/src/lib/conn';
 import { isTransport } from '../../mobile/src/lib/errors';
 import { setRemote } from '@/lib/remote';
+import { WEB_REMOVED } from '@shared/protocol';
 
 /**
  * The desktop window's bridge client, in a paired browser (web access). The web build of the desktop's
@@ -22,8 +23,14 @@ export type ConnStatus = 'connecting' | 'open' | 'closed';
 
 type Waiting = { run: () => void; drop: () => void };
 
-/** Where the page goes when this browser was removed on the desktop: the phone's pairing screen says so. */
+/** Where the page goes when nothing is kept (Forget, no pairing): the phone's pairing screen. */
 export const REMOVED_PATH = '/?phone';
+/**
+ * Where it goes after a verified refusal: the pairing screen, told why (`/?phone=unknown`: the computer does
+ * not know this pairing; `removed`: removed there; `other`: forgotten here because something else answered).
+ * The pairing is forgotten first, so the screen asks nothing of the computer again.
+ */
+export const pairPath = (why: 'unknown' | 'removed' | 'other') => `/?phone=${why}`;
 
 /** The methods the bridge refused this page, newest last (bounded; read by the checks as `__sableRefused`). */
 const refused: string[] = [];
@@ -56,6 +63,52 @@ export class Bridge {
   private ready = false;
   /** The methods the last hello's table allows (undefined: not said, every call goes to the bridge). */
   private allowed?: Set<string>;
+
+  /** The link has answered once since the page started (src/web/Reach.tsx: a start, or a link lost). */
+  everLinked = false;
+  /** Since when the link is down (the page's start before its first link), `Date.now()`. */
+  downSince = Date.now();
+  /** When an attempt last failed since then (a socket refused or silent, a hello that failed). */
+  failedAt?: number;
+  private reachListeners = new Set<() => void>();
+  /** The page is on its way to the pairing screen: nothing else is said or asked. */
+  private leaving = false;
+
+  /** Something the reach card reads changed. */
+  onReach(listener: () => void) {
+    this.reachListeners.add(listener);
+    return () => void this.reachListeners.delete(listener);
+  }
+  private reached() {
+    for (const l of this.reachListeners) l();
+  }
+
+  /** Try again (the reach card): a hello again on a wire that is open, else a fresh connection at once. */
+  retry() {
+    if (conn.state === 'open' && !this.ready) {
+      clearTimeout(this.helloTimer);
+      this.askHello(this.wire, 0);
+    } else (conn as { wake?: () => void }).wake?.();
+    this.reached();
+  }
+
+  /** Something answered that is not the computer this browser was paired with, and the person chose to pair again. */
+  pairAgain() {
+    this.leave('other');
+  }
+
+  private leave(why: 'unknown' | 'removed' | 'other' | null) {
+    if (this.leaving) return;
+    this.leaving = true;
+    for (const w of this.waiting.splice(0)) w.drop();
+    const go = () => {
+      if (typeof location !== 'undefined') location.replace(why ? pairPath(why) : REMOVED_PATH);
+    };
+    // Forgotten first (only on this page; the desktop's list is the desktop's), so the pairing screen does not
+    // knock again with a pairing the computer refused: each refusal counts toward its limits.
+    if (why) void conn.forget().then(go, go);
+    else go();
+  }
 
   start() {
     if (this.started) return;
@@ -130,7 +183,10 @@ export class Bridge {
         setRemote(caps);
         this.heard = Date.now();
         this.ready = true;
+        this.everLinked = true;
+        this.failedAt = undefined;
         this.setStatus('open');
+        this.reached();
         for (const w of this.waiting.splice(0)) w.run();
       },
       () => {
@@ -140,6 +196,8 @@ export class Bridge {
         // every call waiting until a reload. The wire is checked (a dead one is replaced, and the new one
         // asks its own hello), and a live one is asked again, at a slowing pace.
         this.hello = undefined;
+        this.failedAt = Date.now();
+        this.reached();
         (conn as { check?: (ms?: number) => void }).check?.(3000);
         clearTimeout(this.helloTimer);
         this.helloTimer = setTimeout(() => {
@@ -152,20 +210,27 @@ export class Bridge {
   private stateChanged() {
     const s = conn.state;
     if (s === 'denied' || s === 'unpaired') {
-      // Removed on the desktop (or nothing kept): the phone's pairing screen says so and pairs again.
-      for (const w of this.waiting.splice(0)) w.drop();
-      if (typeof location !== 'undefined') location.replace(REMOVED_PATH);
+      // Refused by the computer (it does not know this pairing, or removed it), or nothing kept: the phone's
+      // pairing screen says which and pairs again.
+      this.leave(s === 'denied' ? (conn.error === WEB_REMOVED ? 'removed' : 'unknown') : null);
       return;
     }
     if (s === 'open') return; // `opened` reports once the desk hello answered
+    if (s === 'offline') this.failedAt = Date.now();
     this.ready = false;
     this.wire++;
     this.hello = undefined;
     this.setStatus(this.status === 'connecting' && s === 'connecting' ? 'connecting' : 'closed');
+    this.reached();
   }
 
   private setStatus(s: ConnStatus) {
     if (this.status === s) return;
+    // The link goes down: from now on, until it is up again.
+    if (this.status === 'open') {
+      this.downSince = Date.now();
+      this.failedAt = undefined;
+    }
     this.status = s;
     for (const l of this.statusListeners) l(s);
   }

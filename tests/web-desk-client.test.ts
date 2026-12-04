@@ -44,6 +44,7 @@ const fake = vi.hoisted(() => {
     onState(l: L) { f.states.add(l); return () => f.states.delete(l); },
     call(method: string, params: unknown) { return new Promise((resolve, reject) => f.calls.push({ method, params, resolve, reject })); },
     set(s: string) { f.state = s; for (const l of f.states) l(); if (s === 'open') for (const l of f.opens) l(); },
+    async forget() { f.set('unpaired'); },
   };
   return f;
 });
@@ -98,10 +99,12 @@ describe('the desk transport', () => {
     fake.calls[3].reject(new Error('Open the chat first.'));
     await expect(later).rejects.toThrow('Open the chat first.');
 
-    // Removed on the desktop: the phone's pairing screen says so (and pairs again).
+    // Refused by the computer (it does not know this pairing): forgotten here, and the phone's pairing screen says
+    // why and pairs again (web-desk-reconnect.test.ts has the reasons).
     const waiting = b.call('session.snapshot', { sessionId: 's2', page: 'end' });
     fake.set('denied');
-    expect(replace).toHaveBeenCalledWith('/?phone');
+    await vi.waitFor(() => expect(replace).toHaveBeenCalledWith('/?phone=unknown'));
+    expect(replace).toHaveBeenCalledTimes(1);
     fake.set('offline');
     void waiting.catch(() => {});
   });

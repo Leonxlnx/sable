@@ -176,3 +176,79 @@ html[data-web][data-touch] :is(.srow, .sgroup-head, .cq-row, .rail-tab, .btn, .c
 .web-device-error {
   color: var(--red);
 }
+
+/* ── the computer not answering (web/Reach.tsx) ──
+   A start with no link: one calm card on the launch's ink, over everything. A link lost for a while: the
+   quiet "Reconnecting" line becomes the same words with Try again, in its place. */
+
+.reach {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  place-items: center;
+  padding: max(24px, env(safe-area-inset-top, 0px)) 24px max(24px, env(safe-area-inset-bottom, 0px));
+  background: var(--bg);
+  animation: fade-in var(--d-3) var(--ease-out);
+}
+
+.reach-main {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 400px;
+  text-align: center;
+  color: var(--text);
+}
+
+.reach-title {
+  margin: 22px 0 0;
+  text-wrap: balance;
+}
+
+.reach-sub {
+  margin: 8px 0 0;
+  font-size: var(--t-ui);
+  line-height: 1.5;
+  color: var(--text-2);
+  text-wrap: pretty;
+}
+
+.reach-acts {
+  display: flex;
+  gap: 8px;
+  margin-top: 22px;
+}
+
+.reach-acts .btn {
+  min-width: 112px;
+  justify-content: center;
+}
+
+html[data-reach='lost'] .offline {
+  display: none;
+}
+
+.reach-lost {
+  position: fixed;
+  top: calc(max(var(--gap), env(safe-area-inset-top, 0px)) + 10px);
+  left: 50%;
+  translate: -50% 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 38px;
+  padding: 0 4px 0 14px;
+  border-radius: 99px;
+  font-size: var(--t-small);
+  font-weight: var(--w-medium);
+  color: var(--text);
+  background: var(--grain) 0 0 / var(--grain-size), var(--panel-2);
+  box-shadow: var(--rim-inner), var(--shadow-glass);
+  animation: rise-in var(--d-3) var(--ease-out);
+}
+
+.reach-lost .btn {
+  border-radius: 99px;
+}
