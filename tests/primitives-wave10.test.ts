@@ -90,9 +90,10 @@ describe('row tools take the pointer only once they show', () => {
   };
 
   for (const [name, css, rest, show, focus] of [
-    ['chat row', sidebar, '.srow-acts {', '.srow:hover .srow-acts,', '.srow:has(:focus-visible) :is(.srow-acts'],
-    ['folder header', sidebar, '.sgroup-tools {', '.sgroup-head:hover .sgroup-tools,', '.sgroup-head:has(:focus-visible) :is(.sgroup-tools'],
-    ['rail row', rail, '.rail-row-acts {', '.rail-row-host:is(:hover, :focus-within) > .rail-row-acts {', '.rail-row-host:has(:focus-visible) > .rail-row-acts'],
+    // Reached with the keys is `data-keys` on the holder (lib/keys-within.ts), never a :has() before a combinator.
+    ['chat row', sidebar, '.srow-acts {', '.srow:hover .srow-acts,', '.srow[data-keys] .srow-acts,\n.srow[data-keys] .srow-time'],
+    ['folder header', sidebar, '.sgroup-tools {', '.sgroup-head:hover .sgroup-tools,', '.sgroup-head[data-keys] .sgroup-tools,\n.sgroup-head[data-keys] .sgroup-end'],
+    ['rail row', rail, '.rail-row-acts {', '.rail-row-host:is(:hover, :focus-within) > .rail-row-acts {', '.rail-row-host[data-keys] > .rail-row-acts'],
   ] as const) {
     it(`${name}: no hit test at rest, pointer-events steps with the opacity's delay, keys show them at once`, () => {
       expect(rule(css, rest)).toMatch(/pointer-events: none;/);

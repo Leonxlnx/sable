@@ -352,7 +352,8 @@
 /* Under the pointer (see "session row" below): a header the pointer moved on from, to another
    row of the list, lets go in that frame; only leaving the list fades. */
 .side-list:hover .sgroup-head:not(:hover),
-.side-list:hover .sgroup-head:not(:hover) :is(.sgroup-name, .sgroup-icon) {
+.side-list:hover .sgroup-head:not(:hover) .sgroup-name,
+.side-list:hover .sgroup-head:not(:hover) .sgroup-icon {
   transition-duration: 0s;
 }
 
@@ -403,13 +404,13 @@
 }
 
 .sgroup-head:hover .sgroup-name,
-.sgroup-head:has(:focus-visible) .sgroup-name {
+.sgroup-head[data-keys] .sgroup-name {
   color: var(--text-2);
   transition-duration: 0s;
 }
 
 .sgroup-head:hover .sgroup-icon,
-.sgroup-head:has(:focus-visible) .sgroup-icon {
+.sgroup-head[data-keys] .sgroup-icon {
   color: var(--text-3);
   transition-duration: 0s;
 }
@@ -428,7 +429,7 @@
 }
 
 .sgroup-head:hover .sgroup-end,
-.sgroup-head:has(:focus-visible) .sgroup-end,
+.sgroup-head[data-keys] .sgroup-end,
 .sgroup-head[data-menu] .sgroup-end {
   opacity: 0;
   transition: opacity 1ms linear var(--row-rest);
@@ -450,9 +451,12 @@
 
 /* Pointed at, its menu open, or reached with the keys. Not on any focus inside: a header (or a
    row) a click or a closing menu left focused would keep its tools up after the pointer left.
-   They take the pointer in the frame they begin to show; reached with the keys, at once. */
+   They take the pointer in the frame they begin to show; reached with the keys, at once.
+   "Reached with the keys" is `data-keys` on the header or the row (lib/keys-within.ts mirrors
+   the browser's :focus-visible): as `:has(:focus-visible)` before a combinator it put every row
+   in Chrome's one :has() invalidation set. */
 .sgroup-head:hover .sgroup-tools,
-.sgroup-head:has(:focus-visible) .sgroup-tools,
+.sgroup-head[data-keys] .sgroup-tools,
 .sgroup-head[data-menu] .sgroup-tools {
   opacity: 1;
   pointer-events: auto;
@@ -461,7 +465,8 @@
     pointer-events 0s linear var(--row-rest) allow-discrete;
 }
 
-.sgroup-head:has(:focus-visible) :is(.sgroup-tools, .sgroup-end) {
+.sgroup-head[data-keys] .sgroup-tools,
+.sgroup-head[data-keys] .sgroup-end {
   transition-delay: 0s;
 }
 
@@ -563,12 +568,13 @@
 }
 
 .side-list:hover .srow:not(:hover)::before,
-.side-list:hover .srow:not(:hover) :is(.srow-title, .srow-agent) {
+.side-list:hover .srow:not(:hover) .srow-title,
+.side-list:hover .srow:not(:hover) .srow-agent {
   transition-duration: 0s;
 }
 
 .srow:hover,
-.srow:has(:focus-visible),
+.srow[data-keys],
 .srow[data-menu],
 .srow[data-state='open'] {
   --row-bg: var(--row-hover);
@@ -654,7 +660,7 @@
 }
 
 .srow:hover .srow-agent,
-.srow:has(:focus-visible) .srow-agent,
+.srow[data-keys] .srow-agent,
 .srow[data-active] .srow-agent {
   opacity: 1;
   transition-duration: 0s;
@@ -819,7 +825,7 @@
 /* They take the pointer in the frame they begin to show, never while the time still stands there
    (pointer-events steps with the opacity's delay). Reached with the keys, they are there at once. */
 .srow:hover .srow-acts,
-.srow:has(:focus-visible) .srow-acts,
+.srow[data-keys] .srow-acts,
 .srow[data-menu] .srow-acts {
   opacity: 1;
   pointer-events: auto;
@@ -828,14 +834,21 @@
     pointer-events 0s linear var(--row-rest) allow-discrete;
 }
 
-.srow:hover :is(.srow-time, .srow-state),
-.srow:has(:focus-visible) :is(.srow-time, .srow-state),
-.srow[data-menu] :is(.srow-time, .srow-state) {
+/* (One selector per part, so Chrome files each rule under its class: a rule that ends in `:is(…)`
+   is tried on every element of the page.) */
+.srow:hover .srow-time,
+.srow:hover .srow-state,
+.srow[data-keys] .srow-time,
+.srow[data-keys] .srow-state,
+.srow[data-menu] .srow-time,
+.srow[data-menu] .srow-state {
   opacity: 0;
   transition: opacity 1ms linear var(--row-rest);
 }
 
-.srow:has(:focus-visible) :is(.srow-acts, .srow-time, .srow-state) {
+.srow[data-keys] .srow-acts,
+.srow[data-keys] .srow-time,
+.srow[data-keys] .srow-state {
   transition-delay: 0s;
 }
 
@@ -1063,7 +1076,7 @@
 }
 
 .sgroup-head:hover .sset-end,
-.sgroup-head:has(:focus-visible) .sset-end,
+.sgroup-head[data-keys] .sset-end,
 .sgroup-head[data-menu] .sset-end {
   opacity: 0;
 }
