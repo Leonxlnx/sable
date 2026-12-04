@@ -173,6 +173,8 @@ interface Cover {
   /** When it was made (`performance.now()`), and when each quarter comes on after its start (-1: on from the start). */
   born: number;
   at: number[];
+  /** A frame was asked for since it began: the frame that puts it on screen is rendered or under way. */
+  framed: boolean;
   /** Set once the reveal has begun; then each quarter's animation off, and its delay. */
   revealing: boolean;
   offs?: Animation[];
@@ -253,6 +255,18 @@ export function waitingIn(el: HTMLElement | null, host?: HTMLElement | null, aft
 const covers = new WeakMap<HTMLElement, Cover>();
 
 /**
+ * The veil fills its host, which therefore has to be positioned. Asked once per host: the question
+ * is a style read, and in the click that changes chats it forced the page's styles (3 to 7 ms in the
+ * packaged app) before the veil was even made.
+ */
+const placed = new WeakSet<HTMLElement>();
+function place(host: HTMLElement) {
+  if (placed.has(host)) return;
+  placed.add(host);
+  if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
+}
+
+/**
  * Now, on the clock the animations run on (the document timeline counts from the same origin).
  * Never the timeline's own `currentTime`, nor a computed style: both are as of the page's last
  * frame, and after a long task (a view being built) that is far behind what is on screen. A cover
@@ -323,7 +337,7 @@ export function veilCover(host: HTMLElement | null, opts: { color?: string; cell
   } else {
     live.get(host)?.el.remove();
     live.delete(host);
-    if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
+    place(host);
     const tiles = quarterTiles(resolve(opts.color ?? '--sheet'), cell);
     el = document.createElement('div');
     el.className = 'veil';
@@ -377,7 +391,9 @@ export function veilCover(host: HTMLElement | null, opts: { color?: string; cell
   }
   // When it is due, on the clock of the cover that brought it (a taken-over cover keeps its own).
   const waitDue = wait ? (old?.wait === wait ? old.waitDue : born + solidIn + VEIL_WAIT_AFTER) : undefined;
-  covers.set(host, { el, layers, peak, stepIn, stepOut, anims, solidIn, born, at, revealing: false, wait, waitTimer, waitDue });
+  const cover: Cover = { el, layers, peak, stepIn, stepOut, anims, solidIn, born, at, framed: !!old?.framed, revealing: false, wait, waitTimer, waitDue };
+  covers.set(host, cover);
+  if (!cover.framed) requestAnimationFrame(() => (cover.framed = true));
   return true;
 }
 
@@ -503,6 +519,16 @@ export function veilReveal(host: HTMLElement | null, sw: VeilSwitch = {}): VeilR
   // A hidden window finishes no animation: the veil never outlives its run by long.
   const cap = window.setTimeout(end, out + 1500);
   return { solid: quiet(gate.finished), done: quiet(Promise.all(offs.map((a) => a.finished))).then(end) };
+}
+
+/**
+ * Whether a cover on `host` waits for its reveal and its first frame has been asked of the page: a
+ * task that runs behind that frame (`afterFrame`) may build the new view under it at once, in the
+ * commit that asks for it (App.tsx `useShownView`), with the veil already on its way to the screen.
+ */
+export function veilFramed(host: HTMLElement | null): boolean {
+  const c = host ? covers.get(host) : undefined;
+  return !!c && !c.revealing && c.framed;
 }
 
 /** Whether a cover is on `host` and still waits for its reveal. */

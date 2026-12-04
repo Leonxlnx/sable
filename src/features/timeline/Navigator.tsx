@@ -643,9 +643,10 @@ export const Navigator = memo(function Navigator({ sessionId, feed, scroller, co
       if (e.defaultPrevented || e.isComposing) return;
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'g') {
         if (elsewhere(e.target) || !marksRef.current.length) return;
-        // Two conversations side by side (a race): the one the key was pressed in.
+        // Two conversations side by side (a race): the one the key was pressed in. (A view built
+        // ahead of its click, app/ahead.ts, is in the page and not on screen: it does not count.)
         const own = track.current?.closest('.tl');
-        if (!own || (document.querySelectorAll('.tl').length > 1 && !own.contains(e.target as Node))) return;
+        if (!own || (document.querySelectorAll('.stage-view:not([data-ahead]) .tl').length > 1 && !own.contains(e.target as Node))) return;
         e.preventDefault();
         if (paneRef.current === 'open') closeIndex();
         else openIndex();

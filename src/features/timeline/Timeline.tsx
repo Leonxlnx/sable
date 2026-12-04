@@ -4,6 +4,7 @@ import { AnimatePresence, motion, useIsPresent } from 'motion/react';
 import { Icon } from '@/icons';
 import { EASE_OUT, play, reducedMotion, uiZoom } from '@/lib/motion';
 import { interrupt } from '@/state/actions';
+import { useAhead } from '@/app/ahead';
 import { readStalled, STALL_MS, useStore } from '@/state/store';
 import { EMPTY, TimelineCtx, type TimelineCtxValue } from './ctx';
 import { navFeed } from './nav-bus';
@@ -549,9 +550,11 @@ export function Timeline({ sessionId }: { sessionId: string }) {
   // Esc stops the turn, unless something else (a menu, a dialog, a field with its own Esc) wants the key.
   // Not in a view on its way out: while the veil closes over a change of chat both conversations
   // stand in the page, and one Escape would stop the turn of the chat just left too.
+  // Nor in a view built ahead of its click (app/ahead.ts), which is in the page and not on screen.
   const present = useIsPresent();
+  const ahead = useAhead();
   useEffect(() => {
-    if (!busy || !present) return;
+    if (!busy || !present || ahead) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || e.repeat) return;
       if (document.querySelector('[data-radix-popper-content-wrapper], [role="dialog"], [role="menu"], [role="listbox"]')) return;
@@ -559,7 +562,7 @@ export function Timeline({ sessionId }: { sessionId: string }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [busy, present, sessionId]);
+  }, [busy, present, ahead, sessionId]);
 
   // A chat whose first message waits for spare quota (or a reset) is not empty: the strip above the composer says when it starts.
   const waiting = useStore((s) => !!s.sessions[sessionId]?.spare);
@@ -578,7 +581,7 @@ export function Timeline({ sessionId }: { sessionId: string }) {
             {loaded && <StandInCards sessionId={sessionId} />}
           </div>
         </div>
-        {!NO_NAV && mapped && whole && <Navigator key={sessionId} sessionId={sessionId} feed={feed} scroller={scroller} content={content} hold={hold} />}
+        {!NO_NAV && mapped && whole && !ahead && <Navigator key={sessionId} sessionId={sessionId} feed={feed} scroller={scroller} content={content} hold={hold} />}
         <AnimatePresence>
           {away && (
             <motion.button

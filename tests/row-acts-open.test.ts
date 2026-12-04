@@ -14,7 +14,7 @@ describe('a click on a chat row\'s hover strip', () => {
   it('opens the chat unless it is on one of the tools', () => {
     expect(at).toBeGreaterThan(0);
     expect(strip).toContain("if (!rowClickOpens({ renamingAtDown, renaming, onControl: !!(e.target as Element).closest('button, input, [role=\"menu\"]') })) return;");
-    expect(strip.replace(/\s+/g, ' ')).toContain('cueOpen(session.id); openSession(session.id);');
+    expect(strip.replace(/\s+/g, ' ')).toContain('openCued(session.id, openSession);');
   });
 
   it('the account\'s word itself takes no pointer, so the click is the strip\'s', () => {

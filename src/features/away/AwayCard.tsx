@@ -2,7 +2,7 @@ import { memo, useEffect, useState } from 'react';
 import { AWAY_ROWS, awayFor, awayLine, awayWords, type AwayRow } from '@shared/away';
 import { labelWord } from '@shared/account-word';
 import { ProviderMark } from '@/art/Logo';
-import { cueOpen } from '@/app/open-cue';
+import { openCued } from '@/app/open-cue';
 import { openSession, prefetchSession } from '@/state/actions';
 import { useStore } from '@/state/store';
 import { IconButton } from '@/ui';
@@ -66,8 +66,7 @@ const Row = memo(function Row({ row }: { row: AwayRow }) {
         aria-label={`${title}, ${awayLine(row, account)}`}
         onPointerEnter={() => prefetchSession(row.chat)}
         onClick={() => {
-          cueOpen(row.chat);
-          openSession(row.chat);
+          openCued(row.chat, openSession);
         }}
       >
         <ProviderMark provider={provider} size={12} className="away-mark" />

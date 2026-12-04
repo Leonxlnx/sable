@@ -1,9 +1,9 @@
 import { isRemote, mayCall } from '@/lib/remote';
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode, type RefObject } from 'react';
+import { lazy, memo, startTransition, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode, type RefObject } from 'react';
 import { AnimatePresence, cancelFrame, frame, motion, MotionConfig, useMotionValue, usePresence, type MotionValue, type Variants } from 'motion/react';
 import { Launch, launchPlays } from '@/art/LaunchLayer';
 import { LogoMark } from '@/art/Logo';
-import { veil, veilCover, veilHeld, veilReveal, type VeilRun } from '@/art/veil';
+import { veil, veilCover, veilFramed, veilHeld, veilReveal, type VeilRun } from '@/art/veil';
 import { anchorCorrection, reducedMotion, uiZoom } from '@/lib/motion';
 import { Home } from '@/features/home/Home';
 import { handoffActive, handoffPhase, subscribeHandoff } from '@/features/home/handoff';
@@ -36,7 +36,9 @@ import { useStore } from '@/state/store';
 import { IconButton, Tip, TipProvider, Toasts } from '@/ui';
 import { CapabilitiesButton } from './Capabilities';
 import { WebMark } from '@/features/web/WebMark';
+import { AheadCtx, aheadWanted, mayBuildAhead, onAhead } from './ahead';
 import { onOpenCue } from './open-cue';
+import { soon } from '@/lib/after-frame';
 import { loadSessionView, sessionViewNow } from './views';
 import { WindowControls } from './WindowControls';
 import { SideResize } from '@/features/sidebar/Resize';
@@ -323,6 +325,10 @@ function HoldForVeil() {
  * while it was still closing. So a swap is two commits: the first changes nothing on the stage and
  * starts the cover, which is on screen in the next frame; the new view is built in a task after that
  * frame, under the cover, and the reveal follows on the cover's own clock (`veilReveal`).
+ * A chat's row does the first of the two itself (open-cue.ts `openCued`): its click starts the cover
+ * and asks for the chat one frame later, so a chat whose conversation is in the window is built in the
+ * render that asks for it (`veilFramed`: the cover is on its way to the screen), the sidebar and the
+ * top bar in the same commit. One task and one frame from the veil to the view, not three steps.
  * Every other change (the first view, a send from home, reduced motion, a chat that is gone) is
  * shown in the render that asks for it, as before.
  */
@@ -333,6 +339,10 @@ function useShownView(live: StageView, body: RefObject<HTMLElement | null>): { s
   const gone = useStore((s) => !!shown.sessionId && !s.sessions[shown.sessionId]);
   if (live.key !== shown.key && (shown.key == null || live.key == null || gone || handoffActive() || reducedMotion())) {
     mode.current = shown.key == null ? 'enter' : handoffActive() ? 'handoff' : 'fade';
+    setShown(live);
+  } else if (live.key !== shown.key && !!shown.sessionId && warmChat(live.sessionId) && veilFramed(body.current)) {
+    // The cover began a frame ago (a row's click) and the conversation is in the window: built now, under it.
+    mode.current = 'swap';
     setShown(live);
   } else if (live.key === shown.key && (live.sessionId !== shown.sessionId || live.raceId !== shown.raceId)) {
     // The same view under another name of its parts (before the app is there): no change of view.
@@ -354,7 +364,8 @@ function useShownView(live: StageView, body: RefObject<HTMLElement | null>): { s
     }
     // The dock and the band of light outlive a change between chats: they come and go with home only.
     const chat = (v: StageView) => !!v.sessionId;
-    const parts = [...el.querySelectorAll<HTMLElement>(':scope > [data-view]')];
+    // (A view built ahead of another chat's click is neither what goes nor what comes.)
+    const parts = [...el.querySelectorAll<HTMLElement>(':scope > [data-view]:not([data-ahead])')];
     const side = (v: HTMLElement) => v.dataset.view === 'dock' || v.dataset.view === 'light';
     const show = parts.filter((v) => (side(v) ? !chat(was) && chat(shown) : v.dataset.view === shown.key));
     const hide = parts.filter((v) => (side(v) ? chat(was) && !chat(shown) : v.dataset.view !== shown.key));
@@ -380,15 +391,16 @@ function useShownView(live: StageView, body: RefObject<HTMLElement | null>): { s
     el?.toggleAttribute('data-session-swap', shown.key !== 'home' && live.key !== 'home');
     // (Already on when the row's press started it, open-cue below.)
     if (!veilHeld(el)) veilCover(el, { waiting: live.sessionId ? waitingChat : undefined, quick: !!shown.sessionId && warmChat(live.sessionId) });
-    let t = 0;
+    // Behind the frame that shows the cover, ahead of timers (after-frame.ts).
+    let stop = () => {};
     const raf = requestAnimationFrame(() => {
-      t = window.setTimeout(() => setShown(live), 0);
+      stop = soon(() => setShown(live));
     });
     // A window that draws no frame (hidden, minimised) changes its view all the same.
     const cap = window.setTimeout(() => setShown(live), 150);
     return () => {
       cancelAnimationFrame(raf);
-      window.clearTimeout(t);
+      stop();
       window.clearTimeout(cap);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -404,12 +416,15 @@ function useShownView(live: StageView, body: RefObject<HTMLElement | null>): { s
       const now = state.current;
       if (!el || now.shown.key == null || now.live.key !== now.shown.key || id === now.shown.sessionId || reducedMotion() || handoffActive()) return;
       el.toggleAttribute('data-session-swap', now.shown.key !== 'home');
-      veilCover(el, { waiting: waitingChat, quick: !!now.shown.sessionId && warmChat(id) });
+      const quick = !!now.shown.sessionId && warmChat(id);
+      veilCover(el, { waiting: waitingChat, quick });
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
         const s = state.current;
         if (s.live.key === s.shown.key && veilHeld(el)) lift(el);
       }, 700);
+      // A conversation in the window: the open waits for this cover's frame and builds the view under it.
+      return quick;
     });
     return () => {
       off();
@@ -418,6 +433,53 @@ function useShownView(live: StageView, body: RefObject<HTMLElement | null>): { s
   }, [body]);
   return { shown, mode: mode.current };
 }
+
+/**
+ * The stage's views: the one it shows and, beside it, the view of the chat whose row the pointer
+ * rests on, built ahead (ahead.ts). Both are children of one keyed list, so the view built ahead IS
+ * the view once its chat opens: the same element, nothing mounted again. A component of its own, so a
+ * view asked for ahead renders this list and nothing else of the app, in a transition: React yields
+ * to input while it renders, and a pointer that has moved on by then abandons it.
+ */
+/**
+ * A view built ahead takes no focus. Not `inert`: inertness is inherited, and taking the attribute off
+ * in the click restyled every element of the conversation (38 to 44 ms of the commit that only had to
+ * show it, N27). It takes no pointer (app.css), and focus that would enter it by Tab is let go.
+ */
+function refuseFocus(e: { target: EventTarget }) {
+  if (e.target instanceof HTMLElement) e.target.blur();
+}
+
+const StageViews = memo(function StageViews({ viewKey, sessionId, raceId, mode, swapping, opening }: { viewKey: string | null; sessionId: string | null; raceId: string | null; mode: ViewMode; swapping: boolean; opening: string | null }) {
+  const [asked, setAsked] = useState<string | null>(aheadWanted);
+  useEffect(() => onAhead((id) => startTransition(() => setAsked(id))), []);
+  const ahead = useStore((s) =>
+    asked && mayBuildAhead({ target: asked, shown: sessionId, opening, swapping, loaded: !!s.data[asked]?.loaded, status: s.sessions[asked]?.status, reduced: reducedMotion(), handoff: handoffActive() }) ? asked : null,
+  );
+  // One shape for both, whatever the view holds: the element built ahead stays as it becomes the view.
+  const view = (key: string, sid: string | null, rid: string | null, isAhead: boolean) => (
+    <motion.div key={key} className="stage-view" data-view={key} data-ahead={isAhead || undefined} aria-hidden={isAhead || undefined} onFocusCapture={isAhead ? refuseFocus : undefined} custom={mode} variants={VIEW} initial="initial" animate="animate" exit="exit">
+      <HoldForVeil />
+      <AheadCtx.Provider value={isAhead}>
+        {sid ? (
+          <SessionPart part="SessionView" sessionId={sid} />
+        ) : rid ? (
+          <Suspense fallback={null}>
+            <RaceView raceId={rid} />
+          </Suspense>
+        ) : (
+          <Home />
+        )}
+      </AheadCtx.Provider>
+    </motion.div>
+  );
+  return (
+    <AnimatePresence mode="popLayout" initial={false} custom={mode}>
+      {viewKey == null ? null : view(viewKey, sessionId, raceId, false)}
+      {ahead && ahead !== viewKey && view(ahead, ahead, null, true)}
+    </AnimatePresence>
+  );
+});
 
 export function App() {
   const ready = useStore((s) => s.ready);
@@ -564,22 +626,7 @@ export function App() {
                 )}
               </AnimatePresence>
               {/* After a send from home the conversation fades in around the docked composer, which must not move. */}
-              <AnimatePresence mode="popLayout" initial={false} custom={viewMode}>
-                {viewKey == null ? null : (
-                  <motion.div key={viewKey} className="stage-view" data-view={viewKey} custom={viewMode} variants={VIEW} initial="initial" animate="animate" exit="exit">
-                    <HoldForVeil />
-                    {sessionId ? (
-                      <SessionPart part="SessionView" sessionId={sessionId} />
-                    ) : raceId ? (
-                      <Suspense fallback={null}>
-                        <RaceView raceId={raceId} />
-                      </Suspense>
-                    ) : (
-                      <Home />
-                    )}
-                  </motion.div>
-                )}
-              </AnimatePresence>
+              <StageViews viewKey={viewKey} sessionId={sessionId} raceId={raceId} mode={viewMode} swapping={liveKey !== viewKey} opening={liveSession} />
               {/* The dock outlives a change of session (one key for all of them): only its contents follow.
                   Coming from or going to home it arrives and leaves with the view. */}
               <AnimatePresence initial={false} custom={viewMode}>

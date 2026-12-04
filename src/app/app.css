@@ -162,6 +162,19 @@
   flex-direction: column;
 }
 
+/* A chat's view built ahead of its click (ahead.ts): in the page, laid out and painted, unseen.
+   `will-change` is what has it painted: without it the browser paints nothing of an element at no
+   opacity, and the click would pay for the paint. Over the stage's own inline opacity, hence
+   important; the veil's animation takes over in the commit that shows it, where this mark is gone.
+   It lies under the view on screen, whose box takes every pointer above it (and focus is refused in
+   App.tsx). Never `pointer-events` or `inert` here: both are inherited, and taking them off in
+   the click restyled every element of the conversation (400 to 550 elements, 26 to 45 ms, N27). */
+.stage-view[data-ahead] {
+  opacity: 0 !important;
+  will-change: opacity;
+  z-index: -1;
+}
+
 /* What stands on the solid veil while a chat takes long to be there (App.tsx `waitingChat`,
    veil.ts): the shape of a conversation in the column's own measures. Opacity only, by the veil. */
 .stage-wait {

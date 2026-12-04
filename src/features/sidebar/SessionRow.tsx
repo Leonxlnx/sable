@@ -13,7 +13,8 @@ import { reducedMotion, spring } from '@/lib/motion';
 import { interrupt, openSession, prefetchSession, renameSession, updateSession } from '@/state/actions';
 import { accountName } from '@/state/hooks';
 import { useStore } from '@/state/store';
-import { cueOpen } from '@/app/open-cue';
+import { AHEAD_REST_MS, dropAhead, wantAhead } from '@/app/ahead';
+import { openCued } from '@/app/open-cue';
 import { cx } from '@/ui';
 import type { Mix } from './groups';
 import { leaveRow, liftRow } from './leave';
@@ -389,16 +390,22 @@ function RowAccount({ session }: { session: SessionMeta }) {
  */
 export const REST_MS = 70;
 let restTimer: ReturnType<typeof setTimeout> | undefined;
+/** A little later the stage builds its view ahead (app/ahead.ts), so the click only has to show it. */
+let aheadTimer: ReturnType<typeof setTimeout> | undefined;
 let restId = '';
 function restOn(id: string) {
   if (restId === id) return;
   clearTimeout(restTimer);
+  clearTimeout(aheadTimer);
   restId = id;
   restTimer = setTimeout(() => prefetchSession(id), REST_MS);
+  aheadTimer = setTimeout(() => wantAhead(id), AHEAD_REST_MS);
 }
 function restOff(id: string) {
+  dropAhead(id);
   if (restId !== id) return;
   clearTimeout(restTimer);
+  clearTimeout(aheadTimer);
   restId = '';
 }
 
@@ -489,7 +496,8 @@ export const SessionRow = memo(function SessionRow({ id, enter, mix }: { id: str
       }}
       onBlur={() => restOff(id)}
       // Pressed before it rested: the fetch starts with the press, not with the click a moment later.
-      onPointerDown={(e) => e.button === 0 && prefetchSession(id)}
+      // And its view is asked for ahead: a press held for a moment finds part of the work done at the click.
+      onPointerDown={(e) => e.button === 0 && (prefetchSession(id), wantAhead(id))}
     >
       {active && <ActivePill id={session.id} />}
       {/* The hover strip takes the pointer while it shows (its fade and the account's word lie over the
@@ -503,8 +511,7 @@ export const SessionRow = memo(function SessionRow({ id, enter, mix }: { id: str
           const renamingAtDown = renamedAtDown.current;
           renamedAtDown.current = false;
           if (!rowClickOpens({ renamingAtDown, renaming, onControl: !!(e.target as Element).closest('button, input, [role="menu"]') })) return;
-          cueOpen(session.id);
-          openSession(session.id);
+          openCued(session.id, openSession);
         }}
       >
         <span className="srow-mark">
@@ -527,8 +534,7 @@ export const SessionRow = memo(function SessionRow({ id, enter, mix }: { id: str
               // A double or triple click renames (below); its later clicks open nothing again.
               if (clickIntent(e.detail) === 'rename') return renameByClicks(ctx, session.id);
               // The stage answers in this frame, also when the chat has to be fetched first.
-              cueOpen(session.id);
-              openSession(session.id);
+              openCued(session.id, openSession);
             }}
             onDoubleClick={() => renameByClicks(ctx, session.id)}
             onKeyDown={onKeyDown}

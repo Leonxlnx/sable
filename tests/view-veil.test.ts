@@ -98,7 +98,7 @@ describe('a change of view: one veil, one clock, one direction', () => {
     // Chosen for a chat whose conversation is in the window, from another chat; no waiting state.
     const hook = app.slice(app.indexOf('function useShownView'), app.indexOf('export function App()'));
     expect(hook).toContain('quick: !!shown.sessionId && warmChat(live.sessionId)');
-    expect(hook).toContain('quick: !!now.shown.sessionId && warmChat(id)');
+    expect(hook).toContain('const quick = !!now.shown.sessionId && warmChat(id);');
     expect(veil).toContain('if (!wait && opts.waiting && !quick) {');
   });
 
@@ -107,14 +107,23 @@ describe('a change of view: one veil, one clock, one direction', () => {
     // The cover in the layout effect of the commit that changes nothing on the stage; the view a frame later.
     expect(hook.indexOf('veilCover(el')).toBeGreaterThan(-1);
     expect(hook.indexOf('veilCover(el')).toBeLessThan(hook.indexOf('requestAnimationFrame'));
-    expect(hook).toMatch(/requestAnimationFrame\(\(\) => \{\s*t = window\.setTimeout\(\(\) => setShown\(live\), 0\);/);
+    // Right behind that frame, ahead of timers: a timer of 0 ms ran two frames late (after-frame.ts).
+    expect(hook).toMatch(/requestAnimationFrame\(\(\) => \{\s*stop = soon\(\(\) => setShown\(live\)\);/);
     // A window that draws no frame changes its view all the same.
     expect(hook).toMatch(/const cap = window\.setTimeout\(\(\) => setShown\(live\), \d+\);/);
     // A row's press starts it, whatever the chat needs first.
     expect(hook).toContain('onOpenCue(');
     const row = read('src/features/sidebar/SessionRow.tsx');
-    expect(row.indexOf('cueOpen(session.id)')).toBeGreaterThan(-1);
-    expect(row.indexOf('cueOpen(session.id)')).toBeLessThan(row.indexOf('openSession(session.id);'));
+    // The row says it and opens in one call: the cue first, the open behind the veil's frame (open-cue.ts).
+    expect(row).toContain('openCued(session.id, openSession);');
+    expect(row).not.toContain('openSession(session.id)');
+    const cue = read('src/app/open-cue.ts');
+    expect(cue.indexOf('const frame = cueOpen(sessionId);')).toBeGreaterThan(-1);
+    expect(cue.indexOf('const frame = cueOpen(sessionId);')).toBeLessThan(cue.indexOf('afterFrame(() => {'));
+    // A conversation in the window, its cover a frame old: built in the render that asks for it, the
+    // sidebar and the top bar in the same commit.
+    expect(hook).toContain('warmChat(live.sessionId) && veilFramed(body.current)');
+    expect(hook).toMatch(/veilCover\(el, \{ waiting: waitingChat, quick \}\);[\s\S]*?return quick;/);
   });
 
   it('shows a waiting state only when the view takes long, and never a spinner', () => {
