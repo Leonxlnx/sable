@@ -159,37 +159,46 @@ function RowTime({ ts }: { ts: number }) {
 // ── sliding active pill ──
 
 /**
- * Where the pill that is going was drawn, in the viewport, read as it goes (the old row's pill is
- * taken out in the same commit that puts the new one in), glide included: a switch made while the
- * pill still travels sets off from where it stands. Read in the click's own commit, where only the
- * sidebar has changed (the stage builds the new view a frame later, App.tsx `useShownView`), so the
- * read costs the sidebar's layout and nothing more.
+ * The pill's way to the chat that opens, read as the open is asked for (the store's write, before
+ * React draws anything of it): where the old pill is drawn (its glide included: a switch made while
+ * it still travels sets off from where it stands) and where the new row stands, in one read of the
+ * page as it is. The new pill glides from there in the commit that puts it in, so its first frame
+ * already has it on its way, and nothing in that commit reads the layout. (It used to measure a frame
+ * late from a place remembered at its last mount, which went stale: on most switches it jumped with
+ * no glide, or slid in from 666 px away, and it stood hidden for that frame.)
  */
-let pillWas: { top: number; at: number } | null = null;
+let pillMove: { to: string; dy: number; at: number } | null = null;
+let pillWatched = false;
+
+function watchPill() {
+  if (pillWatched || typeof document === 'undefined') return;
+  pillWatched = true;
+  useStore.subscribe((s, p) => {
+    const to = s.ui.activeSessionId;
+    if (!to || to === p.ui.activeSessionId) return;
+    pillMove = null;
+    const old = document.querySelector<HTMLElement>('.side-list .srow-pill');
+    const row = document.querySelector(`.side-list .srow-main[data-id="${CSS.escape(to)}"]`)?.closest<HTMLElement>('.srow');
+    if (!old || !row) return;
+    pillMove = { to, dy: old.getBoundingClientRect().top - row.getBoundingClientRect().top, at: performance.now() };
+  });
+}
 
 /** The list's spring (the sidebar's folders, moves and closes travel on it). */
 const PILL_GLIDE = spring(440, 40);
 
-function ActivePill() {
+function ActivePill({ id }: { id: string }) {
   const ref = useRef<HTMLSpanElement>(null);
+  watchPill();
   useLayoutEffect(() => {
     const el = ref.current;
-    const was = pillWas;
-    pillWas = null;
-    if (el && was && performance.now() - was.at < 400 && !reducedMotion()) {
-      // The pill slides from where the old one stood to its row, on the compositor; the first frame
-      // painted already has it there (nothing is hidden for a frame, nothing waits for one).
-      const dy = was.top - el.getBoundingClientRect().top;
-      const list = el.closest('.side-list');
-      if (Math.abs(dy) >= 0.5 && Math.abs(dy) < (list?.clientHeight ?? 800)) {
-        el.animate([{ transform: `translateY(${dy.toFixed(2)}px)` }, { transform: 'translateY(0px)' }], { duration: PILL_GLIDE.duration, easing: PILL_GLIDE.easing });
-      }
-    }
-    return () => {
-      // As it goes: where it was drawn, for the pill that takes over.
-      if (el?.isConnected) pillWas = { top: el.getBoundingClientRect().top, at: performance.now() };
-    };
-  }, []);
+    const move = pillMove;
+    if (!el || !move || move.to !== id) return;
+    pillMove = null;
+    // Within a window's height (no read of the list's own: nothing here reads the layout).
+    if (performance.now() - move.at > 400 || reducedMotion() || Math.abs(move.dy) < 0.5 || Math.abs(move.dy) >= window.innerHeight) return;
+    el.animate([{ transform: `translateY(${move.dy.toFixed(2)}px)` }, { transform: 'translateY(0px)' }], { duration: PILL_GLIDE.duration, easing: PILL_GLIDE.easing });
+  }, [id]);
   return <span ref={ref} className="srow-pill" />;
 }
 
@@ -482,7 +491,7 @@ export const SessionRow = memo(function SessionRow({ id, enter, mix }: { id: str
       // Pressed before it rested: the fetch starts with the press, not with the click a moment later.
       onPointerDown={(e) => e.button === 0 && prefetchSession(id)}
     >
-      {active && <ActivePill />}
+      {active && <ActivePill id={session.id} />}
       {/* The hover strip takes the pointer while it shows (its fade and the account's word lie over the
           title: up to half the row with several accounts), and a press that began on the title can end
           on the strip as it appears. A click in the row that is on no control of it is a click on the
