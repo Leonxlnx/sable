@@ -245,8 +245,12 @@ export const TurnList = memo(function TurnList({ ids }: { ids: string[] }) {
     const el = spacer.current;
     const sc = el?.closest<HTMLElement>('.tl-scroll');
     if (!el || !sc || !lead) return;
+    // Where the scroll stood is first read in the first scroll event (it has a speed from the second
+    // on): read here, in the effect, it forced a style and layout of the whole conversation in every
+    // commit that built a group (one per task after an open: some 20 ms each in the packaged app),
+    // instead of leaving it to the frame.
     let at = 0;
-    let was = sc.scrollTop;
+    let was = 0;
     let asked = false;
     const onScroll = () => {
       const now = performance.now();
