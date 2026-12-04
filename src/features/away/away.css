@@ -1,0 +1,157 @@
+/* "While you were away" (AwayCard.tsx): one calm card hung under home's composer. The slot has no
+   height, so the card takes no part in home's centring: nothing on home moves when it comes or goes. */
+
+.away-slot {
+  position: relative;
+  width: 100%;
+  height: 0;
+}
+
+.away {
+  position: absolute;
+  inset: 14px 0 auto;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background-color: var(--panel);
+  animation: away-in var(--d-3) var(--ease-out) both;
+}
+
+.home[data-leaving] .away {
+  opacity: 0;
+  transition: opacity 80ms linear;
+}
+
+.away-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 2px 0 8px;
+}
+
+.away-title {
+  font-size: var(--t-ui);
+  font-weight: var(--w-medium);
+  color: var(--text-2);
+}
+
+.away-for {
+  flex: 1;
+  font-size: var(--t-small);
+  color: var(--text-3);
+}
+
+.away-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Every chat of a long night: the list scrolls inside the card, which keeps its place. */
+.away-list[data-all] {
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.away-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: calc(var(--r-lg) - 4px);
+  font-size: var(--t-ui);
+  text-align: left;
+  color: var(--text);
+  transition: background-color 90ms var(--ease);
+}
+
+.away-row:hover {
+  background-color: var(--fill-1);
+}
+
+.away-row:active {
+  background-color: var(--hl);
+}
+
+.away-row:focus-visible,
+.away-more:focus-visible {
+  outline: var(--focus-w) solid var(--focus);
+  outline-offset: -1px;
+}
+
+.away-mark {
+  flex-shrink: 0;
+}
+
+.away-name {
+  flex: 0 1 auto;
+  min-width: 72px;
+}
+
+.away-words {
+  flex: 1 0 0;
+  min-width: 0;
+  text-align: right;
+  font-size: var(--t-small);
+  color: var(--text-3);
+}
+
+/* The only colour: a chat that waits on the person, a chat that failed. */
+.away-row[data-tone='waiting'] .away-lead {
+  color: var(--amber);
+}
+
+.away-row[data-tone='failed'] .away-lead {
+  color: var(--red);
+}
+
+.away-part::before,
+.away-lead + .away-part::before {
+  content: '·';
+  margin: 0 6px;
+  color: var(--text-4);
+}
+
+.away-part[data-first]::before {
+  content: none;
+}
+
+.away-part[data-first] {
+  display: inline-block;
+}
+
+.away-part[data-first]::first-letter {
+  text-transform: uppercase;
+}
+
+.away-more {
+  display: flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: calc(var(--r-lg) - 4px);
+  font-size: var(--t-small);
+  color: var(--text-3);
+  transition: color 90ms var(--ease);
+}
+
+.away-more:hover {
+  color: var(--text);
+}
+
+@keyframes away-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .away {
+    animation: none;
+  }
+}
