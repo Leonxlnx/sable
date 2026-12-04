@@ -44,9 +44,11 @@ describe('the title roll', () => {
     expect(app).toMatch(/<div className="topbar-title" ref=\{line\}>/);
   });
 
-  it('keeps the bar above the veil in a change between two chats, as the dock', () => {
+  it('leaves the bar out of the veil in a change between two chats', () => {
     const css = read('src/features/session/session.css');
-    expect(css).toMatch(/\.stage:has\(> \.stage-body\[data-session-swap\]\) > \.topbar \{\s*z-index: 9;/);
+    expect(css).toMatch(/\.stage-body\[data-session-swap\] > \.veil \{\s*top: 0;/);
+    // No :has() over the stage for it (it made the bar a layer of its own above the veil).
+    expect(css).not.toMatch(/:has\(> \.stage-body\[data-session-swap\]\)/);
     const app = read('src/app/app.css');
     expect(app).toMatch(/\.title-ghost \{[^}]*position: absolute;[^}]*inset: 0;/);
   });
