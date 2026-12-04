@@ -80,6 +80,14 @@
   z-index: 9;
 }
 
+/* The top bar too: the veil reaches up behind it for the field's strip, and in a change between two
+   chats it dissolved the bar's own controls with the conversation (every icon of the bar stepped to a
+   quarter of its cells and back on every switch). The bar stays; its title line rolls over to the
+   new chat as the conversation arrives (app/title-roll.ts). */
+.stage:has(> .stage-body[data-session-swap]) > .topbar {
+  z-index: 9;
+}
+
 .dock {
   position: absolute;
   left: 0;

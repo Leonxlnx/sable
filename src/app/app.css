@@ -356,12 +356,25 @@
 }
 
 .topbar-title {
+  position: relative;
   flex: 1;
   min-width: 0;
   display: flex;
   align-items: center;
   gap: 8px;
   padding-left: 6px;
+}
+
+/* A change of chat: what stood in the line leaves as a dead copy laid over the line's own box, laid
+   out as the line lays out its parts, while the new parts roll in (title-roll.ts). */
+.title-ghost {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 6px;
+  pointer-events: none;
 }
 
 /* When space runs out the folder gives way first (its weight is far larger), down to its icon and
