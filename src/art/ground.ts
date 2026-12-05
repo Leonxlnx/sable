@@ -31,6 +31,9 @@ export function groundAmount(cfg: Pick<BackdropConfig, 'amount' | 'sessionAmount
   return cfg.amount * GROUND_CALM * Math.min(1, Math.max(0, cfg.sessionAmount) / GROUND_REFERENCE);
 }
 
+/** What is left of the ground's opacity while the chat waits on the person (the band turns amber then). */
+export const GROUND_WAITING = 0.45;
+
 /** A ground at rest drifts slower than home: it stands beside text. */
 export const GROUND_PACE = 0.6;
 

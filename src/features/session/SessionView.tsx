@@ -64,7 +64,7 @@ export function SessionLight({ sessionId }: { sessionId: string }) {
   if (!provider || !status) return null;
   return (
     <>
-      <div className="session-ground">{light && <Backdrop surface="ground" provider={provider} />}</div>
+      <div className="session-ground">{light && <Backdrop surface="ground" provider={provider} status={status} />}</div>
       <div className="session-light" data-status={status}>{light && <Backdrop surface="session" provider={provider} status={status} />}</div>
     </>
   );

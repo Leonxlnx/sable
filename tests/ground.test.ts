@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { Field, type Look } from '../src/art/field';
-import { GROUND_AIR, GROUND_COLUMN, GROUND_FEATHER, groundAmount, groundReach, READING_COLUMN } from '../src/art/ground';
+import { GROUND_AIR, GROUND_COLUMN, GROUND_FEATHER, GROUND_WAITING, groundAmount, groundReach, READING_COLUMN } from '../src/art/ground';
 
 // The chat's ground: the person's backdrop across the whole stage of a chat, with no light behind the
 // reading column (Look.column), so the conversation stands on ink whatever the backdrop is.
@@ -83,6 +83,16 @@ describe('the ground’s reach', () => {
     expect(groundReach(72)).toBeCloseTo(91.6, 5);
     expect(groundReach(100)).toBe(100);
     expect(groundReach(0)).toBe(70);
+  });
+});
+
+describe('waiting on the person', () => {
+  it('the ground steps back and stills, in the backdrop’s own branch', () => {
+    expect(GROUND_WAITING).toBeGreaterThan(0);
+    expect(GROUND_WAITING).toBeLessThan(0.6);
+    const src = readFileSync(new URL('../src/art/Backdrop.tsx', import.meta.url), 'utf8');
+    expect(src).toContain('opacity={waiting ? opacity * GROUND_WAITING : opacity}');
+    expect(src).toContain('speed={moving && !waiting ?');
   });
 });
 

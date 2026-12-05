@@ -4,7 +4,7 @@ import { backdropCell, DIRECTIONAL } from '@shared/backdrop';
 import { backdropImageBlob, selectBackdrop } from '@/state/actions';
 import { useStore } from '@/state/store';
 import { DitherField, type DitherPalette } from './DitherField';
-import { GROUND_COLUMN, GROUND_PACE, groundAmount, groundReach } from './ground';
+import { GROUND_COLUMN, GROUND_PACE, GROUND_WAITING, groundAmount, groundReach } from './ground';
 
 /**
  * The backdrop as configured in Settings (`AppSettings.backdropConfig`, see `shared/backdrop.ts`),
@@ -198,6 +198,8 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
     // The person's backdrop as on home (its pattern or image, its focus and reach), at the Sessions
     // amount, slower, and with no light behind the reading column. It follows no pointer and never
     // holds the field awake: beside a turn that runs for an hour it rests like everything else.
+    // While the chat waits on the person it steps back and stills, so the amber band is the one signal.
+    const waiting = status === 'awaiting';
     return (
       <DitherField
         {...common}
@@ -207,9 +209,9 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
         palette={palette}
         full
         gain={gain}
-        opacity={opacity}
+        opacity={waiting ? opacity * GROUND_WAITING : opacity}
         reactGain={Math.min(2.4, Math.max(1, 0.62 / opacity))}
-        speed={moving ? (cfg.speed / 50) * GROUND_PACE : 0}
+        speed={moving && !waiting ? (cfg.speed / 50) * GROUND_PACE : 0}
         spot={[cfg.focus.x, cfg.focus.y, groundReach(cfg.reach) / 100]}
         angle={DIRECTIONAL.includes(variant) ? cfg.angle : undefined}
         image={wantsImage ? bitmap : null}
