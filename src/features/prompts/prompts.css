@@ -18,7 +18,8 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 14px 14px 12px;
+  /* One inset all round: the keys stand as far from the card's lower edge as from its sides. */
+  padding: 14px;
   max-height: calc(100 * var(--vh) - var(--topbar-h) - 210px);
 }
 
@@ -280,6 +281,23 @@
   margin-left: auto;
 }
 
+/* A plan's second way to approve is a ghost: the card has one filled key, the ivory one (two filled
+   keys of one height read as two answers of one weight). */
+.pc[data-kind='plan'] .pc-foot-yes .btn:not(.btn-primary) {
+  --btn-bg: transparent;
+  box-shadow: none;
+  color: var(--text-2);
+}
+
+.pc[data-kind='plan'] .pc-foot-yes .btn:not(.btn-primary):hover {
+  background-color: var(--ctl-hover);
+  color: var(--text);
+}
+
+.pc[data-kind='plan'] .pc-foot-yes .btn:not(.btn-primary):active {
+  background-color: var(--ctl-press);
+}
+
 /* A ghost's word on the text edge, as in the deck: its pill reaches 8 px past it. */
 .pc-foot-no {
   margin-left: -8px;
@@ -375,6 +393,13 @@
 .qc-step {
   width: 24px;
   height: 24px;
+}
+
+/* The pager's end: the chevron that leads nowhere is the dimmest ink, clearly apart from the live one
+   (at the disabled strength of a tone it stood nearly as bright). */
+.qc-step:disabled {
+  opacity: 1;
+  color: var(--text-4);
 }
 
 .qc-count {
@@ -530,6 +555,14 @@ button.qc-opt:active {
   box-shadow: inset 0 0 0 1px var(--focus-field);
 }
 
+/* Until a choice is made the way forward is a quiet ghost beside Skip (a filled box that could not be
+   pressed read as a key held down); with a choice it is the card's one ivory key. */
+.qc-foot .btn-primary:disabled:not([data-busy]) {
+  --btn-bg: transparent;
+  box-shadow: none;
+  color: var(--text-3);
+}
+
 /* Skip's word on the text edge, its pill where the option rows' pills begin. */
 .qc-foot {
   flex-wrap: nowrap;
@@ -547,7 +580,38 @@ button.qc-opt:active {
   position: relative;
   padding-bottom: 20px;
   border-radius: var(--r-pane) var(--r-pane) 0 0;
-  background-color: var(--panel);
+  isolation: isolate;
+}
+
+/* The pane's own glass (its fill and its frost), flush with the pane: in the 20 px it is tucked behind
+   the pane's top edge only the two wedges outside the pane's corners are painted, so the pane never
+   lies over a second layer and the two read as one sheet. An opaque panel there was a grey tab on a
+   frosted pane, with the pane's corners dark inside it. A static layer of its own, cut by a mask (a
+   clip-path stops cutting a backdrop blur under the stage's sheet, composer.css `--cove-frost`). */
+.ts::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background-color: var(--glass-pane);
+  -webkit-backdrop-filter: var(--blur-pane);
+  backdrop-filter: var(--blur-pane);
+  /* The rectangle reaches 1 px into the band, under the pane's own rim: layers that only touch show a
+     seam at 125% and 150% (the composer's frost overlaps its own, composer.css). */
+  --ts-cut:
+    linear-gradient(#000 0 0) 0 0 / 100% calc(100% - var(--r-pane) + 1px) no-repeat,
+    radial-gradient(circle at 100% 100%, transparent var(--r-pane), #000 calc(var(--r-pane) + 0.5px)) 0 100% / var(--r-pane) var(--r-pane) no-repeat,
+    radial-gradient(circle at 0 100%, transparent var(--r-pane), #000 calc(var(--r-pane) + 0.5px)) 100% 100% / var(--r-pane) var(--r-pane) no-repeat;
+  -webkit-mask: var(--ts-cut);
+  mask: var(--ts-cut);
+  pointer-events: none;
+}
+
+:root[data-quality] .ts::after {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background-color: var(--glass-pane-solid);
 }
 
 .ts-row {

@@ -39,8 +39,9 @@
   position: absolute;
   inset: 0 0 auto;
   z-index: 1;
-  height: 34px;
-  background: linear-gradient(to bottom, var(--sheet), transparent);
+  /* About 40 px of dissolve under 8 px of ink: at 34 a whole line stood half lit right under the bar. */
+  height: 48px;
+  background: linear-gradient(to bottom, var(--sheet) 8px, transparent);
   pointer-events: none;
 }
 
@@ -69,7 +70,9 @@
   display: flex;
   flex-direction: column;
   min-height: 100%;
-  padding: 30px 0 calc(var(--dock-h, 150px) - 4px);
+  /* The first message starts where the top fade (.tl::before) has cleared: at 30 px its hairline and
+     first line lay under 45% of the fade on every chat not scrolled yet. */
+  padding: 48px 0 calc(var(--dock-h, 150px) - 4px);
 }
 
 .tl-content[data-empty] {
@@ -418,6 +421,18 @@ button:hover > .row-caret {
   font-size: 11.5px;
   color: var(--text-3);
   white-space: nowrap;
+}
+
+/* A failed command's exit code, right after its words. */
+.tool-exit {
+  flex-shrink: 0;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+/* A thought is the quietest row of a run: the commands and edits beside it are what was done. */
+.think-row .tool-title {
+  color: var(--text-3);
 }
 
 /* The two marks: amber waits on you (or was your no), red went wrong. Nothing else is coloured. */
@@ -1845,6 +1860,26 @@ button:hover > .row-caret {
   isolation: isolate;
 }
 
+/* Its approval waits in the dock, which shows the whole plan: here a plain row, no card. */
+.plan[data-quiet] {
+  border-color: transparent;
+  background-color: transparent;
+}
+
+.plan[data-quiet] > .spot-ring,
+.plan[data-quiet] .tool-meta {
+  display: none;
+}
+
+/* On the column's text edge, as a step's row. */
+.plan[data-quiet] .plan-head {
+  padding-left: 0;
+}
+
+.plan[data-quiet] .plan-head:hover {
+  background-color: transparent;
+}
+
 .plan-head {
   display: flex;
   align-items: center;
@@ -2209,9 +2244,19 @@ button:hover > .row-caret {
   padding-left: calc(var(--gutter) + var(--nest));
 }
 
-.tl-fold.nest .tl-steps[data-settled] > .collapse-inner > .story::before,
+/* One guide per level on one x: an opened checkpoint's own hairline lies on the level's guide (below)
+   and runs its whole length, so the line beside the steps and the one beside the notes are one line
+   (2 px apart, with a gap where a run ended, they read as two guides). */
 .tl-steps.nest[data-settled] > .collapse-inner > .story::before {
-  left: calc(var(--gutter) + var(--nest) - 15px);
+  left: calc(var(--gutter) + 5px);
+  top: 0;
+  bottom: 0;
+}
+
+/* Inside a nested fold the fold's own guide (below) already runs there: a second hairline on the same
+   x doubled its ink beside the steps. */
+.tl-fold.nest .tl-steps[data-settled] > .collapse-inner > .story::before {
+  content: none;
 }
 
 /* The opened block has a guide: one hairline down its left edge, drawn piece by piece (each nested
@@ -2230,6 +2275,12 @@ button:hover > .row-caret {
   /* The stronger hairline: at the faintest it read as a seam in the sheet, not as a guide. */
   background-color: var(--line-2);
   pointer-events: none;
+}
+
+/* An answer that opens with a heading right under the turn's work line ("Thought for 15s") gives the
+   heading its air: about 28 px to its capitals, where 18 crowded the title against the line. */
+.tg > :is(.fold-line, .fold-run) ~ .fold-text:not(.nest) > .collapse-inner > .tl-item[data-t='text'] .md > :is(h1, h2, h3):first-child {
+  margin-top: 10px;
 }
 
 /* A checkpoint's line belongs to the note under it: more air above it than below. */
@@ -2490,14 +2541,23 @@ button:hover > .row-caret {
   align-items: center;
   gap: 6px;
   height: 26px;
-  margin-left: 2px;
-  padding: 0 6px 0 8px;
+  /* The line's own rhythm: the dot stands 8 px after the caret (the line's padding ends 9 px past it
+     and the head's gap is 8: both taken back but 8) and 8 px before the mark, as between the time and
+     the steps. A bare 30 px gap read as two lines. */
+  margin-left: -9px;
+  padding: 0 6px 0 0;
   border-radius: var(--r-ctl-sm);
   font-size: 12.5px;
   color: var(--text-3);
   transition:
     background-color var(--d-1) var(--ease),
     color var(--d-1) var(--ease);
+}
+
+.work-changes::before {
+  content: '·';
+  margin-right: 2px;
+  color: var(--text-4);
 }
 
 .work-changes > svg {

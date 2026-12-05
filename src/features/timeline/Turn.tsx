@@ -5,7 +5,8 @@ import { memo, useEffect, useMemo, useState } from 'react';
 import type { TimelineItem, TurnItem, UserItem } from '@shared/protocol';
 import { syntheticLine, syntheticOf } from '@shared/synthetic';
 import { CopyButton } from '@/components/CopyButton';
-import { BeforeAfter } from '@/features/compare/BeforeAfter';
+import { BeforeAfter, compareOffered } from '@/features/compare/BeforeAfter';
+import { useTurnCapture } from '@/features/compare/captures';
 import { LazyTip } from '@/components/LazyTip';
 import { Icon } from '@/icons';
 import { PROVIDER_NAME, ProviderMark } from '@/art/Logo';
@@ -18,7 +19,7 @@ import { repeatMessage } from './repeat-message';
 import { changesOf } from './changes';
 import { canCheckWith, checkedAlready, checkerOf } from './check-turn';
 import { useItem, useTimeline } from './ctx';
-import { responseText, turnShows, type TurnGroup } from './turns';
+import { responseText, turnShows, type Group, type TurnGroup } from './turns';
 import { endedParts } from './util';
 import { useDay } from '@/lib/day';
 import { goneAddresses, previewGone, servingSteps } from './preview-live';
@@ -60,11 +61,39 @@ function previewsOf(items: Record<string, TimelineItem>, turn: TurnGroup) {
   return previewTargets(texts);
 }
 
+/** A root the agent's harness wrote or the agent began: no message of the person's (a typed slash command is theirs). */
+function agentsOwn(items: Record<string, TimelineItem | undefined>, id: string | undefined): boolean {
+  const it = id ? items[id] : undefined;
+  if (!it) return false;
+  if (it.type !== 'user') return true;
+  const syn = syntheticOf(it);
+  return !!syn && syn.role !== 'command';
+}
+
+/**
+ * A turn and the turn right after it (each by its first root) were both begun by the agent itself:
+ * the acts stand once, under the later one.
+ */
+export function runsOn(items: Record<string, TimelineItem | undefined>, first: string | undefined, nextFirst: string | undefined): boolean {
+  return agentsOwn(items, first) && agentsOwn(items, nextFirst);
+}
+
+/**
+ * Copy and Fork stand once under a run of the agent's own turns (task notifications one after another):
+ * a turn hands them on only to a next turn of the run that is settled and has an answer, so they show
+ * under it (or under the one it hands them to). While the next turn runs, or when it ends with no answer
+ * or fails, this turn keeps them. Check, Before / after and Preview are never handed on: they act on
+ * this turn alone.
+ */
+export function handsActsOn(items: Record<string, TimelineItem | undefined>, turn: TurnGroup, next: Group | undefined): boolean {
+  return next?.kind === 'turn' && next.state !== 'running' && next.state !== 'failed' && next.segments.some((s) => s.answer) && runsOn(items, turn.key, next.key);
+}
+
 /**
  * Under a turn's answer: Preview controls for local pages it started or mentioned, "Try again"
  * after a failure, and on hover what the turn cost and a copy of the response.
  */
-export const TurnFoot = memo(function TurnFoot({ turn }: { turn: TurnGroup }) {
+export const TurnFoot = memo(function TurnFoot({ turn, runs = false }: { turn: TurnGroup; runs?: boolean }) {
   const { sessionId } = useTimeline();
   const end = useItem<TurnItem>(turn.end ?? '');
   const settled = turn.state !== 'running';
@@ -86,11 +115,13 @@ export const TurnFoot = memo(function TurnFoot({ turn }: { turn: TurnGroup }) {
   }, [settled, sessionId, turn]);
   const [checking, setChecking] = useState(false);
   const limitHolds = useLimitHolds(sessionId, turn.ids, turn.state === 'failed');
+  const compareShown = compareOffered(useTurnCapture(sessionId, turn.key));
   // Today's time is written without its day: written again at midnight, so yesterday's never reads as today's.
   useDay();
   if (!settled) return null;
   // A check is asked for by the message that opened the turn: a turn the agent began by itself has none.
-  const canCheck = !!checker && checkerReady && changed && !checked && !!turn.segments[0]?.lead && mayCall('turn.check');
+  const answered = turn.segments.some((s) => s.answer);
+  const canCheck = answered && !!checker && checkerReady && changed && !checked && !!turn.segments[0]?.lead && mayCall('turn.check');
 
   const check = async () => {
     if (checking) return;
@@ -110,7 +141,9 @@ export const TurnFoot = memo(function TurnFoot({ turn }: { turn: TurnGroup }) {
   const items = () => useStore.getState().data[sessionId]?.items ?? emptyIndex;
   const failed = turn.state === 'failed';
   const errorShown = turn.segments.some((s) => s.errors.length > 0);
-  const hasAnswer = turn.segments.some((s) => s.answer);
+  // A run of turns the agent began by itself (task notifications one after another) has Copy and Fork
+  // once, under the newest (`handsActsOn`): a pair under each cut every notification from its answer.
+  const hasAnswer = answered && !runs;
 
   // What "Try again" sends: the turn's message, or a slash command as it was typed. A turn a
   // notification opened (a background task finished) has nothing of the person's to send again.
@@ -139,8 +172,11 @@ export const TurnFoot = memo(function TurnFoot({ turn }: { turn: TurnGroup }) {
   const errorShownHere = failed && end?.type === 'turn' && !!end.error && !errorShown;
   // A turn with nothing in view (work the agent began by itself that came to nothing, a result that
   // booked only a cost) shows no figures either: "$0.10" alone under a message reads as a fault.
-  const shown = hasAnswer || turnShows(turn);
-  if (!previews.length && !retryShown && !errorShownHere && (!shown || !parts.length) && !hasAnswer && turn.state !== 'interrupted') return null;
+  const shown = answered || turnShows(turn);
+  if (!previews.length && !retryShown && !errorShownHere && (!shown || !parts.length) && !answered && !compareShown && turn.state !== 'interrupted') return null;
+  // Inside a run of the agent's own turns, with nothing but Copy and Fork to show (handed on), no foot:
+  // no bare line of figures between a notification's answer and the next notification.
+  if (runs && !previews.length && !retryShown && !errorShownHere && !canCheck && !compareShown && turn.state !== 'interrupted') return null;
   // When the turn ended: with its facts in its foot, inside the column, at every width. A text carries
   // no time of its own (out in the margin it hung outside the column's edge); a running turn has none yet.
   const when = end?.type === 'turn' && end.ts ? endedParts(end.ts) : null;
@@ -156,7 +192,7 @@ export const TurnFoot = memo(function TurnFoot({ turn }: { turn: TurnGroup }) {
           </div>
         </div>
       )}
-      <div className="turn-line" data-bare={(!hasAnswer && !previews.length && !retryShown && turn.state !== 'interrupted') || undefined}>
+      <div className="turn-line" data-bare={(!answered && !previews.length && !retryShown && turn.state !== 'interrupted') || undefined}>
         {retryShown && (
           <button type="button" className="preview-btn turn-retry" onClick={retry}>
             <Icon name="refresh" size={14} className="preview-icon" />
@@ -189,7 +225,7 @@ export const TurnFoot = memo(function TurnFoot({ turn }: { turn: TurnGroup }) {
         ))}
         {/* A turn that edited a local page: its before and after, beside Preview. */}
         <BeforeAfter sessionId={sessionId} turnId={turn.key} />
-        {hasAnswer && canCheck && checker && (
+        {canCheck && checker && (
           <button type="button" className="preview-btn turn-check" disabled={checking} onClick={check}>
             {/* At the row's glyph size (Preview's 14): at 12 the mark's cells stood under the words' x-height. */}
             <ProviderMark provider={checker} size={14} />

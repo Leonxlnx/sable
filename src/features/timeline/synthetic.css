@@ -45,14 +45,28 @@
   display: none;
 }
 
+/* The time stands right after the line's detail, before the caret: at the column's far edge, 450 to
+   700 px from its title, a row could not be read as one line. */
+.tl .syn .row-btn > .tool-meta {
+  order: 0;
+  margin-left: 0;
+  padding-left: 0;
+}
+
 .syn-time {
   font-size: 11.5px;
-  color: var(--text-4);
+  color: var(--text-3);
   transition: color var(--d-1) var(--ease);
 }
 
+.syn-time::before {
+  content: '·';
+  margin-right: 8px;
+  color: var(--text-4);
+}
+
 .row-btn:not([data-static]):hover .syn-time {
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 /* A finished task's mark sits one tone back; a failed one is red (`.tool[data-status='error']`). */

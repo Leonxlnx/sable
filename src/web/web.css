@@ -86,7 +86,10 @@ html[data-web][data-drawer] .app-side {
      the list scrolls between the head and the foot, clear of the corners. */
   overflow: visible;
   background-color: var(--shell);
-  box-shadow: var(--rim-inner), var(--shadow-glass), 0 0 0 100vmax rgb(0 0 0 / 0.45);
+  /* The stage steps back to about two thirds of its light, so the field's colour lives on behind the
+     drawer (at 45% ink a dark stage was crushed to black), and the drawer casts onto it on the stage's
+     side: glass's own shadows fall under a pane, where this one has the screen's edge. */
+  box-shadow: var(--rim-inner), var(--shadow-glass), 14px 0 36px -10px rgb(0 0 0 / 0.62), 0 0 0 100vmax rgb(0 0 0 / 0.3);
   transition: translate calc(var(--d-3) * 1.3) var(--ease-out), opacity var(--d-2) var(--ease);
 }
 /* The rim: one hairline of one strength all the way round (the ring every pane has). */
@@ -159,8 +162,9 @@ html[data-web][data-touch] .side-foot::before {
   content: '';
   position: absolute;
   top: 0;
-  left: var(--side-inset);
-  right: var(--side-inset);
+  /* On the rows' own inset (their marks and words), not the pills'. */
+  left: calc(var(--side-inset) + 6px);
+  right: calc(var(--side-inset) + 6px);
   height: 1px;
   background-color: var(--line-2);
   pointer-events: none;
@@ -402,16 +406,13 @@ html[data-web][data-touch] .tb-chip.cm-mode {
 html[data-web][data-touch] .ux {
   width: 32px;
 }
-/* Off, 8 px from the phrase's words as on the desktop: the disc's 9 of air, the gap, the phrase's 12.
-   The disc lies over the phrase's padding (composer.css); its 44 px reach stops where the phrase's words
-   begin (1 px inside its own right edge), so a finger on the model's name never turns ultracode on. */
-html[data-web][data-touch] .ux:not([data-on]) {
-  margin-right: -17px;
-}
+/* Off, a disc of its own with the bar's gap before the phrase (composer.css). Its 44 px reach ends 8 px
+   past its right edge, 8 px before the phrase's words (the gap and the phrase's 12 of padding), so a
+   finger on the model's name never turns ultracode on. */
 html[data-web][data-touch] .ux:not([data-on])::after {
   left: auto;
-  right: 1px;
-  width: 38px;
+  right: -8px;
+  width: 44px;
   translate: 0 -50%;
 }
 html[data-web][data-touch] .ux[data-on] {
@@ -464,4 +465,13 @@ html[data-web][data-touch] .app[data-sidebar='false'] .topbar-title {
 }
 html[data-web][data-touch] .app[data-snap] .topbar-title {
   transition: none;
+}
+
+/* Home on a tablet (touch only: a desktop browser keeps the field up behind the bar, as the app does):
+   the field fades out over the top bar's first 120 px, as a session's ground does
+   (cells ran under the mark, the toggle and search). The veil's own shade, taken to the sheet's ink. */
+html[data-web][data-touch] .home-veil {
+  background:
+    radial-gradient(ellipse 62% 48% at 50% 40%, rgb(12 12 14 / 0.26) 0%, rgb(12 12 14 / 0.1) 55%, transparent 100%),
+    linear-gradient(to bottom, var(--sheet) 0, var(--sheet) 28px, color-mix(in srgb, var(--sheet) 62%, transparent) 64px, color-mix(in srgb, var(--sheet) 22%, transparent) 96px, transparent 120px);
 }

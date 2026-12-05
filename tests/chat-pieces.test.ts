@@ -32,9 +32,10 @@ describe('a diff fence', () => {
 
   it('speaks the Changes tab’s language: ink text, a tinted row with a 1px rule, colour only in the sign', () => {
     const css = read('src/components/code.css');
-    expect(rule(css, ".cb-dline[data-t='+']")).toContain('background: var(--add-bg)');
-    expect(rule(css, ".cb-dline[data-t='+']")).toContain('inset 1px 0 0 var(--add-edge)');
-    expect(rule(css, ".cb-dline[data-t='-']")).toContain('inset 1px 0 0 var(--del-edge)');
+    expect(rule(css, ".cb-dline[data-t='+']")).toContain('var(--add-bg)');
+    // The edge mark 2 px inside the well's rim, which stays unbroken beside it.
+    expect(rule(css, ".cb-dline[data-t='+']")).toContain('linear-gradient(var(--add-edge) 0 0) 2px 0 / 1px 100% no-repeat');
+    expect(rule(css, ".cb-dline[data-t='-']")).toContain('linear-gradient(var(--del-edge) 0 0) 2px 0 / 1px 100% no-repeat');
     expect(read('src/components/diff.css')).toContain('box-shadow: inset 1px 0 0 var(--row-edge);');
     const theme = read('src/lib/shiki.ts');
     expect(theme).toContain("{ scope: ['markup.inserted', 'markup.deleted'], settings: { foreground: 'var(--syn-fg)' } }");
@@ -198,8 +199,9 @@ describe('touch', () => {
     // Every control answers a finger over 44 px round it, whatever its paint.
     expect(web).toContain('width: max(100%, 44px);');
     expect(rule(composer, '.tb-chip')).toContain('height: 28px');
-    // The drawer's scrim about 45% ink, the drawer with the depth of glass.
-    expect(web).toContain('var(--shadow-glass), 0 0 0 100vmax rgb(0 0 0 / 0.45)');
+    // The drawer's scrim leaves the stage about two thirds of its light; the drawer has the depth of glass
+    // and a shadow on the stage's side.
+    expect(web).toContain('var(--shadow-glass), 14px 0 36px -10px rgb(0 0 0 / 0.62), 0 0 0 100vmax rgb(0 0 0 / 0.3)');
   });
 
   it('ultracode is a disc of 32 off and keeps its mark’s centre at 16 on; the narrow pane’s discs are 32', () => {
@@ -215,50 +217,38 @@ describe('touch', () => {
     expect(web).toMatch(/@container cmp \(max-width: 330px\) \{\s*html\[data-web\]\[data-touch\] \.tb-chip\.cm-mode \{\s*width: 32px;\s*padding: 0;/);
   });
 
-  it('ultracode off stands 8 px before the phrase’s words, on the desktop and on touch', () => {
+  it('ultracode off is a control of its own: the bar’s gap before the phrase, no edge until held', () => {
     const composer = read('src/features/composer/composer.css');
     const web = read('src/web/web.css');
-    const MARK = 14;
+    // No pull toward the phrase on either: 8 px from the model's name it read as the model's icon.
+    expect(rule(composer, '.ux:not([data-on])')).not.toContain('margin');
+    expect(rule(web, 'html[data-web][data-touch] .ux:not([data-on])')).not.toContain('margin');
+    expect(rule(composer, '.ux[data-on]')).not.toContain('margin');
+    // A bare chip has no edge until it is held, open or on: no hover edge (on touch it stuck after a tap).
+    expect(composer).not.toMatch(/\.ux:not\(\[data-on\]\):hover[^{]*\{[^}]*--chip-ring/);
+    // Touch: the 44 px reach covers the disc and ends at least 4 px before the phrase's words begin.
     const gap = px(rule(composer, '.cmp-agent'), 'gap');
-    const ph = Number(/padding: 0 (\d+)px;/.exec(rule(composer, '.ph'))?.[1]);
-    // The disc's own rule (the first `.ux {` is the overflow rule it shares with the phrase).
-    const disc = Number(/\n\.ux \{\s*flex: none;[^}]*?width: (\d+)px/.exec(composer)?.[1]);
-    const pull = -px(rule(composer, '.ux:not([data-on])'), 'margin-right');
-    expect((disc - MARK) / 2 + gap + ph - pull).toBe(8);
-    // Touch: a disc of 32 and the chips' 12 of padding.
     const tdisc = px(rule(web, 'html[data-web][data-touch] .ux'), 'width');
     const tph = Number(/padding: 0 (\d+)px;/.exec(rule(web, 'html[data-web][data-touch] .tb-chip:not(.ux)'))?.[1]);
-    const tpull = -px(rule(web, 'html[data-web][data-touch] .ux:not([data-on])'), 'margin-right');
-    expect((tdisc - MARK) / 2 + gap + tph - tpull).toBe(8);
-    // On, the chip keeps its place beside the phrase.
-    expect(rule(composer, '.ux[data-on]')).not.toContain('margin');
+    const reach = rule(web, 'html[data-web][data-touch] .ux:not([data-on])::after');
+    const width = px(reach, 'width');
+    const right = tdisc - px(reach, 'right');
+    const left = right - width;
+    const words = tdisc + gap + tph;
+    expect(width).toBe(44);
+    expect(left).toBeLessThanOrEqual(0);
+    expect(right).toBeGreaterThanOrEqual(tdisc);
+    expect(words - right).toBeGreaterThanOrEqual(4);
   });
 
-  it('ultracode off answers over its whole disc, and the phrase from its words on', () => {
+  it('ultracode on is quieter than the mode chip: no fill at rest, the lit hairline', () => {
     const composer = read('src/features/composer/composer.css');
-    const web = read('src/web/web.css');
-    const gap = px(rule(composer, '.cmp-agent'), 'gap');
-    const off = rule(composer, '.ux:not([data-on])');
-    // The phrase comes after the disc and both are positioned: without a z-index the phrase's box,
-    // pulled 9 px into the disc, took the disc's right part and the mark's edge.
-    expect(Number(/z-index: (\d+);/.exec(off)?.[1])).toBeGreaterThanOrEqual(1);
-    const disc = Number(/\n\.ux \{\s*flex: none;[^}]*?width: (\d+)px/.exec(composer)?.[1]);
-    const ph = Number(/padding: 0 (\d+)px;/.exec(rule(composer, '.ph'))?.[1]);
-    const phraseBox = disc + gap + px(off, 'margin-right');
-    // Over the phrase's padding only: its words begin past the disc.
-    expect(phraseBox).toBeLessThan(disc);
-    expect(phraseBox + ph).toBeGreaterThan(disc);
-    // Touch: the disc's 44 px reach (the shared `::after`) stops where the phrase's words begin.
-    const tdisc = px(rule(web, 'html[data-web][data-touch] .ux'), 'width');
-    const tph = Number(/padding: 0 (\d+)px;/.exec(rule(web, 'html[data-web][data-touch] .tb-chip:not(.ux)'))?.[1]);
-    const toff = rule(web, 'html[data-web][data-touch] .ux:not([data-on])');
-    const reach = rule(web, 'html[data-web][data-touch] .ux:not([data-on])::after');
-    const words = tdisc + gap + px(toff, 'margin-right') + tph;
-    const reachEnd = tdisc - px(reach, 'right');
-    expect(reach).toContain('left: auto;');
-    expect(reachEnd).toBeLessThanOrEqual(words);
-    // It still reaches well past the disc on its far side.
-    expect(px(reach, 'width') - tdisc).toBeGreaterThanOrEqual(5);
+    const on = rule(composer, '.ux[data-on]');
+    expect(on).not.toContain('--chip-bg');
+    expect(on).not.toContain('font-weight');
+    expect(on).toContain('--chip-ring: var(--press-down)');
+    // The mode chip stays the bar's one fill at rest.
+    expect(rule(composer, '.cm-mode')).toContain('--chip-bg: var(--fill-2)');
   });
 
   it('the acts under an answer keep the desktop’s 28 px rhythm, each glyph reached over 40 px', () => {

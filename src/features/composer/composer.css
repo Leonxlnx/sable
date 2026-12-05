@@ -1266,24 +1266,18 @@
   color: var(--text);
 }
 
-/* Off, the mark stands 8 px before the phrase's words (the disc's 7 of air after it, the line's gap
-   and the phrase's own 10 taken back), so it reads as the phrase's leading mark and not as a glyph
-   alone; on, the chip keeps its place beside the phrase. The phrase's box then starts 9 px inside the
-   disc (in its own padding, before its words): the disc lies over it, so the whole disc and its mark
-   answer as ultracode and the phrase from its words on. */
-.ux:not([data-on]) {
-  z-index: 1;
-  margin-right: -13px;
-}
+/* Off, a control of its own: the bar's gap between its disc and the phrase's box, as between any two
+   chips (pulled in to 8 px from the phrase's words it read as the model's icon). Pointed at, the
+   hover fill alone, as every bare chip: an edge comes only when it is held, open or on (a hover edge
+   stuck after a tap on a touch screen and outranked the held hairline). */
 
+/* On, quieter than the mode chip, the bar's one filled control: no fill at rest, the lit hairline and
+   the word at the phrase's weight in full ink. */
 .ux[data-on] {
-  --chip-bg: var(--fill-2);
   --chip-ring: var(--press-down);
   width: auto;
   padding: 0 11px 0 7px;
   color: var(--text);
-  /* A chip with a fill says its word at the mode chip's weight. */
-  font-weight: var(--w-medium);
 }
 
 .ux[data-on] svg,
@@ -1291,19 +1285,18 @@
   color: var(--text);
 }
 
-/* Turning off: the chip keeps its fill while its end comes home (Ultracode.tsx), so the mark rides
-   a pill that closes; the fill lets go once it is a disc again. The hairline went with the state,
-   in the frame. */
+/* Turning off: the chip keeps its hairline while its end comes home (Ultracode.tsx), so the mark
+   rides a pill that closes; the edge lets go once it is a disc again. */
 .ux[data-closing] {
-  --chip-bg: var(--fill-2);
+  --chip-ring: var(--press-down);
 }
 
 .ux[data-on]:hover {
-  --chip-bg: var(--fill-3);
+  --chip-bg: var(--fill-2);
 }
 
 .ux[data-on]:active {
-  --chip-bg: var(--fill-4);
+  --chip-bg: var(--fill-3);
 }
 
 /* A narrow pane (the side panel open, a small window, a larger Interface size) sheds in this

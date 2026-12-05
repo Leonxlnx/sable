@@ -215,17 +215,18 @@
   left: 1px;
   right: 1px;
   bottom: 0;
-  height: 96px;
-  /* The last 40 px are a cleared gap of ink: "Show all" stands in it, under the last row that shows,
-     never on a row or on the frame's edge. */
-  background: linear-gradient(to bottom, transparent, var(--sheet) 58%);
+  height: 28px;
+  /* A short dissolve at the cut alone: every row above it shows whole. "Show all" stands under the
+     frame on clear ink (a 96 px fade with the key inside it took a whole row of a table away and put
+     the key on the next one). */
+  background: linear-gradient(to bottom, transparent, var(--sheet));
   pointer-events: none;
 }
 
 .gw-more {
   position: absolute;
   left: 50%;
-  bottom: 7px;
+  bottom: -36px;
   translate: -50% 0;
   z-index: 1;
   display: inline-flex;
@@ -262,12 +263,8 @@
   transform: rotate(180deg);
 }
 
-/* Opened, nothing is cut: "Show less" stands under the frame, in a gap of its own. */
-.gw-more[aria-expanded='true'] {
-  bottom: -36px;
-}
-
-.gw-frame:has(> .gw-more[aria-expanded='true']) {
+/* Cut or opened, the key stands under the frame, in a gap of its own. */
+.gw-frame:has(> .gw-more) {
   margin-bottom: 40px;
 }
 

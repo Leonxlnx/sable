@@ -198,6 +198,11 @@ export const DASHBOARD_WIDGET = `<style>
 .dw-delta{margin-top:6px;font-size:11.5px;color:var(--text-3);font-variant-numeric:tabular-nums}
 .dw-chart{position:relative}
 .dw-chart svg{display:block;width:100%;height:auto}
+.dw-chart-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin:0 0 8px}
+.dw-sec .dw-chart-head h3{margin:0}
+.dw-peak{font-size:11.5px;color:var(--text-3);font-variant-numeric:tabular-nums;opacity:0;transition:opacity .12s}
+.dw-chart:is(:hover,:focus-within) .dw-peak{opacity:1}
+.dw-chart svg:focus-visible{outline:1px solid var(--line-2);outline-offset:3px;border-radius:var(--r-md)}
 .dw-cap{display:flex;justify-content:space-between;font-size:11.5px;color:var(--text-4);margin-top:6px;font-variant-numeric:tabular-nums}
 .dw-sec h3{margin:0 0 8px}
 .dw-find{display:grid;gap:10px;margin:0;padding:0;list-style:none}
@@ -224,13 +229,13 @@ export const DASHBOARD_WIDGET = `<style>
     <div class="dw-stat stat"><span class="stat-label">Peak throughput</span><span class="stat-value">1,612</span><div class="dw-delta">requests per second</div></div>
   </div>
   <div class="dw-sec dw-chart">
-    <h3>Request rate</h3>
-    <svg viewBox="0 0 ${SPARK.w} ${SPARK.h}" role="img" aria-label="Request rate over the test">
+    <div class="dw-chart-head"><h3>Request rate</h3><span class="dw-peak" id="dw-peak">Peak 1,612 rps, 15:30 to 16:45</span></div>
+    <svg viewBox="0 0 ${SPARK.w} ${SPARK.h}" role="img" aria-label="Request rate over the test" aria-describedby="dw-peak" tabindex="0">
       <defs><pattern id="dw-d" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="2" height="2" fill="#f2f1ee"/><rect x="2" y="2" width="2" height="2" fill="#f2f1ee"/></pattern></defs>
       <g stroke="rgb(255 255 255 / .06)" stroke-width="1">${[0.25, 0.5, 0.75].map((f) => `<line x1="0" x2="${SPARK.w}" y1="${SPARK.h * f}" y2="${SPARK.h * f}"/>`).join('')}</g>
       <path d="${SPARK.area}" fill="url(#dw-d)" opacity=".13"/>
       <path d="${SPARK.line}" fill="none" stroke="#f2f1ee" stroke-width="1.5" stroke-linejoin="round"/>
-      <rect x="436" y="0" width="44" height="${SPARK.h}" fill="rgb(255 255 255 / .04)"/>
+      <rect class="dw-band" x="436" y="0" width="44" height="${SPARK.h}" fill="rgb(255 255 255 / .04)"/>
     </svg>
     <div class="dw-cap"><span>0:00</span><span>6:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
   </div>

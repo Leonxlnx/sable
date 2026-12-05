@@ -47,7 +47,7 @@ function decode(text: string): string {
  * Inline code this short stays whole on its line (`data-short`, markdown.css): a chip of a few
  * characters broken across two lines read as two chips. A longer one may still break.
  */
-export const SHORT_CODE = 28;
+export const SHORT_CODE = 36;
 const short = (text: string) => (text.length <= SHORT_CODE ? '' : undefined);
 
 /**

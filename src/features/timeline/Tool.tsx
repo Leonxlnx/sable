@@ -69,9 +69,7 @@ function ToolMeta({ item }: { item: ToolItem }) {
       if (todos?.length) parts.push(`${todos.filter((t) => t.status === 'completed').length} of ${todos.length}`);
       break;
     }
-    case 'bash':
-      if (r?.exitCode) parts.push(<span className="tool-fail">exit {r.exitCode}</span>);
-      break;
+    // A command's failure stands right after the command (ToolRow), not at the row's far end.
   }
   if (s === 'error' && item.kind !== 'bash') parts.unshift(<span className="tool-fail">Failed</span>);
   const d = duration(item, item.kind === 'bash' ? 100 : 1000);
@@ -138,6 +136,7 @@ function ToolRow({ item }: { item: ToolItem }) {
   const now = useTick(item.kind === 'bash' && active);
   const peek = item.kind === 'bash' && active && !open && !!item.output?.trim() && now - item.ts >= PEEK_AFTER_MS;
   const server = useDevServer(item);
+  const exit = item.kind === 'bash' && item.status !== 'pending' && item.status !== 'running' && item.status !== 'awaiting' && item.status !== 'denied' && item.status !== 'cancelled' ? item.result?.exitCode : 0;
 
   return (
     <div className="tool" data-status={item.status} data-open={open || undefined} data-server={server ? '' : undefined}>
@@ -148,6 +147,9 @@ function ToolRow({ item }: { item: ToolItem }) {
         <span className={active ? 'tool-title shimmer' : 'tool-title'}>{t.verb}{active && <Sweep text={t.verb} />}</span>
         {t.path && <PathLabel path={t.path} className="tool-target truncate" />}
         {t.sub && <span className="tool-sub truncate">{t.sub}</span>}
+        {/* A failed command says so right after its words: at the row's far end, 650 px away, the one
+            fact that matters read as a figure in the time column. */}
+        {exit ? <span className="tool-fail tool-exit num">exit {exit}</span> : null}
         <span className="tool-meta">
           <ToolMeta item={item} />
         </span>
@@ -181,7 +183,10 @@ function PlanCard({ item }: { item: ToolItem }) {
   const open = choice ?? item.status !== 'awaiting';
   const typing = !item.detail.plan && item.input === undefined;
   const plan = item.detail.plan ?? partialJsonString(item.inputText, 'plan') ?? '';
-  const about = useMemo(() => (open ? '' : planTitle(plan)), [open, plan]);
+  // While the approval waits the dock's card carries the title (its own heading): the folded row is the
+  // word "Plan" alone on the conversation's ink, so the title stands once on screen.
+  const waiting = item.status === 'awaiting';
+  const about = useMemo(() => (open || waiting ? '' : planTitle(plan)), [open, waiting, plan]);
   const state =
     // Waiting is said once, by the line under it and the card in the dock: no label here.
     item.status === 'awaiting'
@@ -197,7 +202,7 @@ function PlanCard({ item }: { item: ToolItem }) {
               : null;
 
   return (
-    <div className="plan" data-status={item.status} data-spot>
+    <div className="plan" data-status={item.status} data-quiet={(waiting && !open) || undefined} data-spot>
       <button type="button" className="plan-head" aria-expanded={open} onClick={() => setChoice(!open)}>
         <span className="agent-icon">
           <Icon name="compass" size={15} />

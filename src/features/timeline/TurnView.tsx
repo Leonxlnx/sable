@@ -18,7 +18,7 @@ import { ItemList, ItemRow, estimate } from './items';
 import { REVEAL_EVENT, rootOf, type RevealDetail } from './reveal';
 import { foldedTurn } from './changes';
 import { Tail } from './Tail';
-import { TurnFoot } from './Turn';
+import { handsActsOn, TurnFoot } from './Turn';
 import { checkpointStart, earlyWords, liveBelowCards, runSpan, shapeIndex, startingTurn, turnsIndex, type Group, type Segment, type StepsChunk, type TurnGroup } from './turns';
 import { stabilize, type Kept } from './stabilize';
 import { leadTitle } from './lead-in';
@@ -404,7 +404,9 @@ export const TurnList = memo(function TurnList({ ids }: { ids: string[] }) {
       continue;
     }
     const g = groups[i];
-    rows.push(g.kind === 'item' ? <ItemRow key={g.key} id={g.id} /> : <TurnView key={g.key} turn={g} />);
+    // A run of turns the agent began by itself has Copy and Fork once, under the newest (Turn.tsx `handsActsOn`).
+    const ownRun = g.kind === 'turn' && handsActsOn(useStore.getState().data[sessionId]?.items ?? emptyIndex, g, groups[i + 1]);
+    rows.push(g.kind === 'item' ? <ItemRow key={g.key} id={g.id} /> : <TurnView key={g.key} turn={g} ownRun={ownRun} />);
   }
 
   return (
@@ -463,7 +465,7 @@ const SKELETON = (
  * turns into the summary): a piece folds by closing a wrapper of its own, so nothing is made again
  * when a checkpoint closes or the turn ends.
  */
-const TurnView = memo(function TurnView({ turn }: { turn: TurnGroup }) {
+const TurnView = memo(function TurnView({ turn, ownRun }: { turn: TurnGroup; ownRun: boolean }) {
   const { sessionId } = useTimeline();
   const last = turn.segments.length - 1;
   const running = turn.state === 'running';
@@ -540,7 +542,7 @@ const TurnView = memo(function TurnView({ turn }: { turn: TurnGroup }) {
     <section ref={box} className="tg" data-state={turn.state} data-turn={turn.key} data-open={open || undefined} style={standIn ? { containIntrinsicSize: `auto ${standIn}px` } : undefined}>
       {rows}
       {turn.early && <EndedEarly turn={turn} />}
-      <TurnFoot turn={turn} />
+      <TurnFoot turn={turn} runs={ownRun} />
       {turn.checks?.map((id) => (
         <ItemRow key={id} id={id} />
       ))}

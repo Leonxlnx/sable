@@ -806,9 +806,9 @@ textarea.field.ch-commit-field {
   transition: background-color var(--d-1) var(--ease);
 }
 
+/* Opened, the file's row stays flat on the panel and its diff is the one well under it: a filled
+   card round the row, the well in it and a darker gutter in the well were three boxes in each other. */
 .ch-item[data-open] {
-  border-color: var(--line);
-  background-color: var(--fill-1);
   margin: 4px 0;
 }
 
@@ -898,14 +898,16 @@ textarea.field.ch-commit-field {
 }
 
 .ch-diff {
-  padding: 2px 6px 6px;
+  padding: 2px 0 6px;
 }
 
 .ch-diff .dv {
   --code-size: 12px;
   --code-lh: 19px;
-  /* 7px in from the card's edge: its corner less that, at the floor of 4. */
-  border-radius: max(4px, calc(var(--r-md) - 7px));
+  /* A well set into the panel, on the rows' own edge. Its ink is the gutter's own (the sticky
+     gutter is opaque, diff.css): one fill from the line numbers to the code. */
+  border-radius: var(--r-md);
+  background-color: var(--well-solid);
 }
 
 /* The panel is narrow: one line number, not two (the new file's, a removed line's old one), so the

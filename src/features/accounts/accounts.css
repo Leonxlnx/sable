@@ -56,10 +56,9 @@
   display: grid;
   place-items: center;
   flex-shrink: 0;
+  /* The mark alone, as every agent's mark in the sidebar: no disc behind it. */
   width: 18px;
   height: 18px;
-  border-radius: 50%;
-  background-color: var(--panel-2);
 }
 
 .acs-trigger-name {
@@ -94,6 +93,16 @@
 .acs-foot-used .acs-meter {
   width: 30px;
   height: 4px;
+}
+
+/* The app's own meter: the fill ends in dither (a solid bar was the one meter without it). The
+   menu's 3 px meters stay plain; a level (amber, red) is plain everywhere (ui.css). */
+.acs-foot-used .acs-meter:not([data-level]) .meter-fill {
+  padding-right: 8px;
+}
+
+.acs-foot-used .acs-meter:not([data-level]) .meter-fill::after {
+  display: block;
 }
 
 .acs-foot-used .acs-pct {

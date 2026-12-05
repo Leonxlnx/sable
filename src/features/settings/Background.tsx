@@ -3,6 +3,7 @@ import type { BackdropColour, BackdropConfig, BackdropPattern, BackdropSource, B
 import { BACKDROP_PRESETS, DEFAULT_BACKDROP, DIRECTIONAL, sameBackdrop } from '@shared/backdrop';
 import { Backdrop } from '@/art/Backdrop';
 import { MINI_COLUMN, MINI_FEATHER } from '@/art/ground';
+import { settingsSpot } from '@/art/backdrop-look';
 import { Icon } from '@/icons';
 import { addBackdropImage, backdropImageBlob, removeBackdropImage, selectBackdrop, setBackdrop } from '@/state/actions';
 import { useStore } from '@/state/store';
@@ -122,7 +123,7 @@ export function Background() {
         <Card>
           <SliderRow label="Amount" value={cfg.amount} onChange={(amount) => setBackdrop({ amount })} />
           <SliderRow label="Sessions" value={cfg.sessionAmount} onChange={(sessionAmount) => setBackdrop({ sessionAmount })} />
-          <SliderRow label="Reach" value={cfg.reach} onChange={(reach) => setBackdrop({ reach })} />
+          <SliderRow label="Reach" value={settingsSpot(cfg).reach} onChange={(reach) => setBackdrop({ focus: settingsSpot(cfg).focus, reach })} />
           {!softImage && <SliderRow label="Detail" value={cfg.detail} onChange={(detail) => setBackdrop({ detail })} />}
           {moving && <SliderRow label="Speed" value={cfg.speed} onChange={(speed) => setBackdrop({ speed })} />}
           {moving && DIRECTIONAL.includes(moving) && (
@@ -198,14 +199,16 @@ function Preview({
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const showFocus = view === 'home' && cfg.source !== 'off' && cfg.reach < 100;
+  // Where home draws its light (`settingsSpot`): a change writes the focus and the reach together.
+  const spot = settingsSpot(cfg);
+  const showFocus = view === 'home' && cfg.source !== 'off' && spot.reach < 100;
 
   const moveTo = (e: { clientX: number; clientY: number }) => {
     const r = stage.current?.getBoundingClientRect();
     if (!r?.width || !r.height) return;
     const x = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
     const y = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
-    setBackdrop({ focus: { x, y } });
+    setBackdrop({ focus: { x, y }, reach: spot.reach });
   };
 
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -222,10 +225,10 @@ function Preview({
     const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
     if (d) {
       e.preventDefault();
-      setBackdrop({ focus: { x: cfg.focus.x + d[0], y: cfg.focus.y + d[1] } });
+      setBackdrop({ focus: { x: spot.focus.x + d[0], y: spot.focus.y + d[1] }, reach: spot.reach });
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      setBackdrop({ focus: { x: 0.5, y: 0.5 } });
+      setBackdrop({ focus: { x: 0.5, y: 0.5 }, reach: spot.reach });
     }
   };
 
@@ -273,7 +276,7 @@ function Preview({
         onPointerMove={(e) => dragging && moveTo(e)}
         onPointerUp={() => setDragging(false)}
         onPointerCancel={() => setDragging(false)}
-        onDoubleClick={() => showFocus && setBackdrop({ focus: { x: 0.5, y: 0.5 } })}
+        onDoubleClick={() => showFocus && setBackdrop({ focus: { x: 0.5, y: 0.5 }, reach: spot.reach })}
       >
         {view === 'home' ? (
           <>
@@ -307,9 +310,9 @@ function Preview({
             className="bg-focus"
             data-dragging={dragging || undefined}
             // Kept whole inside the stage at its edges.
-            style={{ left: `clamp(10px, ${cfg.focus.x * 100}%, calc(100% - 10px))`, top: `clamp(10px, ${cfg.focus.y * 100}%, calc(100% - 10px))` }}
+            style={{ left: `clamp(10px, ${spot.focus.x * 100}%, calc(100% - 10px))`, top: `clamp(10px, ${spot.focus.y * 100}%, calc(100% - 10px))` }}
             aria-label="Focus point"
-            aria-description={`${Math.round(cfg.focus.x * 100)}% across, ${Math.round(cfg.focus.y * 100)}% down`}
+            aria-description={`${Math.round(spot.focus.x * 100)}% across, ${Math.round(spot.focus.y * 100)}% down`}
             onKeyDown={onKey}
             onPointerDown={(e) => e.preventDefault()}
           />
