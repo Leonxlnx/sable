@@ -99,7 +99,9 @@ export function SessionLight({ sessionId }: { sessionId: string }) {
 
   // A short conversation leaves the stage empty under it: a low light of the ground's own cells there.
   const empty = useVoid(sessionId);
-  const bloom = bloomOf(empty, status === 'running' || status === 'starting', reading);
+  // Not while the chat waits on the person: the field drops its bloom then (Backdrop), and the screen's
+  // mask over it alone drew the hairlines with no cells under them.
+  const bloom = status === 'awaiting' ? null : bloomOf(empty, status === 'running' || status === 'starting', reading);
 
   if (!provider || !status) return null;
   return (
