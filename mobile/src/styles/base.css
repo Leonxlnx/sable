@@ -935,7 +935,8 @@ html[data-saver] .shimmer {
 .rc-copy,
 .wait-go,
 .steer-now,
-.queue-resume {
+.queue-resume,
+.q-skip {
   position: relative;
 }
 
@@ -957,7 +958,8 @@ html[data-saver] .shimmer {
 .computer-act::after,
 .rc-copy::after,
 .steer-now::after,
-.queue-resume::after {
+.queue-resume::after,
+.q-skip::after {
   content: '';
   position: absolute;
   inset: var(--hit, -4px 0);
@@ -1005,6 +1007,11 @@ html[data-saver] .shimmer {
 .steer-now,
 .queue-resume {
   --hit: -8px 0;
+}
+
+/* a question's Skip and a permission's Later at the head (sheets.css): 44 px drawn, 48 px to the finger */
+.q-skip {
+  --hit: -2px 0;
 }
 
 /* ── a wide screen (2.35: a foldable opened, an Android tablet; the phone's own build, no split) ──

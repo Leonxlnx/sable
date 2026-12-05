@@ -159,11 +159,27 @@ const OPEN_FILE_AT_END = /\((<span class="md-file"[^>]*>(?:(?!<\/span>)[\s\S])*?
 /**
  * While an answer streams, "(`session.ts`" stands for a few frames before its ")" comes, and the "(" showed
  * until the pair went (unbracketFiles): the chip stepped one character left mid-stream (r05). The opening
- * parenthesis of a chip at the end of a streaming text waits unseen, as its closer will take it away.
+ * parenthesis of a chip at the end of a streaming text waits unseen, as its closer will take it away; only
+ * when the text already received says the closer comes right after the chip (`closesNext`): in
+ * "(`a.ts`, `b.ts`)" or "(`a.ts` line 40)" the pair never goes, so the "(" stays from the first frame.
  */
 export const unbracketOpenFile = (html: string) => (html.includes('(<span class="md-file"') ? html.replace(OPEN_FILE_AT_END, '$1$2') : html);
 
-export function renderMarkdown(text: string, streaming = false): string {
+/** What follows the chip's own end: ")" at once, or the rest of the chip's name, its closing backtick and ")". */
+const CLOSES_NEXT = /(?:[^`\n]*`)?\)/y;
+
+/** Whether the text received after what is shown (`text` from `at`) closes a chip's parenthesis right after the chip. */
+export function closesNext(text: string, at: number): boolean {
+  CLOSES_NEXT.lastIndex = at;
+  return CLOSES_NEXT.test(text);
+}
+
+/**
+ * Markdown to HTML. `streaming`: the newest block of an answer being written (not cached); `closing`: what
+ * was received after it closes a file chip's parenthesis right after the chip (`closesNext`), so its "(" waits
+ * unseen. Never for a settled block.
+ */
+export function renderMarkdown(text: string, streaming = false, closing = false): string {
   if (!streaming) {
     const hit = cache.get(text);
     if (hit !== undefined) return hit;
@@ -172,7 +188,7 @@ export function renderMarkdown(text: string, streaming = false): string {
   try {
     // Tables scroll sideways inside a card of their own.
     html = unbracketFiles((md.parse(text, { async: false }) as string).replace(/<table>/g, '<div class="md-table"><table>').replace(/<\/table>/g, '</table></div>'));
-    if (streaming) html = unbracketOpenFile(html);
+    if (streaming && closing) html = unbracketOpenFile(html);
   } catch {
     html = `<p>${esc(text)}</p>`;
   }
