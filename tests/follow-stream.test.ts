@@ -98,6 +98,12 @@ describe('what counts as growth at the end (follow.ts endFollow)', () => {
     expect(endFollow(400, 2933, 2933, 700)).toBe(0);
     expect(endFollow(0.2, 2933, 2933, 700)).toBe(0);
   });
+  it('a fold gathering above them while a line comes at the end: only the line is followed (r03, the turn end)', () => {
+    // The fold took 4 px above the answer in this frame and its last line (23 px) came: the end moved 19.
+    expect(endFollow(19, 2933, 2929, 700)).toBe(23);
+    // The fold alone: nothing grew at the end.
+    expect(endFollow(-4, 2933, 2929, 700)).toBe(0);
+  });
 });
 
 describe('a streamed table grows a cell at a time (smooth.ts steadyTail)', () => {

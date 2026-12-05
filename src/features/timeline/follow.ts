@@ -55,9 +55,16 @@ export function glideFrame(g: Glide, top: number, target: number, w: number, dt:
  * is no growth to follow (a whole block of history).
  */
 export function endFollow(moved: number, prevAt: number | null, nowAt: number | null, view: number): number {
-  if (prevAt === null || nowAt === null || Math.abs(nowAt - prevAt) > SHIFT_OK) return 0;
-  if (Math.abs(moved) < 0.5 || Math.abs(moved) > view * 0.5) return 0;
-  return moved;
+  if (prevAt === null || nowAt === null) return 0;
+  const shift = nowAt - prevAt;
+  if (Math.abs(shift) > SHIFT_FOLD) return 0;
+  // A fold gathering above them a few pixels a frame (the turn's end) while the end grows (the answer's
+  // last line, revealed after the turn settled): only what grew below them is followed, and what the
+  // fold takes away above keeps the end as before. Followed not at all, the answer stepped up a line
+  // (22 px) in one frame in the middle of the fold (r03, M07).
+  const grew = Math.abs(shift) <= SHIFT_OK ? moved : moved - shift;
+  if (Math.abs(grew) < 0.5 || Math.abs(grew) > view * 0.5) return 0;
+  return grew;
 }
 
 /** The follower's frequency (rad/s) for a way up to `END_EASY` px: a line of 28 px from rest rises at 103 px/s at most. */
@@ -84,6 +91,8 @@ export function endStiffness(from: number): number {
 
 /** How far (px) the newest words may have moved in the layout for a change still to read as one at the end. */
 const SHIFT_OK = 2;
+/** How far (px) they may have moved for what grew below them to be followed still: a frame of a fold gathering above, not a block changed above. */
+const SHIFT_FOLD = 32;
 
 /** What a message must be for its arrival at the end to bring the view there (see `sendFollower`). */
 export interface LastMessage {
