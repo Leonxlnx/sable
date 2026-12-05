@@ -1907,8 +1907,21 @@ button:hover > .row-caret {
 .plan-about {
   flex: 1 1 0;
   min-width: 0;
+  /* "Plan · Rate-limit POST /auth/login": the line's own dot, 8 px either side (the row's gap is 10). */
+  margin-left: -2px;
   font-size: var(--t-ui);
-  color: var(--text-3);
+  color: var(--text-2);
+}
+
+.plan-about::before {
+  content: '·';
+  margin-right: 8px;
+  color: var(--text-4);
+}
+
+/* Folded while its approval waits, the row is a line of the conversation: the caret follows the words. */
+.plan[data-quiet] .plan-about {
+  flex: 0 1 auto;
 }
 
 .plan-body {
@@ -2304,10 +2317,42 @@ button:hover > .row-caret {
   pointer-events: none;
 }
 
-/* An answer that opens with a heading right under the turn's work line ("Thought for 15s") gives the
-   heading its air: about 28 px to its capitals, where 18 crowded the title against the line. */
+/* One bracket per checkpoint: its guide runs from its own line through its steps to the end of the
+   note that closed it, and the next checkpoint's begins at that one's line. One guide down the whole
+   opened block put a later checkpoint's line ("Worked 5s") inside the bracket of the one before, and
+   left the first checkpoint's line above its own. The lines' words start 7 px into their row, a note's
+   last words end 12 px above its box's foot (its 8 px of padding and the line's own leading). */
+.tg > .fold-text.nest::before {
+  bottom: 12px;
+}
+
+.tg > .fold-text.nest + .fold-run.nest::before {
+  top: 19px;
+}
+
+/* The first checkpoint's line stands inside the turn's own line, which draws no guide: it draws its
+   length (its row), and its opened steps (`.tl-steps.nest` above) and its note carry it on. */
+.tg > .fold-run > .collapse-inner > .seg-work > .tl-fold.nest {
+  position: relative;
+}
+
+.tg > .fold-run > .collapse-inner > .seg-work > .tl-fold.nest::before {
+  content: '';
+  position: absolute;
+  left: calc(var(--gutter) + 5px);
+  top: 9px;
+  bottom: 0;
+  width: 1px;
+  background-color: var(--line-2);
+  pointer-events: none;
+}
+
+/* An answer that opens with a heading right under the turn's work line ("Thought for 14s"): the
+   heading stands 24 px under the line's words (from their baseline to its capitals), as near as it
+   stands to its own paragraph. At 30 the line hung apart over a hole and the title read as a new
+   start; at 18 it crowded the line. */
 .tg > :is(.fold-line, .fold-run) ~ .fold-text:not(.nest) > .collapse-inner > .tl-item[data-t='text'] .md > :is(h1, h2, h3):first-child {
-  margin-top: 10px;
+  margin-top: 4px;
 }
 
 /* A checkpoint's line belongs to the note under it: more air above it than below. */
@@ -2606,6 +2651,27 @@ button:hover > .row-caret {
 
 .work-changes:focus-visible {
   outline-offset: -2px;
+}
+
+/* The finished turn's caret when what changed stands on its line: the line's last mark, 8 px after the
+   figures (the files' right padding 6 and the head's gap 8, less 6), as after "9 steps" on a line
+   with no files. It answers the toggle (hover, open) and opens it under the pointer. */
+.work-end-caret {
+  display: inline-grid;
+  place-items: center;
+  height: 26px;
+  margin-left: -6px;
+  padding-right: 4px;
+  cursor: pointer;
+}
+
+.work-line:hover ~ .work-end-caret > .row-caret,
+.work-end-caret:hover > .row-caret {
+  color: var(--text-2);
+}
+
+.tl-work[data-open] .work-end-caret > .row-caret {
+  transform: rotate(90deg);
 }
 
 /* ── the steps: folded behind the work line, opened all at once, each run in its place ── */
@@ -2923,9 +2989,22 @@ button:hover > .row-caret {
   flex-shrink: 1;
 }
 
-/* The address in the chip's own tone: Preview and its page are one name, not a label and a dimmer value. */
+/* The address a tone under "Preview" (the act is the word, the page its detail), lighting with the
+   chip; in one tone the act, the page and the figures after them read as one string. */
 .preview-host {
   min-width: 0;
+  color: var(--text-4);
+  transition: color var(--d-1) var(--ease);
+}
+
+.preview-btn:hover .preview-host {
+  color: var(--text-2);
+}
+
+/* The figures stand clear of a chip before them: 20 px from its last word (the chip's 8 px of padding,
+   the row's 8 px gap and 4 more), so "localhost:3000/auth/login" and "1.2k tokens" are two things. */
+.turn-line > .preview-btn ~ .turn-hover {
+  margin-left: 4px;
 }
 
 /* ───────────── the working line (before a turn has a message to hang from) ───────────── */
@@ -3187,16 +3266,18 @@ button:hover > .row-caret {
   bottom: calc(var(--dock-h, 150px) - 34px);
   z-index: 1;
   width: min(calc(var(--column) + 240px), 100%);
-  height: 88px;
+  height: 92px;
   translate: -50% 0;
-  /* The pill (16 to 46 px up from here) stands on ink: whatever line lies behind it has faded out
-     wholly under the pill and 10 px round it (a solid ellipse of 124 x 30 about its middle), and the
-     column's fade is all but solid up to the pill's top, so no line reads half lit beside it. */
+  /* The pill (16 to 46 px up from here) stands on ink: across the whole column the conversation has
+     faded out wholly up to 4 px above the pill's top, and it fades in over the 40 px above that, so no
+     line stands half lit at the pill's height (a heading at 40% ink beside it read as a ghost) and
+     nothing darker rings the pill itself (an ellipse of ink round it lay as a smudge across a diff's
+     red rows). The sides fall off over 120 px with the same profile (a quarter ellipse whose edge on
+     the column's side is the column's own fade). */
   background:
-    radial-gradient(ellipse 200px 52px at 50% calc(100% - 31px), var(--sheet) 62%, color-mix(in srgb, var(--sheet) 72%, transparent) 82%, transparent),
-    radial-gradient(ellipse 100% 40px at 100% 100%, var(--sheet) 22%, color-mix(in srgb, var(--sheet) 55%, transparent) 55%, transparent) 0 100% / 120px 40px no-repeat,
-    linear-gradient(to top, var(--sheet) 24px, color-mix(in srgb, var(--sheet) 90%, transparent) 40px, color-mix(in srgb, var(--sheet) 50%, transparent) 54px, transparent 66px) 50% 100% / min(var(--column), calc(100% - 240px)) 66px no-repeat,
-    radial-gradient(ellipse 100% 40px at 0% 100%, var(--sheet) 22%, color-mix(in srgb, var(--sheet) 55%, transparent) 55%, transparent) 100% 100% / 120px 40px no-repeat;
+    radial-gradient(120px 92px at 100% 100%, var(--sheet) 54%, color-mix(in srgb, var(--sheet) 82%, transparent) 67%, color-mix(in srgb, var(--sheet) 45%, transparent) 83%, transparent 98%) 0 100% / 120px 92px no-repeat,
+    linear-gradient(to top, var(--sheet) 50px, color-mix(in srgb, var(--sheet) 82%, transparent) 62px, color-mix(in srgb, var(--sheet) 45%, transparent) 76px, transparent 90px) 50% 100% / min(var(--column), calc(100% - 240px)) 92px no-repeat,
+    radial-gradient(120px 92px at 0% 100%, var(--sheet) 54%, color-mix(in srgb, var(--sheet) 82%, transparent) 67%, color-mix(in srgb, var(--sheet) 45%, transparent) 83%, transparent 98%) 100% 100% / 120px 92px no-repeat;
   pointer-events: none;
   opacity: 0;
   visibility: hidden;

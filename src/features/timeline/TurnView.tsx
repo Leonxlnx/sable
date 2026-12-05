@@ -25,6 +25,7 @@ import { leadTitle } from './lead-in';
 import { groupHeight } from './nav-model';
 import { forgetLists, holdList, keptAt, listFor, rememberTurnSize, tailStart, TAIL, turnSizes, VIEWS } from './build-window';
 import { stallAt } from './stall';
+import { stepNoun, thoughtFor } from './step-word';
 import { ROOM_GLIDE_EASE, ROOM_GLIDE_MS, ROOM_WAIT_MAX_MS, SWAP_CROSS_MS, crossFrom, roomWait, swapsAtOnce } from './live-title';
 import { easeOf, standsAt } from '../composer/glide-from';
 import { shortDuration, thinkingHeadline, useHeld, useTick } from './util';
@@ -881,20 +882,20 @@ function WorkHead({ mode, run, from, until, cap, first, seg, turn, open, onToggl
 /** "Worked 45s · 5 steps": one closed checkpoint, opening to its steps. */
 function RunLine({ run, from, until, cap, open, onToggle, landed }: { run: StepsChunk; from: string | null; until: string | null; cap?: string; open: boolean; onToggle?: () => void; landed: boolean }) {
   const { sessionId } = useTimeline();
-  const { span, thought } = useMemo(() => {
+  const { span, thought, noun, thoughtSpan } = useMemo(() => {
     const items = useStore.getState().data[sessionId]?.items ?? emptyIndex;
-    return {
-      span: runSpan(items, run, from ?? run.ids[0], until, cap),
-      // Work that was only thinking says so ("Thought for 6s"), with no count of steps.
-      thought: !run.count && run.ids.some((id) => items[id]?.type === 'thinking'),
-    };
+    const span = runSpan(items, run, from ?? run.ids[0], until, cap);
+    // Work that was only thinking says so ("Thought for 6s"), with no count of steps.
+    const thought = !run.count && run.ids.some((id) => items[id]?.type === 'thinking');
+    return { span, thought, noun: stepNoun(items, run.ids, run.count), thoughtSpan: thought ? thoughtFor(items, run.ids, span) : 0 };
   }, [sessionId, run, from, until, cap]);
   const took = span && span >= 1000 ? shortDuration(span) : '';
+  const mused = thoughtSpan ? shortDuration(thoughtSpan) : '';
   return (
     <div className="work-head" data-landed={landed || undefined}>
       <button type="button" className="work-line" aria-expanded={open} onClick={onToggle}>
-        <span className="work-label num">{thought ? (took ? `Thought for ${took}` : 'Thought') : took ? `Worked ${took}` : 'Worked'}</span>
-        {run.count > 0 && <span className="work-time num">{plural(run.count, 'step')}</span>}
+        <span className="work-label num">{thought ? (mused ? `Thought for ${mused}` : 'Thought') : took ? `Worked ${took}` : 'Worked'}</span>
+        {run.count > 0 && <span className="work-time num">{plural(run.count, noun)}</span>}
         <Icon name="caret-right" size={10} className="row-caret" />
       </button>
     </div>
@@ -904,25 +905,37 @@ function RunLine({ run, from, until, cap, open, onToggle, landed }: { run: Steps
 /** "Worked 4m 12s · 23 steps", and what changed: the whole of a finished turn behind one line. */
 function TotalLine({ turn, open, onToggle, landed }: { turn: TurnGroup; open: boolean; onToggle?: () => void; landed: boolean }) {
   const { sessionId } = useTimeline();
-  const { span, changes, steps, thought } = useMemo(() => {
+  const { span, changes, steps, thought, noun, thoughtSpan } = useMemo(() => {
     const d = useStore.getState().data[sessionId];
-    return foldedTurn(d?.items ?? emptyIndex, d?.children ?? emptyIndex, turn);
+    const items = d?.items ?? emptyIndex;
+    const t = foldedTurn(items, d?.children ?? emptyIndex, turn);
+    return { ...t, noun: stepNoun(items, t.work, t.steps), thoughtSpan: t.thought ? thoughtFor(items, t.work, t.span) : 0 };
   }, [sessionId, turn]);
   const took = span && span >= 1000 ? shortDuration(span) : '';
+  const mused = thoughtSpan ? shortDuration(thoughtSpan) : '';
+  const files = changes.files > 0;
   return (
     <div className="work-head" data-landed={landed || undefined}>
       <button type="button" className="work-line" aria-expanded={open} onClick={onToggle}>
-        <span className="work-label num">{thought ? (took ? `Thought for ${took}` : 'Thought') : took ? `Worked ${took}` : 'Worked'}</span>
-        {steps > 0 && <span className="work-time num">{plural(steps, 'step')}</span>}
-        <Icon name="caret-right" size={10} className="row-caret" />
+        <span className="work-label num">{thought ? (mused ? `Thought for ${mused}` : 'Thought') : took ? `Worked ${took}` : 'Worked'}</span>
+        {steps > 0 && <span className="work-time num">{plural(steps, noun)}</span>}
+        {!files && <Icon name="caret-right" size={10} className="row-caret" />}
       </button>
-      {changes.files > 0 && (
+      {files && (
         <button type="button" className="work-changes num" onClick={() => showRailTab('changes')} aria-label={`${plural(changes.files, 'file')} changed. Open Changes`}>
           <Icon name="diff" size={13} />
           <span>{plural(changes.files, 'file')}</span>
           {changes.add > 0 && <span className="t-add">+{changes.add}</span>}
           {changes.del > 0 && <span className="t-del">−{changes.del}</span>}
         </button>
+      )}
+      {/* With what changed on the line the caret ends it, after the figures: "Worked 23s · 9 steps · 2 files
+          +42 −12 ›", one rhythm of dots and the line's one caret last (a caret in the middle, then a dot, read
+          as a broken line). It is the toggle's: the pointer on it opens, the keys reach the toggle itself. */}
+      {files && (
+        <span className="work-end-caret" aria-hidden onClick={onToggle}>
+          <Icon name="caret-right" size={10} className="row-caret" />
+        </span>
       )}
     </div>
   );
@@ -1011,14 +1024,18 @@ function liveSelector(sessionId: string, seg: Segment, run: StepsChunk | null, h
     // Something shown that is still being made (a widget being drawn) names the line. A text being
     // written does not: the line is quiet under it, and says what comes next when the words end.
     let speaking = false;
+    // A plan waiting for its approval: the card in the dock asks ("Ready to code?"), and a line saying
+    // "Waiting for you" under the plan's own row said it a second time.
+    let planAsks = false;
     for (const id of pieces) {
       const it = d.items[id];
       if (it?.type === 'text' && it.streaming) speaking = true;
+      else if (it?.type === 'tool' && it.kind === 'plan' && it.status === 'awaiting') planAsks = true;
       else if (!title && it?.type === 'tool' && (it.status === 'pending' || it.status === 'running')) title = it.title;
     }
     if (!title) title = recent || (meta.status === 'starting' ? 'Starting' : meta.activity || 'Working');
     held.title = title;
-    const quiet = speaking && !waiting && !stepping;
+    const quiet = (speaking && !waiting && !stepping) || (planAsks && !stepping);
     return `${waiting ? 1 : 0}|${stall}|${quiet ? 1 : 0}|${title}`;
   };
 }
@@ -1246,6 +1263,8 @@ function LiveLine({ seg, run, from, open, onToggle }: { seg: Segment; run: Steps
   const title = cross.now;
   const elapsed = since === undefined ? 0 : now - since;
   const steps = run?.count ?? 0;
+  // A step joins the run as a new run object: the word is read again only then.
+  const noun = useMemo(() => (run ? stepNoun(useStore.getState().data[sessionId]?.items ?? emptyIndex, run.ids, run.count) : 'step'), [sessionId, run]);
   // The working tiles keep their own animation: the line's ticks and title changes leave them alone.
   const tiles = useMemo(() => <Tiles size={12} />, []);
   // A new title: it is the line's own word from this frame, coming in while a copy of the old one
@@ -1314,7 +1333,7 @@ function LiveLine({ seg, run, from, open, onToggle }: { seg: Segment; run: Steps
         </span>
       )}
       {elapsed >= 1000 && <span className="work-time num">{shortDuration(elapsed)}</span>}
-      {steps > 0 && <span className="work-time num">{plural(steps, 'step')}</span>}
+      {steps > 0 && <span className="work-time num">{plural(steps, noun)}</span>}
       {stalled && <span className="work-time work-stall">Not answering</span>}
       {onToggle && <Icon name="caret-right" size={10} className="row-caret" />}
     </>

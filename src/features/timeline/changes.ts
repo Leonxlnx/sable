@@ -33,6 +33,6 @@ export function changesOf(items: Record<string, TimelineItem | undefined>, child
 export function foldedTurn(items: Record<string, TimelineItem | undefined>, children: Record<string, string[] | undefined>, turn: TurnGroup) {
   const work = turn.segments.length === 1 ? turn.segments[0].work : turn.segments.flatMap(s => s.work);
   const steps = turn.segments.reduce((n, s) => n + s.steps, 0);
-  return { span: turnSpan(items, turn), changes: changesOf(items, children, work), steps,
+  return { span: turnSpan(items, turn), changes: changesOf(items, children, work), steps, work,
     thought: !steps && work.some(id => items[id]?.type === 'thinking') };
 }

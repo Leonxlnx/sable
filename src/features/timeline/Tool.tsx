@@ -183,10 +183,10 @@ function PlanCard({ item }: { item: ToolItem }) {
   const open = choice ?? item.status !== 'awaiting';
   const typing = !item.detail.plan && item.input === undefined;
   const plan = item.detail.plan ?? partialJsonString(item.inputText, 'plan') ?? '';
-  // While the approval waits the dock's card carries the title (its own heading): the folded row is the
-  // word "Plan" alone on the conversation's ink, so the title stands once on screen.
+  // Folded, the row says what the plan is about, also while its approval waits in the dock: a bare
+  // "Plan ›" said nothing, and the conversation reads on its own when the card is answered or scrolled past.
   const waiting = item.status === 'awaiting';
-  const about = useMemo(() => (open || waiting ? '' : planTitle(plan)), [open, waiting, plan]);
+  const about = useMemo(() => (open ? '' : planTitle(plan)), [open, plan]);
   const state =
     // Waiting is said once, by the line under it and the card in the dock: no label here.
     item.status === 'awaiting'
