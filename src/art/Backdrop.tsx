@@ -4,7 +4,7 @@ import { backdropCell, DIRECTIONAL } from '@shared/backdrop';
 import { backdropImageBlob, selectBackdrop } from '@/state/actions';
 import { useStore } from '@/state/store';
 import { DitherField, type DitherPalette } from './DitherField';
-import { GROUND_CELLS, GROUND_COLUMN, GROUND_COLUMN_IMAGE, GROUND_COLUMN_IMAGE_NARROW, GROUND_COLUMN_NARROW, GROUND_IMAGE_CELL, GROUND_IMAGE_CELLS, GROUND_IMAGE_GAIN, GROUND_PACE, GROUND_PACE_WORKING, GROUND_WAITING, groundAmount, groundReach } from './ground';
+import { GROUND_CELLS, GROUND_COLUMN, GROUND_COLUMN_IMAGE, GROUND_COLUMN_IMAGE_NARROW, GROUND_COLUMN_NARROW, GROUND_IMAGE_CELL, GROUND_IMAGE_CELLS, GROUND_IMAGE_GAIN, GROUND_PACE, GROUND_PACE_WORKING, GROUND_WAITING, groundAmount, groundReach, HOME_IMAGE_TOP } from './ground';
 
 /**
  * The backdrop as configured in Settings (`AppSettings.backdropConfig`, see `shared/backdrop.ts`),
@@ -114,9 +114,11 @@ interface Props {
   column?: readonly [number, number, number, number?, number?];
   /** Ground: the stage has no room beside the column, so the column itself lets more through (art/ground.ts). */
   narrow?: boolean;
+  /** Ground: a soft bloom in the column's empty part (centre above the stage's lower edge, radius, strength; session/void.ts). */
+  bloom?: readonly [number, number, number] | null;
 }
 
-export function Backdrop({ surface, view = 'home', config, provider, status = 'idle', column, narrow = false }: Props) {
+export function Backdrop({ surface, view = 'home', config, provider, status = 'idle', column, narrow = false, bloom = null }: Props) {
   const stored = useStore(selectBackdrop);
   const homeProvider = useStore((s) => s.ui.homeProvider);
   // Any turn running anywhere: the home field drifts a little quicker and does not rest meanwhile.
@@ -235,12 +237,19 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
         imageColour={wantsImage && cfg.colour === 'image'}
         overlay={effect ? cfg.effectAmount / 100 : 0}
         column={column ?? (wantsImage ? (narrow ? GROUND_COLUMN_IMAGE_NARROW : GROUND_COLUMN_IMAGE) : narrow ? GROUND_COLUMN_NARROW : GROUND_COLUMN)}
+        // A picture let through at half that: it is brighter than a pattern's tone.
+        bloom={waiting || !bloom ? null : wantsImage ? [bloom[0], bloom[1], bloom[2] * 0.5] : bloom}
       />
     );
   }
+  // A picture on home is the picture a chat has behind it: tone in fine cells with no screen over it
+  // (a photo under the pattern's 8px cells and their hairlines was a screen door), and stood on its top
+  // edge a little larger, so a horizon in its lower middle lies under the card and is not cut by it.
+  const homePicture = wantsImage && !effect && (surface === 'home' || surface === 'onboarding');
   return (
     <DitherField
       {...common}
+      {...(homePicture ? { texture: 'dither' as const, grid: false, cell: GROUND_IMAGE_CELL, cells: GROUND_IMAGE_CELLS, imageTop: HOME_IMAGE_TOP } : null)}
       still={swatch || (cfg.speed === 0 && !wantsImage)}
       variant={variant}
       palette={palette}

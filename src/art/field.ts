@@ -69,6 +69,18 @@ export interface Look {
    * takes at the very bottom. Absent: the same depth all the way down.
    */
   column?: [number, number, number, number?, number?] | null;
+  /**
+   * A soft bloom inside the reading column, where a short conversation leaves the stage empty: its
+   * centre (canvas heights up from the canvas's lower edge), its radius (canvas heights) and how much
+   * of the column's depth it opens there (0..1). Eased in the field; absent or 0: none.
+   */
+  bloom?: [number, number, number] | null;
+  /**
+   * A picture stood on its top edge: the share of its height (and, about its middle, of its width) that
+   * shows, so what lies in its lower middle, where a horizon usually is, stands lower on the stage.
+   * Absent: the picture is centred.
+   */
+  imageTop?: number;
 }
 
 /**
@@ -143,6 +155,24 @@ interface ImagePixels {
 
 /** A pattern's light beside a reading column bends over here (0..1): the brightest spot of a chat is never its corner. */
 export const GROUND_CAP = 0.5;
+
+/**
+ * The ground is lit from the top left, as everything in the app is: beside a reading column a
+ * pattern keeps all of its light there and gives up this much of it toward the top right (the far
+ * corner) and the lower left; the foot under the composer keeps its own. Two gutters of one strength
+ * and one shape read as a frame round the conversation.
+ */
+export const GROUND_LIGHT_FAR = 0.7;
+export const GROUND_LIGHT_LOW = 0.5;
+
+/** How the ground's light falls at (x, y), both 0..1 from the top left: 1 where the light comes from. */
+export function groundLight(x: number, y: number): number {
+  const ux = x <= 0.2 ? 0 : x >= 0.8 ? 1 : (x - 0.2) / 0.6;
+  const uy = y <= 0.1 ? 0 : y >= 0.9 ? 1 : (y - 0.1) / 0.8;
+  const sx = ux * ux * (3 - 2 * ux);
+  const sy = uy * uy * (3 - 2 * uy);
+  return 1 - GROUND_LIGHT_FAR * sx * (1 - 0.5 * sy) - GROUND_LIGHT_LOW * sy * (1 - sx);
+}
 
 /** How much of its saturation a picture gives up when it is drawn in its own colours. */
 export const IMAGE_CALM = 0.25;
@@ -362,6 +392,8 @@ const HOLLOW_Y = 0.45;
 const HOLLOW_RX = 0.62;
 const HOLLOW_RY = 0.4;
 const HOLLOW = 0.64;
+/** The stage shape the hollow's size is meant for; a narrower stage gets a smaller hollow. */
+const HOLLOW_ASPECT = 1.25;
 /** Full bleed: light above this knee rolls off toward KNEE + ROLL, so the brightest cells stay well below white. */
 const KNEE = 0.4;
 const ROLL = 0.24;
@@ -516,6 +548,13 @@ export class Field {
   /** The column's depth on the row just shaded (it eases to the foot's). */
   private colRowY = -1;
   private colRowD = 0;
+  /** How far down the foot the row just shaded is (0 above it, 1 at the bottom). */
+  private colRowFoot = 0;
+  /** Look.imageTop, or 0. */
+  private imgTop = 0;
+  private hollowS = 1;
+  /** The bloom as eased (Look.bloom): centre from the top, radius, strength. */
+  private readonly bloomNow = [0.5, 0.2, 0];
   /** Streak direction (cos, sin). */
   private sc = STREAKS_COS;
   private ss = STREAKS_SIN;
@@ -674,10 +713,27 @@ export class Field {
     this.colFootD = foot ? Math.max(0, col![4]!) : this.colD;
     this.colRowY = -1;
     this.colAll = this.colD >= 1 && !foot;
+    // The bloom comes and goes in about a quarter of a second; where it stands is taken at once while it is out.
+    const bloom = col && s.bloom && s.bloom[2] > 0 ? s.bloom : null;
+    const bl = this.bloomNow;
+    const kq = dt === 0 ? 1 : Math.min(1, dt * 5);
+    const to = bloom ? bloom[2] : 0;
+    if (bloom) {
+      const at = bl[2] < 0.004 ? 1 : kq;
+      bl[0] += (1 - bloom[0] - bl[0]) * at;
+      bl[1] += (Math.max(0.01, bloom[1]) - bl[1]) * at;
+      moved += (Math.abs(1 - bloom[0] - bl[0]) + Math.abs(bloom[1] - bl[1])) * 4;
+    }
+    if (Math.abs(to - bl[2]) < 0.004) bl[2] = to;
+    else {
+      bl[2] += (to - bl[2]) * kq;
+      moved += Math.abs(to - bl[2]) * 4;
+    }
     const ang = s.angle == null ? null : (s.angle * Math.PI) / 180;
     this.sc = ang == null ? STREAKS_COS : Math.cos(ang);
     this.ss = ang == null ? STREAKS_SIN : Math.sin(ang);
     this.imgColour = !!s.imageColour;
+    this.imgTop = s.imageTop && s.imageTop > 0.5 && s.imageTop < 1 ? s.imageTop : 0;
     this.overlay = s.overlay && s.overlay > 0 ? Math.min(1, s.overlay) : 0;
     this.ogFrame = (this.ogFrame + 1) >>> 0 || 1;
     if (this.imageSrc && (!this.px || Math.abs(this.px.aspect - aspect) > 0.01)) this.px = rasterize(this.imageSrc, aspect);
@@ -717,6 +773,9 @@ export class Field {
     this.tubeG = s.full ? TUBE_G_FULL : TUBE_G;
     this.fullK = this.gainNow * (FULL_GAIN[s.variant] ?? 1);
     this.hollowK = HOLLOW * this.fullNow;
+    // The hollow is sized for a wide stage; on an upright one (a tablet held upright) it took the whole
+    // field with it. It keeps its share of the stage's width there.
+    this.hollowS = aspect < HOLLOW_ASPECT ? Math.max(0.4, aspect / HOLLOW_ASPECT) : 1;
     this.waveK = s.full ? WAVE_K_FULL : WAVE_K;
     this.waveW = s.full ? WAVE_W_FULL : WAVE_W;
     // The wave's direction turns slowly: a full turn in about two minutes.
@@ -1003,6 +1062,18 @@ export class Field {
     return base + (GROUND_IMAGE_LEVELS - base) * (1 - k) * (1 - k);
   }
 
+  /**
+   * Tone levels of the session's band on row `py`: tone above its crest, where the composer's top edge
+   * is (at a few levels the glow there was loose cells on and over the pane's rim), easing just under
+   * the crest to the weave the ground has beside the column, so the stage has one scale of cells.
+   */
+  bandLevels(py: number, base: number): number {
+    if (!this.banded || this.mode !== 'streak') return base;
+    const u = ((py - this.hTop) / this.hH - HORIZON_APEX - 0.04) / 0.2;
+    const k = u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u);
+    return GROUND_IMAGE_LEVELS + (GROUND_LEVELS - GROUND_IMAGE_LEVELS) * k;
+  }
+
   /** How far (px) stands outside the reading column: 0 inside it, 1 past its feather, eased between. */
   private columnAt(px: number): number {
     const d = px - this.aspect * 0.5;
@@ -1089,8 +1160,9 @@ export class Field {
   private image(px: number, py: number): number {
     const P = this.px!;
     // Zoomed in a little, so the pointer can shift it without showing an edge.
-    let u = 0.5 + (px / this.aspect - 0.5) * 0.95 - this.par[0] * 0.6;
-    let v = 0.5 + (py - 0.5) * 0.95 - this.par[1] * 0.6;
+    const z = this.imgTop;
+    let u = 0.5 + (px / this.aspect - 0.5) * (z || 0.95) - this.par[0] * 0.6;
+    let v = (z ? 0.01 + py * z : 0.5 + (py - 0.5) * 0.95) - this.par[1] * 0.6;
     u = u < 0 ? 0 : u > 1 ? 1 : u;
     v = v < 0 ? 0 : v > 1 ? 1 : v;
     const fx = u * (P.w - 1);
@@ -1424,7 +1496,7 @@ export class Field {
       }
       if (py !== this.hy) {
         this.hy = py;
-        const ey = (py - HOLLOW_Y) / HOLLOW_RY;
+        const ey = (py - HOLLOW_Y) / (HOLLOW_RY * this.hollowS);
         this.hq = ey * ey;
       }
       // The session's ground: the light thins out toward the reading column instead of home's hollow.
@@ -1434,14 +1506,30 @@ export class Field {
         if (py !== this.colRowY) {
           this.colRowY = py;
           const u = py <= this.colFootY ? 0 : (py - this.colFootY) / this.colFootH;
-          this.colRowD = this.colD + (this.colFootD - this.colD) * (u >= 1 ? 1 : u * u * (3 - 2 * u));
+          this.colRowFoot = u >= 1 ? 1 : u * u * (3 - 2 * u);
+          this.colRowD = this.colD + (this.colFootD - this.colD) * this.colRowFoot;
         }
-        colK = 1 - this.colRowD * (1 - this.columnAt(px));
+        const depth = this.colRowD;
+        let open = 0;
+        const bl = this.bloomNow;
+        if (bl[2] > 0) {
+          // The bloom: the column lets more through in a soft ellipse where nothing is read.
+          const ey = (py - bl[0]) / bl[1];
+          // Wider than the column, so it runs out into the light beside it and no dark seam stands between.
+          const ex = (px - this.aspect * 0.5) / ((this.colH + this.colF) * 1.3);
+          const q = 1 - ey * ey - ex * ex;
+          if (q > 0) open = bl[2] * q * q;
+        }
+        const out = this.columnAt(px);
+        colK = 1 - depth * (1 - out);
+        // Lit from the top left (a pattern; a picture has its own light); the column's foot, under the composer, keeps its light.
+        if (!img) colK *= 1 - (1 - groundLight(px / this.aspect, py)) * (1 - this.colRowFoot * (1 - out));
+        if (open > 0) colK += (1 - colK) * open;
       }
       if (colK >= 0) {
         v *= img ? this.gainNow * 1.15 : this.fullK;
       } else {
-        const ex = (px - this.aspect * 0.5) / HOLLOW_RX;
+        const ex = (px - this.aspect * 0.5) / (HOLLOW_RX * this.hollowS);
         const q = ex * ex + this.hq;
         // A spot already keeps light off most of the stage, so the hollow eases off with it.
         const hollow = this.hollowK * (img ? 0.6 : 1) * (this.spotOn ? 0.35 + 0.65 * this.spEven : 1);
@@ -1649,6 +1737,12 @@ type ImageSource = CanvasImageSource & { width: number; height: number };
 const LEVELS = 4;
 /** Tone levels of an image drawn as a chat's ground. */
 export const GROUND_IMAGE_LEVELS = 32;
+/**
+ * Tone levels of a picture on a full stage: at 32 the ordered pattern stood over a photo as a lattice,
+ * a screen door; at this many a cell differs from its neighbour by two steps of 255, and the picture
+ * is tone in cells with no grid to see.
+ */
+export const IMAGE_LEVELS = 128;
 /** Tone levels of a pattern beside a chat's reading column. */
 export const GROUND_LEVELS = 12;
 const NONE: [number, number] = [1, 0];
@@ -1712,7 +1806,7 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
       // A picture is tone on every full stage: a photo in a few levels is a binary dither, not a picture.
       // A pattern beside a reading column gets twice a backdrop's: at six its dim reaches were single
       // cells far apart, dust beside the text; at twelve they are a faint weave.
-      const levels = look.full ? (field.hasImage ? GROUND_IMAGE_LEVELS : look.column ? GROUND_LEVELS : LEVELS + 2) : LEVELS;
+      const levels = look.full ? (field.hasImage ? IMAGE_LEVELS : look.column ? GROUND_LEVELS : LEVELS + 2) : LEVELS;
       // Behind a reading column a pattern is tone too (Field.levelsAt): per column of cells.
       const byX = look.full && !!look.column && !field.hasImage;
       if (byX) {
@@ -1748,6 +1842,7 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
       for (let y = 0; y < h; y++) {
         const py = (y + 0.5) / h;
         const brow = (y & 7) * 8;
+        const rowLv = look.full ? levels : field.bandLevels(py, levels);
         const [xa, xb] = smooth ? FULL_ROW : litColumns(field, py, aspect, w, sp);
         const row0 = (y >> 1) * coarseW * 3;
         const row1 = row0 + coarseW * 3;
@@ -1809,7 +1904,7 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
             continue;
           }
           // Light above the ground is never negative, so truncation is the floor.
-          const lv = byX ? tones[x] : levels;
+          const lv = byX ? tones[x] : rowLv;
           const q = (((m * lv + BAYER[brow + (x & 7)] + 0.5) | 0) / lv / m) * 255;
           data[o] = R0 + lr * q;
           data[o + 1] = G0 + lg * q;

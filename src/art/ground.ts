@@ -40,13 +40,15 @@ export const GROUND_COLUMN: readonly [number, number, number, number, number] = 
  * under text by a few levels of 255), and the composer stands in its light.
  */
 export const GROUND_IMAGE_DEPTH = 0.84;
-export const GROUND_IMAGE_FEATHER = 120;
+export const GROUND_IMAGE_FEATHER = 190;
 export const GROUND_COLUMN_IMAGE: readonly [number, number, number, number, number] = [READING_COLUMN + 2 * GROUND_AIR, GROUND_IMAGE_FEATHER, GROUND_IMAGE_DEPTH, GROUND_FOOT, 0.45];
 /** A picture on a stage with no room beside the column (see GROUND_COLUMN_NARROW). */
 export const GROUND_COLUMN_IMAGE_NARROW: readonly [number, number, number, number, number] = [READING_COLUMN + 2 * GROUND_AIR, GROUND_IMAGE_FEATHER, 0.78, 420, 0.3];
 
 /** A picture's cells in a chat, in CSS pixels: tone, fine enough to be a picture (a pattern keeps the person's Detail). */
 export const GROUND_IMAGE_CELL = 4;
+/** Home shows this share of a picture's height from its top (`Look.imageTop`): its horizon stands under the card, not behind it. */
+export const HOME_IMAGE_TOP = 0.86;
 /** A still picture is drawn once, so it may have many cells; with a moving effect over it, it keeps the pattern's. */
 export const GROUND_IMAGE_CELLS = 160000;
 

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { ditherLayout, Field, GROUND_IMAGE_LEVELS, type Look } from '../src/art/field';
+import { ditherLayout, Field, GROUND_IMAGE_LEVELS, GROUND_LEVELS, groundLight, IMAGE_LEVELS, type Look } from '../src/art/field';
+import { bloomOf, BLOOM_DEPTH, BLOOM_DEPTH_WORKING, VOID_MIN, voidOf } from '../src/features/session/void';
 import { GROUND_AIR, GROUND_CELLS, GROUND_COLUMN, GROUND_COLUMN_IMAGE, GROUND_FEATHER, GROUND_WAITING, groundAmount, groundReach, READING_COLUMN } from '../src/art/ground';
 
 // The chat's ground: the person's backdrop across the whole stage of a chat, with no light behind the
@@ -55,8 +56,11 @@ describe('the reading column', () => {
     const past = edge + column[1] + 0.02;
     // Past the feather the ground is the backdrop itself, except for home's hollow, which it has not.
     expect(lightAt(f, past)).toBeGreaterThan(0);
-    // (and for the cap on its brightest part: nearly all of the backdrop's light, never more of it).
-    expect(lightAt(f, past)).toBeGreaterThanOrEqual(lightAt(plain, past) * 0.9);
+    // (and for the cap on its brightest part, and the fall of the light from the top left: most of the
+    // backdrop's light on the left, never more of it, and clearly less on the right).
+    expect(lightAt(f, -past)).toBeGreaterThanOrEqual(lightAt(plain, -past) * 0.6);
+    expect(lightAt(f, -past)).toBeLessThanOrEqual(lightAt(plain, -past));
+    expect(lightAt(f, past)).toBeLessThan(lightAt(f, -past) * 0.9);
     // Half way up the feather there is some light, and less than past it.
     const mid = lightAt(f, edge + column[1] * 0.6);
     expect(mid).toBeGreaterThan(0);
@@ -221,5 +225,60 @@ describe('the edge beside the column', () => {
         if (out[3] > top) top = out[3];
       }
     expect(top).toBeLessThan(0.62);
+  });
+});
+
+describe('a composed field (round 4)', () => {
+  it('is lit from the top left: all of the light there, least in the far top corner, and the two sides differ in height and shape', () => {
+    expect(groundLight(0, 0)).toBe(1);
+    expect(groundLight(1, 0)).toBeLessThan(0.4);
+    expect(groundLight(0, 1)).toBeLessThan(groundLight(0, 0));
+    expect(groundLight(1, 1)).toBeGreaterThan(groundLight(1, 0));
+    // Down to the middle the left is the lighter side; low on the stage the right has its echo of the light.
+    for (const y of [0.1, 0.3, 0.5]) expect(groundLight(0.05, y)).toBeGreaterThan(groundLight(0.95, y) + 0.1);
+    expect(groundLight(0.95, 0.9)).toBeGreaterThan(groundLight(0.05, 0.9));
+  });
+
+  it('blooms in the column where the look says so, and nowhere else', () => {
+    const at = (l: Look, y: number) => {
+      const f = field(l);
+      const out = new Float32Array(4);
+      f.shade(ASPECT / 2, y, out);
+      return out[3];
+    };
+    const plain = look(chat);
+    const bloomed: Look = { ...look(chat), bloom: [0.5, 0.2, 0.6] };
+    let more = 0;
+    for (let y = 0.35; y < 0.65; y += 0.02) more += at(bloomed, y) - at(plain, y);
+    expect(more).toBeGreaterThan(0);
+    // Outside its radius the column is as it was.
+    for (const y of [0.1, 0.2, 0.25]) expect(at(bloomed, y)).toBe(at(plain, y));
+  });
+
+  it('the band is tone above its crest and the weave of the ground under it', () => {
+    const l: Look = { ...look(null, false), variant: 'streak', band: [0.8, 0.3, 0.3] };
+    const f = field(l);
+    // The band is the canvas's lowest 30%: its crest stands near the middle of it.
+    expect(f.bandLevels(0.72, 4)).toBe(GROUND_IMAGE_LEVELS);
+    expect(f.bandLevels(0.99, 4)).toBe(GROUND_LEVELS);
+    // A field with no band keeps its own.
+    expect(field(look(null, false)).bandLevels(0.5, 4)).toBe(4);
+  });
+
+  it('a picture has enough tones that the ordered pattern is no lattice', () => {
+    expect(IMAGE_LEVELS).toBeGreaterThanOrEqual(96);
+  });
+
+  it('finds the void under a short conversation and nothing under a long one', () => {
+    expect(voidOf(300, 760, 880)).toMatchObject({ h: 456, y: 880 - 760 + 228 });
+    expect(voidOf(760 - VOID_MIN + 30, 760, 880)).toBeNull();
+    expect(voidOf(900, 760, 880)).toBeNull();
+    const rest = bloomOf(voidOf(300, 760, 880), false)!;
+    const work = bloomOf(voidOf(300, 760, 880), true)!;
+    expect(rest[2]).toBeCloseTo(BLOOM_DEPTH);
+    expect(work[2]).toBeCloseTo(BLOOM_DEPTH_WORKING);
+    // Never over the last line: the radius ends about where the void does.
+    expect(rest[1]).toBeLessThanOrEqual(456 / 2 + 10);
+    expect(bloomOf(null, true)).toBeNull();
   });
 });

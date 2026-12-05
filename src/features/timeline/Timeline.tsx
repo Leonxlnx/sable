@@ -20,6 +20,7 @@ import { DOCK_GLIDE_EASE, takeCardLeft } from '@/features/session/dock-glide';
 import { drawnY, glideMs, glideY } from '@/features/composer/stack-glide';
 import { endSnap, glideFrame, sendFollower, tailGlide, tailPlace } from './follow';
 import { useStaged } from '@/features/session/staged';
+import { useTellVoid } from '@/features/session/void';
 import { waitingIn } from '@/art/veil';
 import './timeline.css';
 
@@ -571,6 +572,9 @@ export function Timeline({ sessionId }: { sessionId: string }) {
   const empty = loaded && count === 0 && !waiting && !standing;
   // Not in the window yet and still being read: its skeleton (a read that failed says so above it, SessionView).
   const reading = useStore((s) => !s.data[sessionId]?.loaded && !s.data[sessionId]?.historyFailed);
+
+  // The empty stage under a short conversation, for the ground's bloom (session/void.ts): observers only.
+  useTellVoid(scroller, content, loaded);
 
   return (
     <TimelineCtx.Provider value={ctx}>

@@ -11,6 +11,7 @@ import { ConversationFind } from './FindBar';
 import { useStaged } from './staged';
 import { useAhead } from '@/app/ahead';
 import { dockTop } from './dock-top';
+import { bloomOf, useVoid } from './void';
 import './session.css';
 
 /**
@@ -79,11 +80,15 @@ export function SessionLight({ sessionId }: { sessionId: string }) {
     return () => ro.disconnect();
   }, [there]);
 
+  // A short conversation leaves the stage empty under it: the ground blooms softly there.
+  const empty = useVoid();
+  const bloom = bloomOf(empty, status === 'running' || status === 'starting');
+
   if (!provider || !status) return null;
   return (
     <>
       <div className="session-light" data-status={status}>{light && <Backdrop surface="session" provider={provider} status={status} />}</div>
-      <div className="session-ground" ref={ground}>{light && <Backdrop surface="ground" provider={provider} status={status} narrow={narrow} />}</div>
+      <div className="session-ground" ref={ground}>{light && <Backdrop surface="ground" provider={provider} status={status} narrow={narrow} bloom={bloom} />}</div>
     </>
   );
 }

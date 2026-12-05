@@ -187,7 +187,7 @@ export function Tiles({ size = 14, active = true, className }: { size?: number; 
  * steadily. `active={false}` holds it still (a paused task).
  */
 export function Ring({ size = 12, active = true, label = 'Working', className }: { size?: number; active?: boolean; label?: string | null; className?: string }) {
-  // r 5.25 on a 12 box keeps the 1.5 stroke inside; the arc is ~100° of the circumference.
+  // r 5.25 on a 12 box keeps the 1.5 stroke inside; the arc is ~100° of the circumference, the track the rest less a gap at each end.
   // The box that turns is an HTML element: Chromium turns a spinning <svg> on the main thread, one full
   // frame (style, paint, layerize) per display refresh for as long as anything works; a turning span is the
   // compositor's alone (brief J: about 2.5 s of the window's main thread every 4 s with a few on screen).
@@ -200,8 +200,10 @@ export function Ring({ size = 12, active = true, label = 'Working', className }:
       aria-hidden={label ? undefined : true}
     >
       <svg viewBox="0 0 12 12" width={size} height={size} aria-hidden>
-        <circle cx="6" cy="6" r="5.25" fill="none" stroke="currentColor" strokeOpacity="0.16" strokeWidth="1.5" />
-        <circle cx="6" cy="6" r="5.25" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" pathLength={360} strokeDasharray="100 360" />
+        {/* A ring that is seen as a ring: the track is clear enough to read at 1x and stands a gap away from
+            the travelling segment on both sides. On a track too faint to see, the segment alone was a stray ")". */}
+        <circle cx="6" cy="6" r="5.25" fill="none" stroke="currentColor" strokeOpacity="0.36" strokeWidth="1.25" pathLength={360} strokeDasharray="196 164" strokeDashoffset={-132} />
+        <circle cx="6" cy="6" r="5.25" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" pathLength={360} strokeDasharray="96 360" />
       </svg>
     </span>
   );
