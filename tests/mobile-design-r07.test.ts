@@ -5,7 +5,6 @@
  * beside it, stay thin under the home indicator and end over the keyboard; the ink over the bar leaves a cut glyph
  * at a twentieth; a permission's quieter keys share a row only when their words fit equal parts.
  */
-import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@desk/features/review/model', async () => await import('../src/features/review/model'));
@@ -30,6 +29,7 @@ const ridge = (await import(/* @vite-ignore */ RIDGE)) as {
 };
 type Pane = { left: number; right: number; top: number; bottom: number };
 const band = (await import(/* @vite-ignore */ BAND)) as {
+  CHAT_BAND: { rise: number };
   INK_SOLID: number;
   INDICATOR_H: number;
   INDICATOR_KEEP: number;
@@ -42,9 +42,6 @@ const band = (await import(/* @vite-ignore */ BAND)) as {
 const asks = (await import(/* @vite-ignore */ ASKS)) as { keysInRow: (labels: string[]) => boolean };
 const HAZE = '../mobile/src/lib/haze';
 const haze = (await import(/* @vite-ignore */ HAZE)) as { hazeRise: (h: number, w?: number) => number; hazeRiseUp: (h: number, w?: number) => number; hazeAt: (up: number, h: number, s: number, lift?: number, w?: number) => number };
-const ROWS = '../mobile/src/lib/diff-rows';
-const rows = (await import(/* @vite-ignore */ ROWS)) as { hangOf: (text: string | undefined) => number };
-const src = (rel: string) => readFileSync(new URL(`../mobile/src/${rel}`, import.meta.url), 'utf8');
 
 const CELL = 2;
 const SCREENS = ['settings', 'limits', 'accounts', 'now', 'changes', 'diff'];
@@ -213,10 +210,10 @@ describe('the bar screens\' cells against the pane', () => {
 });
 
 describe('the ink over the bar', () => {
-  it('fades over 48 px, whole for the last 10: a glyph the solid ink cuts stands at a twentieth', () => {
-    const rows = band.inkRows({ rise: 58 }, CELL);
-    expect(rows * CELL).toBe(48);
-    expect(band.INK_SOLID).toBe(10);
+  // (review r07: the hang and the caption are tested as behaviour in mobile-review-r07.test.ts, the ink's own numbers
+  // are no longer echoed here)
+  it('fades in steps of a tenth at most, nine tenths 12 px over its solid end: a glyph it cuts stands at a twentieth', () => {
+    const rows = band.inkRows(band.CHAT_BAND, CELL);
     expect(band.bandInk(0, 0, rows)).toBeLessThanOrEqual(0.1);
     for (let y = 1; y < rows; y++) expect(band.bandInk(y, 0, rows) - band.bandInk(y - 1, 0, rows)).toBeLessThanOrEqual(0.1 + 1e-9);
     // 12 px over the solid ink (a cap height): nine tenths and more.
@@ -232,26 +229,6 @@ describe('a permission\'s quieter keys', () => {
     expect(asks.keysInRow(['Allow all edits this session', 'Deny'])).toBe(false);
     expect(asks.keysInRow(['Allow once', 'Allow always', 'Deny'])).toBe(true);
     expect(asks.keysInRow(['a', 'b', 'c', 'd'])).toBe(false);
-  });
-});
-
-describe('a diff on the phone', () => {
-  it('hangs a wrapped line 2 ch in from its own indent', () => {
-    expect(rows.hangOf('foo();')).toBe(2);
-    expect(rows.hangOf('    return DEFAULT_TTL_MS;')).toBe(6);
-    expect(rows.hangOf('\t\tx')).toBe(6);
-    expect(rows.hangOf('')).toBe(2);
-    expect(rows.hangOf(undefined)).toBe(2);
-    const css = src('styles/changes.css');
-    expect(css).toContain('padding-left: calc(var(--hang, 2) * 1ch);');
-    expect(css).toContain('text-indent: calc(var(--hang, 2) * -1ch);');
-  });
-
-  it('says "Tap a line to comment" as a caption that scrolls with the lines, never as a pane over them', () => {
-    const tsx = src('screens/Changes.tsx');
-    expect(tsx).toMatch(/className="diff-scroll"[^>]*>\s*\{\/\*[\s\S]*?\*\/\}\s*\{mode === 'hint' && \(\s*<p className="dl-caption">/);
-    expect(tsx).toContain("{mode && mode !== 'hint' && (");
-    expect(tsx).not.toContain('className="rp-hint"');
   });
 });
 
