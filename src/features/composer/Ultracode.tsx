@@ -11,9 +11,11 @@ import { ultraKeys } from './effort-track';
 /**
  * Ultracode on the bar: a switch of its own beside the phrase, at any level (it is no level and
  * never takes the level's word; effort-track.ts).
- * - Off: its mark alone, a bare round chip of 28 in a quiet tone, like every chip without a fill.
- * - On: a chip that is on (the hover fill held, the hairline a step up, the mark ivory) with the
- *   word "Ultracode" after the mark; a narrow pane keeps the mark alone (composer.css).
+ * - Off: its mark alone, a bare round chip of 28 in a quiet tone, like every chip without a fill,
+ *   the bar's gap before the phrase; pointed at, the disc's fill and edge.
+ * - On: a bare chip with the lit hairline (no fill at rest: the mode chip is the bar's one filled
+ *   control), the mark ivory and the word "Ultracode" after it; a narrow pane keeps the mark alone
+ *   (composer.css).
  * The chip's end by the phrase holds. Turning on, its other end opens away from the phrase with
  * the mark riding on it, and the word rolls up into the room behind (Chip.tsx: one glide on the
  * compositor, about 150 ms); off is the same backwards. A click, Alt+U from anywhere in the
