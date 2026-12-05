@@ -37,7 +37,8 @@ import { ItemRow, StandIn, TurnGuard, TurnView } from './Timeline';
 import { mayCall } from '../web/allow';
 
 /** The foot's light: one band from the bottom edge to this far above the prompt bar, where the conversation goes into ink. */
-const FOOT_BAND = { rise: 56, haze: true };
+/* r06: the conversation goes into ink over 32 px ending 9 px above the bar; the cells start at the bar (none over the words). */
+const FOOT_BAND = { rise: 41, haze: true };
 
 const PAGE = 24;
 const FIRST = 5;
@@ -108,8 +109,8 @@ export function Chat({ id, at, seq, find }: { id: string; at?: string; seq?: num
 
   return (
     <div className="screen chat" data-live={live || undefined} data-waiting={waiting || undefined}>
-      <Haze palette={paletteFor(s.provider)} waiting={waiting} under=".composer, .ro-foot" hidden={covered} />
-      <Field palette={paletteFor(s.provider)} amount={0.82} focusX={0.5} spread={0.8} active={live && !covered} waiting={waiting} under=".composer, .ro-foot" band={FOOT_BAND} glow={0.9} steady={0.5} hidden={covered} />
+      <Haze palette={paletteFor(s.provider)} waiting={waiting} lift={live && !waiting} hidden={covered} />
+      <Field palette={paletteFor(s.provider)} amount={0.82} focusX={0.5} spread={0.8} active={live && !covered} waiting={waiting} under=".composer, .ro-foot" band={FOOT_BAND} lift={live && !waiting} glow={0.9} steady={0.5} hidden={covered} />
       <ChatHead
         title={s.title}
         sub={connState === 'open' ? [s.chat ? undefined : baseName(homeFolder(s)), accountWord].filter(Boolean).join(' · ') || undefined : undefined}

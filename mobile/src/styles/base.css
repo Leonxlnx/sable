@@ -360,11 +360,22 @@ p {
   transition: opacity 360ms var(--ease-out);
 }
 
+/* the haze (ui/Field.tsx Haze): the field's low tint behind a screen's content, one still frame */
+.haze {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+
 /* a screen's light (ui/ScreenLight.tsx, 2.36): one band rising from the bottom edge, behind the screen's
    cards. Never at the top: the status bar and the head's keys stand on clean ink. */
 .foot-light {
   inset: auto 0 0;
-  height: 168px;
+  height: 220px;
   z-index: 0;
 }
 
@@ -627,7 +638,8 @@ p {
 .tiles i {
   border-radius: 16%;
   background: var(--text);
-  opacity: 0.2;
+  /* r06: the newest line's mark is the brightest of its column: the cells rest at a third, not a fifth */
+  opacity: 0.36;
   /* r05: one weight lighter, the desktop's: a pass of light runs through the cells in dither order, each
      lights, holds a beat and settles back (2.21 held every cell lit for half the loop: a white block);
      the only loop of the app's own marks */
@@ -638,27 +650,27 @@ p {
 @keyframes tile {
   0%,
   100% {
-    opacity: 0.2;
+    opacity: 0.36;
   }
   14% {
     opacity: 1;
   }
   42% {
-    opacity: 0.5;
+    opacity: 0.66;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .tiles i {
     animation: none;
-    opacity: 0.7;
+    opacity: 0.85;
   }
 }
 
 /* the battery saver (lib/saver.ts): the working mark stands whole and still, as under reduced motion */
 html[data-saver] .tiles i {
   animation: none;
-  opacity: 0.7;
+  opacity: 0.85;
 }
 
 html[data-saver] .shimmer {
@@ -936,7 +948,11 @@ html[data-saver] .shimmer {
 .wait-go,
 .steer-now,
 .queue-resume,
-.q-skip {
+.q-skip,
+.q-later,
+.now-stop,
+.now-answer,
+.pair-go {
   position: relative;
 }
 
@@ -959,7 +975,11 @@ html[data-saver] .shimmer {
 .rc-copy::after,
 .steer-now::after,
 .queue-resume::after,
-.q-skip::after {
+.q-skip::after,
+.q-later::after,
+.now-stop::after,
+.now-answer::after,
+.pair-go::after {
   content: '';
   position: absolute;
   inset: var(--hit, -4px 0);
@@ -1009,9 +1029,21 @@ html[data-saver] .shimmer {
   --hit: -8px 0;
 }
 
-/* a question's Skip and a permission's Later at the head (sheets.css): 44 px drawn, 48 px to the finger */
-.q-skip {
+/* a question's Skip and Later at the head (sheets.css): 44 px drawn, 48 px to the finger */
+.q-skip,
+.q-later {
   --hit: -2px 0;
+}
+
+/* review r06 #10: Now's Stop (40 px) and Answer (36 px), the pairing key (40 px): drawn as they are, 48 px to the
+   finger (Stop and Answer stand 8 px apart, so their reaches meet and never overlap) */
+.now-stop,
+.pair-go {
+  --hit: -4px;
+}
+
+.now-answer {
+  --hit: -6px -4px;
 }
 
 /* ── a wide screen (2.35: a foldable opened, an Android tablet; the phone's own build, no split) ──
@@ -1027,11 +1059,22 @@ html[data-saver] .shimmer {
   }
 
   :root .pull-body,
-  :root .settings-scroll > *,
   :root .lm-body,
   :root .now-scroll > * {
     max-width: var(--col);
     margin-inline: auto;
+  }
+
+  /* r06: Settings' cards stand on the head's column, as Limits' do (they ran a gutter wider each side) */
+  :root .settings-scroll > * {
+    max-width: calc(var(--col) - 2 * var(--gutter));
+    margin-inline: auto;
+  }
+
+  /* the three figures stand together at the card's start, not spread over its width as a table with gaps */
+  :root .computer-now {
+    grid-template-columns: repeat(3, 112px);
+    justify-content: start;
   }
 
   :root .home-bar {
@@ -1047,10 +1090,8 @@ html[data-saver] .shimmer {
     padding-inline: max(20px, calc(var(--col-pad) + 20px));
   }
 
-  /* prose keeps a reading measure of about 70 characters; code, tables and pictures may take the column */
-  :root .md > :is(p, h1, h2, h3, h4, ul, ol, blockquote) {
-    max-width: 34em;
-  }
+  /* r06: one measure for the message and the answer: the column (600 px of words, some 75 characters). A
+     narrower cap on the prose alone left the answer 55 px short of the bubble's edge. */
 
   :root .chat-foot {
     padding-inline: max(10px, calc(var(--col-pad) + 10px));
@@ -1062,7 +1103,7 @@ html[data-saver] .shimmer {
   }
 
   :root .jump {
-    right: max(16px, calc(var(--col-pad) + 16px));
+    right: max(20px, calc(var(--col-pad) + 20px));
   }
 
   :root .pair-main,
@@ -1076,23 +1117,37 @@ html[data-saver] .shimmer {
 @media (min-width: 700px) and (min-height: 600px) {
   /* a sheet is a dialog in the middle of the screen: all four corners, as tall as what it holds, nothing
      of it below the screen's edge, no grip (the ground behind it or Back puts it aside) */
-  :root .sheet-layer {
-    justify-content: center;
-  }
-
+  /* r06: anchored to what it belongs to, not afloat in the middle (its top edge sliced whatever line stood
+     there, 240 px over the bar): a sheet stands over the prompt bar, on the bar's own column and edges */
   :root .sheet {
-    width: min(480px, calc(100% - var(--sal) - var(--sar) - 48px));
-    max-height: calc(100% - var(--sat) - var(--sab) - 64px);
+    width: min(calc(var(--col) - 20px), calc(100% - var(--sal) - var(--sar) - 48px));
+    max-height: calc(100% - var(--sat) - var(--pane-foot) - 64px);
     margin-inline: auto;
-    padding-bottom: 22px;
+    margin-bottom: var(--pane-foot);
+    padding-bottom: 10px;
     border-radius: var(--r-sheet);
     /* (what sticks to its foot ends inside its round corners) */
     overflow: hidden;
   }
 
+  /* with a field of its own focused it rides the keyboard: its margin over the bar counts too, so its head never
+     goes under the status bar (review r06 #8) */
+  :root .sheet:focus-within {
+    max-height: calc(100% - var(--sat) - var(--pane-foot) - 26px - var(--kb));
+  }
+
   :root .sheet::after,
   :root .sheet-shade {
     display: none;
+  }
+
+  /* the model panel unfolds from its chip: over the bar's right end, their right edges together (not in the
+     split browser layout, whose own sheet rules place it: review r06 #11) */
+  :root:not([data-split]) .sheet.mp-sheet {
+    width: 380px;
+    margin-inline: auto max(10px, calc((100% - var(--col)) / 2 + 10px));
+    margin-bottom: calc(var(--pane-foot) + 56px);
+    transform-origin: 100% 100%;
   }
 
   :root .sheet::before {

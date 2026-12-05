@@ -10,19 +10,12 @@
 /* writing: the light steps back so the words and the keyboard have the screen */
 .chat:has(.composer[data-focus]) > .field,
 .chat:has(.composer[data-focus]) > .haze {
-  opacity: 0.4;
+  opacity: 0.8;
 }
 
 /* the haze (ui/Field.tsx Haze, r05): a low even light behind the conversation, rising a little from the foot;
    it rides up with the keyboard as the band over it does */
 .chat > .haze {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  z-index: 0;
-  image-rendering: pixelated;
-  pointer-events: none;
   translate: 0 calc(-1 * var(--pane-lift));
   transition: translate var(--kb-ms) var(--ease-ime), opacity 360ms var(--ease-out);
 }
@@ -65,8 +58,9 @@
   left: 0;
   right: 0;
   top: 100%;
-  height: 14px;
-  background: linear-gradient(var(--bg), rgb(7 7 8 / 0.82) 35%, rgb(7 7 8 / 0));
+  /* r06: 20 px, so a line under the head is readable or gone (at 14 px half a row of code glyphs stood there) */
+  height: 20px;
+  background: linear-gradient(var(--bg), rgb(7 7 8 / 0.9) 30%, rgb(7 7 8 / 0.55) 62%, rgb(7 7 8 / 0));
   opacity: 0;
   pointer-events: none;
   transition: opacity 160ms var(--ease-out);
@@ -99,7 +93,7 @@
 .chat-title {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 6px;
   max-width: 100%;
   font-size: var(--t-body);
   font-weight: var(--w-strong);
@@ -111,15 +105,28 @@
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  width: 16px;
-  height: 16px;
+  /* r06: one box for both states, 22 px; the working arc is drawn inside it, so the title never moves and the
+     arc stands 6 px clear of it (at 26 px round a 16 px box it came within 4 px of the title's first letter) */
+  width: 22px;
+  height: 22px;
+  margin-left: -3px;
 }
 
-/* working: an arc turns round the agent's mark (the head's one working mark) */
+.chat-mark > :first-child {
+  transition: scale 200ms var(--ease-out);
+}
+
+/* working: the mark steps in a little and the arc turns round it, inside the box */
+.chat-mark:has(.chat-arc) > :first-child {
+  scale: 0.78;
+}
+
 .chat-arc {
   position: absolute;
-  inset: -5px;
-  color: var(--text-2);
+  inset: 0;
+  width: 22px;
+  height: 22px;
+  color: var(--text);
   animation: spin 1400ms linear infinite;
 }
 
@@ -643,6 +650,8 @@ button.chat-work:active .chat-work-text {
   display: flex;
   flex-direction: column;
   gap: 14px;
+  /* the live line's own place (.work-pin) is a timeline its ink reads (review r06 #4) */
+  timeline-scope: --work-pin;
 }
 
 /* ── checkpoints (TurnView): each piece of a turn in a box of its own, so it can fold, nest and glide ── */
@@ -806,6 +815,15 @@ button.bg-line:active .bg-line-text {
   color: var(--text-3);
 }
 
+/* live: the checkpoint's time reads first, its steps a step quieter (two equal dim figures read as three things) */
+.work[data-live] .work-meta {
+  color: var(--text-2);
+}
+
+.work[data-live] .work-meta + .work-meta {
+  color: var(--text-3);
+}
+
 .work-meta::before {
   content: '·';
   margin-right: 7px;
@@ -847,6 +865,36 @@ button.bg-line:active .bg-line-text {
   inset: -14px -20px 0;
   background: var(--bg);
   pointer-events: none;
+  /* r06: only while the line is held under the head; at its own place it stands on the ground, where a running
+     turn's haze shows (the ink was a dark band behind the newest line). Review r06 #4: no observer, no attribute:
+     the line's own place (.work-pin) is a view timeline, and the ink's opacity runs on it, so it is there in the
+     frame the line is held (a fling, a rotation: the head's inset is CSS, read again by itself). Without scroll
+     timelines the animation ends at once on its last frame: the ink always, as before r06; a line with no pin
+     (the stand-in's) has no timeline and keeps the plain opacity 0. */
+  opacity: 0;
+  animation: work-held linear both;
+  animation-timeline: --work-pin;
+  animation-range: exit 0% exit 100%;
+}
+
+@keyframes work-held {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* the line's own place in the flow: out of it (no gap in the column), at the start of its .seg-work, where the
+   line stands until it is held. It leaves the scroller's top less the head exactly when the line sticks. */
+.work-pin {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+  view-timeline: --work-pin block;
+  view-timeline-inset: calc(var(--sat) + var(--bar-h) + 2px) 0px;
 }
 
 /* live: the same words as settled, a tone brighter; the line spans the column so a new title of another
@@ -2044,8 +2092,9 @@ button.bg-line:active .bg-line-text {
   /* its own lane (2.35): over the foot's light, above the prompt bar's right end, off the words being read */
   position: absolute;
   z-index: 3;
-  right: 16px;
-  bottom: calc(var(--foot-h, 0px) + 10px);
+  /* r06: on the column's right edge, 14 px over the bar */
+  right: 20px;
+  bottom: calc(var(--foot-h, 0px) + 14px);
   translate: 0 calc(-1 * var(--pane-lift));
   display: grid;
   place-items: center;
@@ -2097,8 +2146,10 @@ button.bg-line:active .bg-line-text {
   left: 0;
   right: 0;
   bottom: calc(-1 * var(--pane-lift) - 2px);
-  height: calc(var(--pane-lift) + var(--pane-foot) + 30px);
-  background: linear-gradient(rgb(7 7 8 / 0), var(--bg) 28px);
+  /* r06: the ink starts at the pane's lower edge: a thin band of the light stays behind the pane's lower half
+     while typing (with the ink 28 px up, the screen was black and grey the one time the bar is looked at) */
+  height: calc(var(--pane-lift) + var(--pane-foot) + 8px);
+  background: linear-gradient(rgb(7 7 8 / 0), var(--bg) 10px);
   opacity: 0;
   pointer-events: none;
   transition: opacity 160ms var(--ease-out);

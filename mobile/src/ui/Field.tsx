@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { ProviderId } from '@shared/protocol';
 import { onScreen, onScreenChange } from '@m/lib/screen';
 import { onSaver, saver } from '@m/lib/saver';
-import { hazeAt, reach, side } from '@m/lib/haze';
+import { across, acrossTint, BEAT_OVER_WORDS, hazeAt, hazeRise, hazeRiseUp, reach, side } from '@m/lib/haze';
 import { bandCell, bandInk, bandLight, beatCell, groundCover, groundMix, inkRows, litRows, underlight } from '@m/lib/band';
 
 /**
@@ -39,10 +39,16 @@ export const paletteRgb = (p: Palette) => PALETTES[p];
 const INK: RGB = [7, 7, 8];
 
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);
-/** How far a band's side edge wanders from row to row (CSS px each way). */
+/** How far a band's side fall-off wanders from row to row (CSS px each way): no column where the cells thin the same on every row. */
 const SIDE_WANDER = 30;
+/** How long the haze takes to rise when a turn starts, and to settle when it ends (ms). */
+const LIFT_MS = 700;
+const easeLift = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : 1 - (1 - t) ** 3);
 /** How far down a band's top edge wanders along its width (CSS px, up to twice this). */
 const TOP_WANDER = 10;
+/** Under a list on the ink (`clear`): how far under its lowest row the cells begin, and how far they take to come in (CSS px). */
+const CLEAR_GAP = 12;
+const CLEAR_RAMP = 40;
 
 /** The bar's left and right edge in its screen's layout (CSS px; a lift by the keyboard is a transform and does not count). */
 function spanOf(bar: HTMLElement | null, host: HTMLElement | null): { left: number; right: number } | null {
@@ -140,6 +146,8 @@ export function Field({
   under,
   steady = 0,
   band,
+  lift = false,
+  clear,
   glow = 0,
   fine = false,
   className,
@@ -178,7 +186,15 @@ export function Field({
    * never within 40 px of a side), level across its middle, 40% under 2.37's strength. `haze`: a Haze lies
    * behind the conversation, and the band's ink is the haze's own ground, so the two meet with no edge.
    */
-  band?: { rise: number; ink?: boolean; haze?: boolean };
+  band?: { rise: number; ink?: boolean; haze?: boolean; cells?: number };
+  /** A turn runs: the haze behind (`band.haze`) stands higher, and the band's ground with it (lib/haze.ts `hazeAt` lift). */
+  lift?: boolean;
+  /**
+   * A list that lies on the ink over the foot (a selector in the field's screen: the Changes list, a diff). No cell
+   * stands under its rows (review r06 #3): the cells begin under the lowest place a row of it can stand (its last
+   * row when it does not scroll, its own lower edge when it does) and come in by density; the tint stays edge to edge.
+   */
+  clear?: string;
   /** Finer cells (2 px): a field that is looked at whole (the welcome). */
   fine?: boolean;
   /**
@@ -189,10 +205,10 @@ export function Field({
   className?: string;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
-  const live = useRef({ palette, amount, active, focusX, focusY, spread, hidden, waiting, stage, floor, alert, under, steady, band, glow, fine });
-  live.current = { palette, amount, active, focusX, focusY, spread, hidden, waiting, stage, floor, alert, under, steady, band, glow, fine };
+  const live = useRef({ palette, amount, active, focusX, focusY, spread, hidden, waiting, stage, floor, alert, under, steady, band, glow, fine, lift, clear });
+  live.current = { palette, amount, active, focusX, focusY, spread, hidden, waiting, stage, floor, alert, under, steady, band, glow, fine, lift, clear };
   const stageKey = stage ? `${stage.x}|${stage.y}|${stage.up}|${stage.down}|${stage.spread}|${stage.amount}` : '';
-  const api = useRef<{ kick: () => void; reshape: () => void } | null>(null);
+  const api = useRef<{ kick: () => void; reshape: () => void; lift: () => void } | null>(null);
 
   useEffect(() => {
     const canvas = ref.current;
@@ -245,36 +261,76 @@ export function Field({
     let sideCells = new Float32Array(0);
     let topOff = new Float32Array(0);
 
+    let tintCols = new Float32Array(0);
+    // How far the haze stands lifted (0 at rest, 1 while a turn runs), eased over LIFT_MS from `liftFrom` at `liftAt`.
+    let liftNow = live.current.lift ? 1 : 0;
+    let liftFrom = liftNow;
+    let liftAt = -1e9;
+    const fillHaze = () => {
+      if (!hz.length) return;
+      for (let y = cutRow; y < rows; y++) {
+        const up = (rows - y - 0.5) * CELL;
+        for (let x = 0; x < cols; x++) hz[y * cols + x] = hazeAt(up, box.height, tintCols[x], liftNow);
+      }
+    };
+    // The lift's ease moves on its own clock, drawn or not (review r06 #1: it moved only inside a drawn frame, so a
+    // hidden field asked for a frame on every vsync until it showed again). Hidden, under the saver or reduced motion
+    // it is simply where it goes. (It only changes the ground's rows, which every frame draws: no whole image.)
+    const stepLift = (now: number) => {
+      const liftTo = live.current.lift ? 1 : 0;
+      if (liftNow === liftTo) return;
+      const t = (now - liftAt) / LIFT_MS;
+      liftNow = reduced || saver() || live.current.hidden || t >= 1 ? liftTo : liftFrom + (liftTo - liftFrom) * easeLift(t);
+      fillHaze();
+    };
+    // Under a list on the ink (`clear`): the first row a cell may light in (0: anywhere), from the lowest place one of
+    // its rows can stand: its last row while it does not scroll, its own lower edge while it does (a row passes
+    // there at some scroll). Read when the shape, the list or its rows change; never per scroll.
+    let clearRow = 0;
+    const clearEl = () => (live.current.clear ? (canvas.parentElement?.querySelector<HTMLElement>(live.current.clear) ?? null) : null);
+    const clearOf = () => {
+      const el = clearEl();
+      if (!el) return 0;
+      const r = el.getBoundingClientRect();
+      let end = r.bottom;
+      if (el.scrollHeight <= el.clientHeight + 1) {
+        end = r.top;
+        for (const c of Array.from(el.children)) end = Math.max(end, c.getBoundingClientRect().bottom);
+      }
+      return Math.max(0, Math.ceil((end - canvas.getBoundingClientRect().top + CLEAR_GAP) / CELL));
+    };
     const shape = () => {
       const { focusX: fx, focusY: fy, spread: sp } = live.current;
       cutRow = cutOf();
+      clearRow = clearOf();
       const aspect = rows / Math.max(1, cols);
       // A phone on its side: the light stays a pool at the foot, as tall as in portrait, never a wash
       // over the whole conversation (its distances were measured against the short height).
       const wide = cols > rows ? (cols / rows) ** 1.5 : 1;
       if (live.current.band) {
         const span = spanOf(barOf(), canvas.parentElement);
+        // A beat's cells over the words keep to r05's reach (out of the margins); the light itself is edge to edge.
         const rc = reach(box.width, span);
         sideCols = new Float32Array(cols);
-        for (let x = 0; x < cols; x++) sideCols[x] = side((x + 0.5) * CELL, rc);
+        tintCols = new Float32Array(cols);
+        for (let x = 0; x < cols; x++) {
+          sideCols[x] = side((x + 0.5) * CELL, rc);
+          tintCols[x] = acrossTint((x + 0.5) * CELL, box.width);
+        }
         topOff = Float32Array.from({ length: cols }, (_, x) => noise2((x * CELL) / 52 + 2.2, 4.4) * ((2 * TOP_WANDER) / CELL));
         sideCells = new Float32Array(cols * rows);
-        const mid = (rc[0] + rc[1]) / 2;
+        const mid = box.width / 2;
         for (let y = 0; y < rows; y++) {
           const yy = (y * CELL) / 46;
           const wl = (noise2(yy + 5.1, 1.3) - 0.5) * 2 * SIDE_WANDER;
           const wr = (noise2(yy + 9.4, 7.7) - 0.5) * 2 * SIDE_WANDER;
           for (let x = 0; x < cols; x++) {
             const px = (x + 0.5) * CELL;
-            sideCells[y * cols + x] = side(px - (px < mid ? wl : wr), rc);
+            sideCells[y * cols + x] = across(px < mid ? Math.max(0, px - wl) : Math.min(box.width, px - wr), box.width);
           }
         }
         hz = new Float32Array(live.current.band.haze ? cols * rows : 0);
-        if (hz.length)
-          for (let y = cutRow; y < rows; y++) {
-            const up = (rows - y - 0.5) * CELL;
-            for (let x = 0; x < cols; x++) hz[y * cols + x] = hazeAt(up, box.height, sideCols[x]);
-          }
+        fillHaze();
       }
       for (let y = 0; y < rows; y++) {
         const ny = y / rows;
@@ -411,13 +467,14 @@ export function Field({
         }
       }
       // A chat's beat may reach any row; otherwise only the rows the light reaches.
-      const all = !!wave && !stage;
+      const all = !!wave && !stage && !(live.current.band && !BEAT_OVER_WORDS);
       // How many rows the band's ink takes to come in (0: no band).
       // (over 20 px at the most: a longer rise left half-faded lines standing over the bar)
       const inkRise = inkRows(live.current.band, CELL);
       // Where the light thins out no cell is lit (a band's tail is longer: more of it is tint alone).
       const tail = !glow ? 0 : live.current.band ? 0.1 : 0.045;
-      const cellRow = live.current.band ? cutRow + Math.round(live.current.band.rise / CELL) : 0;
+      const cellRow = live.current.band ? cutRow + Math.round((live.current.band.rise - (live.current.band.cells ?? 0)) / CELL) : 0;
+      const clearIn = CLEAR_RAMP / CELL;
       for (const [y0, y1] of all ? [[0, rows] as [number, number]] : lit)
       for (let y = y0; y < y1; y++) {
         const ny = y / rows;
@@ -426,7 +483,8 @@ export function Field({
         // crest from the send key rising behind the conversation, the ring closing in on the bar, a pulse;
         // its own cells only, sparse, in the palette's deepest step, thinning as it rises, gone with it.
         if (!stage && y < cutRow) {
-          if (!wave) {
+          // (r06: over a band's conversation no beat cell at all, lib/haze.ts BEAT_OVER_WORDS)
+          if (!wave || (live.current.band && !BEAT_OVER_WORDS)) {
             for (let x = 0, i = y * cols; x < cols; x++, i++) data[i * 4 + 3] = 0;
             continue;
           }
@@ -488,15 +546,17 @@ export function Field({
             // With an underlight the far tail is the tint alone: no lonely cells, no dotted rows where the light ends.
             // r05: in a band the tail follows the side fade, so the cells thin out evenly across it (with the full
             // tail they stopped within some 30 px: a block of cells with straight sides)
-            const level = Math.max(0, b - (sideCells.length ? tail * sideCells[i] : tail)) * 3 + bay - 0.5;
+            // Under a list on the ink no cell stands above its lowest row; below, they come in by density (its edge wanders as the band's top).
+            const gate = clearRow ? Math.min(1, Math.max(0, (y - clearRow - (topOff.length ? topOff[x] : 0)) / clearIn)) : 1;
+            const level = Math.max(0, b - (sideCells.length ? tail * sideCells[i] : tail)) * 3 * gate + bay - 0.5;
             // r05: a band's light lights no cell above the bar's top edge (over the words it is ink and tint alone);
             // a beat's crest passes there with its own cells, as over the conversation above (review r05: its ring
             // was cut for the 56 px over the bar).
             const beatHere =
-              wave && y < cellRow
+              wave && BEAT_OVER_WORDS && y < cellRow + (topOff.length ? topOff[x] : 0)
                 ? beatCell(Math.exp(-(((d - waveR) / 0.05) ** 2)), wave, kind === 'pulse' ? 1 - ny * 0.6 : Math.max(0, (ny - 0.35) / 0.65), sideCols.length ? sideCols[x] : 1, bay)
                 : 0;
-            k = top && stage && stage.cells === false ? 0 : bandCell(y, cellRow, level, beatHere);
+            k = top && stage && stage.cells === false ? 0 : bandCell(y, cellRow + (topOff.length ? topOff[x] : 0), level, beatHere);
           }
           if (k <= 0) {
             // No cell here (too dark, or between the streaks): the underlight alone. The same light before its
@@ -540,13 +600,22 @@ export function Field({
       raf = 0;
       // Off screen nothing is drawn (lib/screen.ts: the page may be held visible there while a chat works).
       if (!onScreen()) return;
+      stepLift(performance.now());
+      // Covered by another screen: nothing is drawn and no frame is asked for (review r06 #1). A beat under way ends
+      // here; showing again draws the whole frame (the effect on `hidden` kicks).
+      if (live.current.hidden) {
+        if (beat && !live.current.stage) img?.data.fill(0);
+        beat = null;
+        whole = true;
+        return;
+      }
       const onStage = !!live.current.stage;
       const host = canvas.parentElement;
       // The stage holds its frame while the page under it scrolls, a finger is down or the keyboard is
       // up (those have the frames), and draws a beat on every other frame.
       const held = onStage && (beat ? ++frame % 2 === 1 : touching || !!host?.hasAttribute('data-moving') || !!host?.querySelector('.home-dock[data-focus]'));
       if (!held || whole) draw();
-      if (beat) {
+      if (beat || liftNow !== (live.current.lift ? 1 : 0)) {
         raf = requestAnimationFrame(loop);
         return;
       }
@@ -567,6 +636,11 @@ export function Field({
     };
     api.current = {
       kick,
+      lift: () => {
+        liftFrom = liftNow;
+        liftAt = performance.now();
+        kick();
+      },
       reshape: () => {
         shape();
         kick();
@@ -597,6 +671,29 @@ export function Field({
         })
       : null;
     if (bar) barRo!.observe(bar);
+    // A list on the ink: its rows come and go (a skeleton, the files, a diff's chunks) and change size.
+    const list = clearEl();
+    const reclear = () => {
+      const r = clearOf();
+      if (r === clearRow) return;
+      clearRow = r;
+      kick();
+    };
+    const listRo = list ? new ResizeObserver(reclear) : null;
+    const watchList = () => {
+      if (!list || !listRo) return;
+      listRo.disconnect();
+      listRo.observe(list);
+      for (const c of Array.from(list.children)) listRo.observe(c);
+    };
+    watchList();
+    const listMo = list
+      ? new MutationObserver(() => {
+          watchList();
+          reclear();
+        })
+      : null;
+    if (list) listMo!.observe(list, { childList: true });
     const onBeat = (b: Beat) => {
       if (reduced || live.current.hidden || saver() || dark()) return;
       const r = canvas.getBoundingClientRect();
@@ -636,6 +733,8 @@ export function Field({
       offSaver();
       ro.disconnect();
       barRo?.disconnect();
+      listRo?.disconnect();
+      listMo?.disconnect();
       beats.delete(onBeat);
       wakes.delete(onWake);
       host?.removeEventListener('pointerdown', onDown);
@@ -654,6 +753,9 @@ export function Field({
   useEffect(() => {
     api.current?.reshape();
   }, [focusX, focusY, spread, stageKey, band?.rise]);
+  useEffect(() => {
+    api.current?.lift();
+  }, [lift]);
 
   return <canvas ref={ref} className={`field ${className ?? ''}`} aria-hidden />;
 }
@@ -665,10 +767,10 @@ export function Field({
  * alone, no cell, out of the margins; dithered per cell (no rings at 8 bits). One still frame: drawn when its
  * size, its bar's width, its palette or waiting changes, never per frame.
  */
-export function Haze({ palette, waiting = false, hidden = false, under, className }: { palette: Palette; waiting?: boolean; hidden?: boolean; under?: string; className?: string }) {
+export function Haze({ palette, waiting = false, hidden = false, lift = false, under, className }: { palette: Palette; waiting?: boolean; hidden?: boolean; lift?: boolean; under?: string; className?: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
-  const live = useRef({ palette, waiting, hidden, under });
-  live.current = { palette, waiting, hidden, under };
+  const live = useRef({ palette, waiting, hidden, under, lift });
+  live.current = { palette, waiting, hidden, under, lift };
   const api = useRef<(() => void) | null>(null);
   useEffect(() => {
     const canvas = ref.current;
@@ -677,52 +779,86 @@ export function Haze({ palette, waiting = false, hidden = false, under, classNam
     const CELL = 2;
     let key = '';
     let raf = 0;
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let liftNow = live.current.lift ? 1 : 0;
+    let liftFrom = liftNow;
+    let liftAt = -1e9;
+    // The canvas and its image are kept: made again only for a new size (review r06 #5: every frame of the lift's
+    // ease made a new canvas bitmap and a full-screen image). A frame writes the haze's rows only, from the higher of
+    // its last top and its new one (the rows it left are cleared), and puts just those.
+    let cols = 0;
+    let rows = 0;
+    let img: ImageData | null = null;
+    let sides = new Float32Array(0);
+    let drawnTop = 0;
     const draw = () => {
       raf = 0;
       if (live.current.hidden) return;
-      const host = canvas.parentElement;
-      const bar = live.current.under && host ? host.querySelector<HTMLElement>(live.current.under) : null;
+      const liftTo = live.current.lift ? 1 : 0;
+      if (liftNow !== liftTo) {
+        const t = (performance.now() - liftAt) / LIFT_MS;
+        liftNow = reduced || saver() || !onScreen() || t >= 1 ? liftTo : liftFrom + (liftTo - liftFrom) * easeLift(t);
+        if (liftNow !== liftTo) raf = requestAnimationFrame(draw);
+      }
       const r = canvas.getBoundingClientRect();
       const width = Math.max(1, r.width);
       const height = Math.max(1, r.height);
-      const span = spanOf(bar, host);
       const tint = PALETTES[live.current.waiting ? 'amber' : live.current.palette][0];
-      const k = `${Math.ceil(width / CELL)}|${Math.ceil(height / CELL)}|${span?.left}|${span?.right}|${tint.join()}`;
+      const c = Math.ceil(width / CELL);
+      const rw = Math.ceil(height / CELL);
+      const k = `${c}|${rw}|${tint.join()}|${liftNow}`;
       if (k === key) return;
       key = k;
-      const cols = Math.ceil(width / CELL);
-      const rows = Math.ceil(height / CELL);
-      canvas.width = cols;
-      canvas.height = rows;
-      const img = ctx.createImageData(cols, rows);
+      if (!img || c !== cols || rw !== rows) {
+        cols = c;
+        rows = rw;
+        canvas.width = cols;
+        canvas.height = rows;
+        img = ctx.createImageData(cols, rows);
+        sides = Float32Array.from({ length: cols }, (_, x) => acrossTint((x + 0.5) * CELL, width));
+        drawnTop = rows;
+      }
       const d = img.data;
-      const rc = reach(width, span);
-      const sides = Float32Array.from({ length: cols }, (_, x) => side((x + 0.5) * CELL, rc));
-      for (let y = 0; y < rows; y++) {
-        const up = (rows - y - 0.5) * CELL;
+      const rise = hazeRise(height) + liftNow * (hazeRiseUp(height) - hazeRise(height));
+      const top = Math.max(0, Math.min(rows, Math.floor(rows - rise / CELL - 1)));
+      const from = Math.min(top, drawnTop);
+      d.fill(0, from * cols * 4, top * cols * 4);
+      for (let y = top; y < rows; y++) {
+        // (the haze is the same up a row whatever the side: its height once, times each column's share)
+        const row = hazeAt((rows - y - 0.5) * CELL, height, 1, liftNow);
         for (let x = 0; x < cols; x++) {
-          const c = hazeAt(up, height, sides[x]);
-          if (c <= 0) continue;
-          const bay = BAYER[(y & 3) * 4 + (x & 3)] - 0.5;
           const i = (y * cols + x) * 4;
-          d[i] = INK[0] + (tint[0] - INK[0]) * c + bay;
-          d[i + 1] = INK[1] + (tint[1] - INK[1]) * c + bay;
-          d[i + 2] = INK[2] + (tint[2] - INK[2]) * c + bay;
+          const cv = row * sides[x];
+          if (cv <= 0) {
+            d[i] = d[i + 1] = d[i + 2] = d[i + 3] = 0;
+            continue;
+          }
+          const bay = BAYER[(y & 3) * 4 + (x & 3)] - 0.5;
+          d[i] = INK[0] + (tint[0] - INK[0]) * cv + bay;
+          d[i + 1] = INK[1] + (tint[1] - INK[1]) * cv + bay;
+          d[i + 2] = INK[2] + (tint[2] - INK[2]) * cv + bay;
           d[i + 3] = 255;
         }
       }
-      ctx.putImageData(img, 0, 0);
+      drawnTop = top;
+      if (rows > from) ctx.putImageData(img, 0, 0, 0, from, cols, rows - from);
     };
     const ask = () => {
       if (!raf) raf = requestAnimationFrame(draw);
     };
-    api.current = ask;
+    let liftSeen = liftNow;
+    api.current = () => {
+      const to = live.current.lift ? 1 : 0;
+      if (to !== liftSeen) {
+        liftSeen = to;
+        liftFrom = liftNow;
+        liftAt = performance.now();
+      }
+      ask();
+    };
     draw();
     const ro = new ResizeObserver(ask);
     ro.observe(canvas);
-    const host = canvas.parentElement;
-    const bar = live.current.under && host ? host.querySelector<HTMLElement>(live.current.under) : null;
-    if (bar) ro.observe(bar);
     return () => {
       ro.disconnect();
       cancelAnimationFrame(raf);
@@ -731,6 +867,6 @@ export function Haze({ palette, waiting = false, hidden = false, under, classNam
   }, []);
   useEffect(() => {
     api.current?.();
-  }, [palette, waiting, hidden]);
+  }, [palette, waiting, hidden, lift]);
   return <canvas ref={ref} className={`haze ${className ?? ''}`} aria-hidden />;
 }

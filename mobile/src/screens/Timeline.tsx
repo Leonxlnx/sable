@@ -810,7 +810,11 @@ function LiveLine({ sid, seg, run, from, open, onToggle }: { sid: string; seg: S
   // r05: the desktop's size beside a line of 16 px words (16 stood as a white block)
   const tiles = useMemo(() => <Tiles size={14} />, []);
   return (
-    <div className="work" data-live data-waiting={waiting || undefined} data-quiet={(quiet && !waiting) || undefined} data-open={open || undefined} role="status" aria-live="off">
+    <>
+      {/* The line's own place in the flow (out of it, never sticky): the ink behind the held line follows it by
+          a view timeline in CSS (chat.css .work-pin), in the frame of the scroll (review r06 #4). */}
+      <i className="work-pin" aria-hidden />
+      <div className="work" data-live data-waiting={waiting || undefined} data-quiet={(quiet && !waiting) || undefined} data-open={open || undefined} role="status" aria-live="off">
       <button type="button" className="work-line" aria-expanded={onToggle ? open : undefined} onClick={onToggle} disabled={!onToggle || quiet}>
         <span className="work-ind">{waiting ? <StatusMark tone="awaiting" size={11} /> : tiles}</span>
         {/* No shimmer: it paints on every frame of the turn; the tiles beside it say it works. */}
@@ -822,7 +826,8 @@ function LiveLine({ sid, seg, run, from, open, onToggle }: { sid: string; seg: S
         {steps > 1 && <span className="work-meta num">{plural(steps, 'step')}</span>}
         {onToggle && <Icon name="caretDown" size={12} weight="bold" className="work-caret" />}
       </button>
-    </div>
+      </div>
+    </>
   );
 }
 

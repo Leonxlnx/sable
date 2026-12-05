@@ -12,19 +12,19 @@ import { useCovered } from '@m/ui/covered';
  */
 
 /** How far the band reaches up from the bottom edge (the canvas is this tall: base.css `.foot-light`). */
-export const FOOT_LIGHT_H = 168;
+export const FOOT_LIGHT_H = 220;
 const FOOT_BAND = { rise: 0, ink: false };
 
-export function FootLight({ provider, active, waiting }: { provider?: ProviderId; active?: boolean; waiting?: boolean }) {
+export function FootLight({ provider, active, waiting, clear }: { provider?: ProviderId; active?: boolean; waiting?: boolean; /** A list on the ink over the foot: no cell under its rows (ui/Field.tsx `clear`). */ clear?: string }) {
   // Under a newer screen it rests (ui/covered.ts).
   const covered = useCovered();
-  // r05: 0.8 over the band's lower fullest (lib/haze.ts BAND_FULL), so its cells thin out over the side fade
-  // instead of standing as an island in the middle
-  return <Field className="foot-light" palette={paletteFor(provider)} amount={0.8} focusX={0.5} spread={0.9} band={FOOT_BAND} steady={0.5} glow={0.8} active={active && !covered} waiting={waiting} hidden={covered} />;
+  // r06: the same foot as under a prompt bar, edge to edge (lib/haze.ts `across`), its light more level
+  // (`steady`): with no bar over it the currents stood as two pools
+  return <Field className="foot-light" palette={paletteFor(provider)} amount={0.8} focusX={0.5} spread={0.9} band={FOOT_BAND} steady={0.72} glow={0.8} active={active && !covered} waiting={waiting} hidden={covered} clear={clear} />;
 }
 
 /** The foot's light of a screen that belongs to no chat: the colour of the agent new chats start with. */
-export function ScreenFootLight() {
+export function ScreenFootLight({ clear }: { clear?: string } = {}) {
   const provider = useStore((s) => s.settings?.defaultProvider);
-  return <FootLight provider={provider} />;
+  return <FootLight provider={provider} clear={clear} />;
 }

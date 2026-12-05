@@ -52,8 +52,9 @@ describe('the prompt bar', () => {
     expect(src('styles/base.css')).toContain('--pane-lift: calc(var(--kb) + var(--sab) + 12px - var(--pane-foot));');
     const css = src('styles/chat.css');
     const ink = rule(css, '.chat-foot::before');
-    expect(ink).toContain('background: linear-gradient(rgb(7 7 8 / 0), var(--bg) 28px);');
-    expect(ink).toContain('height: calc(var(--pane-lift) + var(--pane-foot) + 30px);');
+    // r06: the ink starts at the pane's lower edge, so a band of the light stays behind the pane's lower half
+    expect(ink).toContain('background: linear-gradient(rgb(7 7 8 / 0), var(--bg) 10px);');
+    expect(ink).toContain('height: calc(var(--pane-lift) + var(--pane-foot) + 8px);');
     expect(css).toMatch(/:root\[data-kb\] \.chat-foot::before \{\n  opacity: 1;/);
     expect(css).not.toContain('.composer[data-focus]::before');
   });
@@ -82,7 +83,9 @@ describe('sheets on one edge', () => {
   });
   it('a question: its quiet action at the head\'s end, and "Something else" has its own key once written', () => {
     const tsx = src('screens/Prompts.tsx');
-    expect(tsx).toMatch(/<div className="q-head">[\s\S]*className="q-skip"[\s\S]*\{deck \? 'Later' : 'Skip'\}/);
+    // its quiet acts at the head's end (what each does is run in tests/mobile-review-r06.test.ts: Later puts the
+    // question aside, Skip answers it with none; the source's words are not the test)
+    expect(tsx).toMatch(/<div className="q-head">[\s\S]*className="q-later"/);
     expect(tsx).toContain('className="q-other-go"');
     expect(tsx).not.toContain('btn ask-btn btn-ghost btn-block ask-later" disabled={busy} onClick={() => (deck ?');
   });

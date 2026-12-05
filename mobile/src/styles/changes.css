@@ -114,7 +114,7 @@ button.chg-row:active {
   content: '';
   position: absolute;
   top: 0;
-  left: calc(var(--gutter) + 15px + var(--s-3));
+  left: var(--gutter);
   right: var(--gutter);
   height: 1px;
   background: rgb(255 255 255 / 0.055);
@@ -153,11 +153,46 @@ button.chg-row:active {
 }
 
 .chg-dir {
+  display: flex;
+  gap: 0;
+  min-width: 0;
   font-size: var(--t-caption);
   color: var(--text-3);
   white-space: nowrap;
+}
+
+.chg-folder {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* the file's state as a word (r06; was a letter badge): Added, Deleted, Renamed, Conflict; only a deletion keeps a hint of red */
+.chg-word {
+  flex-shrink: 0;
+  color: var(--text-2);
+}
+
+.chg-word[data-status='D'] {
+  color: color-mix(in oklab, var(--red) 70%, var(--text-3));
+}
+
+.chg-dir > * + *::before {
+  content: '·';
+  margin: 0 6px;
+  color: var(--text-4);
+}
+
+/* the figures stand in two columns down the list, right-aligned (tabular): every row has both slots (a zero side
+   is an empty one) as wide as the list's widest figure (--fig, Changes.tsx figureWidth; review r06 #6) */
+.chg-side .diffstat {
+  gap: 6px;
+}
+
+.chg-side .diffstat > * {
+  min-width: var(--fig, 4ch);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 .chg-side {
@@ -168,8 +203,7 @@ button.chg-row:active {
 }
 
 .chg-edits {
-  font-size: var(--t-caption);
-  color: var(--text-3);
+  flex-shrink: 0;
 }
 
 .chg-notes {
