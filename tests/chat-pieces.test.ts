@@ -65,19 +65,31 @@ describe('fades', () => {
     const shade = rule(css, '.tl::after');
     expect(shade).toContain('var(--sheet)');
     expect(shade).toContain('pointer-events: none');
-    expect(shade).not.toMatch(/mask|animation|transition|will-change/);
+    expect(shade).not.toMatch(/mask|animation|will-change/);
+    // Never wider than the stage: a column-wide solid foot darkened a narrow stage's gutters edge to edge.
+    expect(shade).toContain('width: min(calc(var(--column) + 240px), 100%)');
+    // It comes and goes by a short fade of its opacity (a transition on the compositor), hidden once gone.
+    expect(shade).toContain('opacity: 0');
+    expect(shade).toMatch(/transition:\s*opacity 140ms var\(--ease\),\s*visibility 0s linear 140ms;/);
     // The same fade across the whole column (a radial one was weak at the column's edges, where lines begin): 28 px, solid at the pane.
     expect(shade).toContain('linear-gradient(to top, var(--sheet) 6px');
-    expect(shade).toContain('transparent 28px) 50% 100% / var(--column) 28px no-repeat');
+    expect(shade).toContain('transparent 28px) 50% 100% / min(var(--column), calc(100% - 240px)) 28px no-repeat');
     // Only away from the end, and no element with an animation of its own over the scroller.
     expect(rule(css, '.tl[data-away]::after')).toContain('visibility: visible');
-    // Away, what scrolls ends at the pane's top under the fade's foot (no line half behind the frost).
-    expect(rule(css, '.tl[data-away] > .tl-scroll')).toContain('clip-path: inset(0 0 calc(var(--dock-h, 150px) - 34px) 0)');
+    // No clip of its own away from the end: the resting cut (--dock-cut) already ends what scrolls.
+    expect(css).not.toContain('.tl[data-away] > .tl-scroll');
     // The pill's glass takes no pointer; a plain box of its size over it is the button.
     expect(rule(css, '.tl-jump-glass')).toContain('pointer-events: none');
 
     const tl = read('src/features/timeline/Timeline.tsx');
     expect(tl).toContain('data-away={away || undefined}');
+    // The arrow on the glass answers the button: both in one box the button names as its icon's scope.
+    expect(tl).toContain('data-ai-scope=".tl-jump-pair"');
+    expect(rule(css, '.tl-jump-pair')).toContain('display: contents');
+    // The ring is the pill's; the button stays a plain rectangle.
+    expect(rule(css, '.tl-jump-hit:focus-visible')).toContain('outline: none');
+    expect(rule(css, '.tl-jump-hit:focus-visible')).not.toContain('border-radius');
+    expect(rule(css, '.tl-jump-hit:focus-visible + .tl-jump-glass')).toContain('outline: 1.5px solid var(--focus)');
     expect(tl).not.toContain('tl-jump-shade');
     expect(tl).toContain('className="tl-jump tl-jump-hit"');
   });
@@ -89,6 +101,13 @@ describe('fades', () => {
     expect(rule(md, '.md-table')).toBe('');
     expect(rule(md, '.md-tablewrap')).not.toMatch(/overflow|clip-path/);
     expect(rule(md, '.md-tablewrap')).toContain('border-radius: var(--r-lg)');
+    // A long table's opaque header keeps clear of the well's round corners: the scroller begins under the
+    // well's top by the header's own top padding, and the header is square.
+    expect(rule(md, '.md-tablewrap[data-tall]')).toContain('padding-top: 10px');
+    const head = rule(md, '.md-table[data-tall] thead th');
+    expect(head).toContain('padding-top: 0');
+    expect(head).toContain('border-radius: 0');
+    expect(read('src/components/Markdown.tsx')).toContain('<div className="md-tablewrap" key={key} data-tall={tall || undefined}>');
   });
 });
 
@@ -96,7 +115,10 @@ describe('code and the live line', () => {
   it('code is never bold, and inline code weighs what its line does', () => {
     expect(read('src/lib/shiki.ts')).not.toContain("fontStyle: 'bold'");
     const code = read('src/components/code.css');
-    expect(Number(/font-weight: (\d+)/.exec(rule(code, '.cb-pre'))![1])).toBeLessThan(400);
+    const weight = Number(/font-weight: (\d+)/.exec(rule(code, '.cb-pre'))![1]);
+    expect(weight).toBeLessThan(400);
+    // A diff of the same code weighs the same.
+    expect(rule(read('src/components/diff.css'), '.dv-row')).toContain(`font-weight: ${weight};`);
     const md = rule(read('src/components/markdown.css'), '.md-code');
     expect(md).toContain('font-weight: var(--w-regular)');
     expect(md).toContain('background-color: var(--fill-2)');
@@ -142,6 +164,8 @@ describe('the side panel’s diff', () => {
     const sep = rule(rail, '.ch-diff .dv-sep');
     expect(sep).toContain('background-color: transparent');
     expect(sep).toContain('border-block: 0');
+    // A diff that opens on a skipped range keeps its pull-up (the rule above ties with diff.css's and loads later).
+    expect(rule(rail, '.ch-diff .dv-sep:first-child')).toContain('margin-top: -5px');
   });
 });
 
@@ -154,5 +178,61 @@ describe('touch', () => {
     // The drawer's scrim about 45% ink, the drawer with the depth of glass.
     expect(web).toContain('var(--shadow-glass), 0 0 0 100vmax rgb(0 0 0 / 0.45)');
     expect(rule(read('src/features/composer/composer.css'), '.tb-chip')).toContain('height: 28px');
+  });
+
+  it('ultracode is a disc of 36 off and keeps its mark’s centre at 18 on; the narrow pane’s discs are 36', () => {
+    const web = read('src/web/web.css');
+    // The generic padding leaves ultracode alone (it outranked .ux and .ux[data-on]).
+    expect(rule(web, 'html[data-web][data-touch] .tb-chip:not(.ux)')).toContain('padding: 0 13px;');
+    expect(rule(web, 'html[data-web][data-touch] .ux')).toContain('width: 36px');
+    // Off the mark stands at 36 / 2; on, 11 in plus half the 14 px mark: 18 in both.
+    const on = rule(web, 'html[data-web][data-touch] .ux[data-on]');
+    expect(on).toContain('width: auto');
+    expect(on).toContain('padding: 0 13px 0 11px');
+    expect(web).toMatch(/@container cmp \(max-width: 520px\) \{\s*html\[data-web\]\[data-touch\] \.ux\[data-on\] \{\s*width: 36px;\s*padding: 0;/);
+    expect(web).toMatch(/@container cmp \(max-width: 330px\) \{\s*html\[data-web\]\[data-touch\] \.tb-chip\.cm-mode \{\s*width: 36px;\s*padding: 0;/);
+  });
+
+  it('the acts under an answer keep the first glyph on the column’s edge with 40 px buttons', () => {
+    const web = read('src/web/web.css');
+    // timeline.css's -7 and -6 were sized for 26 px buttons: 7 px more of a 40 px one lies before its glyph.
+    expect(rule(read('src/features/timeline/timeline.css'), '.turn-acts')).toContain('margin-left: -7px');
+    expect(rule(web, 'html[data-web][data-touch] .turn-acts')).toContain('margin-left: -14px');
+    expect(rule(web, 'html[data-web][data-touch] .turn-line > * + .turn-acts')).toContain('margin-left: -13px');
+  });
+
+  it('the title’s offset is a margin on the slot’s clock, so the roll’s copy and the drawer move nothing', () => {
+    const web = read('src/web/web.css');
+    const line = rule(web, 'html[data-web][data-touch] .topbar-title');
+    expect(line).toContain('margin-left: max(0px, calc(50% - var(--column) / 2 - 65px))');
+    expect(line).toContain('transition: margin-left calc(var(--d-3) * 1.3) var(--ease-out)');
+    expect(line).not.toContain('padding-left');
+    expect(rule(web, "html[data-web][data-touch] .app[data-sidebar='false'] .topbar-title")).toContain('margin-left: max(0px, calc(50% - var(--column) / 2 - 97px))');
+    // The slot runs on the same clock (app.css), and the copy lies over the line's own padding box.
+    const app = read('src/app/app.css');
+    expect(rule(app, '.topbar-home')).toContain('width calc(var(--d-3) * 1.3) var(--ease-out)');
+    expect(rule(app, '.title-ghost')).toContain('inset: 0');
+  });
+
+  it('the sidebar list ends on a hairline above the footer while rows pass under its fade, never a mask', () => {
+    const web = read('src/web/web.css');
+    const end = rule(web, 'html[data-web][data-touch] .side-foot::before');
+    expect(end).toContain('animation-timeline: --side-list-y');
+    expect(end).toContain('animation-range: calc(100% - 44px) 100%');
+    expect(end).toContain('opacity: 0');
+    expect(rule(web, 'html[data-web][data-touch] .side-list')).toContain('scroll-timeline: --side-list-y block');
+    expect(rule(web, 'html[data-web][data-touch] .side')).toContain('timeline-scope: --side-list-y');
+    expect(web).not.toMatch(/\.side-list[^{]*\{[^}]*mask/);
+  });
+});
+
+describe('time and light', () => {
+  it('a text renders no time of its own (the turn’s foot has it)', () => {
+    expect(read('src/features/timeline/items.tsx')).not.toContain('<Stamp');
+    expect(read('src/features/timeline/timeline.css')).not.toContain('.tl-item > .stamp');
+  });
+
+  it('the ground has no bloom while the chat waits on the person, as the field has none', () => {
+    expect(read('src/features/session/SessionView.tsx')).toContain("const bloom = status === 'awaiting' ? null : bloomOf(");
   });
 });
