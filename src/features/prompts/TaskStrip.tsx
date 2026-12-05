@@ -3,7 +3,6 @@ import { AnimatePresence, motion } from 'motion/react';
 import type { Todo } from '@shared/protocol';
 import { Ring as Spinner } from '@/art/Logo';
 import { Collapse } from '@/components/Collapse';
-import { Sweep } from '@/components/Sweep';
 import { Icon } from '@/icons';
 import { useStore } from '@/state/store';
 
@@ -89,6 +88,7 @@ export function TaskStrip({ sessionId, todos, running }: { sessionId: string; to
   const current = todos.find((t) => t.status === 'in_progress') ?? todos.find((t) => t.status === 'pending');
   // "Running the tests" only while the agent is at it: a turn that stopped halfway names the task.
   const label = current ? (current.status === 'in_progress' && running ? (current.activeForm ?? current.content) : current.content) : 'All tasks done';
+  const live = running && current?.status === 'in_progress';
   const listId = `tasks-${sessionId}`;
 
   return (
@@ -98,9 +98,11 @@ export function TaskStrip({ sessionId, todos, running }: { sessionId: string; to
         <span className="ts-count num">
           {done} of {todos.length}
         </span>
-        <span key={label} className={running && current?.status === 'in_progress' ? 'ts-label truncate shimmer' : 'ts-label truncate'}>
-          {label}
-          {running && current?.status === 'in_progress' && <Sweep text={label} />}
+        {/* While the agent is at a task the conversation's live line says what it does ("Run the test suite"):
+            the strip keeps the count and said the same words a few lines under it. A turn that stopped
+            halfway has no live line, so the strip names the task; closed lists say they are done. */}
+        <span key={live ? 'live' : label} className="ts-label truncate" data-quiet={live || undefined}>
+          {live ? 'tasks' : label}
         </span>
         <Icon name="caret-up" size={12} className="ts-caret" />
       </button>

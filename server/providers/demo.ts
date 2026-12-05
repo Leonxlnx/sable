@@ -325,7 +325,7 @@ export class DemoProvider implements Provider {
   }
 }
 
-/** The Demo's title: the message's words without a greeting or a request's lead-in, five at most, sentence case. */
+/** The Demo's title: the message's words without a greeting or a request's lead-in, six at most and never ending on a word that leads on ("showcase of"), sentence case. */
 export function demoTitle(prompt: string): string | null {
   const message = /<message>\n?([\s\S]*?)\n?<\/message>/.exec(prompt)?.[1] ?? prompt;
   const words = message
@@ -334,7 +334,8 @@ export function demoTitle(prompt: string): string | null {
     .replace(/^\s*(please|can you|could you|would you|i want you to|i'd like you to)\s+/i, '')
     .split(/\s+/)
     .filter(Boolean)
-    .slice(0, 5);
+    .slice(0, 6);
+  while (words.length > 1 && /^(of|the|a|an|to|in|on|for|and|or|with|at|by|from)$/i.test(words[words.length - 1])) words.pop();
   if (!words.length) return null;
   const t = words.join(' ').replace(/[.,:;!?…]+$/, '');
   return t.charAt(0).toUpperCase() + t.slice(1);

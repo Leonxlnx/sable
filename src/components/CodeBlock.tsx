@@ -130,6 +130,7 @@ export const CodeBlock = memo(function CodeBlock({ code, lang, title, maxHeight 
         <span className={`cb-label truncate ${title && /[\/.:]/.test(title) ? 'cb-title' : ''}`}>{title ?? langLabel(lang)}</span>
         {canPreview && (
           <button type="button" className="cb-toggle" aria-pressed={showPreview} onClick={() => setPreview((p) => !p)}>
+            <Icon name={showPreview ? 'code' : 'browser'} size={13} />
             {showPreview ? 'Code' : 'Preview'}
           </button>
         )}

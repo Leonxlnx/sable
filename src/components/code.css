@@ -84,9 +84,13 @@
 }
 
 /* HTML and SVG: a quiet switch between the code (default) and a preview in the widget sandbox. */
+/* A bare chip, as "Preview" under an answer is: its icon and its word, no fill and no edge at rest. */
 .cb-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   height: 22px;
-  padding: 0 8px;
+  padding: 0 8px 0 7px;
   border-radius: var(--r-ctl-xs);
   font-size: var(--t-micro);
   font-weight: var(--w-medium);

@@ -52,19 +52,21 @@
   text-wrap: balance;
 }
 
+/* A clear step from each rank to the next and to the body's 14: at 22 / 17.5 / 15 a third-rank heading
+   was a bold line of body text and the first two stood too close to tell apart at a glance. */
 .md h1 {
-  font-size: 22px;
-  letter-spacing: -0.024em;
+  font-size: 24px;
+  letter-spacing: -0.026em;
 }
 
 .md h2 {
-  font-size: 17.5px;
-  letter-spacing: -0.017em;
+  font-size: 19px;
+  letter-spacing: -0.019em;
 }
 
 .md h3 {
-  font-size: 15px;
-  letter-spacing: -0.01em;
+  font-size: 16px;
+  letter-spacing: -0.012em;
 }
 
 .md h4,
@@ -117,7 +119,8 @@
   padding: 0.12em 0.38em;
   border-radius: var(--r-xs);
   color: var(--text);
-  background-color: var(--fill-2);
+  /* One fill step above a hover: on the sheet's ink the chip under it was hard to tell from the line. */
+  background-color: var(--fill-3);
   overflow-wrap: anywhere;
 }
 
