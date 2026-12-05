@@ -323,7 +323,10 @@ button.chat-work:active .chat-work-text {
 .thread-content {
   display: flex;
   flex-direction: column;
-  padding: calc(var(--sat) + var(--bar-h) + 6px) 20px 28px;
+  /* 45 under the last turn (with its own 22, its last line ends 67 px over the bar): clear of the band's ink, which
+     comes in from 58 px over the bar (Chat.tsx `FOOT_BAND`, lib/band.ts; review r07 #5: at 28 the newest line stood
+     dimmed by a tenth to two fifths at the end of every chat) */
+  padding: calc(var(--sat) + var(--bar-h) + 6px) 20px 45px;
 }
 
 .thread-skel {

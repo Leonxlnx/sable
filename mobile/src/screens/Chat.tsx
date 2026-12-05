@@ -17,7 +17,7 @@ import { useCovered } from '@m/ui/covered';
 import { FOLLOW_JUMP, followStep, keepsEnd, takeSentHere } from '@m/lib/follow';
 import { groupTurns, stabilize, startingTurn } from '@m/lib/turns';
 import { onOutgoing, outgoing } from '@m/lib/phone-send';
-import { rowCame, standingEntry } from '@m/lib/stand-in';
+import { standingEntry, standInOf } from '@m/lib/stand-in';
 import { useNow } from '@m/lib/useNow';
 import { servingLabel, tailLabel, waited, workCounts } from '@shared/work-label';
 import { backgroundSince, runningMonitors } from '@m/lib/work-now';
@@ -35,11 +35,10 @@ import { Prompts } from './Prompts';
 import { ReviewLine } from './Review';
 import { ItemRow, StandIn, TurnGuard, TurnView } from './Timeline';
 import { mayCall } from '../web/allow';
+import { CHAT_BAND } from '@m/lib/band';
 
-/** The foot's light: one band from the bottom edge to this far above the prompt bar, where the conversation goes into ink. */
-/* r06: the conversation goes into ink over 32 px ending 9 px above the bar; the cells start at the bar (none over the words). */
-// r07: the ink over the bar fades over 48 px and is whole for the last 10 (lib/band.ts inkRows)
-const FOOT_BAND = { rise: 58, haze: true };
+/** The foot's light: one band from the bottom edge to this far above the prompt bar, where the conversation goes into ink (lib/band.ts `CHAT_BAND`). */
+const FOOT_BAND = CHAT_BAND;
 
 const PAGE = 24;
 const FIRST = 5;
@@ -364,14 +363,10 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
   const busy = status === 'running' || status === 'starting' || status === 'awaiting';
   // A message this phone sends at rest stands in the conversation from the press (lib/stand-in.ts),
   // until the desktop's row for it is there: no blank while the desktop answers.
+  // (where the send began is recorded at the press, never when this screen first sees it: a row already here when
+  // the chat mounts is found, review r07)
   const entry = useStanding(id, status);
-  const lastAt = useRef(new Map<string, string | null>());
-  if (entry && !lastAt.current.has(entry.packet.submitId)) lastAt.current.set(entry.packet.submitId, roots.at(-1) ?? null);
-  const came = useMemo(
-    () => !!entry && rowCame(entry, roots, sessionData(getState(), id).items, lastAt.current.get(entry.packet.submitId) ?? null),
-    [entry, roots, shape, id],
-  );
-  const standIn = entry && !came ? entry : undefined;
+  const standIn = useMemo(() => standInOf(entry, roots, sessionData(getState(), id).items), [entry, roots, shape, id]);
   // Turns and segments that did not change keep their object, so their views do not render again.
   const kept = useRef(new Map<string, unknown>());
   const layout = useMemo(() => {

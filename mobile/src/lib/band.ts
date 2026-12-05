@@ -14,6 +14,12 @@ import { BAND_FULL } from './haze';
 /** The band's ink is whole for this many px over the bar's top edge (r07). */
 export const INK_SOLID = 10;
 /**
+ * The chat's foot band (Chat.tsx): its light rises this far over the prompt bar, where the conversation goes into ink.
+ * r07: the ink fades over 48 px and is whole for the last 10 (`inkRows`); the conversation's own room under its last
+ * turn keeps the newest line above it (chat.css `.thread-content`).
+ */
+export const CHAT_BAND = { rise: 58, haze: true } as const;
+/**
  * How many rows the band's ink takes to come in: its rise less `INK_SOLID`, 48 px at the most (0: a band with no
  * ink). r07: a whole line's height and more, on an ease (`bandInk`), so a line cut by the solid ink stands there at
  * a tenth or less and a line above it fades whole, never half a glyph at half strength.
