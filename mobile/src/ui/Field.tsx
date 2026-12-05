@@ -286,6 +286,16 @@ export function Field({
     // up to its mid height, little under the home indicator, nothing under it with the keyboard up.
     let paneK = new Float32Array(0);
     let kbUp = keyboardLift() > 0;
+    // review r07 #9: the keyboard came or went while the field was covered: its pane share is worked out on show
+    let paneDirty = false;
+    const fillPane = () => {
+      paneDirty = false;
+      if (!paneK.length) return;
+      const pane = boxOf(barOf(), canvas.parentElement);
+      kbUp = keyboardLift() > 0;
+      for (let y = 0; y < rows; y++)
+        for (let x = 0; x < cols; x++) paneK[y * cols + x] = paneCells((x + 0.5) * CELL, (y + 0.5) * CELL, pane, box.width, box.height, kbUp);
+    };
 
     let tintCols = new Float32Array(0);
     // The ridge (`ridge`): its cells' density, bright share and tint per cell, worked out once per shape.
@@ -357,8 +367,7 @@ export function Field({
         topOff = Float32Array.from({ length: cols }, (_, x) => noise2((x * CELL) / 52 + 2.2, 4.4) * ((2 * TOP_WANDER) / CELL));
         sideCells = new Float32Array(cols * rows);
         paneK = new Float32Array(cols * rows);
-        const pane = boxOf(barOf(), canvas.parentElement);
-        kbUp = keyboardLift() > 0;
+        fillPane();
         const mid = box.width / 2;
         for (let y = 0; y < rows; y++) {
           const yy = (y * CELL) / 46;
@@ -368,7 +377,6 @@ export function Field({
           for (let x = 0; x < cols; x++) {
             const px = (x + 0.5) * CELL;
             sideCells[y * cols + x] = across(px < mid ? Math.max(0, px - w) : Math.min(box.width, px + w), box.width);
-            paneK[y * cols + x] = paneCells(px, (y + 0.5) * CELL, pane, box.width, box.height, kbUp);
           }
         }
         hz = new Float32Array(live.current.band.haze ? cols * rows : 0);
@@ -699,6 +707,10 @@ export function Field({
         whole = true;
         return;
       }
+      if (paneDirty) {
+        fillPane();
+        whole = true;
+      }
       const onStage = !!live.current.stage;
       const host = canvas.parentElement;
       // The stage holds its frame while the page under it scrolls, a finger is down or the keyboard is
@@ -810,11 +822,18 @@ export function Field({
     host?.addEventListener('pointercancel', onUp, { passive: true });
     if (live.current.stage) awakeUntil = performance.now() + AWAKE_MS;
     const offScreen = onScreenChange((on) => on && kick());
-    // The keyboard came or went: a band's cells under and beside the pane follow (lib/band.ts `paneCells`).
+    // The keyboard came or went: a band's cells under and beside the pane follow (lib/band.ts `paneCells`). Only
+    // that share is worked out again (review r07 #9: the whole shape, twice over every cell with its noise, was a
+    // long task in the keyboard's first frame), and for a covered field (home's, under a chat) not until it shows.
     const offKb = live.current.band
       ? onKeyboard((l) => {
           if ((l > 0) === kbUp) return;
-          shape();
+          if (live.current.hidden) {
+            paneDirty = true;
+            return;
+          }
+          fillPane();
+          whole = true;
           kick();
         })
       : () => {};
