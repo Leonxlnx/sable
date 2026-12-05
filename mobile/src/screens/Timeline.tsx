@@ -16,7 +16,9 @@ import { cancelDownload, downloadKey, installable, openDownload, startDownload, 
 import { PLAIN_OFF } from '@m/lib/download-core';
 import { canonicalName, isPackageName } from '@shared/file-name';
 import { conn } from '@m/lib/conn';
-import { diffLines, renderMarkdown, settledCut } from '@m/lib/md';
+import { closeOpenMarks, diffLines, renderMarkdown, settledCut } from '@m/lib/md';
+import { writeHead } from '@m/lib/write-head';
+import { steadyTail, useSmoothLength } from '@desk/features/timeline/smooth';
 import { haptic, openExternal, shareText } from '@m/lib/native';
 import { turnFiles, turnSummary } from '@m/lib/turn-summary';
 import { nav } from '@m/lib/nav';
@@ -173,6 +175,10 @@ export const TurnView = memo(function TurnView({ sid, turn, newest, reveal }: { 
     setOpen((v) => !v);
   }, []);
   const shownOpen = !laidLive && open;
+  // A turn that offered Share keeps it while this view lives (2.35): it went in the frame of the next
+  // send, and everything under it stepped up.
+  const acted = useRef(false);
+  if (newest && turn.state === 'done') acted.current = true;
   return (
     <section ref={box} className="turn" data-live={running || undefined} data-turn={turn.key}>
       {pieces.map((p) => {
@@ -202,10 +208,10 @@ export const TurnView = memo(function TurnView({ sid, turn, newest, reveal }: { 
       {turn.checks?.map((id) => (
         <CheckBlock key={id} sid={sid} id={id} />
       ))}
-      {newest && turn.state === 'done' && (
+      {(newest || acted.current) && turn.state === 'done' && (
         <div className="turn-acts">
-          <CheckOffer sid={sid} turn={turn} />
           <ShareTurn sid={sid} turn={turn} />
+          {newest && <CheckOffer sid={sid} turn={turn} />}
         </div>
       )}
       {newest && turn.state !== 'done' && <CheckOffer sid={sid} turn={turn} />}
@@ -800,7 +806,7 @@ function LiveLine({ sid, seg, run, from, open, onToggle }: { sid: string; seg: S
   const title = useHeld(rest.join('|'), TITLE_HOLD_MS);
   const elapsed = since === undefined ? 0 : now - since;
   const steps = run?.count ?? 0;
-  const tiles = useMemo(() => <Tiles size={13} />, []);
+  const tiles = useMemo(() => <Tiles size={16} />, []);
   return (
     <div className="work" data-live data-waiting={waiting || undefined} data-quiet={(quiet && !waiting) || undefined} data-open={open || undefined} role="status" aria-live="off">
       <button type="button" className="work-line" aria-expanded={onToggle ? open : undefined} onClick={onToggle} disabled={!onToggle || quiet}>
@@ -809,8 +815,9 @@ function LiveLine({ sid, seg, run, from, open, onToggle }: { sid: string; seg: S
         <span key={waiting ? '\u0000' : title} className="work-title">
           {waiting ? 'Waiting for you' : title}
         </span>
-        {elapsed >= 1000 && <span className="work-meta num">{shortDuration(elapsed)}</span>}
-        {steps > 0 && <span className="work-meta num">{plural(steps, 'step')}</span>}
+        {/* 2.36: the checkpoint's time is what the line counts (from its first second); its steps only once there are several. */}
+        {since !== undefined && <span className="work-meta num">{shortDuration(Math.max(1000, elapsed))}</span>}
+        {steps > 1 && <span className="work-meta num">{plural(steps, 'step')}</span>}
         {onToggle && <Icon name="caretDown" size={12} weight="bold" className="work-caret" />}
       </button>
     </div>
@@ -1688,6 +1695,7 @@ function LimitCard({ sid, it, next, went }: { sid: string; it: NoticeItem; next?
  */
 function useStreamed(box: React.RefObject<HTMLDivElement | null>, text: string, on: boolean) {
   const done = useRef<{ el: HTMLElement | null; prefix: string; nodes: number }>({ el: null, prefix: '', nodes: 0 });
+  const head = useRef<Element | null>(null);
   useLayoutEffect(() => {
     const el = box.current;
     if (!el || !on) return;
@@ -1712,18 +1720,36 @@ function useStreamed(box: React.RefObject<HTMLDivElement | null>, text: string, 
       st.prefix = text.slice(0, cut);
       st.nodes = el.childNodes.length;
     }
-    put(text.slice(cut));
+    put(closeOpenMarks(text.slice(cut)));
+    // The write head stands where the words arrive: at the end of the innermost last block (a list's last
+    // item, a quote's last line). After the answer's last child it stood alone on a line of its own under
+    // every list while the list was written (2.34).
+    head.current?.removeAttribute('data-head');
+    head.current = writeHead(el);
+    head.current?.setAttribute('data-head', '');
   }, [box, text, on]);
 }
+
+/** The reveal always paces: a reader scrolled away sees the same words a moment later, at no cost. */
+const FOLLOWS = { current: true };
 
 const Answer = memo(function Answer({ sid, id, tone = 'answer' }: { sid: string; id: string; tone?: 'answer' | 'mid' }) {
   const got = useItem<TimelineItem>(sid, id);
   // Only the agent's words are an answer (anything else that reaches here shows nothing).
   const it = got?.type === 'text' ? (got as TextItem) : undefined;
-  const streaming = !!it?.streaming;
-  const html = useMemo(() => (it && !it.streaming ? renderMarkdown(it.text) : ''), [it]);
+  // Words arrive from the desktop in bursts: they are shown at the even pace they arrive at on average
+  // (the desktop's smooth.ts), and what is left when the stream ends runs out in a moment instead of
+  // snapping in. Until then the answer keeps its streaming element, so the end changes nothing in place.
+  // Only a text seen streaming is paced: one that grows at rest ("Show all") is simply there.
+  const whole = it?.text ?? '';
+  const paced = useRef(false);
+  if (it?.streaming) paced.current = true;
+  const pace = useSmoothLength(whole, !!it?.streaming, FOLLOWS, id);
+  const shown = paced.current ? pace : whole.length;
+  const streaming = !!it && (!!it.streaming || shown < whole.length);
+  const html = useMemo(() => (it && !streaming ? renderMarkdown(it.text) : ''), [it, streaming]);
   const box = useRef<HTMLDivElement>(null);
-  useStreamed(box, it?.text ?? '', streaming);
+  useStreamed(box, streaming ? steadyTail(whole.slice(0, shown)) : whole, streaming);
   const [busy, setBusy] = useState(false);
   if (got?.type === 'user') return <UserBubble sid={sid} id={id} />;
   if (!it || !it.text.trim()) return null;
@@ -1736,7 +1762,8 @@ const Answer = memo(function Answer({ sid, id, tone = 'answer' }: { sid: string;
         className="md"
         data-id={id}
         data-tone={tone}
-        data-streaming={it.streaming || undefined}
+        data-streaming={streaming || undefined}
+        data-written={paced.current || undefined}
         data-cut={cut || undefined}
         onClick={copyCode}
         onContextMenu={(e) => holdMessage(e, e.currentTarget, () => (cut ? fetchItem(sid, id).then((r) => (r.item as TextItem).text) : it.text), 'md')}
@@ -2087,11 +2114,25 @@ function ShareTurn({ sid, turn }: { sid: string; turn: TurnGroup }) {
     });
     void shareText(text, meta?.title).then((ok) => !ok && setState({ toast: { text: 'Nothing here can share it', level: 'error', at: Date.now() } }));
   };
+  // 2.36: one quiet row of 44 px targets under the answer (Share stood alone as a small word): copy the
+  // answer, send the turn on. Marks only; each says what it is to a screen reader.
+  const copy = () => {
+    const answer = answerId ? sessionData(getState(), sid).items[answerId] : undefined;
+    if (answer?.type !== 'text') return;
+    void navigator.clipboard
+      ?.writeText(answer.text)
+      .then(() => (haptic('success'), setState({ toast: { text: 'Copied', level: 'success', at: Date.now() } })))
+      .catch(() => {});
+  };
   return (
-    <button type="button" className="check-offer share-turn" aria-label="Share this turn" onClick={share}>
-      <Icon name="share" size={15} />
-      <span>Share</span>
-    </button>
+    <>
+      <button type="button" className="turn-act" aria-label="Copy the answer" onClick={copy}>
+        <Icon name="copy" size={18} />
+      </button>
+      <button type="button" className="turn-act share-turn" aria-label="Share this turn" onClick={share}>
+        <Icon name="share" size={18} />
+      </button>
+    </>
   );
 }
 

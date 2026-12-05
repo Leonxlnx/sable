@@ -41,6 +41,19 @@ export function patchLines(diff: FileDiff[]): string[] {
   return lines;
 }
 
+/**
+ * The first lines of a change, for the permission sheet's inline look (2.36): from one line of context
+ * before the first changed line, `n` lines at the most, never a hunk's own header. `more` is how many
+ * lines of the patch (headers left out) are not shown.
+ */
+export function peekLines(lines: string[], n = 6): { lines: string[]; more: number } {
+  const body = lines.filter((l) => !l.startsWith('@@'));
+  const first = body.findIndex((l) => l.startsWith('+') || l.startsWith('-'));
+  const from = Math.max(0, first - 1);
+  const shown = body.slice(from, from + n);
+  return { lines: shown, more: body.length - shown.length };
+}
+
 /** Questions as the phone got them: with the desktop's ids (and maybe marked), or an older desktop's words only. */
 export type AnyQuestions = QuestionRequest | PhoneQuestionRequest;
 

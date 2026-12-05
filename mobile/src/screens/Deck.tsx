@@ -84,7 +84,7 @@ export function Deck({ open, onClose }: { open: boolean; onClose: () => void }) 
               {front.perm ? (
                 <PermissionBody sid={front.sessionId} req={front.perm} more={0} onLater={next} />
               ) : (
-                <QuestionBody sid={front.sessionId} req={front.question!} onLater={next} />
+                <QuestionBody sid={front.sessionId} req={front.question!} onLater={next} deck />
               )}
             </motion.div>
           ) : (

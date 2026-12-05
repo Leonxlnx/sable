@@ -1,11 +1,12 @@
 import { AnimatePresence, motion } from 'motion/react';
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState , createContext, useContext } from 'react';
 import type { PermissionOption, PhonePermission, Question, QuestionRequest } from '@shared/protocol';
 import { fit } from '@m/lib/fit';
 import { pushBack } from '@m/lib/back';
+import { fromRoot } from '@m/lib/from-root';
 import { conn } from '@m/lib/conn';
-import { diffLines, renderMarkdown } from '@m/lib/md';
-import { answerCall, fileLabel, optionKey, patchLines, permissionKeys, questionKey, questionsDesktopOnly, scopeOf } from '@m/lib/asks';
+import { diffRows, renderMarkdown } from '@m/lib/md';
+import { answerCall, fileLabel, optionKey, patchLines, peekLines, permissionKeys, questionKey, questionsDesktopOnly, scopeOf } from '@m/lib/asks';
 import { haptic } from '@m/lib/native';
 import { sessionData, setState, useStore } from '@m/lib/store';
 import { permissionShown } from '@m/lib/shown';
@@ -68,12 +69,41 @@ export function Prompts({ sid }: { sid: string }) {
   );
 }
 
-/** A path as a label: the folder dim, the name at full strength. */
-function PathLabel({ path }: { path: string }) {
+/** The chat's own folder, for a path's label: a path inside it is shown from there (2.35). */
+const Root = createContext('');
+
+/**
+ * A path as a label: the folder dim, the name at full strength. Inside the chat's folder it is said from
+ * there on one line, the folders cut from their start when they are too long (the name is always whole);
+ * anywhere else the whole path, which breaks after a folder.
+ */
+function PathLabel({ path: whole }: { path: string }) {
+  const root = useContext(Root);
+  const rel = fromRoot(whole, root);
+  const inside = rel !== whole;
+  // From the chat's folder on, a path is said with plain slashes.
+  const path = inside ? rel.replace(/\\/g, '/') : whole;
   const i = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
   return (
-    <span className="ask-path">
-      {i >= 0 && <span className="ask-path-dir">{path.slice(0, i + 1)}</span>}
+    <span className="ask-path" data-inside={inside || undefined}>
+      {i >= 0 && (
+        <span className="ask-path-dir">
+          {inside ? (
+            <bdi>{path.slice(0, i + 1)}</bdi>
+          ) : (
+            // a long path breaks after a folder, never inside a name while a folder's end is near (2.34)
+            path
+              .slice(0, i + 1)
+              .split(/(?<=[\/])/)
+              .map((part, n) => (
+                <Fragment key={n}>
+                  {part}
+                  <wbr />
+                </Fragment>
+              ))
+          )}
+        </span>
+      )}
       <span className="ask-path-name">{path.slice(i + 1)}</span>
     </span>
   );
@@ -81,6 +111,7 @@ function PathLabel({ path }: { path: string }) {
 
 export function PermissionBody({ sid, req, more, onLater, laterLabel = 'Later' }: { sid: string; req: PhonePermission; more: number; onLater: () => void; laterLabel?: string }) {
   const [busy, setBusy] = useState<string | null>(null);
+  const root = useStore((st) => st.sessions[sid]?.cwd ?? '');
   const [showDiff, setShowDiff] = useState(false);
   // Deny with a note, as on the desktop: when the agent takes one, Deny turns the keys into a field
   // ("what to do instead") with Back and Deny; an empty note denies plainly.
@@ -118,9 +149,15 @@ export function PermissionBody({ sid, req, more, onLater, laterLabel = 'Later' }
   const path = scope.path;
   // What a write would put in a file, when no change shows it.
   const content = !req.diff?.length && typeof d.content === 'string' && d.content ? d.content : undefined;
+  // One changed file: its whole path is the change's own label (2.34: it stood twice, a well with the whole
+  // path over a card with the short one). Nothing of the path is left out: the label wraps.
+  const patch = useMemo(() => (req.diff?.length ? patchLines(req.diff) : []), [req.diff]);
+  const peek = useMemo(() => peekLines(patch), [patch]);
+  const oneFile = !!path && !content && req.diff?.length === 1 && !(req.diff[0].oldPath && req.diff[0].oldPath !== req.diff[0].path);
   // Files a share would hand over, each by its whole path (one outside the chat's folder is allowed only by name here).
   const files = d.files?.length ? d.files : undefined;
   return (
+    <Root.Provider value={root}>
     <div className="ask">
       <div className="ask-head">
         <span className="ask-glyph">
@@ -145,7 +182,7 @@ export function PermissionBody({ sid, req, more, onLater, laterLabel = 'Later' }
           <PathLabel path={scope.cwd} />
         </div>
       )}
-      {path && !content && (
+      {path && !content && !oneFile && (
         <div className="ask-well">
           <Icon name="file" size={16} />
           <PathLabel path={path} />
@@ -179,20 +216,22 @@ export function PermissionBody({ sid, req, more, onLater, laterLabel = 'Later' }
       )}
       {req.diff && req.diff.length > 0 && (
         <div className="ask-diff-card">
-          <button type="button" className="ask-diff num" aria-expanded={showDiff} onClick={() => (haptic('select'), setShowDiff((v) => !v))}>
+          <button type="button" className="ask-diff num" data-whole={(oneFile && fromRoot(path!, root) === path) || undefined} aria-expanded={showDiff} onClick={() => (haptic('select'), setShowDiff((v) => !v))}>
             <Icon name="file" size={16} />
-            <span className="ask-diff-name">{req.diff.length === 1 ? <PathLabel path={req.diff[0].path} /> : `${req.diff.length} files`}</span>
+            <span className="ask-diff-name" data-whole={(oneFile && fromRoot(path!, root) === path) || undefined}>{oneFile ? <PathLabel path={path!} /> : req.diff.length === 1 ? <PathLabel path={req.diff[0].path} /> : `${req.diff.length} files`}</span>
             <span className="add">+{add}</span>
             <span className="del">−{del}</span>
             <Icon name="caretDown" size={14} weight="bold" className="ask-diff-caret" />
           </button>
-          <AnimatePresence initial={false}>
-            {showDiff && (
-              <motion.div className="ask-patch-wrap" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={REVEAL}>
-                <pre className="ask-patch no-drag" dangerouslySetInnerHTML={{ __html: diffLines(patchLines(req.diff).join('\n')) }} />
-              </motion.div>
+          {/* 2.36: the change itself is in the sheet: its first lines at once, all of it on a tap of the row. */}
+          {patch.length > 0 && <AutoHeight>
+            <pre className="ask-patch no-drag" data-peek={!showDiff || undefined} dangerouslySetInnerHTML={{ __html: diffRows(showDiff ? patch : peek.lines) }} />
+            {!showDiff && peek.more > 0 && (
+              <button type="button" className="ask-patch-more num" onClick={() => (haptic('select'), setShowDiff(true))}>
+                {peek.more} more {peek.more === 1 ? 'line' : 'lines'}
+              </button>
             )}
-          </AnimatePresence>
+          </AutoHeight>}
         </div>
       )}
       {content && (
@@ -277,16 +316,15 @@ export function PermissionBody({ sid, req, more, onLater, laterLabel = 'Later' }
                     {busy === o.id ? <span className="dots" /> : o.label}
                   </button>
                 );
-                const pairs = grants.length === 2 && denials.length <= 1 && grants[1].label.length <= 18 && denials.every((o) => o.label.length <= 18);
-                const rest = pairs ? [grants[1]] : grants.slice(1);
+                // One ivory key; every other answer in one compact row under it (2.35), stacked only when their words do not fit a row.
+                const rest = [...grants.slice(1), ...denials.map((o) => ({ ...o, deny: true }))];
+                const row = rest.reduce((n, o) => n + o.label.length, 0) <= 38 && rest.length <= 3;
                 return (
                   <>
                     {grants[0] && key(grants[0], 'btn-block btn-primary')}
-                    {!pairs && rest.map((o) => key(o, 'btn-block'))}
-                    {(pairs || denials.length > 0) && (
-                      <div className="ask-split">
-                        {pairs && key(grants[1], '')}
-                        {denials.map((o) => key(o, 'ask-deny'))}
+                    {rest.length > 0 && (
+                      <div className="ask-split" data-stack={!row || undefined}>
+                        {rest.map((o) => key(o, 'deny' in o ? 'ask-deny ask-more' : 'ask-more'))}
                       </div>
                     )}
                   </>
@@ -300,6 +338,7 @@ export function PermissionBody({ sid, req, more, onLater, laterLabel = 'Later' }
         </AnimatePresence>
       </AutoHeight>
     </div>
+    </Root.Provider>
   );
 }
 
@@ -312,7 +351,7 @@ const tabName = (q: Question, i: number) => q.header?.trim() || `Question ${i + 
  * answered), the answers as a card of rows with their own words under them, and one more row to
  * write something else. The key at the foot goes to the next question, and answers on the last.
  */
-export function QuestionBody({ sid, req, onLater, laterLabel = 'Later' }: { sid: string; req: QuestionRequest; onLater: () => void; laterLabel?: string }) {
+export function QuestionBody({ sid, req, onLater, deck = false }: { sid: string; req: QuestionRequest; onLater: () => void; /** In the deck: the quiet action goes on to the next card. */ deck?: boolean }) {
   // Picks are kept by the question's and option's ids (their words may be shortened for the phone).
   const [picked, setPicked] = useState<Record<string, string[]>>({});
   const [other, setOther] = useState<Record<string, string>>({});
@@ -328,6 +367,14 @@ export function QuestionBody({ sid, req, onLater, laterLabel = 'Later' }: { sid:
   const key = qk(at);
   const last = at === n - 1;
   const cut = !!(q as { cut?: boolean }).cut;
+  const hop = useRef(0);
+  useEffect(() => () => clearTimeout(hop.current), []);
+  // The key shows once there is something to send or to go on with: an answer here (several may be picked, or
+  // words written), or the last question with every one answered.
+  // While "Something else" is being written its own key at the row's end sends it (2.37): the foot's key
+  // waits, so one key stands for one act.
+  const [writing, setWriting] = useState(false);
+  const keyShown = !writing && (last ? ready || done(at) : done(at) && (q.multiSelect || !!(other[key] ?? '').trim()));
 
   const go = (i: number) => {
     if (i === at || i < 0 || i >= n) return;
@@ -361,16 +408,26 @@ export function QuestionBody({ sid, req, onLater, laterLabel = 'Later' }: { sid:
 
   return (
     <div className="ask ask-q">
-      {n > 1 && (
-        <div className="q-steps no-drag" role="tablist" aria-label="Questions">
-          {req.questions.map((qq, i) => (
-            <button key={i} type="button" role="tab" aria-selected={i === at} className="q-step" data-on={i === at || undefined} data-done={done(i) || undefined} onClick={() => go(i)}>
-              {done(i) && i !== at ? <Icon name="check" size={12} weight="bold" /> : <span className="q-step-n num">{i + 1}</span>}
-              <span className="q-step-name">{tabName(qq, i)}</span>
-            </button>
-          ))}
-        </div>
-      )}
+      {/* 2.36: where it stands, said once: a bar per question (lit up to this one; a tap goes there) and
+          "1 of 2". No numbered tabs. 2.37: its one quiet action at the head's far end (Skip; in the deck,
+          Later), so nothing stands alone over an empty foot. */}
+      <div className="q-head">
+        {n > 1 && (
+          <div className="q-steps no-drag" role="tablist" aria-label="Questions">
+            {req.questions.map((qq, i) => (
+              <button key={i} type="button" role="tab" aria-selected={i === at} aria-label={tabName(qq, i)} className="q-step" data-on={i === at || undefined} data-done={done(i) || undefined} onClick={() => go(i)}>
+                <i />
+              </button>
+            ))}
+            <span className="q-count num">
+              {at + 1} of {n}
+            </span>
+          </div>
+        )}
+        <button type="button" className="q-skip" disabled={busy} onClick={() => (deck ? (haptic('tap'), onLater()) : void submit(true))}>
+          {deck ? 'Later' : 'Skip'}
+        </button>
+      </div>
       <AutoHeight className="q-pane">
         <AnimatePresence mode={import.meta.env.SABLE_WEB ? "sync" : "popLayout"} initial={false} custom={dir}>
           <motion.div
@@ -401,6 +458,11 @@ export function QuestionBody({ sid, req, onLater, laterLabel = 'Later' }: { sid:
                       haptic('select');
                       setPicked((p) => ({ ...p, [key]: q.multiSelect ? (on ? (p[key] ?? []).filter((x) => x !== ok) : [...(p[key] ?? []), ok]) : on ? [] : [ok] }));
                       if (!q.multiSelect) setOther((x) => ({ ...x, [key]: '' }));
+                      // One answer and more questions to come: the pick itself goes on (no Next to press).
+                      if (!q.multiSelect && !on && !last) {
+                        clearTimeout(hop.current);
+                        hop.current = window.setTimeout(() => go(at + 1), 260);
+                      }
                     }}
                   >
                     <span className="pick" data-kind={q.multiSelect ? 'check' : 'radio'} aria-hidden>
@@ -419,6 +481,8 @@ export function QuestionBody({ sid, req, onLater, laterLabel = 'Later' }: { sid:
                 <OtherRow
                   value={other[key] ?? ''}
                   on={!!(other[key] ?? '').trim()}
+                  onGo={() => !busy && next()}
+                  onWriting={setWriting}
                   onChange={(v) => {
                     setOther((x) => ({ ...x, [key]: v }));
                     if (!q.multiSelect && v) setPicked((p) => ({ ...p, [key]: [] }));
@@ -433,25 +497,27 @@ export function QuestionBody({ sid, req, onLater, laterLabel = 'Later' }: { sid:
         {desktopOnly ? (
           <p className="ask-desk q-desk">Answer these on the desktop. The phone does not have all of them.</p>
         ) : (
-          <button type="button" className="btn btn-primary btn-block ask-btn" disabled={busy || (last ? !ready : !done(at))} onClick={next}>
-            {busy ? <span className="dots" /> : last ? 'Answer' : 'Next'}
-          </button>
+          <AnimatePresence initial={false}>
+            {keyShown && (
+              <motion.div key="go" className="q-go" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={SNAP}>
+                <button type="button" className="btn btn-primary btn-block ask-btn" disabled={busy} onClick={next}>
+                  {busy ? <span className="dots" /> : last && ready ? 'Answer' : 'Next'}
+                </button>
+              </motion.div>
+            )}
+          </AnimatePresence>
         )}
-        <div className="q-links">
-          <button type="button" className="link-btn" disabled={busy} onClick={() => void submit(true)}>
-            Skip
-          </button>
-          <button type="button" className="link-btn" disabled={busy} onClick={() => (haptic('tap'), onLater())}>
-            {laterLabel}
-          </button>
-        </div>
       </div>
     </div>
   );
 }
 
-/** The last row of the answers: write something else (it counts as the answer once it has words). */
-function OtherRow({ value, on, onChange }: { value: string; on: boolean; onChange: (v: string) => void }) {
+/**
+ * The last row of the answers: write something else (it counts as the answer once it has words). Written,
+ * it has its own ivory key at its end (2.37: there was no visible way to send it from the row), and Enter
+ * goes on as that key does.
+ */
+function OtherRow({ value, on, onChange, onGo, onWriting }: { value: string; on: boolean; onChange: (v: string) => void; onGo: () => void; onWriting: (on: boolean) => void }) {
   const ref = useRef<HTMLInputElement>(null);
   return (
     <label className="choice choice-mark q-other" data-selected={on || undefined}>
@@ -464,10 +530,32 @@ function OtherRow({ value, on, onChange }: { value: string; on: boolean; onChang
         placeholder="Something else"
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        enterKeyHint="done"
-        onKeyDown={(e) => e.key === 'Enter' && ref.current?.blur()}
+        onFocus={() => onWriting(true)}
+        onBlur={() => onWriting(false)}
+        enterKeyHint="go"
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter') return;
+          e.preventDefault();
+          ref.current?.blur();
+          if (on) onGo();
+        }}
         aria-label="Another answer"
       />
+      {on && (
+        <button
+          type="button"
+          className="q-other-go"
+          aria-label="Answer with this"
+          onClick={(e) => {
+            e.preventDefault();
+            haptic('tap');
+            ref.current?.blur();
+            onGo();
+          }}
+        >
+          <Icon name="up" size={17} weight="bold" />
+        </button>
+      )}
     </label>
   );
 }

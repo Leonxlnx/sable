@@ -43,6 +43,8 @@ interface Flight {
   ticked: boolean;
   handed: boolean;
   pour: HTMLElement[];
+  /** The turn whose live line waits for the landing (`holdLine`). */
+  held: HTMLElement | null;
   restore: (() => void) | null;
   calm: boolean;
   fade: number;
@@ -103,6 +105,7 @@ export function launchFlight(text: string, field: HTMLTextAreaElement, bar: HTML
     ticked: false,
     handed: false,
     pour: [],
+    held: null,
     restore: null,
     calm,
     fade: 0,
@@ -110,6 +113,18 @@ export function launchFlight(text: string, field: HTMLTextAreaElement, bar: HTML
   current = f;
   if (calm) {
     haptic('tap');
+    return;
+  }
+  // 2.35: the words are carried, never a wordless drop. They dissolve where they stand (two halves of the
+  // dither's checker, a beat apart) while the message comes up in the conversation with the same words,
+  // readable within a quarter of a second of the press; the field's wave leaves the key as before.
+  if (CARRY) {
+    f.calm = true;
+    f.pour = dissolveWords(field, text);
+    bar.setAttribute('data-pouring', '');
+    window.setTimeout(() => bar.removeAttribute('data-pouring'), DISSOLVE_MS / rate + 60);
+    haptic('tap');
+    fieldBeat('send', { x: from.x, y: from.y - 16 });
     return;
   }
   f.pour = pourWords(field, text, from);
@@ -132,6 +147,43 @@ export function launchFlight(text: string, field: HTMLTextAreaElement, bar: HTML
   f.origin = { x: 0, y: top };
   f.dpr = dpr;
   f.raf = requestAnimationFrame(() => frame(f));
+}
+
+/** The send carries its words (2.35). The liquid (a bead, a neck, a drop) stays in the file for debug builds: `sable.flightLiquid()`. */
+let CARRY = true;
+export const setFlightLiquid = (on: boolean) => void (CARRY = !on);
+/** How long the words take to go from the field, and the message to come up in the conversation. */
+export const DISSOLVE_MS = 90;
+export const CARRY_MS = 240;
+
+/** The field's words where they stand, as two layers cut by the checker and its other half: one goes at once, the other a beat later. */
+function dissolveWords(field: HTMLTextAreaElement, text: string): HTMLElement[] {
+  const cs = getComputedStyle(field);
+  const r = field.getBoundingClientRect();
+  const padL = parseFloat(cs.paddingLeft) || 0;
+  const padR = parseFloat(cs.paddingRight) || 0;
+  const padT = parseFloat(cs.paddingTop) || 0;
+  const padB = parseFloat(cs.paddingBottom) || 0;
+  const width = r.width - padL - padR;
+  const font = `font-size:${cs.fontSize};line-height:${cs.lineHeight};font-family:${cs.fontFamily};font-weight:${cs.fontWeight};letter-spacing:${cs.letterSpacing};color:${cs.color};`;
+  const out: HTMLElement[] = [];
+  for (let i = 0; i < 2; i++) {
+    const band = document.createElement('div');
+    band.className = 'send-pour send-dissolve';
+    band.setAttribute('aria-hidden', 'true');
+    band.style.cssText = `left:${r.left + padL}px;top:${r.top + padT}px;width:${width}px;height:${Math.max(0, r.height - padT - padB)}px;-webkit-mask-position:${i * 2}px 0;mask-position:${i * 2}px 0;`;
+    const words = document.createElement('div');
+    words.style.cssText = `top:${(-field.scrollTop).toFixed(2)}px;width:${width}px;${font}`;
+    words.textContent = text;
+    band.appendChild(words);
+    document.body.appendChild(band);
+    // 2.36: one half goes with the press, the other within 90 ms: the field's words are never whole while the message's come up.
+    const off = (DISSOLVE_MS * (i ? 1 : 0.2)) / rate;
+    band.animate([{ opacity: 1 }, { opacity: 1, offset: 0.999 }, { opacity: 0 }], { duration: off, easing: 'linear', fill: 'both' });
+    out.push(band);
+  }
+  window.setTimeout(() => out.forEach((el) => el.remove()), DISSOLVE_MS / rate + 40);
+  return out;
 }
 
 /** The visible words cut into their lines; each narrows into the corner faster than it flattens, fading as it arrives. */
@@ -222,7 +274,9 @@ export function claimFlight(text: string, el: HTMLElement, dest: Dest = 'bubble'
   f.target = el;
   f.dest = dest;
   if (f.calm) {
-    el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: CALM_MS, easing: 'ease-out' });
+    // Carried (2.35): the message comes up a short way with its words; reduced motion and a browser: a plain fade.
+    if (CARRY && !reduced() && !import.meta.env.SABLE_WEB) el.animate([{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 0, transform: 'translateY(12px)', offset: 0.12 }, { opacity: 1, transform: 'none' }], { duration: CARRY_MS / rate, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
+    else el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: CALM_MS, easing: 'ease-out' });
     calm = { key: f.key, el, at: performance.now(), dest };
     current = null;
     return true;
@@ -243,7 +297,34 @@ export function claimFlight(text: string, el: HTMLElement, dest: Dest = 'bubble'
   f.lag = Math.max(0, t - plan.snap);
   f.real = plan;
   hide(f, el);
+  holdLine(f, el);
   return true;
+}
+
+/**
+ * The agent's line waits for the person's message (2.34). A turn that begins with this message shows its
+ * live line ("Starting", then "Thinking") from the press; while the words were still in the air that line
+ * stood under an empty place for a third of a second, an answer before its question. It is held unseen
+ * (its place kept, nothing moves) until the bubble takes over, then fades in. Only the turn the message
+ * opens: a message steered into a running turn leaves that turn's line alone.
+ */
+function holdLine(f: Flight, el: HTMLElement) {
+  if (f.dest !== 'bubble') return;
+  const turn = el.closest<HTMLElement>('.turn');
+  if (!turn || turn === f.held) return;
+  const lead = el.closest('.tp');
+  if (!lead || lead !== turn.querySelector('.tp') || turn.querySelectorAll('.tp').length > 2) return;
+  f.held?.removeAttribute('data-landing');
+  f.held = turn;
+  turn.setAttribute('data-landing', '');
+}
+
+function releaseLine(f: Flight) {
+  const turn = f.held;
+  f.held = null;
+  if (!turn) return;
+  turn.removeAttribute('data-landing');
+  turn.querySelector<HTMLElement>('.work[data-live]')?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: 'ease-out' });
 }
 
 /** The calm send (reduced motion, a browser): the message fades in over this long. */
@@ -293,6 +374,7 @@ function handOver(f: Flight, el: HTMLElement): boolean {
   f.target = el;
   if (f.dest === 'bubble') f.row = el.parentElement;
   hide(f, el);
+  holdLine(f, el);
   return true;
 }
 
@@ -366,6 +448,7 @@ function frame(f: Flight) {
     const el = f.target;
     f.restore?.();
     f.restore = null;
+    releaseLine(f);
     if (el && f.dest === 'row') el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: HAND, easing: 'ease-out' });
   }
   if (f.dest === 'bubble' && f.handed) return end(f);
@@ -391,6 +474,7 @@ function end(f: Flight | null, fade = false) {
   cancelAnimationFrame(f.raf);
   f.restore?.();
   f.restore = null;
+  releaseLine(f);
   f.pour.forEach((el) => el.remove());
   f.pour = [];
   const c = f.canvas;

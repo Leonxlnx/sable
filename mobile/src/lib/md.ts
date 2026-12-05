@@ -1,5 +1,6 @@
 import { Marked, type Tokens } from 'marked';
 import { ICON_DATA } from '@m/ui/icon-data';
+import { tintCode } from './code-tint';
 
 /**
  * Markdown for answers. Raw HTML is shown as text (answers come from agents: nothing in them may
@@ -27,10 +28,25 @@ function fileChip(text: string): string | null {
   return `<span class="md-file" role="button" tabindex="0" data-path="${esc(t)}" aria-label="${esc(name)}, copy path">${FILE_ICON}<span class="md-file-name">${esc(name)}</span>${line ? `<span class="md-file-line">${esc(line)}</span>` : ''}</span>`;
 }
 
+/**
+ * A heading's names that hold a hyphen ("relay-api", "session-store.ts") stay whole on their line (2.37):
+ * plain wrapping (no balance, so nothing moves while it is written) would cut such a name after its
+ * hyphen. Only the text between tags is touched; what is already markup stays as it is.
+ */
+export function keepHyphens(html: string): string {
+  return html
+    .split(/(<[^>]*>)/)
+    .map((part) => (part.startsWith('<') ? part : part.replace(/[^\s<>]*[^\s<>-]-[^\s<>]*/g, (w) => `<span class="md-nb">${w}</span>`)))
+    .join('');
+}
+
 const md = new Marked({
   gfm: true,
   breaks: false,
   renderer: {
+    heading({ tokens, depth }: Tokens.Heading) {
+      return `<h${depth}>${keepHyphens(this.parser.parseInline(tokens))}</h${depth}>\n`;
+    },
     html({ text }: Tokens.HTML | Tokens.Tag) {
       return esc(text);
     },
@@ -51,7 +67,7 @@ const md = new Marked({
     code({ text, lang }: Tokens.Code) {
       const l = (lang ?? '').trim().split(/\s+/)[0].toLowerCase();
       if (l === 'widget' || l === 'mermaid') return `<div class="md-widget">${l === 'mermaid' ? 'Diagram' : 'Widget'} <span>Open on the desktop to see it</span></div>`;
-      const body = l === 'diff' || l === 'patch' ? diffLines(text) : esc(text);
+      const body = l === 'diff' || l === 'patch' ? diffLines(text) : tintCode(text, l);
       // A named language heads the block (its copy key beside it); a nameless block keeps the key in its corner.
       const head = l && /^[\w+#.-]{1,20}$/.test(l) ? `<div class="md-code-head"><span>${esc(l)}</span></div>` : '';
       return `<div class="md-code${head ? ' md-code-named' : ''}">${head}<pre class="md-pre no-drag"><code>${body}</code></pre><button type="button" class="md-copy" aria-label="Copy">${COPY}</button></div>`;
@@ -72,6 +88,21 @@ export function diffLines(text: string): string {
       return c ? `<span class="${c}">${esc(line)}</span>` : esc(line);
     })
     .join('\n');
+}
+
+/**
+ * A patch in the desktop's diff language (2.36, the permission sheet): a row per line. Its tint and a 1 px
+ * rule at its left edge say added or removed, the sign is a mark of its own in the figure's colour, the code
+ * keeps the text's ink; a hunk's header is a quiet line (the first one, which only counts lines, is left out).
+ */
+export function diffRows(lines: string[]): string {
+  const rows = lines.map((line, i) => {
+    if (line.startsWith('@@')) return i === 0 && /^@@ -\d/.test(line) ? '' : `<span class="pl pl-hunk">${esc(line.replace(/^@@ ?/, ''))}</span>`;
+    const t = line.startsWith('+') ? '+' : line.startsWith('-') ? '-' : ' ';
+    const code = t === ' ' ? line.replace(/^ /, '') : line.slice(1);
+    return `<span class="pl" data-t="${t}"><span class="pl-s">${t === '-' ? '−' : t}</span>${esc(code) || ' '}</span>`;
+  });
+  return `<span class="pl-rows">${rows.join('')}</span>`;
 }
 
 const cache = new Map<string, string>();
@@ -109,6 +140,15 @@ export function settledCut(text: string, from = 0): number {
   }
 }
 
+/** A file chip in parentheses: "(session.ts)" around a chip that is a token of its own. */
+const BRACKETED_FILE = /\((<span class="md-file"[^>]*>(?:(?!<\/span>)[\s\S])*?<span class="md-file-name">[^<]*<\/span>(?:<span class="md-file-line">[^<]*<\/span>)?<\/span>)\)/g;
+
+/**
+ * A file chip stands as its own token: the parentheses an answer wrote round it go (2.37: round the chip's
+ * box they stood apart from it, "( session.ts )").
+ */
+export const unbracketFiles = (html: string) => (html.includes('(<span class="md-file"') ? html.replace(BRACKETED_FILE, '$1') : html);
+
 export function renderMarkdown(text: string, streaming = false): string {
   if (!streaming) {
     const hit = cache.get(text);
@@ -117,7 +157,7 @@ export function renderMarkdown(text: string, streaming = false): string {
   let html: string;
   try {
     // Tables scroll sideways inside a card of their own.
-    html = (md.parse(text, { async: false }) as string).replace(/<table>/g, '<div class="md-table"><table>').replace(/<\/table>/g, '</table></div>');
+    html = unbracketFiles((md.parse(text, { async: false }) as string).replace(/<table>/g, '<div class="md-table"><table>').replace(/<\/table>/g, '</table></div>'));
   } catch {
     html = `<p>${esc(text)}</p>`;
   }
@@ -126,4 +166,33 @@ export function renderMarkdown(text: string, streaming = false): string {
     cache.set(text, html);
   }
   return html;
+}
+
+/**
+ * The newest block of a streaming answer with its open marks closed for the moment (2.34): words written
+ * at an even pace stand for a few frames between "**opaque" and its closing marks, and the raw asterisks
+ * showed. An odd count of `**`, of a single `*` at a word, or of a backtick on the last line gets its
+ * closer, so the words are bold, italic or code from their first letter. Inside a code fence, and for
+ * a line that is itself code, nothing is touched. Only what is shown changes, never the text.
+ */
+export function closeOpenMarks(tail: string): string {
+  let fence = false;
+  const lines = tail.split('\n');
+  for (const line of lines) if (/^ {0,3}(`{3,}|~{3,})/.test(line)) fence = !fence;
+  if (fence) return tail;
+  const last = lines[lines.length - 1];
+  if (!last.trim() || /^( {4}|\t)/.test(last)) return tail;
+  // Outside code spans: a mark inside `code` is a letter.
+  const ticks = (last.match(/`/g) ?? []).length;
+  if (ticks % 2) return tail + '`';
+  const plain = last.replace(/`[^`]*`/g, '');
+  let out = tail;
+  const strong = (plain.match(/\*\*/g) ?? []).length;
+  const em = (plain.replace(/\*\*/g, '').match(/\*(?=\S)|(?<=\S)\*/g) ?? []).length;
+  // A closer needs a letter before it: "**" alone, just written, waits unseen for its first word; a
+  // closer half written is completed. (A list's own marker, "* item", touches no letter: not counted.)
+  if (strong % 2) out = /\*\*\s*$/.test(out) ? out.replace(/\*\*\s*$/, '') : /[^*\s]\*$/.test(out) ? out + '*' : out.replace(/\s+$/, '') + '**';
+  else if (em % 2) out = out.replace(/\s+$/, '') + '*';
+  else if (/\S\s+\*$/.test(out)) out = out.slice(0, -1);
+  return out;
 }

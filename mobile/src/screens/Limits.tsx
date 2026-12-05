@@ -1,3 +1,4 @@
+import { ScreenFootLight } from '@m/ui/ScreenLight';
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import type { AccountInfo, LimitsReport, ProviderId, RateLimit } from '@shared/protocol';
 import type { UseFirstRank } from '@shared/use-first';
@@ -130,6 +131,7 @@ export function LimitsScreen() {
 
   return (
     <div className="screen limits">
+      <ScreenFootLight />
       <header className="sub-head">
         <button type="button" className="icon-btn back-btn" aria-label="Back" onClick={() => (haptic('tap'), veilFirst(() => nav.pop()))}>
           <Icon name="back" size={22} />
@@ -182,9 +184,7 @@ export function LimitsScreen() {
                           {aside}
                         </span>
                         {here && (
-                          <span className="lm-in-use" role="img" aria-label="In use">
-                            <Icon name="check" size={16} weight="bold" />
-                          </span>
+                          <span className="lm-in-use">In use</span>
                         )}
                       </div>
                       {report?.planLimits === false ? (
@@ -204,10 +204,15 @@ export function LimitsScreen() {
                             <div key={w.id} className="lm-win">
                               <div className="lm-line">
                                 <span className="lm-label">{w.label}</span>
-                                <span className="lm-used num">{usedWords(pct)}</span>
+                                {/* 2.35: the figure is what is read: large, tabular; its word a step quieter after it */}
+                                <span className="lm-used num">
+                                  <span className="lm-fig">{pct}%</span> used
+                                </span>
                               </div>
                               <span className="lm-meter" data-level={level} role="progressbar" aria-label={w.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-valuetext={usedWords(pct)} style={{ '--d': `${n++ * 30}ms` } as CSSProperties}>
-                                <span className="lm-fill" style={{ '--p': Math.max(pct, pct > 0 ? 1.5 : 0) / 100 } as CSSProperties} />
+                                <span className="lm-track">
+                                  <span className="lm-fill" style={{ '--p': Math.max(pct, pct > 0 ? 1.5 : 0) / 100 } as CSSProperties} />
+                                </span>
                                 {tick !== undefined && <i className="lm-tick" style={{ left: `${(tick * 100).toFixed(1)}%` }} aria-hidden />}
                               </span>
                               {(reset || pace) && (
@@ -230,11 +235,13 @@ export function LimitsScreen() {
                           <div className="lm-line">
                             <span className="lm-label">Extra usage</span>
                             <span className="lm-used num">
-                              {money(extra.used ?? 0, extra.currency)} <span className="lm-of">of {money(extra.limit!, extra.currency)}</span>
+                              <span className="lm-fig">{money(extra.used ?? 0, extra.currency)}</span> <span className="lm-of">of {money(extra.limit!, extra.currency)}</span>
                             </span>
                           </div>
                           <span className="lm-meter" style={{ '--d': `${n++ * 30}ms` } as CSSProperties}>
-                            <span className="lm-fill" style={{ '--p': Math.min(1, (extra.used ?? 0) / extra.limit!) } as CSSProperties} />
+                            <span className="lm-track">
+                              <span className="lm-fill" style={{ '--p': Math.min(1, (extra.used ?? 0) / extra.limit!) } as CSSProperties} />
+                            </span>
                           </span>
                         </div>
                       )}
@@ -247,11 +254,13 @@ export function LimitsScreen() {
                     </article>
                   );
                 })}
+                {/* 2.36: one card language. A signed-out account is a card like the others, and its row leads somewhere. */}
                 {out.map((account) => (
-                  <div key={account.id} className="lm-out">
+                  <button key={account.id} type="button" className="lm-acct lm-out" onClick={() => (haptic('tap'), nav.push({ name: 'accounts' }))}>
                     <span className="lm-acct-name">{account.label}</span>
-                    <span className="lm-out-word">Not signed in</span>
-                  </div>
+                    <span className="lm-out-word">Sign in</span>
+                    <Icon name="next" size={16} className="set-chev" />
+                  </button>
                 ))}
               </section>
             ))}

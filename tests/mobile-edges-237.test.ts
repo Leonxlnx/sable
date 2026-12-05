@@ -1,0 +1,151 @@
+/**
+ * Phone 2.37 (cook round 4): the running turn, the bar, one edge system. Source rules and small pure
+ * pieces; the look itself is judged on stills (cook/stills/r04).
+ */
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { SCROLLED_AT, scrolledUnder } from '../mobile/src/lib/head-edge';
+
+const root = path.join(__dirname, '..', 'mobile', 'src');
+const src = (rel: string) => readFileSync(path.join(root, rel), 'utf8').replace(/\r\n/g, '\n');
+const rule = (css: string, sel: string) => {
+  const at = css.indexOf(`\n${sel} {`);
+  expect(at, sel).toBeGreaterThanOrEqual(0);
+  return css.slice(at, css.indexOf('}', at) + 1);
+};
+
+describe('the head is a real edge', () => {
+  it('something stands under the head once its scroller has moved past a hair', () => {
+    expect(scrolledUnder(0)).toBe(false);
+    expect(scrolledUnder(SCROLLED_AT)).toBe(false);
+    expect(scrolledUnder(SCROLLED_AT + 1)).toBe(true);
+  });
+  it('solid ink to its lower edge, no fade; a hairline there only while something is under it', () => {
+    const css = src('styles/chat.css');
+    const ink = /\.chat-head::before,\n\.sub-head::before \{[^}]*\}/.exec(css)![0];
+    expect(ink).toContain('inset: 0;');
+    expect(ink).toContain('background: var(--bg);');
+    expect(ink).not.toContain('gradient');
+    expect(/\.chat-head::after,\n\.sub-head::after \{[^}]*\}/.exec(css)![0]).toContain('opacity: 0;');
+    expect(css).toMatch(/\.screen\[data-scrolled\] > \.chat-head::after,\n\.screen\[data-scrolled\] > \.sub-head::after \{\n  opacity: 1;/);
+    expect(src('main.tsx')).toContain('installHeadEdge();');
+  });
+  it('one listener for every screen, in the capture phase, writing only on a change', () => {
+    const ts = src('lib/head-edge.ts');
+    expect(ts).toContain("{ capture: true, passive: true }");
+    expect(ts).toContain("if (under !== screen.hasAttribute('data-scrolled'))");
+  });
+});
+
+describe('the prompt bar', () => {
+  it('the mode is a bare chip with its icon alone: one filled disc on the bar, never three like discs', () => {
+    const css = src('styles/chat.css');
+    const mode = rule(css, '.mode-chip');
+    expect(mode).toContain('background-color: transparent;');
+    expect(mode).not.toContain('box-shadow');
+    expect(rule(css, '.tool-key')).toContain('box-shadow: var(--press-up);');
+  });
+  it('over the keyboard the pane stands 12 px clear, and the light beside it goes into ink at its lower edge', () => {
+    expect(src('styles/base.css')).toContain('--pane-lift: calc(var(--kb) + var(--sab) + 12px - var(--pane-foot));');
+    const css = src('styles/chat.css');
+    const ink = rule(css, '.chat-foot::before');
+    expect(ink).toContain('background: linear-gradient(rgb(7 7 8 / 0), var(--bg) 28px);');
+    expect(ink).toContain('height: calc(var(--pane-lift) + var(--pane-foot) + 30px);');
+    expect(css).toMatch(/:root\[data-kb\] \.chat-foot::before \{\n  opacity: 1;/);
+    expect(css).not.toContain('.composer[data-focus]::before');
+  });
+  it('the foot band is held level under the bar: no hot core', () => {
+    const field = src('ui/Field.tsx');
+    expect(field).toContain('base[i] = Math.min(BAND_FULL, v ** 1.7) * (1 - 0.12 * Math.min(1, Math.abs(x / cols - fx) / sp));');
+    expect(field).toMatch(/export const BAND_FULL = 0\.\d+;/);
+  });
+  it('the marks under an answer are in the second tone', () => {
+    expect(rule(src('styles/chat.css'), '.turn-act')).toContain('color: var(--text-2);');
+  });
+});
+
+describe('sheets on one edge', () => {
+  const css = src('styles/sheets.css');
+  it('the model in use is a flat pill; the chat\'s own models carry no mark, another agent\'s its mark once', () => {
+    expect(rule(css, ".mp-row[data-on]")).toContain('box-shadow: var(--press-up);');
+    const tsx = src('screens/Setup.tsx');
+    expect(tsx).toContain('<PanelRow key={m.id} on={m.id === s.model} onPick={() => s.onModel(m.id)}>');
+    expect(tsx).toMatch(/<h4 className="mp-away-head">\s*<ProviderMark provider=\{o\.provider\} size=\{15\} \/>/);
+  });
+  it('the foot\'s hairline runs on the gutter', () => {
+    const line = rule(css, '.mp-foot::before');
+    expect(line).toContain('left: 12px;');
+    expect(line).toContain('right: 12px;');
+  });
+  it('a question: its quiet action at the head\'s end, and "Something else" has its own key once written', () => {
+    const tsx = src('screens/Prompts.tsx');
+    expect(tsx).toMatch(/<div className="q-head">[\s\S]*className="q-skip"[\s\S]*\{deck \? 'Later' : 'Skip'\}/);
+    expect(tsx).toContain('className="q-other-go"');
+    expect(tsx).not.toContain('btn ask-btn btn-ghost btn-block ask-later" disabled={busy} onClick={() => (deck ?');
+  });
+  it('a question\'s steps say their width as a width (a WebView before 125 sized the row by content)', () => {
+    const step = rule(css, '.q-step');
+    expect(step).toContain('flex: 0 0 40px;');
+    expect(step).toContain('width: 40px;');
+    expect(rule(css, '.q-count')).toContain('white-space: nowrap;');
+  });
+  it('a permission\'s first lines wrap inside the card, the next lines on the code\'s edge', () => {
+    expect(rule(css, '.ask-patch[data-peek]')).toContain('white-space: pre-wrap;');
+    expect(rule(css, '.ask-patch[data-peek] .pl')).toContain('text-indent: -32px;');
+  });
+});
+
+describe('home, settings, limits, pairing', () => {
+  it('home: no tint behind the title over a list; every row says its age', () => {
+    const home = src('screens/Home.tsx');
+    expect(home).toContain('amount: empty ? 0.3 : 0, cells: false');
+    expect(home).toContain('const ago = timeAgo(s.updatedAt, now);');
+    expect(home).toContain('<span className="row-time num">{ago}</span>');
+  });
+  it('a card of Now holds its line\'s end by an auto margin (a WebView did not grow the title)', () => {
+    const css = src('styles/home.css');
+    expect(rule(css, '.wait-go')).toContain('margin-left: auto;');
+    expect(rule(css, '.live-time')).toContain('margin-left: auto;');
+    expect(rule(css, '.hn-top')).toContain('width: 100%;');
+  });
+  it('settings: no headings over some cards, Forget a plain row', () => {
+    const tsx = src('screens/Settings.tsx');
+    expect(tsx).not.toContain('className="set-title"');
+    expect(tsx).toContain('<div className="set-danger">');
+  });
+  it('pairing: the wait counts its time, Cancel is a quiet key as wide as its word', () => {
+    const tsx = src('screens/Pair.tsx');
+    expect(tsx).toContain('<WaitClock />');
+    expect(rule(src('styles/screens.css'), '.pair-cancel')).toContain('align-self: center;');
+  });
+});
+
+describe('a heading written in view', () => {
+  it('keeps a name with a hyphen whole on its line, and touches no markup', async () => {
+    const { vi } = await import('vitest');
+    vi.doMock('@m/ui/icon-data', async () => await import('../mobile/src/ui/icon-data'));
+    const MD = '../mobile/src/lib/md';
+    const { keepHyphens, renderMarkdown } = (await import(/* @vite-ignore */ MD)) as { keepHyphens: (h: string) => string; renderMarkdown: (t: string) => string };
+    expect(keepHyphens('How auth works in relay-api')).toBe('How auth works in <span class="md-nb">relay-api</span>');
+    // A name being written ("relay-", its rest still to come) is held whole already.
+    expect(keepHyphens('in relay-')).toBe('in <span class="md-nb">relay-</span>');
+    expect(keepHyphens('a <code class="x-y">b</code> - c')).toBe('a <code class="x-y">b</code> - c');
+    expect(renderMarkdown('## The session-store split')).toContain('<h2>The <span class="md-nb">session-store</span> split</h2>');
+    expect(src('styles/chat.css')).toMatch(/\.md-nb \{\n  white-space: nowrap;/);
+  });
+});
+
+describe('a file chip in an answer', () => {
+  it('stands as its own token: the parentheses written round it go, others stay', async () => {
+    const { vi } = await import('vitest');
+    vi.doMock('@m/ui/icon-data', async () => await import('../mobile/src/ui/icon-data'));
+    const MD = '../mobile/src/lib/md';
+    const { renderMarkdown } = (await import(/* @vite-ignore */ MD)) as { renderMarkdown: (t: string) => string };
+    const html = renderMarkdown('`SessionStore` (`session.ts`) and (`src/a.ts:12`), (a note)');
+    expect(html).not.toContain('(<span class="md-file"');
+    expect(html).not.toMatch(/<\/span><\/span>\)/);
+    expect(html).toContain('(a note)');
+    expect(html.match(/class="md-file"/g)).toHaveLength(2);
+  });
+});

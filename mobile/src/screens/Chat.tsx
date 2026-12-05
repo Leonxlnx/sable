@@ -13,7 +13,7 @@ import { applyFull, applyOlder, closeGap, fetchItem, fetchNewer, fetchOlder, get
 import { around, growDown, growUp, MOUNT_MAX, rangeOf, SpacerSums, trimTop, type Win } from '@m/lib/window';
 import { matchRanges, searchWords } from '@m/lib/find';
 import { canStop, followSent, limitWaitWords, limitWaits, newestSent, waitsOnYou, wholeForFind, worksNow } from '@m/lib/chat-rules';
-import { takeSentHere } from '@m/lib/follow';
+import { FOLLOW_JUMP, followStep, takeSentHere } from '@m/lib/follow';
 import { groupTurns, stabilize, startingTurn } from '@m/lib/turns';
 import { onOutgoing, outgoing } from '@m/lib/phone-send';
 import { rowCame, standingEntry } from '@m/lib/stand-in';
@@ -25,7 +25,7 @@ import { veilFirst } from '@m/ui/screen-veil';
 import { Field, paletteFor } from '@m/ui/Field';
 import { Icon } from '@m/ui/icons';
 import { PROVIDER_NAME, ProviderMark, RaceGlyph, Ring, StatusMark, Tiles } from '@m/ui/marks';
-import { IME_EASE, SNAP } from '@m/ui/motion';
+import { IME_EASE, reduced, SNAP } from '@m/ui/motion';
 import { Sheet } from '@m/ui/Sheet';
 import { footRoom } from '@m/lib/foot-room';
 import { clockOf, liveWords, useSecond } from '@m/lib/live-words';
@@ -34,6 +34,9 @@ import { Prompts } from './Prompts';
 import { ReviewLine } from './Review';
 import { ItemRow, StandIn, TurnGuard, TurnView } from './Timeline';
 import { mayCall } from '../web/allow';
+
+/** The foot's light: one band from the bottom edge to this far above the prompt bar, where the conversation goes into ink. */
+const FOOT_BAND = { rise: 56 };
 
 const PAGE = 24;
 const FIRST = 5;
@@ -102,7 +105,7 @@ export function Chat({ id, at, seq, find }: { id: string; at?: string; seq?: num
 
   return (
     <div className="screen chat" data-live={live || undefined} data-waiting={waiting || undefined}>
-      <Field palette={paletteFor(s.provider)} amount={0.7} focusX={0.62} focusY={0.985} spread={0.6} active={live} waiting={waiting} under=".composer, .ro-foot" />
+      <Field palette={paletteFor(s.provider)} amount={0.82} focusX={0.5} spread={0.8} active={live} waiting={waiting} under=".composer, .ro-foot" band={FOOT_BAND} glow={0.9} steady={0.5} />
       <ChatHead
         title={s.title}
         sub={connState === 'open' ? [s.chat ? undefined : baseName(homeFolder(s)), accountWord].filter(Boolean).join(' · ') || undefined : undefined}
@@ -195,21 +198,33 @@ function WorkWords({ id }: { id: string }) {
       <span key={w.line} className="chat-work-text">
         {w.line}
       </span>
-      {w.steps > 0 && <span className="chat-work-meta num">{w.steps} {w.steps === 1 ? 'step' : 'steps'}</span>}
+      {/* What it does and for how long; its steps are the conversation's to count (2.36). */}
       <span className="chat-work-meta num">{clockOf(now - (w.since ?? first.current))}</span>
     </>
   );
 }
 
-function ChatHead({ title, sub, status, work, wait, onWork, mark, onBack, race, right }: { title: string; sub?: string; status?: string; work?: React.ReactNode; wait?: string; onWork?: () => void; mark?: React.ReactNode; onBack: () => void; race?: React.ReactNode; right?: React.ReactNode }) {
+function ChatHead({ title, sub, status, work, wait, onWork, mark, field, onBack, race, right }: { title: string; sub?: string; status?: string; work?: React.ReactNode; wait?: string; onWork?: () => void; mark?: React.ReactNode; field?: React.ReactNode; onBack: () => void; race?: React.ReactNode; right?: React.ReactNode }) {
   return (
     <header className="chat-head">
+      {field}
       <button type="button" className="icon-btn back-btn" aria-label="Back" onClick={() => (haptic('tap'), onBack())}>
         <Icon name="back" size={22} />
       </button>
       <div className="chat-titles">
         <div className="chat-title">
-          {mark}
+          {/* 2.36: one working mark in the head: an arc turns round the agent's mark while the chat works (the desktop's). */}
+          {mark && (
+            <span className="chat-mark">
+              {mark}
+              {work && !status && (
+                <svg className="chat-arc" viewBox="0 0 26 26" width="26" height="26" aria-hidden>
+                  <circle cx="13" cy="13" r="11.5" fill="none" stroke="currentColor" strokeOpacity="0.18" strokeWidth="1.4" />
+                  <circle cx="13" cy="13" r="11.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" pathLength={360} strokeDasharray="96 264" />
+                </svg>
+              )}
+            </span>
+          )}
           <span>{title}</span>
         </div>
         <AnimatePresence mode={import.meta.env.SABLE_WEB ? "sync" : "popLayout"} initial={false}>
@@ -221,7 +236,6 @@ function ChatHead({ title, sub, status, work, wait, onWork, mark, onBack, race, 
             // At work (its turn, or sub-agents and commands it left working): a living mark under the title, wherever the reader is;
             // a tap raises "Working now" (WorkSheet.tsx), everything of the chat at work with what each does.
             <motion.button key="work" type="button" className="chat-sub chat-work" aria-label="Working now" onClick={onWork} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={SNAP}>
-              <Tiles size={12} />
               <span className="chat-work-words" role="status">
                 {work}
               </span>
@@ -412,6 +426,42 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
     el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
   }, []);
 
+  // While a turn writes, the view travels to the newest line instead of being put there a line at a time
+  // (lib/follow.ts `followStep`): the scroll is written once a frame until it is at the end; a touch, a
+  // reader who scrolled away, or growth too large to travel ends it. At rest the view is simply at the end.
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
+  const travel = useRef({ raf: 0, last: 0 });
+  const followEnd = useCallback(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const left = el.scrollHeight - el.clientHeight - el.scrollTop;
+    if (left <= 0.5) return;
+    if (!busyRef.current || left > FOLLOW_JUMP || reduced()) {
+      cancelAnimationFrame(travel.current.raf);
+      travel.current.raf = 0;
+      el.scrollTop = el.scrollHeight;
+      return;
+    }
+    if (travel.current.raf) return;
+    travel.current.last = performance.now();
+    const tick = (t: number) => {
+      travel.current.raf = 0;
+      const sc = scroller.current;
+      if (!sc || !atBottom.current || touch.current.down) return;
+      const end = sc.scrollHeight - sc.clientHeight;
+      const rest = end - sc.scrollTop;
+      if (rest <= 0.5) return;
+      const dt = Math.min(48, Math.max(1, t - travel.current.last));
+      travel.current.last = t;
+      const step = followStep(rest, dt);
+      sc.scrollTop = step >= rest ? end : sc.scrollTop + step;
+      if (step < rest) travel.current.raf = requestAnimationFrame(tick);
+    };
+    travel.current.raf = requestAnimationFrame(tick);
+  }, []);
+  useEffect(() => () => cancelAnimationFrame(travel.current.raf), []);
+
   // Stays at the newest line while it grows, unless you scrolled up to read.
   useLayoutEffect(() => {
     const el = content.current;
@@ -424,7 +474,7 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
         anchor.current = null;
         return;
       }
-      if (atBottom.current) toBottom();
+      if (atBottom.current) followEnd();
       // A short page that does not fill the screen: the one before it (or after it, opened far back) comes at once.
       const sc = scroller.current;
       if (sc && sc.scrollHeight < sc.clientHeight + 400) {
@@ -434,7 +484,7 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, [toBottom]);
+  }, [toBottom, followEnd]);
 
   // The keyboard: the room it takes is added under the newest line, and (when reading the newest)
   // the conversation glides up with it on its curve instead of jumping.
@@ -715,6 +765,7 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
   }, [aim, fresh, id]);
 
   return (
+    <>
     <div
       className="thread"
       ref={scroller}
@@ -762,6 +813,8 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
         {/* The prompt bar lies over the conversation (2.21): this much room after the last line, so it can scroll out from under the glass. */}
         <div className="thread-foot" aria-hidden />
       </div>
+    </div>
+      {/* The jump key has its own lane: over the foot's light, above the prompt bar's right end (2.35). */}
       <AnimatePresence>
         {showJump && (
           <motion.button
@@ -789,7 +842,7 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
           </motion.button>
         )}
       </AnimatePresence>
-    </div>
+    </>
   );
 }
 

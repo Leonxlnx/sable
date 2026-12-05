@@ -22,7 +22,8 @@
 .sheet-scrim {
   position: absolute;
   inset: 0;
-  background: rgb(0 0 0 / 0.56);
+  /* 2.35: the screen behind a sheet steps far back (to about a third), so the sheet is the one thing lit */
+  background: rgb(0 0 0 / 0.74);
   will-change: opacity;
 }
 
@@ -38,7 +39,7 @@
   /* the pane: the ink; the rim, the inner edge and the depth are shadows (base.css) */
   background: var(--sheet-ink);
   /* the rim and the depth; no inner glow (its lower edge read as a seam once the body runs on below) */
-  box-shadow: var(--rim-ring), var(--shadow-glass);
+  box-shadow: var(--shadow-glass);
   isolation: isolate;
   will-change: transform;
   transition: translate var(--kb-ms) var(--ease-ime);
@@ -63,6 +64,18 @@
   pointer-events: none;
 }
 
+/* 2.35: the rim is drawn over what the sheet holds (a ring of its own, the same strength all the way
+   round): as the sheet's own inset shadow it ran under the sticky keys and was gone along both sides. */
+.sheet::before {
+  content: '';
+  position: absolute;
+  z-index: 5;
+  inset: 0 0 -2px;
+  border-radius: inherit;
+  box-shadow: var(--rim-ring);
+  pointer-events: none;
+}
+
 /* the keyboard lifts a sheet only for a field of its own (a sheet opened from a focused prompt bar
    rises while that keyboard goes away, and never rides it) */
 .sheet:focus-within {
@@ -70,8 +83,16 @@
   translate: 0 calc(-1 * var(--kb));
 }
 
-.sheet[data-tall] {
-  min-height: 64%;
+/* 2.36: a sheet is as tall as what it holds (a tall one used to keep 64% whatever it held); what stands
+   right above its edge goes into shade, so the edge never cuts through a readable line */
+.sheet-shade {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% - 1px);
+  height: 96px;
+  background: linear-gradient(rgb(0 0 0 / 0), rgb(0 0 0 / 0.7) 50%, rgb(0 0 0 / 0.95) 88%);
+  pointer-events: none;
 }
 
 .sheet-grip {
@@ -90,7 +111,7 @@
 }
 
 .sheet-head {
-  padding: 2px 24px 12px;
+  padding: 2px var(--gutter) 12px;
   touch-action: none;
 }
 
@@ -113,7 +134,8 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 0 12px 8px;
+  /* one gutter (2.35): what a sheet holds starts 20 px in (a row's own 12 px inside this 8) */
+  padding: 0 8px 8px;
 }
 
 /* a landscape phone: a sheet is a column of a readable width over the middle, not a strip edge to edge */
@@ -423,6 +445,9 @@
 }
 
 .mp-row[data-on] {
+  /* 2.37: the row in use is a flat pill (one fill step and its hairline), as a chosen answer */
+  background-color: var(--fill-2);
+  box-shadow: var(--press-up);
   color: var(--text);
 }
 
@@ -479,6 +504,7 @@
 .mp-away-head {
   display: flex;
   align-items: flex-end;
+  gap: 8px;
   height: 34px;
   margin: 4px 12px 4px;
   font-size: var(--t-small);
@@ -487,17 +513,34 @@
 }
 
 .mp-foot {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin: 10px 0 0;
+  gap: 4px;
+  margin: 8px 0 0;
   padding: 14px 0 0;
-  box-shadow: inset 0 1px 0 var(--line);
+}
+
+/* the hairline over the foot runs on the sheet's gutter, as its rows' words and the speeds do (2.37) */
+.mp-foot::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 12px;
+  right: 12px;
+  height: 1px;
+  background: var(--line);
 }
 
 /* the speeds: one row of choices, a darker track and a flat pill (the sheet's corner less their insets) */
 .mp-foot .seg {
+  margin: 0 12px;
   border-radius: calc(var(--r-sheet) - 12px);
+}
+
+/* a sheet with no head: its first row keeps a little air under the grip */
+.mp-sheet .mp {
+  padding-top: 4px;
 }
 
 .mp-foot .seg-thumb {
@@ -518,8 +561,10 @@
   position: relative;
   display: flex;
   align-items: flex-end;
-  height: 70px;
-  padding: 0 14px 18px;
+  height: 62px;
+  /* the thumb's edge at rest on the sheet's gutter (12 + 13 inside the body's 8); 2.37: 10 under it, the
+     sheet's own foot does the rest */
+  padding: 0 25px 10px;
   outline: none;
   touch-action: none;
   transition: --u 140ms var(--ease-out);
@@ -532,33 +577,21 @@
 .slider-track {
   position: relative;
   flex: 1;
-  height: 4px;
+  height: 5px;
   border-radius: var(--r-pill);
   background-color: rgb(255 255 255 / 0.08);
 }
 
 .slider-fill {
   position: absolute;
+  z-index: 1;
   top: 0;
   bottom: 0;
   left: 0;
-  /* the dithered head stands just before the thumb, not under it */
-  width: max(0px, calc(var(--u) * 100% - 10px));
-  padding-right: 8px;
+  /* flat to its thumb (2.35: no dithered head; dither ends belong to meters), over the stops it has passed */
+  width: calc(var(--u) * 100%);
   border-radius: inherit;
-  background: rgb(242 241 238 / 0.82) content-box;
-}
-
-.slider-fill::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: 8px;
-  background-color: rgb(242 241 238 / 0.82);
-  -webkit-mask: var(--checker) 0 0 / 4px 4px;
-  mask: var(--checker) 0 0 / 4px 4px;
+  background: rgb(242 241 238 / 0.86);
 }
 
 .slider-stop {
@@ -572,11 +605,12 @@
 }
 
 .slider-stop[data-on] {
-  background: rgb(10 10 11 / 0.5);
+  background: none;
 }
 
 .slider-thumb {
   position: absolute;
+  z-index: 2;
   top: 50%;
   left: calc(var(--u) * 100%);
   width: 26px;
@@ -652,7 +686,7 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding: 12px 8px 0;
+  padding: 12px 12px 0;
 }
 
 .ask-head {
@@ -745,7 +779,44 @@
 
 .ask-path {
   min-width: 0;
-  word-break: break-all;
+  /* breaks after a folder (PathLabel), inside a name only when one name is longer than the line */
+  overflow-wrap: anywhere;
+  /* a path's hyphens and digits are text (tabular figures set them apart: "ck - phone") */
+  font-variant-numeric: normal;
+}
+
+/* inside the chat's folder: one line, the folders cut from their start, the name whole (2.35) */
+.ask-path[data-inside] {
+  display: flex;
+  flex: 1;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+.ask-path[data-inside] .ask-path-dir {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  direction: rtl;
+}
+
+.ask-path[data-inside] .ask-path-name {
+  flex-shrink: 0;
+}
+
+/* its counts stand at the line's end, before the caret */
+.ask-diff:not([data-whole]) .ask-path[data-inside] ~ .add {
+  margin-left: auto;
+}
+
+.ask-diff:not([data-whole]) .ask-diff-name:has(.ask-path[data-inside]) {
+  flex: 1;
+  display: flex;
+}
+
+.ask-diff:not([data-whole]) .ask-diff-name:has(.ask-path[data-inside]) ~ .ask-diff-caret {
+  margin-left: 4px;
 }
 
 .ask-path-dir {
@@ -799,6 +870,42 @@
   color: var(--text);
 }
 
+/* the one changed file by its whole path: it wraps over the row's width, nothing of it is cut, and its
+   figures stand under it on the path's edge */
+.ask-diff[data-whole] {
+  flex-wrap: wrap;
+  row-gap: 4px;
+  padding: 13px 16px;
+}
+
+.ask-diff-name[data-whole] {
+  flex: 1;
+  min-width: calc(100% - 50px);
+  overflow: visible;
+  white-space: normal;
+  line-height: 1.4;
+}
+
+.ask-diff[data-whole] .ask-diff-caret {
+  order: 1;
+  align-self: flex-start;
+  margin-top: 3px;
+}
+
+.ask-diff[data-whole] > svg:first-child {
+  align-self: flex-start;
+  margin-top: 2px;
+}
+
+.ask-diff[data-whole] .add,
+.ask-diff[data-whole] .del {
+  order: 2;
+}
+
+.ask-diff[data-whole] .add {
+  margin-left: 26px;
+}
+
 .ask-diff-caret {
   margin-left: auto;
   color: var(--text-4);
@@ -816,16 +923,104 @@
 .ask-patch {
   margin: 0;
   max-height: min(34vh, 320px);
-  padding: 12px 16px 14px;
+  padding: 8px 0 10px;
   overflow: auto;
   border-top: 1px solid var(--line);
   font-family: var(--mono);
   font-size: var(--t-caption);
-  line-height: 1.6;
+  line-height: 1.65;
   color: var(--text-2);
   white-space: pre;
   user-select: text;
 }
+
+/* the first lines only: nothing scrolls; a long line wraps inside the card's padding, its next lines on
+   the code's own edge after the sign (2.37: it ran out past the card's rim) */
+.ask-patch[data-peek] {
+  overflow: hidden;
+  padding-bottom: 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ask-patch[data-peek] .pl-rows {
+  display: block;
+}
+
+.ask-patch[data-peek] .pl {
+  padding-left: 32px;
+  text-indent: -32px;
+}
+
+.ask-patch[data-peek] .pl-s {
+  text-indent: 0;
+}
+
+.ask-patch[data-peek] .pl-hunk {
+  text-indent: 0;
+}
+
+/* the desktop's diff language: a row per line, tinted, a 1 px rule at its left edge, the sign in the figure's colour */
+.pl-rows {
+  display: inline-block;
+  min-width: 100%;
+}
+
+.pl {
+  display: block;
+  padding: 0 16px 0 0;
+  color: var(--text-2);
+}
+
+.pl[data-t='+'] {
+  background: var(--add-bg);
+  box-shadow: inset 1px 0 0 var(--green);
+  color: var(--text);
+}
+
+.pl[data-t='-'] {
+  background: var(--del-bg);
+  box-shadow: inset 1px 0 0 var(--red);
+}
+
+.pl-s {
+  display: inline-block;
+  width: 32px;
+  padding-right: 6px;
+  text-align: right;
+  color: var(--text-4);
+  user-select: none;
+}
+
+.pl[data-t='+'] .pl-s {
+  color: var(--green);
+}
+
+.pl[data-t='-'] .pl-s {
+  color: var(--red);
+}
+
+.pl-hunk {
+  margin: 4px 0;
+  padding-left: 32px;
+  color: var(--text-4);
+}
+
+.ask-patch-more {
+  display: block;
+  width: 100%;
+  height: 40px;
+  padding: 0 16px 0 32px;
+  box-shadow: inset 0 1px 0 var(--line);
+  font-size: var(--t-caption);
+  color: var(--text-3);
+  text-align: left;
+}
+
+.ask-patch-more:active {
+  background: var(--fill-2);
+}
+
 
 .ask-plan {
   max-height: 280px;
@@ -898,8 +1093,8 @@
   position: sticky;
   z-index: 2;
   bottom: -8px;
-  margin: 0 -20px -8px;
-  padding: 12px 20px 8px;
+  margin: 0 -19px -8px;
+  padding: 12px 19px 8px;
   background: linear-gradient(rgb(21 21 24 / 0), var(--sheet-ink) 12px);
 }
 
@@ -945,23 +1140,40 @@
   font-weight: var(--w-medium);
 }
 
+/* 2.36: every key in a sheet is 48 px and one shape */
 .ask-btn {
-  height: 52px;
-  border-radius: var(--r-lg);
+  height: 48px;
+  border-radius: var(--r-pill);
   font-size: var(--t-body);
   font-weight: var(--w-strong);
 }
 
 .ask-split {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: 1fr;
+  display: flex;
   gap: 8px;
+}
+
+.ask-split[data-stack] {
+  flex-direction: column;
+}
+
+.ask-split > .btn {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* every answer but the first: a compact key, one row of them (2.35) */
+.ask-more {
+  padding: 0 16px;
+  font-size: var(--t-small);
 }
 
 /* Later: a quiet word under the keys, a full row for the thumb */
 .ask-later {
-  height: 44px;
+  height: 48px;
+  margin-top: -4px;
+  margin-bottom: -6px;
+  font-size: var(--t-small);
   color: var(--text-3);
 }
 
@@ -979,66 +1191,80 @@
 /* ── questions: a step per question, one at a time ── */
 .q-steps {
   display: flex;
+  align-items: center;
   gap: 6px;
-  margin: 0 -20px 2px;
-  padding: 0 20px 2px;
+  min-width: 0;
+  /* 2.37: on the sheet's gutter, where the permission's and the model sheet's words start */
   overflow-x: auto;
   scrollbar-width: none;
+}
+
+/* the head of a question: where it stands, and its one quiet action at the far end */
+.q-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin-top: -10px;
+  margin-bottom: -6px;
+}
+
+.q-skip {
+  flex-shrink: 0;
+  height: 44px;
+  margin: 0 -12px 0 auto;
+  padding: 0 12px;
+  border-radius: var(--r-pill);
+  font-size: var(--t-small);
+  font-weight: var(--w-medium);
+  color: var(--text-2);
+  transition: background-color 100ms, color 100ms;
+}
+
+.q-skip:active {
+  background: var(--fill-2);
+  color: var(--text);
 }
 
 .q-steps::-webkit-scrollbar {
   display: none;
 }
 
+/* a bar per question, lit up to the one on show; each is a 44 px target (2.37: a step larger, 3 px). Its
+   width is said as a width too: a WebView before Chromium 125 sizes a row by its items' content, not their
+   flex basis, and squeezed the steps and "1 of 2" into 57 px (seen on the emulator, WebView 124) */
 .q-step {
-  display: inline-flex;
+  display: grid;
   align-items: center;
-  gap: 7px;
+  flex: 0 0 40px;
+  width: 40px;
+  height: 44px;
+}
+
+.q-step i {
+  display: block;
+  height: 3px;
+  border-radius: 1.5px;
+  background: var(--fill-4);
+  transition: background-color 160ms;
+}
+
+.q-step[data-done] i {
+  background: var(--text-3);
+}
+
+.q-step[data-on] i {
+  background: var(--text);
+}
+
+.q-count {
   flex-shrink: 0;
-  height: 34px;
-  padding: 0 13px 0 10px;
-  border-radius: var(--r-pill);
-  background: var(--fill-1);
-  box-shadow: inset 0 0 0 1px var(--line);
+  align-self: center;
+  margin-left: 6px;
+  white-space: nowrap;
   font-size: var(--t-small);
   font-weight: var(--w-medium);
-  color: var(--text-3);
-  transition: background-color 140ms, color 140ms, transform 100ms;
-}
-
-.q-step:active {
-  transform: scale(0.96);
-}
-
-/* the question on show: its tab stands a hair above the others (tactile) */
-.q-step[data-on] {
-  background: var(--fill-3);
-  box-shadow: var(--press-up);
-  color: var(--text);
-}
-
-.q-step:active {
-  box-shadow: var(--press-down);
-}
-
-.q-step[data-done] {
   color: var(--text-2);
-}
-
-.q-step-n {
-  display: grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  box-shadow: inset 0 0 0 1.5px currentColor;
-  font-size: var(--t-caption);
-  font-weight: var(--w-strong);
-  opacity: 0.8;
-}
-
-.q-step[data-done] > svg {
-  width: 18px;
 }
 
 .q-pane {
@@ -1054,7 +1280,7 @@
 }
 
 .q-title {
-  padding: 0 16px;
+  padding: 0;
 }
 
 /* the answers as plain rows (2.18, the desktop's card that asks): nothing at rest, no well around them,
@@ -1068,7 +1294,13 @@
   overflow: visible;
 }
 
+/* the rows' pills reach 12 past the text edge each side; their marks stand on it */
+.q-choices {
+  margin-inline: -12px;
+}
+
 .q-choices .choice {
+  padding-inline: 12px;
   border-radius: calc(var(--r-sheet) - 12px);
 }
 
@@ -1113,17 +1345,48 @@
 }
 
 .q-other-input::placeholder {
-  color: var(--text-4);
+  color: var(--text-3);
+}
+
+/* written: the answer goes from its own row (the ivory key at its end), as from the prompt bar */
+.q-other-go {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  margin: 4px -4px 4px 0;
+  border-radius: var(--r-pill);
+  background-color: var(--text);
+  box-shadow: var(--key-up);
+  color: var(--ink);
+  animation: q-go-in 160ms var(--ease-out) both;
+  transition: scale 100ms var(--ease-out);
+}
+
+.q-other-go:active {
+  box-shadow: var(--key-down);
+  scale: 0.94;
+}
+
+@keyframes q-go-in {
+  from {
+    opacity: 0;
+    scale: 0.6;
+  }
 }
 
 .q-actions {
   margin-top: 6px;
 }
 
-.q-links {
-  display: flex;
-  justify-content: center;
-  gap: 18px;
+/* nothing to send yet: no foot at all (2.37: its gap stood under the last answer as an empty band) */
+.q-actions:empty {
+  display: none;
+}
+
+.q-go {
+  overflow: hidden;
 }
 
 /* a long question keeps its answer key in reach */

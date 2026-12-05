@@ -33,6 +33,11 @@ export const paletteFor = (p: ProviderId | undefined): Palette => (p === 'codex'
 /** The palette's middle colour, for pieces of the field drawn elsewhere (CSS). */
 export const paletteRgb = (p: Palette) => PALETTES[p];
 
+/** The page's ink (base.css --bg), for a band's ground. */
+const INK: RGB = [7, 7, 8];
+/** How full a foot band gets at its fullest (its last rows, under the bar): held level there, no hot core. */
+export const BAND_FULL = 0.72;
+
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);
 
 /**
@@ -104,6 +109,8 @@ export interface Horizon {
   down: number;
   spread: number;
   amount: number;
+  /** False: the horizon is a tint alone, no cell is lit by it (a glow behind words). */
+  cells?: boolean;
 }
 
 export function Field({
@@ -119,6 +126,10 @@ export function Field({
   floor = 0,
   alert = false,
   under,
+  steady = 0,
+  band,
+  glow = 0,
+  fine = false,
   className,
 }: {
   palette: Palette;
@@ -142,11 +153,29 @@ export function Field({
    * top edge (2.21), so the bar lies over the list with nothing between them; the glass shows it frosted.
    */
   under?: string;
+  /**
+   * How much of the light keeps out of the currents (0: all of it drifts in bands, as everywhere; 1: none).
+   * A small light (a screen's head) would otherwise be dense on a crest and gone in a trough.
+   */
+  steady?: number;
+  /**
+   * The foot's light as one band (2.35): it rises from the screen's bottom edge, the same across the whole
+   * width (a little fuller round `focusX`), and ends `rise` px above the bar's top edge (`under`), so the
+   * bar floats on a lit ground and the glass over it is tinted evenly, never a pool inside the pane.
+   */
+  band?: { rise: number; ink?: boolean };
+  /** Finer cells (2 px): a field that is looked at whole (the welcome). */
+  fine?: boolean;
+  /**
+   * An underlight (2.35): under the cells the light is also there as a soft tint of the palette's deepest
+   * step, its strength dithered per cell (no rings at 8 bits). The cells are the light's grain, this is its depth.
+   */
+  glow?: number;
   className?: string;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
-  const live = useRef({ palette, amount, active, focusX, focusY, spread, hidden, waiting, stage, floor, alert, under });
-  live.current = { palette, amount, active, focusX, focusY, spread, hidden, waiting, stage, floor, alert, under };
+  const live = useRef({ palette, amount, active, focusX, focusY, spread, hidden, waiting, stage, floor, alert, under, steady, band, glow, fine });
+  live.current = { palette, amount, active, focusX, focusY, spread, hidden, waiting, stage, floor, alert, under, steady, band, glow, fine };
   const stageKey = stage ? `${stage.x}|${stage.y}|${stage.up}|${stage.down}|${stage.spread}|${stage.amount}` : '';
   const api = useRef<{ kick: () => void; reshape: () => void } | null>(null);
 
@@ -157,7 +186,7 @@ export function Field({
     if (!ctx) return;
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
     // The stage is seen whole, so its cells are finer; it draws only the rows its light reaches (`lit`).
-    const CELL = live.current.stage ? 2 : 3;
+    const CELL = live.current.stage || live.current.band || live.current.fine ? 2 : 3;
     // Rows that can show light, as [from, to) ranges: the rest of the canvas is never touched.
     let lit: [number, number][] = [];
     // The whole image goes to the canvas once after the shape changed (rows that went dark are cleared).
@@ -191,7 +220,7 @@ export function Field({
       // Its place in the layout (a lift by the keyboard is a transform and does not count).
       let top = 0;
       for (let el: HTMLElement | null = bar; el && el !== host; el = el.offsetParent as HTMLElement | null) top += el.offsetTop;
-      return Math.max(0, Math.floor((top + 20) / CELL));
+      return Math.max(0, Math.floor((top + (live.current.band ? -live.current.band.rise : 20)) / CELL));
     };
 
     const shape = () => {
@@ -208,7 +237,13 @@ export function Field({
           const dy = (ny - fy) * aspect;
           const d = (Math.sqrt(dx * dx + dy * dy) / sp) * wide;
           const i = y * cols + x;
-          base[i] = y < cutRow ? 0 : Math.max(0, 1 - d) ** 1.6;
+          if (live.current.band) {
+            // One band from the bottom edge: fullest there, thinning to nothing at its top; a hair fuller round the focus.
+            // 2.37: its foot is held level (BAND_FULL) and the focus barely leans, so the light under the bar glows
+            // evenly across the width instead of gathering into one bright core under the pane.
+            const v = y < cutRow ? 0 : (y - cutRow + 1) / Math.max(1, rows - cutRow);
+            base[i] = Math.min(BAND_FULL, v ** 1.7) * (1 - 0.12 * Math.min(1, Math.abs(x / cols - fx) / sp));
+          } else base[i] = y < cutRow ? 0 : Math.max(0, 1 - d) ** 1.6;
           // two octaves of the grain, in square units (the bands keep their shape on any screen)
           const u = x / cols;
           const v = ny * aspect;
@@ -278,7 +313,7 @@ export function Field({
     const draw = () => {
       // Hidden: skipped; showing again kicks a fresh frame (the effect on `hidden` below).
       if (!img || live.current.hidden) return;
-      const { amount: amt, waiting, stage, floor, alert, active } = live.current;
+      const { amount: amt, waiting, stage, floor, alert, active, steady: even, glow } = live.current;
       const stops = PALETTES[waiting ? 'amber' : live.current.palette];
       const topStops = alert ? PALETTES.amber : stops;
       const now = performance.now();
@@ -337,6 +372,11 @@ export function Field({
       }
       // A chat's beat may reach any row; otherwise only the rows the light reaches.
       const all = !!wave && !stage;
+      // How many rows the band's ink takes to come in (0: no band).
+      // (over 20 px at the most: a longer rise left half-faded lines standing over the bar)
+      const inkRise = live.current.band && live.current.band.ink !== false ? Math.max(1, Math.min(20, live.current.band.rise * 0.8) / CELL) : 0;
+      // Where the light thins out no cell is lit (a band's tail is longer: more of it is tint alone).
+      const tail = !glow ? 0 : live.current.band ? 0.1 : 0.045;
       for (const [y0, y1] of all ? [[0, rows] as [number, number]] : lit)
       for (let y = y0; y < y1; y++) {
         const ny = y / rows;
@@ -369,42 +409,62 @@ export function Field({
         }
         for (let x = 0; x < cols; x++) {
           const i = y * cols + x;
-          let b = base[i];
+          const b0 = base[i];
+          let b = b0;
           const h = hasHigh ? high[i] : 0;
           const bay = BAYER[(y & 3) * 4 + (x & 3)];
           // Too dark to light this cell whatever the streaks do: nothing to work out (most of the page).
           // (On the stage a wave only moves the light that is there, so this holds during a beat too.)
-          if ((!wave || stage) && (b * amt + h + floor) * (wave ? 7.5 : 4.8) + bay < 1) {
-            data[i * 4 + 3] = 0;
-            continue;
+          const lightAt = b * amt + h;
+          let k = 0;
+          let top = false;
+          if (!((!wave || stage) && (lightAt + floor) * (wave ? 7.5 : 4.8) + bay < 1)) {
+            const nx = x / cols;
+            const u = nx * ca + ny * sa;
+            // (the stage's streaks are softer: it is looked at, not only glimpsed under a list)
+            // Slow currents, as the desktop's field: diagonal bands bent by the grain, thin where the grain is
+            // low (2.18; the old two crossed sines read as stripes on a blob).
+            const g = flow[i];
+            const band = 0.5 + 0.5 * Math.sin(u * (stage ? 9 : 12) + g * 5.4 - t * 0.3);
+            const streak = even + (1 - even) * (0.1 + 0.9 * band * band * Math.sqrt(band)) * (0.4 + 1.15 * g);
+            // The horizon leads here: its palette (amber while something waits on you).
+            top = h > b * amt;
+            b = lightAt * streak * swell * breath + floor * (0.35 + streak);
+            if (wave) {
+              const dx = nx - bx;
+              const dy = (ny - by) * aspect;
+              const d = Math.sqrt(dx * dx + dy * dy);
+              const crest = Math.exp(-(((d - waveR) / 0.055) ** 2));
+              // A trough just inside the crest: the pattern seems to bend as it passes.
+              const trough = kind === 'send' ? Math.exp(-(((d - waveR + 0.09) / 0.05) ** 2)) * 0.45 : 0;
+              // Low on the screen it is strong; it thins as it rises (never over what you read).
+              // On the stage a beat is seen wherever it happens (the page is cards over the field), a little softer.
+              const low = stage ? 0.78 : kind === 'pulse' ? 1 - ny * 0.6 : Math.max(0, (ny - 0.4) / 0.6);
+              b += (crest - trough) * wave * (stage ? lightAt * 1.7 : 0.25 + base[i]) * low * low;
+            }
+            // With an underlight the far tail is the tint alone: no lonely cells, no dotted rows where the light ends.
+            const level = Math.max(0, b - tail) * 3 + bay - 0.5;
+            k = top && stage && stage.cells === false ? 0 : Math.min(3, Math.floor(level + 0.5));
           }
-          const nx = x / cols;
-          const u = nx * ca + ny * sa;
-          // (the stage's streaks are softer: it is looked at, not only glimpsed under a list)
-          // Slow currents, as the desktop's field: diagonal bands bent by the grain, thin where the grain is
-          // low (2.18; the old two crossed sines read as stripes on a blob).
-          const g = flow[i];
-          const band = 0.5 + 0.5 * Math.sin(u * (stage ? 9 : 12) + g * 5.4 - t * 0.3);
-          const streak = (0.1 + 0.9 * band * band * Math.sqrt(band)) * (0.4 + 1.15 * g);
-          // The horizon leads here: its palette (amber while something waits on you).
-          const top = h > b * amt;
-          b = (b * amt + h) * streak * swell * breath + floor * (0.35 + streak);
-          if (wave) {
-            const dx = nx - bx;
-            const dy = (ny - by) * aspect;
-            const d = Math.sqrt(dx * dx + dy * dy);
-            const crest = Math.exp(-(((d - waveR) / 0.055) ** 2));
-            // A trough just inside the crest: the pattern seems to bend as it passes.
-            const trough = kind === 'send' ? Math.exp(-(((d - waveR + 0.09) / 0.05) ** 2)) * 0.45 : 0;
-            // Low on the screen it is strong; it thins as it rises (never over what you read).
-            // On the stage a beat is seen wherever it happens (the page is cards over the field), a little softer.
-            const low = stage ? 0.78 : kind === 'pulse' ? 1 - ny * 0.6 : Math.max(0, (ny - 0.4) / 0.6);
-            b += (crest - trough) * wave * (stage ? (base[i] * amt + h) * 1.7 : 0.25 + base[i]) * low * low;
-          }
-          const level = b * 3 + bay - 0.5;
-          const k = Math.min(3, Math.floor(level + 0.5));
           if (k <= 0) {
-            data[i * 4 + 3] = 0;
+            // No cell here (too dark, or between the streaks): the underlight alone. The same light before its
+            // currents, as a tint of the deepest step (dithered per cell: no rings at 8 bits). In a band the
+            // ground under it is the page's ink, coming in over the first rows, so what scrolls there goes into
+            // ink and the bar stands on the lit ground alone. (Written out here: no closure per cell.)
+            const under = glow ? Math.min(0.5, Math.sqrt(lightAt) * glow * 0.5 * swell * breath) : 0;
+            const ink = inkRise ? Math.min(1, (y - cutRow + 1) / inkRise) : 0;
+            const cover = ink + under * (1 - ink);
+            const a = cover * 255 + bay - 0.5;
+            if (a < 1) {
+              data[i * 4 + 3] = 0;
+              continue;
+            }
+            const tint = (hasHigh && h > b0 * amt ? topStops : stops)[0];
+            const mix = under / Math.max(0.004, cover);
+            data[i * 4] = INK[0] + (tint[0] - INK[0]) * mix;
+            data[i * 4 + 1] = INK[1] + (tint[1] - INK[1]) * mix;
+            data[i * 4 + 2] = INK[2] + (tint[2] - INK[2]) * mix;
+            data[i * 4 + 3] = a;
             continue;
           }
           const c = (top ? topStops : stops)[k - 1];
@@ -533,10 +593,10 @@ export function Field({
 
   useEffect(() => {
     api.current?.kick();
-  }, [palette, amount, active, hidden, waiting, floor, alert]);
+  }, [palette, amount, active, hidden, waiting, floor, alert, glow]);
   useEffect(() => {
     api.current?.reshape();
-  }, [focusX, focusY, spread, stageKey]);
+  }, [focusX, focusY, spread, stageKey, band?.rise]);
 
   return <canvas ref={ref} className={`field ${className ?? ''}`} aria-hidden />;
 }

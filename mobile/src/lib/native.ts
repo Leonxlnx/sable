@@ -1,4 +1,5 @@
 import { readWebFragment } from './web-link';
+import { phoneName } from './phone-name';
 import { App } from '@capacitor/app';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { Device } from '@capacitor/device';
@@ -154,13 +155,15 @@ export function haptic(kind: HapticKind) {
   void run()?.catch(() => {});
 }
 
+export { phoneName };
+
 export async function deviceName(): Promise<string> {
   try {
     const info = await Device.getInfo();
     const name = (info.name ?? '').trim();
     if (name && !/^sdk_|^generic/i.test(name)) return name;
     const model = (info.model ?? '').trim();
-    if (model && !/^sdk_|gphone/i.test(model)) return `${info.manufacturer ? info.manufacturer[0].toUpperCase() + info.manufacturer.slice(1) + ' ' : ''}${model}`.trim();
+    if (model && !/^sdk_|gphone/i.test(model)) return phoneName(info.manufacturer ?? '', model);
     return isNative ? 'Android phone' : 'Browser';
   } catch {
     return 'Phone';

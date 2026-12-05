@@ -147,7 +147,8 @@ describe("the phone's own ledger", () => {
 describe('where it stands', () => {
   const src = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   it('on home over the list, with the rule the desktop uses', () => {
-    expect(src('../mobile/src/screens/Home.tsx')).toMatch(/<AwaySlot \/>\s*<LiveNow/);
+    // 2.35: over Now (its name, then the panel of what waits and what works) and the list.
+    expect(src('../mobile/src/screens/Home.tsx')).toMatch(/<AwaySlot \/>[\s\S]{0,1400}<LiveNow/);
     const card = src('../mobile/src/screens/Away.tsx');
     expect(card).toMatch(/from '@shared\/away'/);
     expect(card).toMatch(/While you were away/);

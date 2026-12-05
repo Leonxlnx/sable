@@ -31,6 +31,9 @@
   --amber: oklch(0.84 0.135 82);
   --red: oklch(0.71 0.175 24);
   --green: oklch(0.8 0.15 150);
+  /* the desktop's two quiet hues (tokens.css), on the phone only mixed into the tones of code (chat.css `.t-*`) */
+  --blue: oklch(0.77 0.115 245);
+  --violet: oklch(0.74 0.14 300);
   --claude: #d97757;
   --mint: oklch(0.84 0.13 160);
   /* a change's lines, as the desktop's diff (src/styles/tokens.css --add-bg …) */
@@ -103,7 +106,7 @@
   /* light gathered under the top edge: part of --rim-inner on the phone (a gradient would repaint as it moves) */
   --glass-sheen: none;
   /* the prompt bar's pane over the field (its light gathers at the rim: an inner glow, base.css "the panes") */
-  --glass-pane: rgb(15 15 18 / 0.52);
+  --glass-pane: rgb(17 17 20 / 0.66);
   --glass-pane-lift: rgb(255 255 255 / 0.03);
   --glass-solid: rgb(22 22 25);
   --blur-pane: blur(22px) saturate(150%);
@@ -149,7 +152,7 @@
      bottom edge, and how far the keyboard lifts it (lib/keyboard.ts, 2.18). The bottom edge the native
      side reports is the gesture strip, which holds its own room: the pane stands on it, never a second
      gap above it. Told the navigation bar's own height (`data-nav`), it stands one gap above the bar.
-     With the keyboard up it stands 8 px over the keyboard's top, wherever it stood at rest. */
+     With the keyboard up it stands 12 px over the keyboard's top, wherever it stood at rest. */
   --pane-foot: max(var(--sab), 12px);
   --pane-lift: 0px;
 
@@ -174,7 +177,8 @@
 }
 
 :root[data-kb] {
-  --pane-lift: calc(var(--kb) + var(--sab) + 8px - var(--pane-foot));
+  /* 2.37: 12 px over the keyboard's top (8 read as 5 over a real keyboard's suggestion strip) */
+  --pane-lift: calc(var(--kb) + var(--sab) + 12px - var(--pane-foot));
 }
 
 * {
@@ -356,15 +360,24 @@ p {
   transition: opacity 360ms var(--ease-out);
 }
 
+/* a screen's light (ui/ScreenLight.tsx, 2.36): one band rising from the bottom edge, behind the screen's
+   cards. Never at the top: the status bar and the head's keys stand on clean ink. */
+.foot-light {
+  inset: auto 0 0;
+  height: 168px;
+  z-index: 0;
+}
+
 /* ── buttons ── */
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  height: 46px;
-  padding: 0 18px;
-  border-radius: var(--r-md);
+  /* 2.36: one key everywhere: 48 px, fully round (a sheet's, the welcome's, a card's) */
+  height: 48px;
+  padding: 0 20px;
+  border-radius: var(--r-pill);
   background: var(--fill-3);
   box-shadow: inset 0 0 0 1px var(--line);
   font-size: var(--t-body);
@@ -385,15 +398,12 @@ p {
 
 .btn-sm {
   height: 38px;
-  padding: 0 14px;
-  border-radius: var(--r-sm);
+  padding: 0 16px;
   font-size: var(--t-small);
 }
 
 .btn-lg {
-  height: 56px;
-  border-radius: var(--r-lg);
-  font-size: var(--t-lead);
+  font-size: var(--t-body);
   font-weight: var(--w-strong);
   letter-spacing: -0.005em;
 }
@@ -418,6 +428,11 @@ p {
   background: var(--fill-2);
   box-shadow: inset 0 0 0 1px var(--line);
   color: var(--text-4);
+}
+
+/* the one key that takes something away: a flat key, its word in the red that means it */
+.btn-danger {
+  color: var(--red);
 }
 
 .btn-ghost {
@@ -987,4 +1002,98 @@ html[data-saver] .shimmer {
 .steer-now,
 .queue-resume {
   --hit: -8px 0;
+}
+
+/* ── a wide screen (2.35: a foldable opened, an Android tablet; the phone's own build, no split) ──
+   Nothing stretches to the full width: lists, the conversation and the data screens keep a reading
+   measure in the middle, the prompt bars stand under it, and a sheet is a column over the middle.
+   (`:root` before each: these come before the screens' own sheets and must win over them.) */
+@media (min-width: 700px) {
+  /* 2.36: one 640 px column on a wide screen (a tablet, a foldable): the head's keys, what scrolls, the prompt
+     bar and the foot stand on it; nothing stretches edge to edge. */
+  :root {
+    --col: 640px;
+    --col-pad: max(0px, calc((100% - var(--col)) / 2));
+  }
+
+  :root .pull-body,
+  :root .settings-scroll > *,
+  :root .lm-body,
+  :root .now-scroll > * {
+    max-width: var(--col);
+    margin-inline: auto;
+  }
+
+  :root .home-bar {
+    padding-inline: calc(var(--col-pad) + var(--gutter)) calc(var(--col-pad) + 8px);
+  }
+
+  :root .chat-head,
+  :root .sub-head {
+    padding-inline: calc(var(--col-pad) + 4px) calc(var(--col-pad) + 6px);
+  }
+
+  :root .thread-content {
+    padding-inline: max(20px, calc(var(--col-pad) + 20px));
+  }
+
+  /* prose keeps a reading measure of about 70 characters; code, tables and pictures may take the column */
+  :root .md > :is(p, h1, h2, h3, h4, ul, ol, blockquote) {
+    max-width: 34em;
+  }
+
+  :root .chat-foot {
+    padding-inline: max(10px, calc(var(--col-pad) + 10px));
+  }
+
+  :root .home-dock {
+    left: max(10px, calc(var(--col-pad) + 10px));
+    right: max(10px, calc(var(--col-pad) + 10px));
+  }
+
+  :root .jump {
+    right: max(16px, calc(var(--col-pad) + 16px));
+  }
+
+  :root .pair-main,
+  :root .pair-actions {
+    width: min(420px, 100%);
+    margin-inline: auto;
+  }
+}
+
+/* (a tablet or an open foldable, not a phone on its side: there a sheet stays at the foot, in reach) */
+@media (min-width: 700px) and (min-height: 600px) {
+  /* a sheet is a dialog in the middle of the screen: all four corners, as tall as what it holds, nothing
+     of it below the screen's edge, no grip (the ground behind it or Back puts it aside) */
+  :root .sheet-layer {
+    justify-content: center;
+  }
+
+  :root .sheet {
+    width: min(480px, calc(100% - var(--sal) - var(--sar) - 48px));
+    max-height: calc(100% - var(--sat) - var(--sab) - 64px);
+    margin-inline: auto;
+    padding-bottom: 22px;
+    border-radius: var(--r-sheet);
+    /* (what sticks to its foot ends inside its round corners) */
+    overflow: hidden;
+  }
+
+  :root .sheet::after,
+  :root .sheet-shade {
+    display: none;
+  }
+
+  :root .sheet::before {
+    inset: 0;
+  }
+
+  :root .sheet-grip {
+    height: 18px;
+  }
+
+  :root .sheet-grip span {
+    display: none;
+  }
 }
