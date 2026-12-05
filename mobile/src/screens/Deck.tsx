@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useMemo, useReducer, useState } from 'react';
 import { deckReducer, emptyDeck } from '@desk/features/triage/deck';
+import { deckCount } from '@m/lib/deck-words';
 import { haptic } from '@m/lib/native';
 import { nav } from '@m/lib/nav';
 import { usePending } from '@m/lib/pending';
@@ -51,11 +52,7 @@ export function Deck({ open, onClose }: { open: boolean; onClose: () => void }) 
           <div className="deck-head">
             {s && <ProviderMark provider={s.provider} size={15} />}
             <span className="deck-chat">{s?.title ?? ''}</span>
-            {total > 1 && (
-              <span className="deck-count num">
-                {Math.max(1, cards.indexOf(front) + 1)} of {total}
-              </span>
-            )}
+            {deckCount(total) && <span className="deck-count num">{deckCount(total)}</span>}
             <button
               type="button"
               className="deck-open"
