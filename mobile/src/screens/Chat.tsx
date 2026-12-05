@@ -23,7 +23,6 @@ import { backgroundSince, runningMonitors } from '@m/lib/work-now';
 import { openWorkSheet, WorkSheet } from './WorkSheet';
 import { veilFirst } from '@m/ui/screen-veil';
 import { Field, paletteFor } from '@m/ui/Field';
-import { HeadLight } from '@m/ui/ScreenLight';
 import { Icon } from '@m/ui/icons';
 import { PROVIDER_NAME, ProviderMark, RaceGlyph, Ring, StatusMark, Tiles } from '@m/ui/marks';
 import { IME_EASE, reduced, SNAP } from '@m/ui/motion';
@@ -37,7 +36,7 @@ import { ItemRow, StandIn, TurnGuard, TurnView } from './Timeline';
 import { mayCall } from '../web/allow';
 
 /** The foot's light: one band from the bottom edge to this far above the prompt bar, where the conversation goes into ink. */
-const FOOT_BAND = { rise: 44 };
+const FOOT_BAND = { rise: 56 };
 
 const PAGE = 24;
 const FIRST = 5;
@@ -106,7 +105,7 @@ export function Chat({ id, at, seq, find }: { id: string; at?: string; seq?: num
 
   return (
     <div className="screen chat" data-live={live || undefined} data-waiting={waiting || undefined}>
-      <Field palette={paletteFor(s.provider)} amount={0.46} focusX={0.5} spread={0.8} active={live} waiting={waiting} under=".composer, .ro-foot" band={FOOT_BAND} glow={0.9} steady={0.55} />
+      <Field palette={paletteFor(s.provider)} amount={0.82} focusX={0.5} spread={0.8} active={live} waiting={waiting} under=".composer, .ro-foot" band={FOOT_BAND} glow={0.9} steady={0.5} />
       <ChatHead
         title={s.title}
         sub={connState === 'open' ? [s.chat ? undefined : baseName(homeFolder(s)), accountWord].filter(Boolean).join(' · ') || undefined : undefined}
@@ -115,7 +114,6 @@ export function Chat({ id, at, seq, find }: { id: string; at?: string; seq?: num
         wait={connState === 'open' && limitWaits(s) ? limitWaitWords(s) : undefined}
         onWork={() => (haptic('tap'), openWorkSheet(id))}
         mark={<ProviderMark provider={s.provider} size={16} />}
-        field={<HeadLight provider={s.provider} active={live} waiting={waiting} />}
         onBack={() => veilFirst(() => nav.pop())}
         race={racing ? <RaceKey s={s} /> : undefined}
         right={
@@ -200,7 +198,7 @@ function WorkWords({ id }: { id: string }) {
       <span key={w.line} className="chat-work-text">
         {w.line}
       </span>
-      {w.steps > 0 && <span className="chat-work-meta num">{w.steps} {w.steps === 1 ? 'step' : 'steps'}</span>}
+      {/* What it does and for how long; its steps are the conversation's to count (2.36). */}
       <span className="chat-work-meta num">{clockOf(now - (w.since ?? first.current))}</span>
     </>
   );
@@ -215,7 +213,18 @@ function ChatHead({ title, sub, status, work, wait, onWork, mark, field, onBack,
       </button>
       <div className="chat-titles">
         <div className="chat-title">
-          {mark}
+          {/* 2.36: one working mark in the head: an arc turns round the agent's mark while the chat works (the desktop's). */}
+          {mark && (
+            <span className="chat-mark">
+              {mark}
+              {work && !status && (
+                <svg className="chat-arc" viewBox="0 0 26 26" width="26" height="26" aria-hidden>
+                  <circle cx="13" cy="13" r="11.5" fill="none" stroke="currentColor" strokeOpacity="0.18" strokeWidth="1.4" />
+                  <circle cx="13" cy="13" r="11.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" pathLength={360} strokeDasharray="96 264" />
+                </svg>
+              )}
+            </span>
+          )}
           <span>{title}</span>
         </div>
         <AnimatePresence mode={import.meta.env.SABLE_WEB ? "sync" : "popLayout"} initial={false}>
@@ -227,7 +236,6 @@ function ChatHead({ title, sub, status, work, wait, onWork, mark, field, onBack,
             // At work (its turn, or sub-agents and commands it left working): a living mark under the title, wherever the reader is;
             // a tap raises "Working now" (WorkSheet.tsx), everything of the chat at work with what each does.
             <motion.button key="work" type="button" className="chat-sub chat-work" aria-label="Working now" onClick={onWork} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={SNAP}>
-              <Tiles size={12} />
               <span className="chat-work-words" role="status">
                 {work}
               </span>

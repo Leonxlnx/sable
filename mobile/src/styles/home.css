@@ -311,7 +311,8 @@
   position: absolute;
   top: 0;
   left: calc(var(--s-4) + 25px);
-  right: 0;
+  /* one rule (2.36): it ends on the card's text edge, as the list's ends on the column */
+  right: var(--s-4);
   height: 1px;
   background: var(--line);
 }
@@ -517,6 +518,8 @@
 
 .row[data-one] .row-end {
   flex-direction: row-reverse;
+  /* (from the right edge: a short time stood centred in the column, 4 px off the longer ones) */
+  justify-content: flex-start;
   align-items: center;
   gap: 8px;
 }
@@ -1233,8 +1236,11 @@
   content: none;
 }
 
-.live-line {
+/* what it does now, and its steps: one baseline, on the title's edge (the gutter holds one mark, the title's) */
+.hn-card > .live-line {
   position: relative;
+  align-items: baseline;
+  padding-left: 25px;
   color: var(--text-2);
 }
 
@@ -1243,7 +1249,7 @@
   place-items: center;
   flex-shrink: 0;
   width: 15px;
-  height: 12px;
+  height: 15px;
 }
 
 .live-text {
@@ -1293,7 +1299,8 @@
 .cps {
   display: flex;
   align-items: center;
-  gap: 3px;
+  /* one meter (2.36): the closed checkpoints are one fill, the open one its dither end */
+  gap: 0;
   height: 3px;
   margin-top: 11px;
   border-radius: 1.5px;
@@ -1309,7 +1316,7 @@
 }
 
 .cps .cp-open {
-  background-color: var(--text);
+  background-color: var(--text-2);
   -webkit-mask: var(--checker) 0 0 / 2px 2px;
   mask: var(--checker) 0 0 / 2px 2px;
   transition: width 240ms var(--ease-out);

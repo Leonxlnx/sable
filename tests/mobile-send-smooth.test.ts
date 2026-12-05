@@ -142,12 +142,11 @@ describe('marks still open while a word is written', () => {
 });
 
 describe('home: a chat at work is a row of the list', () => {
-  it('the agent\'s mark leads it and its title stands on the list\'s column; the working mark leads its line', () => {
+  it('one mark leads it, the working tiles (2.36), and its title stands on the list\'s column', () => {
     const home = src('mobile/src/screens/Home.tsx');
     const row = home.slice(home.indexOf('const LiveRow = memo('), home.indexOf('function Checkpoints('));
-    expect(row).toMatch(/<span className="hn-top">\s*<ProviderMark provider=\{s\.provider\} size=\{15\} \/>/);
-    expect(row).toMatch(/<span className="row-title live-title">\{s\.title\}<\/span>/);
-    expect(row).toMatch(/<span className="live-state">[^\n]*<Tiles size=\{12\} \/>\}<\/span>/);
+    expect(row).not.toContain('<ProviderMark');
+    expect(row).toMatch(/<span className="hn-top">\s*\{\/\*[^\n]*\*\/\}\s*<span className="live-state">[^\n]*<Tiles size=\{14\} \/>\}<\/span>\s*<span className="row-title live-title">\{s\.title\}<\/span>/);
     const css = src('mobile/src/styles/home.css');
     expect(css).not.toMatch(/\.live-mark \{/);
     expect(css).not.toMatch(/\.live-row \.live-line \{\s*padding-left/);

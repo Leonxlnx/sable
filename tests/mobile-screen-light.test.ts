@@ -9,40 +9,49 @@ import { describe, expect, it } from 'vitest';
 const root = path.join(__dirname, '..', 'mobile', 'src');
 const src = (rel: string) => readFileSync(path.join(root, rel), 'utf8').replace(/\r\n/g, '\n');
 
-describe('the head of every screen has the light', () => {
-  it('every sub-head draws it first', () => {
-    let heads = 0;
+describe('the light of every screen lives at its foot (2.36)', () => {
+  it('a screen without a prompt bar draws the foot band first, never in its head', () => {
+    let screens = 0;
     for (const f of readdirSync(path.join(root, 'screens')).filter((n) => n.endsWith('.tsx'))) {
       const text = src(`screens/${f}`);
-      for (const m of text.matchAll(/<header className="sub-head[^"]*">\n\s*(\S[^\n]*)/g)) {
-        heads++;
-        expect(m[1], f).toBe('<ScreenHeadLight />');
+      for (const m of text.matchAll(/\n([^\n]*)\n\s*<header className="sub-head[^"]*">\n\s*(\S[^\n]*)/g)) {
+        screens++;
+        expect(m[1].trim(), f).toBe('<ScreenFootLight />');
+        expect(m[2], f).not.toContain('Light');
       }
     }
-    expect(heads).toBeGreaterThanOrEqual(6);
+    expect(screens).toBeGreaterThanOrEqual(6);
   });
 
-  it('a chat draws it in its agent\'s colour, amber while it waits, drifting while it works', () => {
-    expect(src('screens/Chat.tsx')).toContain('field={<HeadLight provider={s.provider} active={live} waiting={waiting} />}');
+  it('a chat has no light in its head: the band behind and under its prompt bar is its light', () => {
+    const chat = src('screens/Chat.tsx');
+    expect(chat).not.toContain('HeadLight');
+    expect(chat).toContain('under=".composer, .ro-foot" band={FOOT_BAND}');
   });
 
-  it('it is one band along the whole top edge (2.35), fullest at the edge, and ends inside the head', () => {
-    const m = /HEAD_LIGHT: Horizon = \{ x: ([\d.]+), y: (-?[\d.]+), up: ([\d.]+), down: ([\d.]+), spread: ([\d.]+), amount: [\d.]+ \}/.exec(src('ui/ScreenLight.tsx'));
+  it('the foot band rises from the bottom edge, behind the cards, and brings no ink of its own', () => {
+    expect(src('ui/ScreenLight.tsx')).toContain('const FOOT_BAND = { rise: 0, ink: false };');
+    expect(src('styles/base.css')).toMatch(/\.foot-light \{\n  inset: auto 0 0;\n  height: 168px;\n  z-index: 0;\n\}/);
+    expect(src('web/split.css')).toMatch(/\.wstage \.foot-light \{\n  display: none;\n\}/);
+    expect(src('ui/Field.tsx')).toContain('live.current.band && live.current.band.ink !== false ? Math.max');
+  });
+
+  it('home: a glow behind the title that is gone before the tools and the status bar', () => {
+    const m = /\(\{ x: ([\d.]+), y: at \/ h, up: (\d+) \/ h, down:/.exec(src('screens/Home.tsx'));
     expect(m).not.toBeNull();
-    const [x, y, , down, spread] = m!.slice(1).map(Number);
-    // Never a patch behind one key: centred, and wider than the screen.
-    expect(x).toBe(0.5);
-    expect(spread).toBeGreaterThanOrEqual(2);
-    expect(y).toBeLessThanOrEqual(0);
-    // Below its line the band is a bell; past 1.9 widths the field draws nothing. Inside the canvas.
-    expect(y + down * 1.9).toBeLessThan(0.8);
-    // Its far tail is a tint alone: no lonely cells round the title.
-    expect(src('ui/Field.tsx')).toContain('(glow ? Math.max(0, b - 0.045) : b) * 3');
+    // Above its line the field draws nothing past 1.9 widths: within 32 px of the title's centre.
+    expect(Number(m![2]) * 1.9).toBeLessThanOrEqual(32);
+    expect(Number(m![1])).toBeLessThan(0.5);
   });
 
-  it('the head\'s canvas lies over the head\'s ink and behind its keys; the tablet\'s stage has none', () => {
-    expect(src('styles/base.css')).toMatch(/\.head-field \{\n  inset: 0 0 auto;\n  height: calc\(100% \+ 28px\);\n  z-index: -1;\n\}/);
-    expect(src('web/split.css')).toMatch(/\.wstage \.head-field \{\n  display: none;\n\}/);
+  it('the welcome is all field: the full light in the palette, fine cells, under the keys', () => {
+    expect(src('screens/Pair.tsx')).toMatch(/<Field palette="ember" amount=\{[\d.]+\} focusX=\{[\d.]+\} focusY=\{1\.\d+\} spread=\{[\d.]+\} steady=\{[\d.]+\} glow=\{[\d.]+\} fine active=\{busy\} \/>/);
+  });
+
+  it('the field works a cell out with no closure of its own', () => {
+    const field = src('ui/Field.tsx');
+    expect(field).not.toMatch(/const dim = \(\) =>/);
+    expect(field).toContain('const level = Math.max(0, b - tail) * 3 + bay - 0.5;');
   });
 });
 
@@ -64,10 +73,11 @@ describe('the chat', () => {
     // Outside the scroller: the conversation's ink at the foot does not cover it.
     expect(src('screens/Chat.tsx')).toMatch(/<div className="thread-foot" aria-hidden \/>\s*<\/div>\s*<\/div>\s*\{\/\* The jump key has its own lane/);
   });
-  it('a file chip is as tall as a code chip and stands on its line', () => {
+  it('a file chip is an inline box: its words stand on the line\'s own baseline', () => {
     const rule = /\.md-file \{[^}]*\}/.exec(css)![0];
-    expect(rule).toContain('height: 1.5em;');
-    expect(rule).toContain('vertical-align: -0.4em;');
+    expect(rule).toContain('display: inline;');
+    expect(rule).not.toContain('vertical-align');
+    expect(rule).not.toContain('display: inline-flex');
   });
   it('the person\'s message is a well with one even radius, no tail', () => {
     const rule = /\.user-bubble \{[^}]*\}/.exec(css)![0];
@@ -115,10 +125,9 @@ describe('the field', () => {
   it('a steady share of the light keeps out of the currents (a small light is the same at rest and at work)', () => {
     const field = src('ui/Field.tsx');
     expect(field).toContain('const streak = even + (1 - even) * (0.1 + 0.9 * band * band * Math.sqrt(band)) * (0.4 + 1.15 * g);');
-    expect(src('ui/ScreenLight.tsx')).toContain('stage={HEAD_LIGHT} steady={0.5}');
   });
   it('the steps of a question start on its text edge', () => {
-    expect(/\.q-steps \{[^}]*\}/.exec(src('styles/sheets.css'))![0]).toContain('padding: 0 20px 2px 36px;');
+    expect(/\.q-steps \{[^}]*\}/.exec(src('styles/sheets.css'))![0]).toContain('padding: 0 20px 0 36px;');
   });
 });
 
@@ -156,7 +165,9 @@ describe('2.35: small pure pieces', () => {
   it('a send carries its words: they go where they stand and the message comes up with them', () => {
     const flight = src('lib/flight.ts');
     expect(flight).toContain('f.pour = dissolveWords(field, text);');
-    expect(flight).toContain("el.animate([{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }], { duration: CARRY_MS / rate");
+    expect(flight).toContain("el.animate([{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 0, transform: 'translateY(12px)', offset: 0.12 }, { opacity: 1, transform: 'none' }], { duration: CARRY_MS / rate");
+    // 2.36: the field's words are gone within 90 ms, one half of them with the press.
+    expect(Number(/export const DISSOLVE_MS = (\d+);/.exec(flight)![1])).toBeLessThanOrEqual(90);
     expect(flight).toMatch(/export const CARRY_MS = (\d+);/);
     expect(Number(/export const CARRY_MS = (\d+);/.exec(flight)![1])).toBeLessThanOrEqual(300);
   });
@@ -169,5 +180,58 @@ describe('2.35: small pure pieces', () => {
     expect(/\.sheet-scrim \{[^}]*\}/.exec(css)![0]).toContain('background: rgb(0 0 0 / 0.74);');
     expect(/\.slider-fill \{[^}]*\}/.exec(css)![0]).toContain('width: calc(var(--u) * 100%);');
     expect(css).not.toMatch(/\.slider-fill::after/);
+  });
+});
+
+describe('2.36: one system', () => {
+  const base = src('styles/base.css');
+  const sheets = src('styles/sheets.css');
+  it('every key is 48 px and fully round, in a sheet too', () => {
+    const btn = /\.btn \{[^}]*\}/.exec(base)![0];
+    expect(btn).toContain('height: 48px;');
+    expect(btn).toContain('border-radius: var(--r-pill);');
+    expect(/\.btn-lg \{[^}]*\}/.exec(base)![0]).not.toMatch(/height|border-radius/);
+    const ask = /\.ask-btn \{[^}]*\}/.exec(sheets)![0];
+    expect(ask).toContain('height: 48px;');
+    expect(ask).toContain('border-radius: var(--r-pill);');
+    expect(/\.ask-more \{[^}]*\}/.exec(sheets)![0]).not.toMatch(/height|border-radius/);
+  });
+  it('a sheet is as tall as what it holds, and what stands above its edge goes into shade', () => {
+    expect(sheets).not.toMatch(/\.sheet\[data-tall\] \{[^}]*min-height/);
+    expect(src('ui/Sheet.tsx')).toContain('<i className="sheet-shade" aria-hidden />');
+  });
+  it('a permission shows the first lines of its change, in the diff\'s own language', async () => {
+    const { peekLines } = await import('../mobile/src/lib/asks');
+    const lines = ['@@ -1,9 +1,10', ' a', ' b', ' c', '-old', '+new', '+more', ' d', ' e', ' f', ' g'];
+    const peek = peekLines(lines, 6);
+    // From one line of context before the first change; never the hunk's header.
+    expect(peek.lines).toEqual([' c', '-old', '+new', '+more', ' d', ' e']);
+    expect(peek.more).toBe(4);
+    expect(peekLines(['@@ -1 +1', '-a', '+b']).more).toBe(0);
+    const tsx = src('screens/Prompts.tsx');
+    expect(tsx).toContain('diffRows(showDiff ? patch : peek.lines)');
+    expect(/\.pl\[data-t='\+'\] \{[^}]*\}/.exec(sheets)![0]).toContain('box-shadow: inset 1px 0 0 var(--green);');
+  });
+  it('a question: hairline steps and "1 of 2", the key only once there is something to send, one quiet action', () => {
+    const tsx = src('screens/Prompts.tsx');
+    expect(tsx).toContain('{at + 1} of {n}');
+    expect(tsx).not.toContain('q-step-n');
+    expect(tsx).toContain('{keyShown && (');
+    expect(tsx).not.toContain('q-links');
+    expect(tsx).toContain("{deck ? 'Later' : 'Skip'}");
+  });
+  it('the send key is the stop key from the press on', () => {
+    const tsx = src('screens/Composer.tsx');
+    expect(tsx).toContain('const held = sent && !running && empty;');
+    expect(tsx).toContain('const stopping = (running && empty) || held;');
+  });
+  it('the live line counts its checkpoint\'s time and stands at the running turn\'s end', () => {
+    expect(src('screens/Timeline.tsx')).toContain('{since !== undefined && <span className="work-meta num">{shortDuration(Math.max(1000, elapsed))}</span>}');
+    expect(src('styles/chat.css')).toMatch(/\.thread-content > \.turn\[data-live\]:last-of-type > \.tp\[data-k='run'\]:last-child \{\n  margin-top: auto;/);
+  });
+  it('a wide screen keeps one 640 px column and shows a sheet as a dialog', () => {
+    expect(base).toContain('--col: 640px;');
+    expect(base).toMatch(/@media \(min-width: 700px\) and \(min-height: 600px\) \{\n  \/\*[^*]*\*\/\n  :root \.sheet-layer \{\n    justify-content: center;/);
+    expect(base).toMatch(/:root \.md > :is\(p, h1, h2, h3, h4, ul, ol, blockquote\) \{\n    max-width: 34em;/);
   });
 });

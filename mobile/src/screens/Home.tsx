@@ -84,11 +84,13 @@ function workingKey(s: State): string {
  * down: the stage is the screen.
  */
 const horizon = (at: number, h: number, empty: boolean): Horizon =>
-  // 2.35: one band along the whole top edge, fullest behind the status bar and thinning out before the title's line.
-  ({ x: 0.5, y: -0.012, up: 0.05, down: ((empty ? at + 60 : at) * 0.5) / h, spread: 2.6, amount: empty ? 0.34 : 0.3 });
+  // 2.36: a faint glow behind the title alone. Above its line it is gone within 30 px (the status bar and the
+  // tools stand on clean ink); it leans to the title's side and ends before the first card. A tint alone:
+  // no cell is lit behind the words.
+  ({ x: 0.2, y: at / h, up: 16 / h, down: (empty ? 110 : 52) / h, spread: 1.15, amount: empty ? 0.3 : 0.24, cells: false });
 
 /** The foot's light: one band from the bottom edge to this far above the new-chat bar, where the list goes into ink. */
-const FOOT_BAND = { rise: 40 };
+const FOOT_BAND = { rise: 56 };
 
 /** The folder a chat belongs to on home: its own (a lane's chat: the folder it came from), or "Chats" for chats without one. */
 export const folderKey = (s: SessionMeta) => (s.chat ? '::chats' : norm(homeFolder(s)));
@@ -494,7 +496,7 @@ export function Home({ under }: { under: boolean }) {
 
         {/* A new chat is the desktop's to start (a browser may not create one: web/allow.ts). */}
         {/* The foot's light: one band the bar floats on, over the list (its ink takes the rows before the bar). */}
-        {mayCall('session.create') && <Field className="foot-field" palette={paletteFor(defaultProvider)} amount={0.46} focusX={0.5} spread={0.8} under=".home-dock" band={FOOT_BAND} glow={0.9} steady={0.55} active={working > 0 && !under} hidden={under} />}
+        {mayCall('session.create') && <Field className="foot-field" palette={paletteFor(defaultProvider)} amount={0.82} focusX={0.5} spread={0.8} under=".home-dock" band={FOOT_BAND} glow={0.9} steady={0.5} active={working > 0 && !under} hidden={under} />}
         {mayCall('session.create') && <HomeDock covered={false} />}
 
         {(deckUsed || deck) && (
@@ -628,12 +630,12 @@ const LiveRow = memo(function LiveRow({ id, done, now }: { id: string; done: boo
         {/* 2.35: a card of Now. Its name and its clock, what it does this moment, and how far it has come
             as a hairline along its foot. */}
         <span className="hn-top">
-          <ProviderMark provider={s.provider} size={15} />
+          {/* 2.36: one mark in the gutter, and it is the row's state: the working tiles, then how it ended. */}
+          <span className="live-state">{done ? limited ? <StatusMark tone="awaiting" size={12} /> : failed ? <StatusMark tone="error" size={12} /> : <Icon name="check" size={14} weight="bold" className="live-check" /> : <Tiles size={14} />}</span>
           <span className="row-title live-title">{s.title}</span>
           <span className="live-time num">{clockOf((done ? end.current : now) - since)}</span>
         </span>
         <span className="row-sub live-line">
-          <span className="live-state">{done ? limited ? <StatusMark tone="awaiting" size={12} /> : failed ? <StatusMark tone="error" size={12} /> : <Icon name="check" size={13} weight="bold" className="live-check" /> : <Tiles size={12} />}</span>
           {/* The words change in place: the new line rises in (CSS, once per line). */}
           <span key={line} className="live-text">
             {line}

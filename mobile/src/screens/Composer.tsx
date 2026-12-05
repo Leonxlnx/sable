@@ -95,6 +95,17 @@ export function Composer({ sid }: { sid: string }) {
   const files = field?.packet.attachments ?? draft.files ?? [];
   const online = useStore((st) => st.conn === 'open');
   const [sheet, setSheet] = useState<'model' | 'mode' | null>(null);
+  // A send at rest (2.36): the key is the stop key from the press on, in one frame. It used to go from the
+  // ivory arrow to the empty bar's grey disc (the field is cleared at once) and back to ivory once the
+  // turn was said to run: a blink through grey in a tenth of a second.
+  const [sent, setSent] = useState(false);
+  const runsNow = !!s && (s.status === 'running' || s.status === 'starting' || s.status === 'awaiting');
+  useEffect(() => {
+    if (!sent) return;
+    if (runsNow) return setSent(false);
+    const t = window.setTimeout(() => setSent(false), 4000);
+    return () => clearTimeout(t);
+  }, [sent, runsNow]);
   const [focused, setFocused] = useState(false);
   const [dictates, setDictates] = useState(false);
   useEffect(() => {
@@ -151,7 +162,9 @@ export function Composer({ sid }: { sid: string }) {
 
   const running = s.status === 'running' || s.status === 'starting' || s.status === 'awaiting';
   const empty = !text.trim() && !files.length;
-  const stopping = running && empty;
+  // (held: the press's own stop key, until the turn is said to run; pressing it does nothing yet)
+  const held = sent && !running && empty;
+  const stopping = (running && empty) || held;
   // The listed row the chat's model stands for (a model kept under another account's id): its levels and its check.
   const model = findModel(caps?.models, s.model);
   const models = caps ? visibleModels(s.provider, caps.models, visibility, s.model) : [];
@@ -236,12 +249,16 @@ export function Composer({ sid }: { sid: string }) {
     const bar = el?.closest<HTMLElement>('.composer');
     if (el && bar && words && !cmd && (!retry || retry === field)) launchFlight(words, el, bar);
     else haptic('tap');
+    if (!running && !retry && !cmd) setSent(true);
     void closeGap(sid).catch(() => {});
     sentHere(sid);
     try {
       const r = retry ? await retryPress(retry) : await sendPress(pressFrom(sid, draft)(), e);
       if (!still(e)) return;
-      if (!r || r.queued) notSentHere(sid);
+      if (!r || r.queued) {
+        notSentHere(sid);
+        setSent(false);
+      }
       if (r?.model || r?.switched) {
         const st = getState();
         const p = r.switched ?? st.sessions[sid]?.provider ?? s.provider;
@@ -252,6 +269,7 @@ export function Composer({ sid }: { sid: string }) {
     } catch (err) {
       if (!still(e)) return;
       notSentHere(sid);
+      setSent(false);
       dropFlight();
       haptic('deny');
       toast((err as Error).message, 'error');
@@ -361,7 +379,7 @@ export function Composer({ sid }: { sid: string }) {
             aria-label={stopping ? 'Stop' : mic ? 'Dictate' : field ? 'Send again' : running ? 'Queue' : 'Send'}
             disabled={!stopping && !mic && (empty || !online)}
             onPointerDown={(e) => !stopping && !mic && e.preventDefault()}
-            onClick={stopping ? stop : mic ? dictate : () => void send()}
+            onClick={held ? undefined : stopping ? stop : mic ? dictate : () => void send()}
           >
             <AnimatePresence initial={false}>
               {mic ? (

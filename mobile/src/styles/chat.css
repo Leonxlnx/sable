@@ -31,10 +31,11 @@
 .sub-head::before {
   content: '';
   position: absolute;
-  /* 2.35: solid to the head's own lower edge, then 28 px in which the conversation goes into ink */
-  inset: 0 0 -28px;
+  /* 2.36: solid ink to the head's own lower edge, then 12 px in which what scrolls goes into ink (28 px
+     left a half-faded line standing under the subtitle like a smudge) */
+  inset: 0 0 -12px;
   z-index: -2;
-  background: linear-gradient(var(--bg) 0, var(--bg) calc(100% - 28px), rgb(7 7 8 / 0.86) calc(100% - 18px), rgb(7 7 8 / 0.5) calc(100% - 8px), rgb(7 7 8 / 0));
+  background: linear-gradient(var(--bg) 0, var(--bg) calc(100% - 12px), rgb(7 7 8 / 0.8) calc(100% - 8px), rgb(7 7 8 / 0));
   pointer-events: none;
 }
 
@@ -67,7 +68,24 @@
   letter-spacing: -0.012em;
 }
 
-.chat-title span {
+.chat-mark {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+}
+
+/* working: an arc turns round the agent's mark (the head's one working mark) */
+.chat-arc {
+  position: absolute;
+  inset: -5px;
+  color: var(--text-2);
+  animation: spin 1400ms linear infinite;
+}
+
+.chat-title > span:last-child {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -326,6 +344,22 @@ button.chat-work:active .chat-work-text {
 
 .turn[data-live] {
   content-visibility: visible;
+}
+
+/* 2.36: while a turn runs its live line stands at one place, just above the prompt bar, whatever the turn
+   has written so far (it stood right under the last words, over a stretch of empty ink). The conversation
+   is at least a view tall, the running turn takes what is left, and its last piece (the run the line
+   belongs to) is pushed to the end. Once the turn is taller than the view this is the line's own place. */
+.thread-content {
+  min-height: 100%;
+}
+
+.thread-content > .turn[data-live]:last-of-type {
+  flex: 1 0 auto;
+}
+
+.thread-content > .turn[data-live]:last-of-type > .tp[data-k='run']:last-child {
+  margin-top: auto;
 }
 
 /* ── your messages ── */
@@ -1636,6 +1670,16 @@ button.bg-line:active .bg-line-text {
 .md li > ul,
 .md li > ol {
   margin: 4px 0 2px;
+  /* 2.36: a nested list steps in 14 px from its item's words (22 read as a second column) */
+  padding-left: 14px;
+}
+
+.md li > ul > li::before {
+  left: -12px;
+}
+
+.md li > ol {
+  padding-left: 20px;
 }
 
 .md li > p {
@@ -1686,43 +1730,36 @@ button.bg-line:active .bg-line-text {
 
 /* a file named in the text: its name in a chip; a tap copies the path */
 .md-file {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  max-width: 100%;
-  padding: 0 7px 0 5px;
+  /* 2.36: an inline box like a code chip, so its words stand on the line's own baseline (as an inline-flex
+     box its baseline was its icon's foot, and the name hung 3 px under the line) */
+  display: inline;
+  padding: 2px 7px 2px 5px;
   border-radius: 7px;
   background: var(--fill-2);
   box-shadow: inset 0 0 0 1px var(--line);
   font-size: 0.88em;
   font-weight: var(--w-medium);
-  /* on the text's own baseline and as tall as a code chip beside it (2.35) */
-  height: 1.5em;
-  line-height: 1;
-  /* (its own baseline is its icon's foot: placed by hand, its lower edge where a code chip's is) */
-  vertical-align: -0.4em;
   margin: 0 1px;
   white-space: nowrap;
   color: var(--text);
   cursor: pointer;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
   transition: background-color 100ms;
 }
 
 .md-file svg {
-  flex-shrink: 0;
+  display: inline-block;
   width: 1.08em;
   height: 1.08em;
+  margin-right: 4px;
+  /* centred on the name's x-height */
+  vertical-align: -0.17em;
   fill: currentColor;
   color: var(--text-3);
 }
 
-.md-file-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .md-file-line {
-  margin-left: -4px;
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
 }
@@ -1953,8 +1990,10 @@ button.bg-line:active .bg-line-text {
   translate: 0 calc(-1 * var(--pane-lift));
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  /* 2.36: 36 px, inside the band over the bar where the conversation has gone into ink: never over a line
+     being read (at 44 px it reached into the text column, 3 px from a chip) */
+  width: 36px;
+  height: 36px;
   border-radius: var(--r-pill);
   color: var(--text);
 }
@@ -1987,7 +2026,8 @@ button.bg-line:active .bg-line-text {
   content: '';
   position: absolute;
   z-index: -2;
-  top: 100%;
+  /* (8 px of the band's light under the bar, then ink: the bar stands clear of the keys, 2.36) */
+  top: calc(100% + 8px);
   left: -10px;
   right: -10px;
   height: calc(var(--pane-lift) + var(--pane-foot) + 2px);
@@ -2899,24 +2939,38 @@ button.queued-text[data-busy] {
 .turn-acts {
   display: flex;
   align-items: center;
-  gap: 2px;
-  margin: -4px 0 0 -10px;
+  gap: 0;
+  /* the first mark stands on the answer's text edge (a 44 px target round an 18 px mark) */
+  margin: -6px 0 -4px -13px;
+}
+
+/* a mark under the answer: a 44 px target, nothing at rest, the press fill */
+.turn-act {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--r-pill);
+  color: var(--text-3);
+  transition: background-color 100ms, color 100ms, transform 100ms;
+}
+
+.turn-act:active {
+  background: var(--fill-2);
+  color: var(--text);
+  transform: scale(0.94);
 }
 
 .turn-acts .check-offer {
-  height: 40px;
-  margin-top: 0;
-  padding: 0 12px 0 10px;
+  height: 44px;
+  margin: 0 0 0 2px;
+  padding: 0 14px 0 12px;
   background: transparent;
   box-shadow: none;
 }
 
 .turn-acts .check-offer:active {
   background: var(--fill-2);
-}
-
-.share-turn svg {
-  color: var(--text-3);
 }
 
 /* ── where the chat switched agents: the agent's mark, the words, one quiet action, between two rules ── */

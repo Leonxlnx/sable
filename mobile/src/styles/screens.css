@@ -40,17 +40,26 @@
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   margin: 14px -20px 0;
-  padding: 14px 20px 16px;
+  padding: 4px 8px 6px;
   box-shadow: inset 0 1px 0 var(--line);
 }
 
+/* a figure is a key: it leads to what it counts */
 .computer-stat {
   display: flex;
   flex-direction: column;
   gap: 1px;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  text-align: left;
+  transition: background-color 100ms;
 }
 
-.computer-stat dt {
+.computer-stat:active {
+  background-color: var(--fill-2);
+}
+
+.computer-fig {
   font-size: var(--t-title);
   font-weight: var(--w-strong);
   letter-spacing: -0.02em;
@@ -58,13 +67,12 @@
   color: var(--text);
 }
 
-.computer-stat dd {
-  margin: 0;
+.computer-word {
   font-size: var(--t-caption);
   color: var(--text-3);
 }
 
-.computer-stat[data-tone='wait'] dd {
+.computer-stat[data-tone='wait'] .computer-word {
   color: var(--amber);
 }
 
@@ -192,25 +200,24 @@
   overflow: hidden;
 }
 
-/* forgetting the computer: a quiet word of its own at the page's foot, no card (2.35) */
-.set-forget {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  width: 100%;
-  height: 48px;
-  margin-top: 28px;
-  border-radius: var(--r-md);
-  font-size: var(--t-small);
-  font-weight: var(--w-medium);
-  color: var(--text-3);
-  transition: background-color 100ms, color 100ms;
+/* forgetting the computer: a card of its own at the page's foot, in the red that means it */
+.set-danger {
+  margin-top: 24px;
 }
 
-.set-forget:active {
-  background-color: var(--fill-1);
-  color: var(--text);
+.set-danger .set-row,
+.set-danger .set-label,
+.set-danger .set-row > svg {
+  color: var(--red);
+}
+
+.set-first {
+  margin-top: 20px;
+}
+
+.set-mark {
+  flex-shrink: 0;
+  color: var(--text-2);
 }
 
 /* an older pairing: one row under the computer to make it secure */
@@ -542,7 +549,7 @@ button.set-row:active {
   justify-content: flex-end;
   gap: 10px;
   /* the two keys' height, kept while they give way to Cancel: the mark does not jump */
-  min-height: 122px;
+  min-height: 106px;
   translate: 0 calc(-1 * var(--kb));
   transition: translate var(--kb-ms) var(--ease-ime);
 }
@@ -566,23 +573,8 @@ button.set-row:active {
   background: var(--ink-4);
 }
 
-/* Cancel while the computer is reached or asked: a quiet word, never a slab */
-.pair-cancel {
-  align-self: center;
-  height: 44px;
-  /* in the place of a 56 px key: nothing above it moves */
-  margin: 6px 0;
-  padding: 0 24px;
-  background: none;
-  box-shadow: none;
-  font-size: var(--t-small);
-  font-weight: var(--w-medium);
-  color: var(--text-2);
-}
-
-.pair-cancel:active {
-  background: var(--fill-1);
-}
+/* Cancel while the computer is reached or asked: the same flat key as the second way in, in its place
+   (2.36: as a bare word it stood on the field's cells and could hardly be read) */
 
 /* pairing again from an older pairing: leaving keeps that one */
 .pair-later {
@@ -595,7 +587,7 @@ button.set-row:active {
 
 /* holds the place of the first key while Cancel stands where the second was: nothing moves */
 .pair-spacer {
-  height: 56px;
+  height: 48px;
 }
 
 /* the link field opens above the keys without moving anything (it rides up with the keyboard with them) */
@@ -856,8 +848,8 @@ button.set-row:active {
   gap: 8px;
   height: 40px;
   margin: 0;
-  /* a section's name, as on home: quiet, its mark the one colour */
-  color: var(--text-2);
+  /* a section's name: its mark is the screen's one colour, at full strength, and its word in full ink */
+  color: var(--text);
   font-size: var(--t-small);
   font-weight: var(--w-medium);
 }
@@ -878,25 +870,9 @@ button.set-row:active {
 }
 
 /* an account signed out: one quiet row, no meters */
-.lm-out {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  min-height: 52px;
-  margin-top: var(--s-2);
-  padding: var(--s-4);
-  border-radius: var(--r-lg);
-  box-shadow: var(--edge-2);
-}
-
-.lm-out .lm-acct-name {
-  flex: 1;
-  color: var(--text-2);
-}
-
 .lm-out-word {
   flex-shrink: 0;
-  color: var(--text-3);
+  color: var(--text-2);
   font-size: var(--t-small);
 }
 
@@ -910,6 +886,26 @@ button.set-row:active {
 
 .lm-acct + .lm-acct {
   margin-top: var(--s-2);
+}
+
+/* a signed-out account: the same card, one row that leads to Accounts */
+.lm-acct.lm-out {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 56px;
+  padding: 0 var(--s-3) 0 var(--s-4);
+  text-align: left;
+  transition: background-color 100ms;
+}
+
+.lm-acct.lm-out:active {
+  background-color: var(--ink-3);
+}
+
+.lm-out .lm-acct-name {
+  flex: 1;
 }
 
 .lm-acct-head {
@@ -1015,10 +1011,11 @@ button.set-row:active {
 .lm-fig {
   margin-right: 2px;
   color: var(--text);
-  font-size: var(--t-title);
+  /* 2.36: one step down (it outweighed the account's name) */
+  font-size: var(--t-lead);
   font-weight: var(--w-strong);
-  letter-spacing: -0.02em;
-  line-height: 26px;
+  letter-spacing: -0.015em;
+  line-height: 24px;
 }
 
 .lm-of {

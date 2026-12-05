@@ -210,8 +210,8 @@ export const TurnView = memo(function TurnView({ sid, turn, newest, reveal }: { 
       ))}
       {(newest || acted.current) && turn.state === 'done' && (
         <div className="turn-acts">
-          {newest && <CheckOffer sid={sid} turn={turn} />}
           <ShareTurn sid={sid} turn={turn} />
+          {newest && <CheckOffer sid={sid} turn={turn} />}
         </div>
       )}
       {newest && turn.state !== 'done' && <CheckOffer sid={sid} turn={turn} />}
@@ -815,8 +815,9 @@ function LiveLine({ sid, seg, run, from, open, onToggle }: { sid: string; seg: S
         <span key={waiting ? '\u0000' : title} className="work-title">
           {waiting ? 'Waiting for you' : title}
         </span>
-        {elapsed >= 1000 && <span className="work-meta num">{shortDuration(elapsed)}</span>}
-        {steps > 0 && <span className="work-meta num">{plural(steps, 'step')}</span>}
+        {/* 2.36: the checkpoint's time is what the line counts (from its first second); its steps only once there are several. */}
+        {since !== undefined && <span className="work-meta num">{shortDuration(Math.max(1000, elapsed))}</span>}
+        {steps > 1 && <span className="work-meta num">{plural(steps, 'step')}</span>}
         {onToggle && <Icon name="caretDown" size={12} weight="bold" className="work-caret" />}
       </button>
     </div>
@@ -2112,11 +2113,25 @@ function ShareTurn({ sid, turn }: { sid: string; turn: TurnGroup }) {
     });
     void shareText(text, meta?.title).then((ok) => !ok && setState({ toast: { text: 'Nothing here can share it', level: 'error', at: Date.now() } }));
   };
+  // 2.36: one quiet row of 44 px targets under the answer (Share stood alone as a small word): copy the
+  // answer, send the turn on. Marks only; each says what it is to a screen reader.
+  const copy = () => {
+    const answer = answerId ? sessionData(getState(), sid).items[answerId] : undefined;
+    if (answer?.type !== 'text') return;
+    void navigator.clipboard
+      ?.writeText(answer.text)
+      .then(() => (haptic('success'), setState({ toast: { text: 'Copied', level: 'success', at: Date.now() } })))
+      .catch(() => {});
+  };
   return (
-    <button type="button" className="check-offer share-turn" aria-label="Share this turn" onClick={share}>
-      <Icon name="share" size={15} />
-      <span>Share</span>
-    </button>
+    <>
+      <button type="button" className="turn-act" aria-label="Copy the answer" onClick={copy}>
+        <Icon name="copy" size={18} />
+      </button>
+      <button type="button" className="turn-act share-turn" aria-label="Share this turn" onClick={share}>
+        <Icon name="share" size={18} />
+      </button>
+    </>
   );
 }
 

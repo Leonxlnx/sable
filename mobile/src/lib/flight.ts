@@ -153,7 +153,7 @@ export function launchFlight(text: string, field: HTMLTextAreaElement, bar: HTML
 let CARRY = true;
 export const setFlightLiquid = (on: boolean) => void (CARRY = !on);
 /** How long the words take to go from the field, and the message to come up in the conversation. */
-export const DISSOLVE_MS = 150;
+export const DISSOLVE_MS = 90;
 export const CARRY_MS = 240;
 
 /** The field's words where they stand, as two layers cut by the checker and its other half: one goes at once, the other a beat later. */
@@ -177,7 +177,8 @@ function dissolveWords(field: HTMLTextAreaElement, text: string): HTMLElement[] 
     words.textContent = text;
     band.appendChild(words);
     document.body.appendChild(band);
-    const off = (DISSOLVE_MS * (i ? 1 : 0.5)) / rate;
+    // 2.36: one half goes with the press, the other within 90 ms: the field's words are never whole while the message's come up.
+    const off = (DISSOLVE_MS * (i ? 1 : 0.2)) / rate;
     band.animate([{ opacity: 1 }, { opacity: 1, offset: 0.999 }, { opacity: 0 }], { duration: off, easing: 'linear', fill: 'both' });
     out.push(band);
   }
@@ -274,7 +275,7 @@ export function claimFlight(text: string, el: HTMLElement, dest: Dest = 'bubble'
   f.dest = dest;
   if (f.calm) {
     // Carried (2.35): the message comes up a short way with its words; reduced motion and a browser: a plain fade.
-    if (CARRY && !reduced() && !import.meta.env.SABLE_WEB) el.animate([{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }], { duration: CARRY_MS / rate, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
+    if (CARRY && !reduced() && !import.meta.env.SABLE_WEB) el.animate([{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 0, transform: 'translateY(12px)', offset: 0.12 }, { opacity: 1, transform: 'none' }], { duration: CARRY_MS / rate, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
     else el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: CALM_MS, easing: 'ease-out' });
     calm = { key: f.key, el, at: performance.now(), dest };
     current = null;

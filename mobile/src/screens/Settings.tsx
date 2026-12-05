@@ -1,4 +1,4 @@
-import { ScreenHeadLight } from '@m/ui/ScreenLight';
+import { ScreenFootLight } from '@m/ui/ScreenLight';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useMemo, useState } from 'react';
 import type { SessionMeta } from '@shared/protocol';
@@ -13,7 +13,7 @@ import { setState, useStore } from '@m/lib/store';
 import { AutoHeight } from '@m/ui/AutoHeight';
 import { worksNow } from '@m/lib/chat-rules';
 import { Icon } from '@m/ui/icons';
-import { ProviderMark, Ring } from '@m/ui/marks';
+import { LogoMark, ProviderMark, Ring } from '@m/ui/marks';
 import { SNAP } from '@m/ui/motion';
 import { Sheet } from '@m/ui/Sheet';
 import { mayCall, WEB } from '../web/allow';
@@ -77,8 +77,8 @@ export function Settings() {
 
   return (
     <div className="screen settings">
+      <ScreenFootLight />
       <header className="sub-head">
-        <ScreenHeadLight />
         <button type="button" className="icon-btn back-btn" aria-label="Back" onClick={() => (haptic('tap'), veilFirst(() => nav.pop()))}>
           <Icon name="back" size={22} />
         </button>
@@ -133,8 +133,7 @@ export function Settings() {
         {/* Accounts, limits and the archive's Restore never reach a browser (web/allow.ts): the section is the phone's. */}
         {!WEB && (
         <>
-        {(mayCall('session.switchAccount') || mayCall('provider.limits')) && <h3 className="set-title">Agents</h3>}
-        <div className="group-card">
+        <div className="group-card set-first">
           {/* A browser is told no accounts and may not read limits (web/allow.ts): those stay on the desktop. */}
           {mayCall('session.switchAccount') && (
             <button type="button" className="set-row" onClick={() => (haptic('tap'), nav.push({ name: 'accounts' }))}>
@@ -150,9 +149,7 @@ export function Settings() {
               <Icon name="next" size={16} className="set-chev" />
             </button>
           )}
-        </div>
-        <h3 className="set-title">Chats</h3>
-        <div className="group-card">
+          {/* 2.36: one card (a heading over a single row said nothing) */}
           <button type="button" className="set-row" onClick={() => (haptic('tap'), setArchive(true))}>
             <Icon name="archive" size={20} />
             <span className="set-label">Archived</span>
@@ -166,7 +163,7 @@ export function Settings() {
         <h3 className="set-title">About</h3>
         <div className="group-card">
           <div className="set-row">
-            <Icon name="desktop" size={20} />
+            <LogoMark size={20} className="set-mark" />
             <span className="set-label">Sable on {name}</span>
             <span className="set-val num">{version ?? <span className="skel set-skel" />}</span>
           </div>
@@ -179,11 +176,13 @@ export function Settings() {
           )}
         </div>
 
-        {/* The one row that takes something away stands apart and quiet: no card, a word at the page's foot. */}
-        <button type="button" className="set-forget" onClick={() => (haptic('tap'), setConfirm(true))}>
-          <Icon name="unlink" size={18} />
-          Forget this computer
-        </button>
+        {/* The one row that takes something away: a card of its own at the page's foot, in the red that means it, and it asks first. */}
+        <div className="group-card set-danger">
+          <button type="button" className="set-row" onClick={() => (haptic('tap'), setConfirm(true))}>
+            <Icon name="unlink" size={20} />
+            <span className="set-label">Forget this computer</span>
+          </button>
+        </div>
       </div>
 
       <Sheet open={confirm} onClose={() => setConfirm(false)} label="Forget this computer">
@@ -196,7 +195,7 @@ export function Settings() {
           </p>
           <button
             type="button"
-            className="btn btn-primary btn-lg btn-block"
+            className="btn btn-lg btn-block btn-danger"
             onClick={() => {
               haptic('warning');
               setConfirm(false);
@@ -286,21 +285,22 @@ function ComputerNow() {
     return `${work}|${s.pending.permissions.length + s.pending.questions.length}|${all}`;
   });
   const [work, wait, all] = counts.split('|').map(Number);
+  // Each figure leads to what it counts (2.36): the chats at work and what waits to Now, the chats to home.
   return (
-    <dl className="computer-now">
+    <div className="computer-now">
       {(
         [
-          [work, 'working', ''],
-          [wait, 'waiting', wait > 0 ? 'wait' : ''],
-          [all, all === 1 ? 'chat' : 'chats', ''],
+          [work, 'working', '', () => nav.push({ name: 'now' })],
+          [wait, 'waiting', wait > 0 ? 'wait' : '', () => nav.push({ name: 'now' })],
+          [all, all === 1 ? 'chat' : 'chats', '', () => nav.reset()],
         ] as const
-      ).map(([n, word, tone]) => (
-        <div key={word} className="computer-stat" data-tone={tone || undefined}>
-          <dt className="num">{n}</dt>
-          <dd>{word}</dd>
-        </div>
+      ).map(([n, word, tone, go]) => (
+        <button key={word} type="button" className="computer-stat" data-tone={tone || undefined} aria-label={`${n} ${word}`} onClick={() => (haptic('tap'), veilFirst(go))}>
+          <span className="computer-fig num">{n}</span>
+          <span className="computer-word">{word}</span>
+        </button>
       ))}
-    </dl>
+    </div>
   );
 }
 
