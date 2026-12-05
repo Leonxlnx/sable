@@ -4,7 +4,7 @@ import { backdropCell, DIRECTIONAL } from '@shared/backdrop';
 import { backdropImageBlob, selectBackdrop } from '@/state/actions';
 import { useStore } from '@/state/store';
 import { DitherField, type DitherPalette } from './DitherField';
-import { GROUND_CELLS, GROUND_COLUMN, GROUND_COLUMN_IMAGE, GROUND_PACE, GROUND_WAITING, groundAmount, groundReach } from './ground';
+import { GROUND_CELLS, GROUND_COLUMN, GROUND_COLUMN_IMAGE, GROUND_IMAGE_CELL, GROUND_IMAGE_CELLS, GROUND_IMAGE_GAIN, GROUND_PACE, GROUND_PACE_WORKING, GROUND_WAITING, groundAmount, groundReach } from './ground';
 
 /**
  * The backdrop as configured in Settings (`AppSettings.backdropConfig`, see `shared/backdrop.ts`),
@@ -111,7 +111,7 @@ interface Props {
   provider?: ProviderId;
   status?: SessionStatus;
   /** Ground: the reading column to keep clear (width, feather, depth) instead of the app's own: the Settings miniature's. */
-  column?: readonly [number, number, number];
+  column?: readonly [number, number, number, number?, number?];
 }
 
 export function Backdrop({ surface, view = 'home', config, provider, status = 'idle', column }: Props) {
@@ -160,6 +160,9 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
     // Just finished: still lit while the end of the turn plays, then it settles to rest.
     const glowing = working || (lit && status !== 'awaiting');
     const awaiting = status === 'awaiting';
+    // Over a picture the composer stands in the picture's own light (the ground's foot): no arc of the
+    // agent's colour is drawn across it at rest. Working and waiting still say so with the band.
+    if (surface === 'session' && cfg.source === 'image' && cfg.image && !glowing && !awaiting) return null;
     const palette: DitherPalette = awaiting ? 'amber' : cfg.colour === 'mono' ? 'mono' : custom ? 'custom' : SESSION_PALETTE[agent];
     const k = amount / SESSION_REFERENCE;
     // Working is a presence over the composer, not a mound: the band was about four times home's (audit of 24 Nov).
@@ -202,20 +205,26 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
     // holds the field awake: beside a turn that runs for an hour it rests like everything else.
     // While the chat waits on the person it steps back, stills and cools to the waiting tone with the band.
     const waiting = status === 'awaiting';
+    // A picture is tone in fine cells with no seams, whatever texture the pattern has: drawn once.
+    // With a moving effect over it, it keeps the pattern's cells (a frame of fine cells costs four times as much).
+    const picture = wantsImage && !column;
+    const fine = picture && !effect;
     return (
       <DitherField
         {...common}
+        {...(picture ? { texture: 'dither' as const, grid: false } : null)}
+        {...(fine ? { cell: GROUND_IMAGE_CELL } : null)}
         still={cfg.speed === 0 && !wantsImage}
         pointer={false}
         variant={variant}
         // Waiting, the whole field is the waiting tone: a pattern turns amber with the band (a picture keeps its colours).
         palette={waiting && !wantsImage ? 'amber' : palette}
         full
-        cells={GROUND_CELLS}
-        gain={gain}
+        cells={fine ? GROUND_IMAGE_CELLS : GROUND_CELLS}
+        gain={picture ? gain * GROUND_IMAGE_GAIN : gain}
         opacity={waiting ? opacity * GROUND_WAITING : opacity}
         reactGain={Math.min(2.4, Math.max(1, 0.62 / opacity))}
-        speed={moving && !waiting ? (cfg.speed / 50) * GROUND_PACE : 0}
+        speed={moving && !waiting ? (cfg.speed / 50) * (status === 'running' || status === 'starting' ? GROUND_PACE_WORKING : GROUND_PACE) : 0}
         spot={[cfg.focus.x, cfg.focus.y, groundReach(cfg.reach) / 100]}
         angle={DIRECTIONAL.includes(variant) ? cfg.angle : undefined}
         image={wantsImage ? bitmap : null}

@@ -69,19 +69,12 @@
     linear-gradient(to left, var(--sheet) 2px, transparent 44px);
 }
 
-/* A stage with no room beside the column (the side panel open, a tablet) has no ground: a strip of
-   three cells is a scatter, not a field. The numbers are art/ground.ts's: the column with its air
-   and, each side, most of the feather. */
-@container (max-width: 960px) {
-  .session-ground > .dither {
-    display: none;
-  }
-}
-
 /* The cells' hairline screen only where the light is (static, so a mask is allowed): over the bare
-   column it read as a ruled sheet. The numbers are art/ground.ts's: half the column with its air (392), and the feather beyond (492). */
+   column it read as a ruled sheet. The numbers are art/ground.ts's: half the column with its air (392), and the feather beyond (502).
+   A stage with no room beside the column (the side panel open, a tablet) has no screen at all: its
+   field is the tone behind the column and the light in the column's foot. */
 .session-ground > .dither-grid::after {
-  mask-image: linear-gradient(to right, #000 calc(50% - 492px), transparent calc(50% - 392px), transparent calc(50% + 392px), #000 calc(50% + 492px));
+  mask-image: linear-gradient(to right, #000 calc(50% - 502px), transparent calc(50% - 392px), transparent calc(50% + 392px), #000 calc(50% + 502px));
 }
 
 /* Its layer in the stage (App.tsx): a stage view under the conversation, kept across switches. */

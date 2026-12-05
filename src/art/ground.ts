@@ -11,17 +11,34 @@ export const READING_COLUMN = 760;
 /** The air the column's text keeps on each side before any light begins. */
 export const GROUND_AIR = 12;
 /** Over how many pixels the light comes up beside the column. */
-export const GROUND_FEATHER = 100;
+export const GROUND_FEATHER = 110;
 
-/** `DitherField`'s `column`: width, feather, and how much of the light the column takes (all of it). */
-export const GROUND_COLUMN: readonly [number, number, number] = [READING_COLUMN + 2 * GROUND_AIR, GROUND_FEATHER, 1];
+/** The column's foot: the lowest part of the stage, where the dock stands and nothing is read. */
+export const GROUND_FOOT = 300;
+/**
+ * How much of the light the column takes: nearly all of it where text is read (what is left is tone,
+ * `Field.levelsAt`, never single cells), and far less in its foot, so the light gathers under the
+ * composer on every stage, also one with no room beside the column (the side panel open, a tablet).
+ */
+export const GROUND_DEPTH = 0.82;
+export const GROUND_FOOT_DEPTH = 0.18;
+
+/** `DitherField`'s `column`: width, feather, how much of the light the column takes, and its foot. */
+export const GROUND_COLUMN: readonly [number, number, number, number, number] = [READING_COLUMN + 2 * GROUND_AIR, GROUND_FEATHER, GROUND_DEPTH, GROUND_FOOT, GROUND_FOOT_DEPTH];
 
 /**
- * An image is one picture, so a whisper of it stays behind the column (7% of its light: the brightest
- * part of a picture lifts the ink under text by about eight levels of 255), and the margins are not two curtains.
+ * A picture is one picture: it passes behind the column, through a feather a little wider than a
+ * pattern's, at about a sixth of what it has beside it (the brightest part of a picture lifts the ink
+ * under text by a few levels of 255), and the composer stands in its light.
  */
-export const GROUND_IMAGE_DEPTH = 0.92;
-export const GROUND_COLUMN_IMAGE: readonly [number, number, number] = [READING_COLUMN + 2 * GROUND_AIR, GROUND_FEATHER, GROUND_IMAGE_DEPTH];
+export const GROUND_IMAGE_DEPTH = 0.84;
+export const GROUND_IMAGE_FEATHER = 120;
+export const GROUND_COLUMN_IMAGE: readonly [number, number, number, number, number] = [READING_COLUMN + 2 * GROUND_AIR, GROUND_IMAGE_FEATHER, GROUND_IMAGE_DEPTH, GROUND_FOOT, 0.45];
+
+/** A picture's cells in a chat, in CSS pixels: tone, fine enough to be a picture (a pattern keeps the person's Detail). */
+export const GROUND_IMAGE_CELL = 4;
+/** A still picture is drawn once, so it may have many cells; with a moving effect over it, it keeps the pattern's. */
+export const GROUND_IMAGE_CELLS = 160000;
 
 /** The Sessions amount at which the ground is as strong as home at the same Amount (the default's). */
 export const GROUND_REFERENCE = 16;
@@ -45,8 +62,12 @@ export const GROUND_WAITING = 0.6;
 export const MINI_COLUMN = 0.64;
 export const MINI_FEATHER = 0.11;
 
-/** A ground at rest drifts slower than home: it stands beside text. */
+/** A ground at rest drifts slower than home: it stands beside text. While the chat's turn runs it drifts as home does while anything works. */
 export const GROUND_PACE = 0.6;
+export const GROUND_PACE_WORKING = 1.45;
+
+/** A picture beside the column against home's at the same Amount: a little more of it, since most of the stage is the column's. */
+export const GROUND_IMAGE_GAIN = 1.3;
 
 /** How far the ground opens the person's Reach toward the whole stage. */
 export const GROUND_OPEN = 0.88;

@@ -64,8 +64,11 @@ export interface Look {
    * feather beyond it, in canvas heights from the canvas's centre, and how much of the light the
    * column takes (1: none of it stands behind text). The light thins out toward the column before
    * quantization, so its edge dithers away like a spot's. It stands in for home's hollow.
+   * Two more numbers open the column's foot (where the dock stands and no text is read): the foot's
+   * height in canvas heights from the canvas's lower edge, and how much of the light the column
+   * takes at the very bottom. Absent: the same depth all the way down.
    */
-  column?: [number, number, number] | null;
+  column?: [number, number, number, number?, number?] | null;
 }
 
 /**
@@ -138,6 +141,12 @@ interface ImagePixels {
   rgb: Float32Array;
 }
 
+/** A pattern's light beside a reading column bends over here (0..1): the brightest spot of a chat is never its corner. */
+export const GROUND_CAP = 0.5;
+
+/** How much of its saturation a picture gives up when it is drawn in its own colours. */
+export const IMAGE_CALM = 0.25;
+
 /** Rows an image is sampled at; finer than any texture's rows, so cells never see its pixels. */
 const IMAGE_ROWS = 240;
 
@@ -160,10 +169,12 @@ function rasterize(src: CanvasImageSource & { width: number; height: number }, a
     const r = d[o] / 255;
     const g = d[o + 1] / 255;
     const b = d[o + 2] / 255;
-    rgb[i * 3] = r;
-    rgb[i * 3 + 1] = g;
-    rgb[i * 3 + 2] = b;
-    lum[i] = r * 0.2126 + g * 0.7152 + b * 0.0722;
+    const l = r * 0.2126 + g * 0.7152 + b * 0.0722;
+    // The picture's own colours, a quarter quieter: it stands behind an interface, on home and in a chat alike.
+    rgb[i * 3] = r + (l - r) * IMAGE_CALM;
+    rgb[i * 3 + 1] = g + (l - g) * IMAGE_CALM;
+    rgb[i * 3 + 2] = b + (l - b) * IMAGE_CALM;
+    lum[i] = l;
   }
   return { w, h, aspect, lum, rgb };
 }
@@ -498,6 +509,13 @@ export class Field {
   private colF = 1;
   private colD = 0;
   private colAll = false;
+  // The column's foot: where it begins (0..1 down the canvas), its height, and the depth at the bottom.
+  private colFootY = 2;
+  private colFootH = 1;
+  private colFootD = 0;
+  /** The column's depth on the row just shaded (it eases to the foot's). */
+  private colRowY = -1;
+  private colRowD = 0;
   /** Streak direction (cos, sin). */
   private sc = STREAKS_COS;
   private ss = STREAKS_SIN;
@@ -650,7 +668,12 @@ export class Field {
     this.colH = col ? col[0] : 0;
     this.colF = col ? Math.max(0.001, col[1]) : 1;
     this.colD = col ? Math.min(1, Math.max(0, col[2])) : 0;
-    this.colAll = this.colD >= 1;
+    const foot = col && col[3] != null && col[3] > 0 && col[4] != null && col[4] < this.colD;
+    this.colFootH = foot ? Math.min(1, col![3]!) : 1;
+    this.colFootY = foot ? 1 - this.colFootH : 2;
+    this.colFootD = foot ? Math.max(0, col![4]!) : this.colD;
+    this.colRowY = -1;
+    this.colAll = this.colD >= 1 && !foot;
     const ang = s.angle == null ? null : (s.angle * Math.PI) / 180;
     this.sc = ang == null ? STREAKS_COS : Math.cos(ang);
     this.ss = ang == null ? STREAKS_SIN : Math.sin(ang);
@@ -967,6 +990,17 @@ export class Field {
             ? this.tiles(px, py)
             : this.broad(px, py);
     this.finish(v, px, py, out, w);
+  }
+
+  /**
+   * Tone levels at `px`: a ground's light behind its reading column is tone, many levels of it (at a
+   * few levels what is left there was single lit cells under the text), easing over the feather to the
+   * dither's own few beside it. `base` where there is no column.
+   */
+  levelsAt(px: number, base: number): number {
+    if (this.colD <= 0) return base;
+    const k = this.columnAt(px);
+    return base + (GROUND_IMAGE_LEVELS - base) * (1 - k) * (1 - k);
   }
 
   /** How far (px) stands outside the reading column: 0 inside it, 1 past its feather, eased between. */
@@ -1396,7 +1430,14 @@ export class Field {
       // The session's ground: the light thins out toward the reading column instead of home's hollow.
       // The light keeps its strength until the end (below the floor): thinned out before the floor it
       // stood whole a few pixels from where it began and read as a wall beside the column.
-      colK = this.colD > 0 ? 1 - this.colD * (1 - this.columnAt(px)) : -1;
+      if (this.colD > 0) {
+        if (py !== this.colRowY) {
+          this.colRowY = py;
+          const u = py <= this.colFootY ? 0 : (py - this.colFootY) / this.colFootH;
+          this.colRowD = this.colD + (this.colFootD - this.colD) * (u >= 1 ? 1 : u * u * (3 - 2 * u));
+        }
+        colK = 1 - this.colRowD * (1 - this.columnAt(px));
+      }
       if (colK >= 0) {
         v *= img ? this.gainNow * 1.15 : this.fullK;
       } else {
@@ -1412,6 +1453,8 @@ export class Field {
         v = knee + x / (1 + x / ROLL);
       }
       if (v < 0) v = 0;
+      // Beside a reading column no part of a pattern is a hot spot: the top of its light is held down.
+      else if (colK >= 0 && !img && v > GROUND_CAP) v = GROUND_CAP + (v - GROUND_CAP) * 0.4;
       // The pointer's light: a broad, faint lift that trails the pointer.
       if (this.lI > 0) {
         const ex2 = px - this.lx;
@@ -1606,6 +1649,8 @@ type ImageSource = CanvasImageSource & { width: number; height: number };
 const LEVELS = 4;
 /** Tone levels of an image drawn as a chat's ground. */
 export const GROUND_IMAGE_LEVELS = 32;
+/** Tone levels of a pattern beside a chat's reading column. */
+export const GROUND_LEVELS = 12;
 const NONE: [number, number] = [1, 0];
 const FULL_ROW: [number, number] = [0, 1e9];
 
@@ -1630,6 +1675,7 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
   const sp = new Float32Array(2);
   let coarse = new Float32Array(0);
   let coarseW = 0;
+  let tones = new Float32Array(0);
   return {
     resize(m) {
       const { cols, rows } = ditherLayout(m.width, m.height, m.cell, m.cap);
@@ -1663,7 +1709,16 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
       // A full-bleed backdrop gets a couple more levels: its dim reaches read as soft light, not scattered dots.
       // A picture behind a reading column (the chat's ground) gets many: at six its dark parts were
       // single cells on a regular grid, an LED panel, and what is left of it behind the text must be tone.
-      const levels = look.full ? (look.column && field.hasImage ? GROUND_IMAGE_LEVELS : LEVELS + 2) : LEVELS;
+      // A picture is tone on every full stage: a photo in a few levels is a binary dither, not a picture.
+      // A pattern beside a reading column gets twice a backdrop's: at six its dim reaches were single
+      // cells far apart, dust beside the text; at twelve they are a faint weave.
+      const levels = look.full ? (field.hasImage ? GROUND_IMAGE_LEVELS : look.column ? GROUND_LEVELS : LEVELS + 2) : LEVELS;
+      // Behind a reading column a pattern is tone too (Field.levelsAt): per column of cells.
+      const byX = look.full && !!look.column && !field.hasImage;
+      if (byX) {
+        if (tones.length < w) tones = new Float32Array(w);
+        for (let x = 0; x < w; x++) tones[x] = field.levelsAt(((x + 0.5) / w) * aspect, levels);
+      }
       if (smooth) {
         const cw = (w >> 1) + 2;
         const ch = (h >> 1) + 2;
@@ -1754,7 +1809,8 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
             continue;
           }
           // Light above the ground is never negative, so truncation is the floor.
-          const q = (((m * levels + BAYER[brow + (x & 7)] + 0.5) | 0) / levels / m) * 255;
+          const lv = byX ? tones[x] : levels;
+          const q = (((m * lv + BAYER[brow + (x & 7)] + 0.5) | 0) / lv / m) * 255;
           data[o] = R0 + lr * q;
           data[o + 1] = G0 + lg * q;
           data[o + 2] = B0 + lb * q;

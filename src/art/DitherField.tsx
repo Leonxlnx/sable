@@ -349,7 +349,7 @@ interface Props extends Partial<Omit<Look, 'pointer' | 'react' | 'band' | 'colum
    * A reading column in the middle of a full field (the session's ground): its width and the feather
    * beyond it in CSS pixels, and how much of the light it takes (0..1). Sent as `Look.column`.
    */
-  column?: readonly [number, number, number] | null;
+  column?: readonly [number, number, number, number?, number?] | null;
   /** Dither texture: how many cells the canvas may have before they grow coarser (absent: the field's own cap). */
   cells?: number;
   /** Cell size in CSS pixels (dither texture); large stages may use coarser cells. */
@@ -443,7 +443,7 @@ export function DitherField({
   columnRef.current = column;
   const columnOf = (): Look['column'] => {
     const c = columnRef.current;
-    return c && hostH.current ? [c[0] / 2 / hostH.current, c[1] / hostH.current, c[2]] : null;
+    return c && hostH.current ? [c[0] / 2 / hostH.current, c[1] / hostH.current, c[2], c[3] == null ? undefined : c[3] / hostH.current, c[4]] : null;
   };
   live.current = { ...look, ...(band ? { band: bandRef.current } : null), column: columnOf() };
   // What the running effect reads when it (re)lays out or decides whether to move.
@@ -798,7 +798,7 @@ export function DitherField({
 
   useEffect(() => {
     port.current?.look(live.current);
-  }, [variant, palette, focus[0], focus[1], gain, speed, seed, full, spot?.[0], spot?.[1], spot?.[2], angle, hue, sat, imageColour, overlay, react, reactGain, column?.[0], column?.[1], column?.[2]]);
+  }, [variant, palette, focus[0], focus[1], gain, speed, seed, full, spot?.[0], spot?.[1], spot?.[2], angle, hue, sat, imageColour, overlay, react, reactGain, column?.[0], column?.[1], column?.[2], column?.[3], column?.[4]]);
 
   useEffect(() => {
     syncRef.current();

@@ -9,8 +9,11 @@ import { GROUND_AIR, GROUND_CELLS, GROUND_COLUMN, GROUND_COLUMN_IMAGE, GROUND_FE
 const ASPECT = 1.6;
 /** A window 900 px tall: the column in canvas heights, as DitherField sends it. */
 const H = 900;
-const column: [number, number, number] = [GROUND_COLUMN[0] / 2 / H, GROUND_COLUMN[1] / H, GROUND_COLUMN[2]];
-const look = (col: [number, number, number] | null, full = true): Look => ({
+/** The column as it was before it let a tone through: all of the light taken, no foot. */
+const column: [number, number, number] = [GROUND_COLUMN[0] / 2 / H, GROUND_COLUMN[1] / H, 1];
+/** The column as the chat has it: a tone behind the text, the light gathered in its foot. */
+const chat: NonNullable<Look['column']> = [GROUND_COLUMN[0] / 2 / H, GROUND_COLUMN[1] / H, GROUND_COLUMN[2], GROUND_COLUMN[3] / H, GROUND_COLUMN[4]];
+const look = (col: Look['column'], full = true): Look => ({
   variant: 'streaks',
   palette: 'mint',
   focus: [0.5, 0.5],
@@ -52,7 +55,8 @@ describe('the reading column', () => {
     const past = edge + column[1] + 0.02;
     // Past the feather the ground is the backdrop itself, except for home's hollow, which it has not.
     expect(lightAt(f, past)).toBeGreaterThan(0);
-    expect(lightAt(f, past)).toBeGreaterThanOrEqual(lightAt(plain, past));
+    // (and for the cap on its brightest part: nearly all of the backdrop's light, never more of it).
+    expect(lightAt(f, past)).toBeGreaterThanOrEqual(lightAt(plain, past) * 0.9);
     // Half way up the feather there is some light, and less than past it.
     const mid = lightAt(f, edge + column[1] * 0.6);
     expect(mid).toBeGreaterThan(0);
@@ -161,10 +165,59 @@ describe('the edge beside the column', () => {
     expect(lightAt(f, column[0] + column[1] * 0.1)).toBeGreaterThan(0);
   });
 
-  it('a picture leaves a whisper behind the column, a pattern nothing', () => {
-    expect(GROUND_COLUMN[2]).toBe(1);
-    expect(GROUND_COLUMN_IMAGE[2]).toBeGreaterThan(0.9);
+  it('behind the text a tone is left, far less than beside it, and it is tone: many levels', () => {
+    expect(GROUND_COLUMN[2]).toBeGreaterThanOrEqual(0.8);
+    expect(GROUND_COLUMN[2]).toBeLessThan(1);
+    expect(GROUND_COLUMN_IMAGE[2]).toBeGreaterThanOrEqual(0.8);
     expect(GROUND_COLUMN_IMAGE[2]).toBeLessThan(1);
     expect(GROUND_IMAGE_LEVELS).toBeGreaterThanOrEqual(16);
+    const f = field(look(chat));
+    expect(f.levelsAt(ASPECT / 2, 6)).toBe(GROUND_IMAGE_LEVELS);
+    expect(f.levelsAt(ASPECT / 2 + chat[0] + chat[1] + 0.01, 6)).toBe(6);
+    const mid = f.levelsAt(ASPECT / 2 + chat[0] + chat[1] * 0.5, 6);
+    expect(mid).toBeGreaterThan(6);
+    expect(mid).toBeLessThan(GROUND_IMAGE_LEVELS);
+    // A field with no column keeps its own levels.
+    expect(field(look(null)).levelsAt(ASPECT / 2, 6)).toBe(6);
+  });
+
+  it('the light gathers in the column’s foot: more of it at the stage’s lower edge than where text is read', () => {
+    const f = field(look(chat));
+    const out = new Float32Array(4);
+    const at = (y: number) => {
+      let sum = 0;
+      for (let dx = -0.3; dx <= 0.3; dx += 0.01) {
+        f.shade(ASPECT / 2 + dx, y, out);
+        sum += out[3];
+      }
+      return sum;
+    };
+    const plain = field(look(null));
+    const whole = (y: number) => {
+      let sum = 0;
+      for (let dx = -0.3; dx <= 0.3; dx += 0.01) {
+        plain.shade(ASPECT / 2 + dx, y, out);
+        sum += out[3];
+      }
+      return sum;
+    };
+    // Share of the light the column lets through, high on the stage and at its foot.
+    const high = at(0.3) / Math.max(1e-6, whole(0.3));
+    const low = at(0.99) / Math.max(1e-6, whole(0.99));
+    expect(high).toBeGreaterThan(0);
+    expect(high).toBeLessThan(0.35);
+    expect(low).toBeGreaterThan(high * 2);
+  });
+
+  it('no part of a pattern beside the column is a hot spot', () => {
+    const f = field(look(chat));
+    const out = new Float32Array(4);
+    let top = 0;
+    for (let y = 0.02; y < 1; y += 0.02)
+      for (let x = 0.02; x < ASPECT; x += 0.02) {
+        f.shade(x, y, out);
+        if (out[3] > top) top = out[3];
+      }
+    expect(top).toBeLessThan(0.62);
   });
 });
