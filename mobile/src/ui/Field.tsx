@@ -66,7 +66,9 @@ function boxOf(bar: HTMLElement | null, host: HTMLElement | null): PaneBox | nul
   if (!span || !bar) return null;
   let top = 0;
   for (let el: HTMLElement | null = bar; el && el !== host; el = el.offsetParent as HTMLElement | null) top += el.offsetTop;
-  return { ...span, top, bottom: top + bar.offsetHeight };
+  const bottom = top + bar.offsetHeight;
+  // (a box that cannot be read is no box: a NaN here made every cell's step NaN, and the draw read no colour)
+  return [span.left, span.right, top, bottom].every(Number.isFinite) ? { ...span, top, bottom } : null;
 }
 
 /**

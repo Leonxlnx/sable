@@ -1036,15 +1036,19 @@ html[data-saver] .shimmer {
   --hit: -2px 0;
 }
 
-/* review r06 #10: Now's Stop (40 px) and Answer (36 px), the pairing key (40 px): drawn as they are, 48 px to the
-   finger (Stop and Answer stand 8 px apart, so their reaches meet and never overlap) */
-.now-stop,
+/* review r06 #10: the pairing key (40 px) drawn as it is, 48 px to the finger. r07: Now's Answer (32 px, on the
+   title's line) reaches 44 px tall and Stop (a 20 px word on the status line under it) 36 px tall and its word plus
+   20 wide; they share the 56 px of the two lines, so their reaches meet under Answer and never overlap it */
 .pair-go {
   --hit: -4px;
 }
 
 .now-answer {
-  --hit: -6px -4px;
+  --hit: -8px -6px -4px;
+}
+
+.now-stop {
+  --hit: -4px -10px -12px;
 }
 
 /* ── a wide screen (2.35: a foldable opened, an Android tablet; the phone's own build, no split) ──

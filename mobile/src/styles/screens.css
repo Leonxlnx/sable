@@ -1847,12 +1847,6 @@ button.set-row:active {
   transition: background-color 100ms, scale 120ms var(--ease-out);
 }
 
-.now-answer::before {
-  content: '';
-  position: absolute;
-  inset: -8px -6px;
-}
-
 .now-answer:active {
   background-color: var(--fill-4, rgb(255 255 255 / 0.14));
   scale: 0.96;
@@ -1872,12 +1866,6 @@ button.set-row:active {
   font-weight: var(--w-regular, 400);
   color: var(--text-2);
   transition: color 100ms, scale 120ms var(--ease-out);
-}
-
-.now-stop::before {
-  content: '';
-  position: absolute;
-  inset: -12px -10px;
 }
 
 .now-stop .stop-square.sm {
