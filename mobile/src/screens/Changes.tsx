@@ -626,6 +626,10 @@ export function DiffScreen({ id, path, items }: { id: string; path: string; item
 
   const commentsHere = all.length;
   const mode: 'form' | 'review' | 'hint' | null = sel || editing ? 'form' : commentsHere ? 'review' : lineCount > 0 && !hinted ? 'hint' : null;
+  // review r07 #4: the caption, once shown, keeps its box for the screen's life and is only hidden outside the hint
+  // (unmounted from above the lines, it moved every line 33 px under the finger on the first tap)
+  const [captioned, setCaptioned] = useState(false);
+  if (mode === 'hint' && !captioned) setCaptioned(true);
 
   return (
     <div className="screen diff" data-picking={picking || undefined}>
@@ -668,8 +672,8 @@ export function DiffScreen({ id, path, items }: { id: string; path: string; item
       <div className="diff-scroll" data-head-scroller ref={scroller}>
         {/* r07: the first hint is a caption under the head that scrolls with the lines (as a pane at the foot it lay
             over the lines it hinted at) */}
-        {mode === 'hint' && (
-          <p className="dl-caption">
+        {captioned && (
+          <p className="dl-caption" data-off={mode !== 'hint' || undefined} aria-hidden={mode !== 'hint' || undefined}>
             <Icon name="comment" size={15} />
             <span>Tap a line to comment</span>
           </p>
