@@ -8,7 +8,8 @@
   /* Monochrome by intent: structure comes from brightness; hue is a faint tint at most. */
   --syn-fg: color-mix(in oklab, var(--text) 82%, var(--text-3));
   --syn-fn: var(--text);
-  --syn-comment: var(--text-4);
+  /* A comment is read: a step under the dimmest ink it was hard to make out on a well. */
+  --syn-comment: color-mix(in oklab, var(--text-3) 72%, var(--text-4));
   --syn-punct: var(--text-3);
   --syn-keyword: color-mix(in oklab, var(--text-2) 82%, var(--blue));
   --syn-type: color-mix(in oklab, var(--text) 88%, var(--blue));
