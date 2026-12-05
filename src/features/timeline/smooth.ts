@@ -41,27 +41,38 @@ const FIRST_CHUNK = 64;
 const FIRST_RATE = 0.12;
 /** A word is shown whole if it ends within this many characters; longer runs grow in place. */
 const WORD_AHEAD = 24;
-/** The longest the reveal waits before it opens the next line or block for the follow to make room (ms). */
-const HOLD_MAX_MS = 160;
 /**
- * How far past the room a line may open (px): the follow takes that much in its first frame and no more
- * than its frame's bound in all (stack-glide.ts `followStart`). Waited for to the last pixel, a critically
- * damped follow's slow tail held the reveal at most block breaks (22 pauses over 100 ms in an answer, 8 before).
+ * The longest the reveal waits at a line break for the follow to make room (ms). A wait that makes the
+ * text stand still for more than 100 ms is a pause the reader sees: round 5 waited up to 160 ms and
+ * doubled them (8 to 16 per answer) to save a step of about 20 px.
  */
-const CUT_OK = 10;
-/** After a wait ran out, the reveal is free this long (ms) before it may wait again: it never crawls, and still keeps room. */
-const FREE_MS = 48;
+const HOLD_MAX_MS = 100;
+/** It waits at all only when the follow's own path says the line fits within this (ms); else it opens now and the follow's bounded cut carries it. */
+const WAIT_FIT_MS = 80;
+/** At most one wait begins within this long (ms): the waits never add up to a slow stretch. */
+const HOLD_GAP_MS = 600;
+/**
+ * How far past the room a line may open (px): the follow takes the cut in its first frame and leaves
+ * no faster than keeps that frame within its bound (stack-glide.ts `followStart`), so up to 12 px is
+ * one frame of the follow's own pace. Waited for to the last pixel, a critically damped follow's slow
+ * tail held the reveal at most block breaks (22 pauses over 100 ms in an answer, 8 before).
+ */
+const CUT_OK = 12;
 
-/** What the reveal asks before it opens a line: how far the conversation still owes its follow, and its room (none: no wait). */
-type RoomOf = () => { owed: number; room: number } | null;
-let roomOf: RoomOf = () => null;
+/** What the reveal asks before it opens a line: how far the conversation still owes its follow, its room, and when its path is down to a way (none: no wait). */
+export type RoomOf = () => { owed: number; room: number; until?: (x: number) => number } | null;
+/** Each conversation's own room, by the follow flag its texts are given (Timeline.tsx `stuck`). */
+const rooms = new WeakMap<object, RoomOf>();
 
 /**
- * Where the reveal learns how far the conversation still owes its follow (Timeline.tsx gives it
- * stack-glide.ts `followOwed`). The phone, which reveals with this hook too, gives none: it never waits.
+ * Where the reveals of one conversation learn how far it still owes its follow (Timeline.tsx gives
+ * stack-glide.ts `followOwed` for its own content), keyed by the flag its texts follow with (`stuck`):
+ * in a race each conversation waits for its own room only. The phone, which reveals with this hook
+ * too, gives none: it never waits. `null` forgets it.
  */
-export function waitForRoom(of: RoomOf): void {
-  roomOf = of;
+export function waitForRoom(key: object, of: RoomOf | null): void {
+  if (of) rooms.set(key, of);
+  else rooms.delete(key);
 }
 
 /**
@@ -96,9 +107,9 @@ export function useSmoothLength(text: string, streaming: boolean, follow: { curr
   const last = useRef(0);
   // A first chunk's reveal leaves at its pace in its first frame (`fresh`).
   const kick = useRef(fresh);
-  // Since when the reveal waits at a line break for the follow to make room (0: it does not).
+  // Since when the reveal waits at a line break for the follow to make room (0: it does not), and when the last wait began.
   const holdFrom = useRef(0);
-  const freeUntil = useRef(0);
+  const lastHold = useRef(-Infinity);
   // Arrival statistics: the average rate (chars/ms) and interval (ms) of the chunks.
   const arrival = useRef(carried?.arrival ?? { at: 0, size: fresh ? 0 : text.length, rate: 0, interval: 120, pause: 0 });
 
@@ -184,22 +195,43 @@ export function useSmoothLength(text: string, streaming: boolean, follow: { curr
       // The next line or block opens only once it fits under the newest words: while the conversation
       // still rises after the last one (stack-glide.ts `followOwed`), a block of 60 to 78 px that
       // opened at once did not fit the room above the dock, and the follow took the excess in one
-      // frame. The reveal waits at the line break (at most `HOLD_MAX_MS`). Any other word may wrap onto a
-      // new line: right after a block opened (the follow owes most of the room) the next words wait too,
-      // for a frame or two, or the paragraph's second line came 7 ms after its first and was cut.
-      const f = n > shown.current ? roomOf() : null;
-      if (f) {
+      // frame. The reveal waits at the line break, but only where the follow's own path says the line
+      // fits within `WAIT_FIT_MS` (else the follow's bounded cut carries it now), at most `HOLD_MAX_MS`,
+      // at most one wait per `HOLD_GAP_MS`, and never once the stream has ended (the rest drains, as
+      // designed). A word that may wrap onto a new line (no break crossed) waits one frame at most.
+      const roomOf = n > shown.current && live.current ? rooms.get(follow) : undefined;
+      const f = roomOf ? roomOf() : null;
+      let released = false;
+      if (!f) {
+        released = holdFrom.current > 0;
+        holdFrom.current = 0;
+      } else {
         const nl = opensLine(txt, shown.current, n);
         const need = nl >= 0 ? lineGrowth(txt, nl) : LINE_PX;
-        const fits = f.owed + need <= f.room + CUT_OK;
-        // A wait that ran out leaves the reveal free for as long again: never a crawl, whatever the follow says.
-        if (!fits && t >= freeUntil.current && (!holdFrom.current || t - holdFrom.current < HOLD_MAX_MS)) {
-          if (!holdFrom.current) holdFrom.current = t;
+        // What the follow may still owe when the line opens (a block taller than the room: once it has arrived, near enough).
+        const owe = Math.max(0, f.room + CUT_OK - need) + 2;
+        const fits = f.owed <= owe;
+        let wait = false;
+        if (!fits) {
+          if (holdFrom.current) wait = t - holdFrom.current < (nl >= 0 ? HOLD_MAX_MS : 1);
+          else wait = t - lastHold.current >= HOLD_GAP_MS && (f.until ? f.until(owe) : Infinity) <= WAIT_FIT_MS;
+        }
+        if (wait) {
+          if (!holdFrom.current) holdFrom.current = lastHold.current = t;
           n = nl >= 0 ? nl : shown.current;
           pos.current = Math.min(pos.current, Math.max(n, shown.current));
         } else {
-          if (holdFrom.current && !fits) freeUntil.current = t + FREE_MS;
+          released = holdFrom.current > 0;
           holdFrom.current = 0;
+        }
+      }
+      // Let go after a wait, the position ran on meanwhile: one line opens in this frame, never several.
+      if (released) {
+        const b1 = opensLine(txt, shown.current, n);
+        const b2 = b1 >= 0 ? opensLine(txt, b1 + 1, n) : -1;
+        if (b2 >= 0) {
+          n = b2;
+          pos.current = Math.min(pos.current, n);
         }
       }
       if (n > shown.current) {

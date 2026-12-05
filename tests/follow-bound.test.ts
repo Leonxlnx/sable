@@ -9,7 +9,7 @@ function fakeEl() {
   const el = {
     isConnected: true,
     animate(frames: Keyframe[], opts: KeyframeAnimationOptions) {
-      const anim = { playState: 'running', startTime: clock as number | null, pause() {}, play() {}, cancel() { this.playState = 'idle'; } };
+      const anim = { playState: 'running', startTime: clock as number | null, finished: new Promise(() => {}), pause() {}, play() {}, cancel() { this.playState = 'idle'; } };
       made.push({ frames, opts, anim });
       return anim;
     },
@@ -49,7 +49,7 @@ describe('a follow is never faster than 12 px a frame (stack-glide.ts followPath
     const f = fakeEl();
     f.at(0);
     followY(f.el, 60, 0, endStiffness, { max: 70, easy: 32 });
-    expect(followOwed(0)).toEqual({ owed: 60, room: 70 });
+    expect(followOwed(f.el, 0)).toMatchObject({ owed: 60, room: 70 });
     const x = drawnY(f.el, 100);
     expect(x).toBeLessThan(60);
     expect(x).toBeGreaterThan(60 - 0.72 * 100 - 0.1);
@@ -58,6 +58,76 @@ describe('a follow is never faster than 12 px a frame (stack-glide.ts followPath
     expect(ys(f.made[1].frames)[0]).toBeCloseTo(x + 28, 1);
     // A glide of the dock in its place: nothing owed by a follow.
     glideY(f.el, 40, 120);
-    expect(followOwed(120)).toBeNull();
+    expect(followOwed(f.el, 120)).toBeNull();
+  });
+});
+
+/** Where a laid-down follow stands `t` ms in, as the compositor plays its keyframes. */
+function at(frames: Keyframe[], ms: number, t: number): number {
+  const y = ys(frames);
+  const u = (Math.min(t, ms) / ms) * (y.length - 1);
+  const i = Math.floor(u);
+  return i >= y.length - 1 ? y[y.length - 1] : y[i] + (y[i + 1] - y[i]) * (u - i);
+}
+
+describe("the follow's first frame and its whole way (review of round 5, findings 3 and 8)", () => {
+  it('a start beyond the room: the cut and the first frame together move no more than a frame of the bound', () => {
+    // Drawn 80 px low where it stood, room for 70: cut 10 px in this frame, so it leaves slowly enough.
+    const f = fakeEl();
+    f.at(0);
+    followY(f.el, 80, 0, endStiffness, { max: 70, easy: 32 });
+    const { frames, opts } = f.made[0];
+    expect(ys(frames)[0]).toBeCloseTo(70, 1);
+    expect(80 - at(frames, Number(opts.duration), 16.7)).toBeLessThanOrEqual((FOLLOW_VMAX / 1000) * 16.7 + 0.05);
+  });
+
+  it('a long way at the bound is laid down until it arrives: no frame takes the rest at its end', () => {
+    const w = endStiffness(1500);
+    const p = followPath(1500, 0, w);
+    let fastest = 0;
+    for (let i = 1; i < p.xs.length; i++) fastest = Math.max(fastest, p.xs[i - 1] - p.xs[i]);
+    expect(fastest).toBeLessThanOrEqual((FOLLOW_VMAX / 1000) * 12 + 0.05);
+    expect(p.xs.at(-1)).toBe(0);
+  });
+
+  it('says when its own path is down to a way, from where it stands', () => {
+    const f = fakeEl();
+    f.at(0);
+    followY(f.el, 60, 0, endStiffness, { max: 70, easy: 32 });
+    const o = followOwed(f.el, 0)!;
+    expect(o.until(60)).toBe(0);
+    const t = o.until(30);
+    expect(t).toBeGreaterThan(0);
+    expect(drawnY(f.el, t)).toBeLessThanOrEqual(30.01);
+    expect(drawnY(f.el, t - 12)).toBeGreaterThan(30);
+    expect(o.until(-1)).toBe(Infinity);
+  });
+
+  it('each conversation answers for its own follow only (a race shows two)', () => {
+    const a = fakeEl();
+    const b = fakeEl();
+    a.at(0);
+    followY(a.el, 50, 0, endStiffness, { max: 70, easy: 32 });
+    expect(followOwed(b.el, 0)).toBeNull();
+    expect(followOwed(a.el, 0)?.owed).toBe(50);
+  });
+
+  it("a glide of the dock that replaces a follow takes the live line's hold onto its own clock: the line moves by the glide's way only", () => {
+    const conv = fakeEl();
+    const live = fakeEl();
+    conv.at(0);
+    live.at(0);
+    Object.assign(live.el, { setAttribute() {}, removeAttribute() {}, getAnimations: () => [] });
+    followY(conv.el, 60, 0, endStiffness, { max: 200, easy: 32 }, { el: live.el, share: 1 });
+    const left = drawnY(conv.el, 50);
+    conv.at(50);
+    live.at(50);
+    // The dock grew 90 px (a card came): the conversation glides up on the dock's clock from where it stands.
+    glideY(conv.el, 90, 50, { ms: 300 });
+    expect(live.made[0].anim.playState).toBe('idle');
+    const hold = live.made[1];
+    expect(ys(hold.frames)[0]).toBeCloseTo(-left, 1);
+    expect(hold.opts.duration).toBe(300);
+    expect(hold.opts.easing).toBe(conv.made[1].opts.easing);
   });
 });

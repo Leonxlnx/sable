@@ -26,9 +26,6 @@ import { useTellVoid } from '@/features/session/void';
 import { waitingIn } from '@/art/veil';
 import './timeline.css';
 
-// A streamed text opens its next line or block once it fits the room under the newest words (smooth.ts).
-waitForRoom(followOwed);
-
 /** Within this distance of the end, new content keeps the view pinned to it. */
 const STICK = 48;
 /** Further than this from the end, the "jump to latest" button shows. */
@@ -224,6 +221,12 @@ export function Timeline({ sessionId }: { sessionId: string }) {
   const chat = useRef(sessionId);
   chat.current = sessionId;
   const stuck = useRef(true);
+  // A streamed text of this conversation opens its next line or block once it fits the room under the
+  // newest words (smooth.ts): this conversation's own follow, keyed by the flag its texts follow with.
+  useEffect(() => {
+    waitForRoom(stuck, () => followOwed(content.current));
+    return () => waitForRoom(stuck, null);
+  }, []);
   const lastTop = useRef(0);
   /** How far the view is from the end, as last measured (by a scroll or a resize): read by input handlers instead of the layout. */
   const room = useRef(0);

@@ -246,6 +246,8 @@ interface Run {
   spring?: { w: number; v0: number };
   /** The follow's path as laid down (`followPath`): where it stands and how fast, every `SPRING_STEP_MS`. */
   path?: { xs: number[]; vs: number[] };
+  /** The room the follow had under the newest words (`FollowLimit.max`; none: no bound). */
+  room?: number;
 }
 
 /**
@@ -265,6 +267,8 @@ const SPRING_REST_V = 6;
 const SPRING_STEP_MS = 12;
 /** The longest a follow is laid down for (ms); its tail is a few tenths of a pixel by then. */
 const SPRING_MAX_MS = 1600;
+/** A follow's first frame as the compositor reads it: up to its second sample (ms). */
+const FIRST_FRAME_MS = 24;
 
 /** The fastest a follow moves (px/s): 12 px in a frame of 60 Hz, as a rise (`RISE_SPEED`). */
 export const FOLLOW_VMAX = RISE_SPEED * 1000;
@@ -282,21 +286,27 @@ export const FOLLOW_VMAX = RISE_SPEED * 1000;
  * more than 12 px a frame; the room under the newest words takes the lag (`FollowLimit`), and the
  * reveal does not open the next block before it fits (smooth.ts, `followOwed`).
  */
-export function followPath(x0: number, v0: number, w: number, vmax = FOLLOW_VMAX): { frames: Keyframe[]; ms: number; xs: number[]; vs: number[] } {
+export function followPath(x0: number, v0: number, w: number, vmax = FOLLOW_VMAX, firstV = vmax): { frames: Keyframe[]; ms: number; xs: number[]; vs: number[] } {
   let x = x0;
-  let v = Math.max(-vmax, Math.min(vmax, v0));
+  // `firstV`: the bound over its first frame (two samples, as the compositor reads between them), when a cut already moved the conversation in it.
+  let cap = Math.min(vmax, firstV);
+  let v = Math.max(-cap, Math.min(cap, v0));
   const xs = [x];
   const vs = [v];
   let ms = 0;
-  while (ms < SPRING_MAX_MS) {
+  // Until it has arrived: a long way at the bound takes longer than `SPRING_MAX_MS` (1,500 px at 720 px/s is
+  // 2.1 s), and a path cut there took the rest in its last frame (348 px).
+  const until = SPRING_MAX_MS + (Math.abs(x0) / vmax) * 1000;
+  while (ms < until) {
+    if (ms >= FIRST_FRAME_MS) cap = vmax;
     for (let k = 0; k < SPRING_STEP_MS; k++) {
-      // Held at the bound while the spring would go faster still, else its own exact step.
+      // Held at the bound while the spring would go faster still, else its own exact step (never more than the bound in it).
       const a = -w * w * x - 2 * w * v;
-      if (Math.abs(v) >= vmax && Math.sign(a) === Math.sign(v)) x += v / 1000;
+      if (Math.abs(v) >= cap && Math.sign(a) === Math.sign(v)) x += v / 1000;
       else {
         const s = springAt(x, v, w, 0.001);
-        x = s.x;
-        v = Math.max(-vmax, Math.min(vmax, s.v));
+        x += Math.max(-cap / 1000, Math.min(cap / 1000, s.x - x));
+        v = Math.max(-cap, Math.min(cap, s.v));
       }
     }
     ms += SPRING_STEP_MS;
@@ -415,8 +425,10 @@ export function glideY(el: Element | null | undefined, d: number, now = performa
   // with this glide less what the old run had left. Cancelled, it jumped by that remainder (several px, up
   // to a line, on most steers while text streams). A held glide stands still, so its holds go with it.
   const kept: Animation[] = [];
+  let prevLeft = 0;
   if (alive(prev)) {
-    from += leftOf(prev, now);
+    prevLeft = leftOf(prev, now);
+    from += prevLeft;
     prev.anim.cancel();
     for (const a of prev.beside) {
       if (rides.has(a) || (!opts.hold && riding.has(a))) kept.push(a);
@@ -430,7 +442,27 @@ export function glideY(el: Element | null | undefined, d: number, now = performa
   if (!anim) return null;
   const run: Run = { from, t0: now, ms, anim, held: !!opts.hold, ease: opts.ease, beside: (opts.beside?.() ?? []).filter((a): a is Animation => !!a) };
   // A glide that holds the live line itself (the dock's, Timeline.tsx) takes over from the follow's hold.
-  if (run.beside.length) for (const a of kept) if (riding.has(a)) a.cancel();
+  // Any other takes the follow's hold onto its own clock and curve: what the hold had left (the follow's
+  // remainder, its share) goes home with this glide, so the live line moves by this glide's own way only.
+  // Left on the follow's path while the conversation went on the dock's front-loaded curve, the line was
+  // drawn the difference off its place (up to a large share of the remainder) when the dock grew mid-follow.
+  for (const a of kept) {
+    const h = riding.get(a);
+    if (!h) continue;
+    a.cancel();
+    if (run.beside.length) continue;
+    const y = -h.share * prevLeft;
+    if (Math.abs(y) < 0.5) continue;
+    const b = play(h.el, [{ translate: `0 ${y.toFixed(2)}px` }, { translate: '0 0' }], { duration: ms, easing: opts.ease?.css ?? STACK_EASE });
+    if (!b) continue;
+    riding.set(b, h);
+    h.el.setAttribute('data-riding', '');
+    const off = () => {
+      if (!h.el.getAnimations().some((x) => x !== b && riding.has(x) && x.playState === 'running')) h.el.removeAttribute('data-riding');
+    };
+    b.finished?.then(off, off);
+    run.beside.push(b);
+  }
   runs.set(el, run);
   if (run.held) {
     // Paused at its first frame: the thing is drawn where it stood.
@@ -566,14 +598,20 @@ export function followY(el: Element | null | undefined, d: number, now = frameTi
   // Cut to the room first: the bounds on the start's speed are worked out with the stiffness of the way
   // it really goes. With the stiffness of the uncut way (a 100 px way cut to 30 at -900 px/s) the spring
   // was let leave faster than one of its own stiffness reaches home without passing it: 13 px past.
+  // The uncut way goes in: `followStart` cuts it itself and bounds the first frame by the cut (a start
+  // cut here first left it nothing to see, and a block taller than the room moved the cut plus a frame
+  // of follow in one frame: 20 to 26 px).
+  let cut = 0;
   if (limit) {
     const x = from > limit.max ? Math.max(0, limit.max) : from;
-    ({ from, v0 } = followStart(x, v0, stiffAt(x), limit));
+    cut = Math.max(0, from - x);
+    ({ from, v0 } = followStart(from, v0, stiffAt(x), limit));
   }
   if (Math.abs(from) < 0.5 && Math.abs(v0) < SPRING_REST_V) return null;
   const w = stiffAt(from);
-  // Never faster than `FOLLOW_VMAX`: a block that opened at once comes in over its next frames.
-  const path = followPath(from, v0, w);
+  // Never faster than `FOLLOW_VMAX`: a block that opened at once comes in over its next frames. Its first
+  // frame has already moved by the cut: it moves no more than the rest of a frame's bound in it.
+  const path = followPath(from, v0, w, FOLLOW_VMAX, cut > 0 ? Math.max(0, FOLLOW_VMAX - cut * FRAME_HZ) : FOLLOW_VMAX);
   const anim = play(el, path.frames, { duration: path.ms, easing: 'linear' });
   if (!anim) return null;
   // Started on this frame's clock, not pending: a pending animation holds its first keyframe until the
@@ -594,7 +632,7 @@ export function followY(el: Element | null | undefined, d: number, now = frameTi
     if (h) {
       if (onFrame) h.startTime = now;
       hold.el.setAttribute('data-riding', '');
-      riding.add(h);
+      riding.set(h, { el: hold.el, share: hold.share });
       // The mark stays only while another follow's hold rides the same row: never for another animation
       // that happens to be on it (the dock's glide puts the live line's own hold there, and the line kept
       // the riding row's opaque ink after both were over).
@@ -605,33 +643,48 @@ export function followY(el: Element | null | undefined, d: number, now = frameTi
       beside.push(h);
     }
   }
-  runs.set(el, { from, t0: now, ms: path.ms, anim, held: false, beside, spring: { w, v0 }, path: { xs: path.xs, vs: path.vs } });
-  lastFollow = { el, room: limit ? limit.max : Infinity };
+  runs.set(el, { from, t0: now, ms: path.ms, anim, held: false, beside, spring: { w, v0 }, path: { xs: path.xs, vs: path.vs }, room: limit ? limit.max : Infinity });
   return anim;
 }
 
-/** The conversation that followed last, and the room it had under its newest words (`FollowLimit.max`; none: no bound). */
-let lastFollow: { el: Element; room: number } | null = null;
-
-/**
- * How far the conversation that followed last is still drawn below its place (px), and the room it
- * had between its newest words and the dock's top edge; null when no follow is under way on it (it
- * arrived, a glide of the dock took its place, the view is gone). The reveal reads it before it opens
- * the next block of a streamed text (smooth.ts): a block of 60 to 78 px that opened while the follow
- * still owed some way did not fit the room, and the follow took the excess in one frame (20 px and
- * more, about three times per fast answer). One conversation at a time follows a stream; in a race
- * the other one's reveal may wait a moment for this one, never longer than its bound.
- */
-export function followOwed(now = frameTime()): { owed: number; room: number } | null {
-  const f = lastFollow;
-  if (!f || !f.el.isConnected) return null;
-  const r = runs.get(f.el);
-  if (!alive(r) || !r.path) return null;
-  return { owed: leftOf(r, now), room: f.room };
+/** What a follow under way still owes (`followOwed`). */
+export interface FollowOwed {
+  /** How far it still draws the conversation below its place (px). */
+  owed: number;
+  /** The room it had between the newest words and the dock's top edge (px; Infinity: no bound). */
+  room: number;
+  /** In how many ms its own path is down to `x` px (0: it is already; Infinity: never within its path). */
+  until: (x: number) => number;
 }
 
-/** The holds a follow put on a row it keeps in place (`followY`, `data-riding`). */
-const riding = new WeakSet<Animation>();
+/**
+ * How far the conversation `el` is still drawn below its place by its follow (px), the room it had
+ * between its newest words and the dock's top edge, and when its own path is down to a given way; null
+ * when no follow is under way on it (it arrived, a glide of the dock took its place, the view is gone).
+ * The reveal reads it before it opens the next line of a streamed text (smooth.ts): a block of 60 to 78
+ * px that opened while the follow still owed some way did not fit the room, and the follow took the
+ * excess in one frame. Per conversation (a race shows two): one stream's follow never holds the other's.
+ */
+export function followOwed(el: Element | null | undefined, now = frameTime()): FollowOwed | null {
+  if (!el || !el.isConnected) return null;
+  const r = runs.get(el);
+  if (!alive(r) || !r.path) return null;
+  const xs = r.path.xs;
+  const start = r.anim.startTime;
+  const elapsed = r.held || start === null ? 0 : now - (typeof start === 'number' ? start : r.t0);
+  return {
+    owed: leftOf(r, now),
+    room: r.room ?? Infinity,
+    until: (x) => {
+      if (leftOf(r, now) <= x) return 0;
+      for (let i = Math.max(0, Math.floor(elapsed / SPRING_STEP_MS)); i < xs.length; i++) if (xs[i] <= x) return Math.max(0, i * SPRING_STEP_MS - elapsed);
+      return Infinity;
+    },
+  };
+}
+
+/** The holds a follow put on a row it keeps in place (`followY`, `data-riding`): the row and the share of the follow it takes back. */
+const riding = new WeakMap<Animation, { el: Element; share: number }>();
 
 /** Something inside a follow that keeps its place on screen (`followY`): `share` of the follow is taken back on it (1: all). */
 export interface FollowHold {
