@@ -528,6 +528,8 @@ button.set-row:active {
   font-size: var(--t-body);
   line-height: 1.5;
   color: var(--text-2);
+  /* two lines of a like length, never a last word alone (r05: "code." stood alone in landscape) */
+  text-wrap: balance;
 }
 
 .pair-strong {
@@ -673,6 +675,49 @@ button.set-row:active {
    aside while the link is written, and what is said of the pairing stands right over the field (review
    r04 #7: the mark and the title could not shrink, and pushed the field under the keyboard) */
 @media (max-height: 560px) {
+  /* r05, seen on the emulator: a phone on its side (about 410 px tall) cut "Paste link" off at its foot. The
+     welcome tightens (a smaller mark and title, less air) and the two keys stand side by side. */
+  .pair {
+    padding-top: calc(var(--sat) + 10px);
+    padding-bottom: calc(var(--sab) + 12px);
+  }
+
+  .pair-main {
+    gap: 8px;
+    padding-bottom: 12px;
+  }
+
+  .pair-mark svg {
+    width: 48px;
+    height: 48px;
+  }
+
+  .pair-title {
+    font-size: var(--t-title);
+  }
+
+  .pair-status {
+    height: 56px;
+    max-width: 440px;
+  }
+
+  .pair-actions {
+    min-height: 48px;
+  }
+
+  .pair-buttons {
+    flex-direction: row;
+  }
+
+  .pair-buttons > * {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .pair-spacer {
+    display: none;
+  }
+
   :root[data-kb] .pair {
     padding-top: calc(var(--sat) + 8px);
   }
@@ -691,8 +736,15 @@ button.set-row:active {
     padding-bottom: 4px;
   }
 
+  /* what is said of the pairing stands over the field only when it says something new (waiting, an error):
+     the welcome's own two lines were cut by the status bar there; the field's placeholder says what goes in */
   :root[data-kb] .pair-status {
     height: auto;
+    max-width: none;
+  }
+
+  :root[data-kb] .pair-status:not([data-tone]) {
+    display: none;
   }
 
   :root[data-kb] .pair-status-in {
