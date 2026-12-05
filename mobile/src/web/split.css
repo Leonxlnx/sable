@@ -980,6 +980,6 @@
 
 
 /* the phone's screen light (ui/ScreenLight.tsx) is for hand size: the stage has its own ground */
-.wstage .head-field {
+.wstage .foot-light {
   display: none;
 }

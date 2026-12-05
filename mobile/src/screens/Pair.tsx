@@ -26,8 +26,6 @@ type Step =
   | { kind: 'waiting'; offer: PairOffer; phone: string }
   | { kind: 'error'; text: string; quiet?: boolean; offer?: PairOffer };
 
-/** The light of the pairing screen: a band along the top edge, reaching a fifth of the way down. */
-const PAIR_LIGHT = { x: 0.5, y: -0.012, up: 0.05, down: 0.13, spread: 2.6, amount: 0.34 };
 
 /** "Settings › Phone" as the desktop names it: the way there dim, the place at full strength. */
 const WHERE = (
@@ -250,8 +248,9 @@ export function Pair({
 
   return (
     <div className="screen pair">
-      {/* 2.35: the screen's light is one band along its top edge, as on every screen (dithered: no rings); the keys stand on plain ink. */}
-      <Field palette="ember" amount={0} stage={PAIR_LIGHT} steady={0.45} glow={1} active={busy} />
+      {/* 2.36: the one screen that is all field. The light gathers under the keys and rises behind them and
+          the mark, in the palette's own orange (fine cells, an underlight for depth: dithered, no rings). */}
+      <Field palette="ember" amount={1.5} focusX={0.56} focusY={1.12} spread={1.55} steady={0.3} glow={0.8} fine active={busy} />
       <div className="pair-main">
         <motion.div ref={mark} className="pair-mark" data-busy={busy || undefined} initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={SNAP}>
           <LogoMark size={64} cells />

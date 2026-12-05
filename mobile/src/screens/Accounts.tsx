@@ -1,4 +1,4 @@
-import { ScreenHeadLight } from '@m/ui/ScreenLight';
+import { ScreenFootLight } from '@m/ui/ScreenLight';
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import type { AccountInfo, ProviderId, RateLimit, SessionMeta } from '@shared/protocol';
 import { planLabel } from '@desk/features/connect/plan';
@@ -93,8 +93,8 @@ export function AccountsScreen() {
   const chat = moving ? sessions[moving] : undefined;
   return (
     <div className="screen accounts">
+      <ScreenFootLight />
       <header className="sub-head">
-        <ScreenHeadLight />
         <button type="button" className="icon-btn back-btn" aria-label="Back" onClick={() => (haptic('tap'), veilFirst(() => nav.pop()))}>
           <Icon name="back" size={22} />
         </button>
