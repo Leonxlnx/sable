@@ -57,6 +57,18 @@
   width: 100%;
 }
 
+/* A wide window (1700 px and up): home's pane and heading a step larger, so the page is not a small
+   card in a field of 1,600 px. The pane is 880 wide (the session's column stays 760: the card's glide to
+   the dock narrows it on the way, handoff.ts), the heading one display size up (42 to 50). */
+@media (min-width: 1700px) {
+  .home-center {
+    width: min(880px, 100%);
+  }
+  .home-title {
+    font-size: calc(var(--t-display) * 1.19);
+  }
+}
+
 @media (max-height: 740px) {
   .home-center {
     padding-bottom: calc(6 * var(--vh));

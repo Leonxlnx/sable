@@ -216,14 +216,19 @@
 .side-empty {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 10px;
+  padding: 0;
   color: var(--text-3);
   font-size: var(--t-ui);
   line-height: 1.5;
-  /* Arrives as every empty sentence does (ui.css): unseen for 150 ms, then a fade. */
+  /* Arrives as every empty state does (ui.css): unseen for 150 ms, then a fade. */
   animation: var(--empty-in);
+}
+
+/* "Open a folder": a quiet row on the list's own inset, its icon and words on the column of "New
+   session" and of every folder and chat title above and below it. */
+.side-open {
+  flex: none;
+  width: 100%;
 }
 
 /* The first chat arrives: the empty state fades where it stood (out of the flow, so the list takes

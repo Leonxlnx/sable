@@ -308,10 +308,13 @@ function SideEmpty({ onGone }: { onGone?: () => void }) {
   const setUi = useStore((s) => s.setUi);
   return (
     <div className="side-empty" data-leaving={onGone ? '' : undefined} inert={!!onGone} aria-hidden={onGone ? true : undefined} onAnimationEnd={onGone}>
-      <p>Open a folder to start your first session.</p>
-      <button type="button" className="btn btn-sm" onClick={() => setUi({ projectPicker: true })}>
-        <Icon name="folder-plus" size={14} />
-        Open a folder
+      {/* A row of the list, on the titles' column with its icon in theirs: the one thing to do here,
+          with no sentence that says it again. */}
+      <button type="button" className="side-new side-open" onClick={() => setUi({ projectPicker: true })}>
+        <span className="side-new-icon">
+          <Icon name="folder-plus" size={15} />
+        </span>
+        <span className="truncate">Open a folder</span>
       </button>
     </div>
   );
