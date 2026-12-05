@@ -2329,6 +2329,13 @@ button:hover > .row-caret {
   opacity: 1;
 }
 
+/* Held in its place by a transform while what grew above it rises (Timeline.tsx, a follow with a
+   hold): its own row's ink, so what rises comes out from under it, never through its words. */
+.tl-work[data-live][data-riding] {
+  /* The column's width only (the row reaches into the margins, where the field may show), its whole height. */
+  background: linear-gradient(var(--sheet) 0 0) 50% 0 / calc(100% - 2 * var(--gutter)) 100% no-repeat;
+}
+
 /* One quiet line: "Worked 4m 12s · 23 steps". */
 .work-line {
   position: relative;

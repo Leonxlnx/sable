@@ -325,6 +325,34 @@ export function frameTime(): number {
   return typeof t === 'number' ? t : performance.now();
 }
 
+/** How far a follow may draw the newest words below their place, and from where it hurries (px). */
+export interface FollowLimit {
+  /** Never further than this (the room between the newest words at rest and the dock's top edge). */
+  max: number;
+  /** Beyond this the follow leaves with the speed that takes the excess home at once (an exponential start). */
+  easy: number;
+}
+
+/**
+ * Where a follow starts (pure): at most `max` px lower than its place, and when it starts more than
+ * `easy` px low, it leaves at least as fast as a critically damped spring of frequency `w` that has the
+ * excess already under way (`v0 <= -w * (from - easy)`): from rest, such a spring hardly moves for its
+ * first 30 ms, and two blocks opened a few frames apart (a heading and the paragraph under it) stacked
+ * up to 95 px, the newest line drawn under the composer's edge (r02, 9 of 1,094 frames). `max` is the
+ * last guard: a start beyond it takes the excess in its first frame (a few px, rarely), since a line
+ * being written is never hidden.
+ */
+export function followStart(from: number, v0: number, w: number, limit: FollowLimit): { from: number; v0: number } {
+  let x = from;
+  if (x > limit.max) x = Math.max(0, limit.max);
+  let v = v0;
+  const over = x - limit.easy;
+  if (over > 0) v = Math.min(v, -w * over);
+  // Never faster than reaches home without passing it (a critically damped spring overshoots when v0 < -w x).
+  if (x > 0) v = Math.max(v, -w * x);
+  return { from: x, v0: v };
+}
+
 /**
  * Draws `el` `d` px lower than its place (negative: higher) and lets it follow home on a critically
  * damped spring of frequency `w`, on the compositor. Unlike `glideY` it keeps its speed: a follow or
@@ -334,7 +362,7 @@ export function frameTime(): number {
  * fastest frame for a step from rest is `d * w / e` per second: 28 px at w = 10 is 103 px/s, under
  * 2 px a frame at 60 Hz. `stiff` is `w`, or a rule that gives it for the whole way (`from`).
  */
-export function followY(el: Element | null | undefined, d: number, now = frameTime(), stiff: number | ((from: number) => number) = 10): Animation | null {
+export function followY(el: Element | null | undefined, d: number, now = frameTime(), stiff: number | ((from: number) => number) = 10, limit?: FollowLimit, hold?: FollowHold): Animation | null {
   if (!el || reducedMotion()) return null;
   const prev = runs.get(el);
   let from = d;
@@ -346,6 +374,7 @@ export function followY(el: Element | null | undefined, d: number, now = frameTi
     for (const a of prev.beside) a.cancel();
   }
   runs.delete(el);
+  if (limit) ({ from, v0 } = followStart(from, v0, typeof stiff === 'number' ? stiff : stiff(from), limit));
   if (Math.abs(from) < 0.5 && Math.abs(v0) < SPRING_REST_V) return null;
   const w = typeof stiff === 'number' ? stiff : stiff(from);
   const path = springPath(from, v0, w);
@@ -355,8 +384,30 @@ export function followY(el: Element | null | undefined, d: number, now = frameTi
   // frame after, and a line that came every few frames held the conversation still for one frame in
   // each (the page read 6, 0, 7, 0 px) and then made it up. Its start known, the next frame moves on.
   if (typeof document !== 'undefined' && typeof document.timeline?.currentTime === 'number') anim.startTime = now;
-  runs.set(el, { from, t0: now, ms: path.ms, anim, held: false, beside: [], spring: { w, v0 } });
+  const beside: Animation[] = [];
+  if (hold && hold.share > 0) {
+    // The same path the other way, scaled: on the same clock, so what it holds stands still on screen
+    // (all of it at `share` 1) while everything around it follows.
+    const back = path.frames.map((f) => ({ ...f, translate: `0 ${(-parseFloat(String(f.translate).split(' ')[1]) * hold.share).toFixed(2)}px` }));
+    const h = play(hold.el, back, { duration: path.ms, easing: 'linear' });
+    if (h) {
+      if (typeof document !== 'undefined' && typeof document.timeline?.currentTime === 'number') h.startTime = now;
+      hold.el.setAttribute('data-riding', '');
+      const off = () => {
+        if (!hold.el.getAnimations().some((a) => a !== h && a.playState === 'running' && runs.get(el)?.beside.includes(a))) hold.el.removeAttribute('data-riding');
+      };
+      h.finished.then(off, off);
+      beside.push(h);
+    }
+  }
+  runs.set(el, { from, t0: now, ms: path.ms, anim, held: false, beside, spring: { w, v0 } });
   return anim;
+}
+
+/** Something inside a follow that keeps its place on screen (`followY`): `share` of the follow is taken back on it (1: all). */
+export interface FollowHold {
+  el: Element;
+  share: number;
 }
 
 /**

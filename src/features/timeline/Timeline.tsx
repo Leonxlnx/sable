@@ -17,8 +17,8 @@ import { StandInCards } from './StandIn';
 import { standInRising, standInRose, useStandIns } from './stand-in';
 import { keptAt } from './build-window';
 import { DOCK_GLIDE_EASE, DOCK_GLIDE_MS, takeCardLeft } from '@/features/session/dock-glide';
-import { drawnY, followY, glideMs, glideY } from '@/features/composer/stack-glide';
-import { endFollow, endSnap, endStiffness, glideFrame, sendFollower, tailGlide, tailPlace } from './follow';
+import { drawnY, followY, frameTime, glideMs, glideY, type FollowLimit } from '@/features/composer/stack-glide';
+import { END_EASY, endFollow, endSnap, endStiffness, glideFrame, sendFollower, tailGlide, tailPlace } from './follow';
 import { useStaged } from '@/features/session/staged';
 import { waitingIn } from '@/art/veil';
 import './timeline.css';
@@ -72,18 +72,19 @@ function newestWords(inner: HTMLElement): Mark[] {
 }
 
 /**
- * Something at the end stays in view and would be carried off by the conversation's glide: the live
- * line while it shows (not while the agent writes, when it is a quiet slot), or the conversation's
- * last line. A last line that has only just come is not drawn yet (its rise waits 120 ms, timeline.css
- * `.tail[data-enter]`): it stands for nothing. At a turn's end the line came for the frame between
- * the turn settling and the chat's status, and kept the end there, so the answer stepped up 35 to 42 px
- * in that frame. Reads only.
+ * Something at the end that stays in view while the conversation follows: the live line while it
+ * shows (not while the agent writes, when it is a quiet slot), or the conversation's last line. A last
+ * line that has only just come is not drawn yet (its rise waits 120 ms, timeline.css
+ * `.tail[data-enter]`): it stands for nothing. At a turn's end the line came for the frame between the
+ * turn settling and the chat's status, and kept the end there, so the answer stepped up 35 to 42 px in
+ * that frame. The live line's row, or 'tail', or null. Reads only.
  */
-function standsAtEnd(inner: HTMLElement): boolean {
-  if (inner.querySelector('.tl-work[data-live] > .work-head:not([data-quiet])')) return true;
+function standsAtEnd(inner: HTMLElement): HTMLElement | 'tail' | null {
+  const head = inner.querySelector<HTMLElement>('.tl-work[data-live] > .work-head:not([data-quiet])');
+  if (head) return head.parentElement;
   const tail = inner.querySelector<HTMLElement>(':scope > .tail:not([data-quiet])');
-  if (!tail) return false;
-  return !tail.hasAttribute('data-enter') || !tail.getAnimations().some((a) => a.playState === 'running' && (Number(a.currentTime) || 0) < 120);
+  if (!tail) return null;
+  return !tail.hasAttribute('data-enter') || !tail.getAnimations().some((a) => a.playState === 'running' && (Number(a.currentTime) || 0) < 120) ? 'tail' : null;
 }
 
 /**
@@ -108,6 +109,23 @@ function shiftGlide(a: Animation, dy: number) {
   const m = k && /^translate\(\s*(-?[\d.]+)px,\s*(-?[\d.]+)px\)/.exec(String(k[0]?.transform ?? ''));
   if (!effect || !k || !m) return;
   effect.setKeyframes([{ transform: `translate(${m[1]}px, ${(Number(m[2]) + dy).toFixed(1)}px)` }, { transform: String(k[k.length - 1].transform) }]);
+}
+
+/**
+ * How far the conversation may be drawn below its place while it follows its end (stack-glide.ts
+ * `followStart`): the room between the newest words at rest and the dock's top edge (`--dock-cut`, set
+ * on the stage's body by SessionView), less 2 px. Drawn further, the line being written stood behind
+ * the composer's edge. Null when there is no dock to measure. Reads only (after the layout).
+ */
+function followRoom(scroller: HTMLElement, inner: HTMLElement, words: HTMLElement | undefined): FollowLimit | null {
+  const body = scroller.closest<HTMLElement>('.stage-body');
+  const cut = body ? parseFloat(body.style.getPropertyValue('--dock-cut')) : NaN;
+  if (!body || !words || !(cut > 0)) return null;
+  const z = uiZoom();
+  // Screen pixels to the conversation's own (the follow's translate is in those); the follow under way drawn off.
+  const rest = words.getBoundingClientRect().bottom / z - drawnY(inner, frameTime());
+  const edge = body.getBoundingClientRect().bottom / z - cut;
+  return { max: Math.max(0, edge - rest - 2), easy: END_EASY };
 }
 
 /** The live line stands held at the top of the view (sticky): a transform on the content would carry it off. Reads only. */
@@ -410,8 +428,16 @@ export function Timeline({ sessionId }: { sessionId: string }) {
         if (held) mark = prevWords[1];
       }
       const d = endFollow(el.scrollTop - was, mark?.at ?? null, mark ? layoutTop(mark.el, inner) : null, el.clientHeight);
-      if (d && live.current && !reducedMotion() && !standsAtEnd(inner) && !heldLive(inner, el)) {
-        followY(inner, d, undefined, endStiffness);
+      const stands = d ? standsAtEnd(inner) : null;
+      if (d && live.current && !reducedMotion() && stands !== 'tail' && !heldLive(inner, el)) {
+        // The live line keeps its place on screen while what grew above it rises (r02: the conversation
+        // stepped up by the new lines in one frame, or the line was carried down 23 px and rose again).
+        // It is held by the follow's own path the other way, on its row's ink (timeline.css
+        // `[data-riding]`), so what rises comes out from under it. Where the change is taller than the row,
+        // only the row's height is taken back: whatever rises stays covered by the row all the way, and
+        // the line comes down by the rest and rises with it.
+        const hold = stands ? { el: stands, share: Math.min(1, stands.offsetHeight / Math.abs(d)) } : undefined;
+        followY(inner, d, undefined, endStiffness, followRoom(el, inner, words[0]?.el) ?? undefined, hold);
         // The row's own glide starts where the eye saw it: the conversation now draws it `d` lower.
         if (held) shiftGlide(held, -d);
       }

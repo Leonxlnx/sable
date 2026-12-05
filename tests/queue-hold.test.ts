@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { glideY, holdTogether } from '../src/features/composer/stack-glide';
+import { followStart, followY, glideY, holdTogether, springAt } from '../src/features/composer/stack-glide';
 
 /** A stand-in for an element and its animations: what the glides ask of them, nothing drawn. */
 function fakeEl() {
@@ -121,5 +121,80 @@ describe('one gate for one change of the dock (stack-glide.ts together, holdToge
     expect(b.made[0].playState).toBe('paused');
     for (const t of [416, 433, 450]) frame(t);
     expect(b.made[0].playState).toBe('running');
+  });
+});
+
+describe('where a follow starts (stack-glide.ts followStart)', () => {
+  const limit = { max: 70, easy: 32 };
+
+  it('a line or two from rest is left as it was', () => {
+    expect(followStart(28, 0, 10, limit)).toEqual({ from: 28, v0: 0 });
+  });
+
+  it('two blocks a few frames apart (95 px, r02) start at the room and hurry the excess home', () => {
+    const s = followStart(95, -40, 25, limit);
+    expect(s.from).toBe(70);
+    expect(s.v0).toBeLessThanOrEqual(-25 * (70 - 32));
+  });
+
+  it('a block within the room leaves at once and never passes its place', () => {
+    const w = 20;
+    const s = followStart(60, 0, w, limit);
+    expect(s.from).toBe(60);
+    expect(s.v0).toBe(-w * 28);
+    let prev = s.from;
+    for (let t = 1; t <= 1500; t++) {
+      const x = springAt(s.from, s.v0, w, t / 1000).x;
+      expect(x).toBeGreaterThanOrEqual(-1e-9);
+      expect(x).toBeLessThanOrEqual(prev + 1e-9);
+      prev = x;
+    }
+    // Faster out of the edge's way than from rest: after 30 ms it is lower than a spring from rest would be.
+    expect(springAt(s.from, s.v0, w, 0.03).x).toBeLessThan(springAt(60, 0, w, 0.03).x - 5);
+  });
+
+  it('a speed carried on that would pass home is held to the fastest that does not', () => {
+    const s = followStart(40, -5000, 20, limit);
+    expect(s.v0).toBe(-20 * 40);
+  });
+
+  it('no room at all: it starts at its place', () => {
+    expect(followStart(30, 0, 10, { max: -4, easy: 32 }).from).toBe(0);
+  });
+});
+
+describe('a follow that holds the live line in place (stack-glide.ts followY with a hold)', () => {
+  it('the held row takes the same path back, so it stands still on screen', () => {
+    const content = fakeEl();
+    const line = fakeEl();
+    followY(content.el, 23, 0, 10, undefined, { el: line.el, share: 1 });
+    expect(content.made).toHaveLength(1);
+    expect(line.made).toHaveLength(1);
+    const there = content.made[0].frames.map((f) => parseFloat(String(f.translate).split(' ')[1]));
+    const back = line.made[0].frames.map((f) => parseFloat(String(f.translate).split(' ')[1]));
+    expect(back).toHaveLength(there.length);
+    there.forEach((y, i) => expect(back[i] + y).toBeCloseTo(0, 1));
+    expect(line.attrs.has('data-riding')).toBe(true);
+  });
+
+  it('a change taller than the row: only the row is taken back, the rest it rides', () => {
+    const content = fakeEl();
+    const line = fakeEl();
+    followY(content.el, 76, 0, 10, undefined, { el: line.el, share: 0.5 });
+    const there = parseFloat(String(content.made[0].frames[0].translate).split(' ')[1]);
+    const back = parseFloat(String(line.made[0].frames[0].translate).split(' ')[1]);
+    expect(there).toBeCloseTo(76, 1);
+    expect(back).toBeCloseTo(-38, 1);
+  });
+
+  it('the next line carries the follow on and lets the old hold go with it', async () => {
+    const content = fakeEl();
+    const line = fakeEl();
+    followY(content.el, 23, 0, 10, undefined, { el: line.el, share: 1 });
+    followY(content.el, 23, 50, 10);
+    expect(line.made[0].playState).toBe('idle');
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(line.attrs.has('data-riding')).toBe(false);
   });
 });
