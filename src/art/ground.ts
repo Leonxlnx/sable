@@ -23,6 +23,14 @@ export const GROUND_FOOT = 300;
 export const GROUND_DEPTH = 0.82;
 export const GROUND_FOOT_DEPTH = 0.18;
 
+/**
+ * A stage with no room beside the column (the side panel open, a tablet) has only what the column
+ * lets through: more of the tone there, and a taller foot that takes nothing, so the stage has a
+ * field of its own, a glow that rises from under the composer, never a row of cells alone.
+ */
+export const GROUND_NARROW = READING_COLUMN + 2 * GROUND_AIR + 2 * 88;
+export const GROUND_COLUMN_NARROW: readonly [number, number, number, number, number] = [READING_COLUMN + 2 * GROUND_AIR, GROUND_FEATHER, 0.72, 420, 0];
+
 /** `DitherField`'s `column`: width, feather, how much of the light the column takes, and its foot. */
 export const GROUND_COLUMN: readonly [number, number, number, number, number] = [READING_COLUMN + 2 * GROUND_AIR, GROUND_FEATHER, GROUND_DEPTH, GROUND_FOOT, GROUND_FOOT_DEPTH];
 
@@ -34,6 +42,8 @@ export const GROUND_COLUMN: readonly [number, number, number, number, number] = 
 export const GROUND_IMAGE_DEPTH = 0.84;
 export const GROUND_IMAGE_FEATHER = 120;
 export const GROUND_COLUMN_IMAGE: readonly [number, number, number, number, number] = [READING_COLUMN + 2 * GROUND_AIR, GROUND_IMAGE_FEATHER, GROUND_IMAGE_DEPTH, GROUND_FOOT, 0.45];
+/** A picture on a stage with no room beside the column (see GROUND_COLUMN_NARROW). */
+export const GROUND_COLUMN_IMAGE_NARROW: readonly [number, number, number, number, number] = [READING_COLUMN + 2 * GROUND_AIR, GROUND_IMAGE_FEATHER, 0.78, 420, 0.3];
 
 /** A picture's cells in a chat, in CSS pixels: tone, fine enough to be a picture (a pattern keeps the person's Detail). */
 export const GROUND_IMAGE_CELL = 4;

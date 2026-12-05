@@ -4,7 +4,7 @@ import { backdropCell, DIRECTIONAL } from '@shared/backdrop';
 import { backdropImageBlob, selectBackdrop } from '@/state/actions';
 import { useStore } from '@/state/store';
 import { DitherField, type DitherPalette } from './DitherField';
-import { GROUND_CELLS, GROUND_COLUMN, GROUND_COLUMN_IMAGE, GROUND_IMAGE_CELL, GROUND_IMAGE_CELLS, GROUND_IMAGE_GAIN, GROUND_PACE, GROUND_PACE_WORKING, GROUND_WAITING, groundAmount, groundReach } from './ground';
+import { GROUND_CELLS, GROUND_COLUMN, GROUND_COLUMN_IMAGE, GROUND_COLUMN_IMAGE_NARROW, GROUND_COLUMN_NARROW, GROUND_IMAGE_CELL, GROUND_IMAGE_CELLS, GROUND_IMAGE_GAIN, GROUND_PACE, GROUND_PACE_WORKING, GROUND_WAITING, groundAmount, groundReach } from './ground';
 
 /**
  * The backdrop as configured in Settings (`AppSettings.backdropConfig`, see `shared/backdrop.ts`),
@@ -112,9 +112,11 @@ interface Props {
   status?: SessionStatus;
   /** Ground: the reading column to keep clear (width, feather, depth) instead of the app's own: the Settings miniature's. */
   column?: readonly [number, number, number, number?, number?];
+  /** Ground: the stage has no room beside the column, so the column itself lets more through (art/ground.ts). */
+  narrow?: boolean;
 }
 
-export function Backdrop({ surface, view = 'home', config, provider, status = 'idle', column }: Props) {
+export function Backdrop({ surface, view = 'home', config, provider, status = 'idle', column, narrow = false }: Props) {
   const stored = useStore(selectBackdrop);
   const homeProvider = useStore((s) => s.ui.homeProvider);
   // Any turn running anywhere: the home field drifts a little quicker and does not rest meanwhile.
@@ -221,8 +223,10 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
         palette={waiting && !wantsImage ? 'amber' : palette}
         full
         cells={fine ? GROUND_IMAGE_CELLS : GROUND_CELLS}
-        gain={picture ? gain * GROUND_IMAGE_GAIN : gain}
-        opacity={waiting ? opacity * GROUND_WAITING : opacity}
+        // Waiting, a pattern keeps its cells' full warmth and lights fewer of them (less light in, the same out):
+        // dimmed as a whole the amber went khaki. A picture, which keeps its colours, steps back as a whole.
+        gain={picture ? gain * GROUND_IMAGE_GAIN : waiting ? gain * GROUND_WAITING : gain}
+        opacity={waiting && wantsImage ? opacity * GROUND_WAITING : opacity}
         reactGain={Math.min(2.4, Math.max(1, 0.62 / opacity))}
         speed={moving && !waiting ? (cfg.speed / 50) * (status === 'running' || status === 'starting' ? GROUND_PACE_WORKING : GROUND_PACE) : 0}
         spot={[cfg.focus.x, cfg.focus.y, groundReach(cfg.reach) / 100]}
@@ -230,7 +234,7 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
         image={wantsImage ? bitmap : null}
         imageColour={wantsImage && cfg.colour === 'image'}
         overlay={effect ? cfg.effectAmount / 100 : 0}
-        column={column ?? (wantsImage ? GROUND_COLUMN_IMAGE : GROUND_COLUMN)}
+        column={column ?? (wantsImage ? (narrow ? GROUND_COLUMN_IMAGE_NARROW : GROUND_COLUMN_IMAGE) : narrow ? GROUND_COLUMN_NARROW : GROUND_COLUMN)}
       />
     );
   }

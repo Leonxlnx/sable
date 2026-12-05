@@ -95,7 +95,9 @@ describe('waiting on the person', () => {
     expect(GROUND_WAITING).toBeGreaterThan(0);
     expect(GROUND_WAITING).toBeLessThan(0.7);
     const src = readFileSync(new URL('../src/art/Backdrop.tsx', import.meta.url), 'utf8');
-    expect(src).toContain('opacity={waiting ? opacity * GROUND_WAITING : opacity}');
+    // A pattern lights fewer cells at their full warmth; only a picture is dimmed as a whole.
+    expect(src).toContain('waiting ? gain * GROUND_WAITING : gain}');
+    expect(src).toContain('opacity={waiting && wantsImage ? opacity * GROUND_WAITING : opacity}');
     expect(src).toContain('speed={moving && !waiting ?');
     expect(src).toContain("palette={waiting && !wantsImage ? 'amber' : palette}");
   });

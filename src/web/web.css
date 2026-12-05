@@ -94,17 +94,17 @@ html[data-web][data-drawer] .app[data-sidebar='false'] .app-side > .side {
 
 html[data-web][data-touch] :is(.srow, .srow-in) {
   /* (the row's inner line too: at its own 30 px the name stood 5 px above the taller row's middle) */
-  height: 40px;
+  height: 44px;
 }
 html[data-web][data-touch] :is(.menu-item, .cm-row, .mm-row) {
-  min-height: 40px;
+  min-height: 44px;
 }
 /* The model panel counts its list in rows (composer.css `--mx-rows`): the taller rows are counted too, or
    the last model stood cut off under the speeds. */
 html[data-web][data-touch] .mx-list {
-  max-height: calc(var(--mx-rows, 5) * 40px);
+  max-height: calc(var(--mx-rows, 5) * 44px);
 }
-/* Small controls keep their size and look; what answers a finger is 40 px round them. */
+/* Small controls keep their size and look; what answers a finger is 44 px round them. */
 html[data-web][data-touch] :is(.icon-btn, .srow-act, .sgroup-tool, .cq-act, .rail-tab, .chip, .tb-chip, .cmp-attach, .side-tool) {
   position: relative;
 }
@@ -113,8 +113,8 @@ html[data-web][data-touch] :is(.icon-btn, .srow-act, .sgroup-tool, .cq-act, .rai
   position: absolute;
   left: 50%;
   top: 50%;
-  width: max(100%, 40px);
-  height: max(100%, 40px);
+  width: max(100%, 44px);
+  height: max(100%, 44px);
   translate: -50% -50%;
 }
 
@@ -168,6 +168,11 @@ html[data-web][data-touch] .agx-cmd[data-stop][data-touched] > .agx-row-btn .agx
   visibility: hidden;
   transition: none;
 }
+/* A code block's wrap and copy, and the acts under an answer, stand there: nothing waits for a pointer. */
+html[data-web][data-touch] .cb-actions {
+  opacity: 1;
+}
+
 /* A shared file's row says what a tap does without waiting for a pointer. */
 html[data-web][data-touch] .fl-shared .fl-row:not([aria-busy]) .fl-shared-go {
   opacity: 1;
