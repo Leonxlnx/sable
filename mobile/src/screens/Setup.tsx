@@ -244,8 +244,11 @@ export function ModelSheet({ open, onClose, s }: { open: boolean; onClose: () =>
   const hasEffort = s.efforts.length > 1;
   if (open) shown.current.speed ||= hasSpeed;
   const speedRow = hasSpeed || shown.current.speed;
-  // 2.35: no head (it repeated the checked row and the slider's own word); the level under the thumb rides over it.
+  // 2.35: no head (it repeated the checked row and the slider's own word); the level under the thumb rides
+  // over it. What the head alone said (2.32: the variant a chat runs, "Opus 5.5 (1M context)", when the
+  // account lists only its plain row) is now said by the row in use: it reads as the bar names the model.
   const setPreview = (_: string | null) => {};
+  const name = sheetModelName(s.modelName, s.models, s.model);
   return (
     <Sheet
       open={open}
@@ -258,7 +261,7 @@ export function ModelSheet({ open, onClose, s }: { open: boolean; onClose: () =>
           {s.models.length ? (
             s.models.map((m) => (
               <PanelRow key={m.id} mark={s.agent} on={m.id === s.model} onPick={() => s.onModel(m.id)}>
-                {m.name}
+                {m.id === s.model ? (name ?? m.name) : m.name}
               </PanelRow>
             ))
           ) : (

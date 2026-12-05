@@ -21,7 +21,7 @@ function sheetFor(id: string) {
   return { bar, rows, checked: model?.id ?? id };
 }
 
-describe('the model sheet is titled as the bar names the model', () => {
+describe('the model sheet names the model in use as the bar does', () => {
   it('says the variant a [1m] chat runs, while its plain row stays the checked one', () => {
     const s = sheetFor('claude-opus-5-5[1m]');
     expect(s.bar).toBe('Opus 5.5 (1M context)');
@@ -46,5 +46,7 @@ describe('the model sheet is titled as the bar names the model', () => {
     const setup = readFileSync('mobile/src/screens/Setup.tsx', 'utf8');
     expect(composer).toContain('modelName: modelLabel');
     expect(setup).toContain('const name = sheetModelName(s.modelName, s.models, s.model);');
+    // 2.35: the sheet has no head; the row in use reads as the bar names the model.
+    expect(setup).toContain('{m.id === s.model ? (name ?? m.name) : m.name}');
   });
 });
