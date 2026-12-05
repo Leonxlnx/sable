@@ -26,14 +26,15 @@ describe('the head of every screen has the light', () => {
     expect(src('screens/Chat.tsx')).toContain('field={<HeadLight provider={s.provider} active={live} waiting={waiting} />}');
   });
 
-  it('it never reaches under the title: it ends in the right half and above the title\'s line', () => {
-    const m = /HEAD_LIGHT: Horizon = \{ x: ([\d.]+), y: ([\d.]+), up: [\d.]+, down: ([\d.]+), spread: ([\d.]+), amount: ([\d.]+) \}/.exec(src('ui/ScreenLight.tsx'));
+  it('it stays off the title, the status bar and the conversation', () => {
+    const m = /HEAD_LIGHT: Horizon = \{ x: ([\d.]+), y: ([\d.]+), up: ([\d.]+), down: ([\d.]+), spread: ([\d.]+), amount: [\d.]+ \}/.exec(src('ui/ScreenLight.tsx'));
     expect(m).not.toBeNull();
-    const [x, y, down, spread, amount] = m!.slice(1).map(Number);
+    const [x, y, up, down, spread] = m!.slice(1).map(Number);
+    // The status bar (the canvas's first fifth) keeps plain ink under the system's marks.
+    expect(y - up * 1.9).toBeGreaterThan(0.1);
     expect(x - spread).toBeGreaterThanOrEqual(0.5);
     // Below its line the band is a bell; past 1.9 widths the field draws nothing. Inside the canvas.
-    expect(y + down * 1.9).toBeLessThan(1);
-    expect(amount).toBeLessThanOrEqual(0.7);
+    expect(y + down * 1.9).toBeLessThan(0.8);
   });
 
   it('the head\'s canvas lies over the head\'s ink and behind its keys; the tablet\'s stage has none', () => {

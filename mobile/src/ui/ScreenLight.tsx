@@ -12,8 +12,12 @@ import { Field, paletteFor, type Horizon } from '@m/ui/Field';
  * the foot's coarse cells read as a pile of dots.)
  */
 
-/** Shares of the head's canvas: the corner, strongest at the top edge, gone before the canvas ends. */
-export const HEAD_LIGHT: Horizon = { x: 1.04, y: 0, up: 0.2, down: 0.27, spread: 0.5, amount: 0.62 };
+/**
+ * Shares of the head's canvas (the status bar, the head's row, the fade): its line is the row of the keys.
+ * Above it the light falls off quickly, so the system's own marks in the status bar stand on plain ink;
+ * sideways it is gone before the title; below it ends inside the canvas.
+ */
+export const HEAD_LIGHT: Horizon = { x: 1.08, y: 0.42, up: 0.15, down: 0.17, spread: 0.46, amount: 1.15 };
 
 export function HeadLight({ provider, active, waiting }: { provider?: ProviderId; active?: boolean; waiting?: boolean }) {
   return <Field className="head-field" palette={paletteFor(provider)} amount={0} stage={HEAD_LIGHT} active={active} waiting={waiting} />;
