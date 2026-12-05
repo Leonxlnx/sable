@@ -35,6 +35,8 @@ export const paletteRgb = (p: Palette) => PALETTES[p];
 
 /** The page's ink (base.css --bg), for a band's ground. */
 const INK: RGB = [7, 7, 8];
+/** How full a foot band gets at its fullest (its last rows, under the bar): held level there, no hot core. */
+export const BAND_FULL = 0.72;
 
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);
 
@@ -236,9 +238,11 @@ export function Field({
           const d = (Math.sqrt(dx * dx + dy * dy) / sp) * wide;
           const i = y * cols + x;
           if (live.current.band) {
-            // One band from the bottom edge: fullest there, thinning to nothing at its top; a little fuller round the focus.
+            // One band from the bottom edge: fullest there, thinning to nothing at its top; a hair fuller round the focus.
+            // 2.37: its foot is held level (BAND_FULL) and the focus barely leans, so the light under the bar glows
+            // evenly across the width instead of gathering into one bright core under the pane.
             const v = y < cutRow ? 0 : (y - cutRow + 1) / Math.max(1, rows - cutRow);
-            base[i] = v ** 1.7 * (1 - 0.3 * Math.min(1, Math.abs(x / cols - fx) / sp));
+            base[i] = Math.min(BAND_FULL, v ** 1.7) * (1 - 0.12 * Math.min(1, Math.abs(x / cols - fx) / sp));
           } else base[i] = y < cutRow ? 0 : Math.max(0, 1 - d) ** 1.6;
           // two octaves of the grain, in square units (the bands keep their shape on any screen)
           const u = x / cols;

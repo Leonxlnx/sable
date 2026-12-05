@@ -152,7 +152,7 @@
      bottom edge, and how far the keyboard lifts it (lib/keyboard.ts, 2.18). The bottom edge the native
      side reports is the gesture strip, which holds its own room: the pane stands on it, never a second
      gap above it. Told the navigation bar's own height (`data-nav`), it stands one gap above the bar.
-     With the keyboard up it stands 8 px over the keyboard's top, wherever it stood at rest. */
+     With the keyboard up it stands 12 px over the keyboard's top, wherever it stood at rest. */
   --pane-foot: max(var(--sab), 12px);
   --pane-lift: 0px;
 
@@ -177,7 +177,8 @@
 }
 
 :root[data-kb] {
-  --pane-lift: calc(var(--kb) + var(--sab) + 8px - var(--pane-foot));
+  /* 2.37: 12 px over the keyboard's top (8 read as 5 over a real keyboard's suggestion strip) */
+  --pane-lift: calc(var(--kb) + var(--sab) + 12px - var(--pane-foot));
 }
 
 * {

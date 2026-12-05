@@ -26,17 +26,37 @@
   padding: var(--sat) 6px 0 4px;
 }
 
-/* solid ink fading into the page (no blur: the conversation scrolls under it) */
+/* The head is a real edge (2.37): solid ink to its lower edge, nothing fades (a fade left a line passing
+   under the title standing there half, a ghost of it); once anything has scrolled under it, one hairline
+   along that edge (lib/head-edge.ts marks the screen). No blur: the conversation scrolls under it. */
 .chat-head::before,
 .sub-head::before {
   content: '';
   position: absolute;
-  /* 2.36: solid ink to the head's own lower edge, then 12 px in which what scrolls goes into ink (28 px
-     left a half-faded line standing under the subtitle like a smudge) */
-  inset: 0 0 -12px;
+  inset: 0;
   z-index: -2;
-  background: linear-gradient(var(--bg) 0, var(--bg) calc(100% - 12px), rgb(7 7 8 / 0.8) calc(100% - 8px), rgb(7 7 8 / 0));
+  background: var(--bg);
   pointer-events: none;
+}
+
+.chat-head::after,
+.sub-head::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: var(--line);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms var(--ease-out);
+}
+
+.screen[data-scrolled] > .chat-head::after,
+.screen[data-scrolled] > .sub-head::after {
+  opacity: 1;
 }
 
 /* the foot's light stays under the prompt bar when the keyboard lifts it (2.34: the bar stood on plain
@@ -346,21 +366,11 @@ button.chat-work:active .chat-work-text {
   content-visibility: visible;
 }
 
-/* 2.36: while a turn runs its live line stands at one place, just above the prompt bar, whatever the turn
-   has written so far (it stood right under the last words, over a stretch of empty ink). The conversation
-   is at least a view tall, the running turn takes what is left, and its last piece (the run the line
-   belongs to) is pushed to the end. Once the turn is taller than the view this is the line's own place. */
-.thread-content {
-  min-height: 100%;
-}
-
-.thread-content > .turn[data-live]:last-of-type {
-  flex: 1 0 auto;
-}
-
-.thread-content > .turn[data-live]:last-of-type > .tp[data-k='run']:last-child {
-  margin-top: auto;
-}
+/* 2.37: while a turn runs its live line stands IN FLOW, right under the newest thing the turn shows (the
+   desktop's rule). 2.36 pinned it above the prompt bar, where it stood over a stretch of empty ink and,
+   when the answer began, flew up to its place in one frame. In flow, the answer starts where the line
+   was (the line becomes the checkpoint's summary in place) and the view, kept at its end, holds it just
+   over the bar once the conversation is taller than the screen. */
 
 /* ── your messages ── */
 .user-row {
@@ -1602,9 +1612,16 @@ button.bg-line:active .bg-line-text {
   overflow-wrap: break-word;
 }
 
-/* the heading being written keeps plain wrapping: balanced, its lines broke again with every word (2.35) */
-.md[data-streaming] > :is(h1, h2, h3, h4):last-child {
+/* A text written in view keeps plain wrapping from its first word to its end and after (2.37): balanced,
+   a heading's lines broke again with every word, and again when the next block came or the stream ended.
+   Plain wrapping never moves a word already on a line; a text read back from history is balanced. */
+.md[data-written] :is(h1, h2, h3, h4) {
   text-wrap: wrap;
+}
+
+/* a heading's name with a hyphen keeps whole on its line (lib/md.ts keepHyphens) */
+.md-nb {
+  white-space: nowrap;
 }
 
 .md h1 {
@@ -2020,19 +2037,27 @@ button.bg-line:active .bg-line-text {
   pointer-events: auto;
 }
 
-/* lifted over the keyboard, the bar's foot down to the keys is the page's ink (no line of the
-   conversation between the bar and the keyboard) */
-.composer[data-focus]::before {
+/* Lifted over the keyboard, the bar's foot down to the keys is the page's ink (no line of the conversation
+   between the bar and the keyboard). 2.37: the light beside the pane goes into that ink over the pane's
+   last 28 px, so it ends at the pane's lower edge with no seam (2.36 left 8 px of the band's brightest cells
+   under the pane, cut by a straight line). Drawn behind the pane, inside the foot: the glass shows the
+   field's light above and ink at its foot, as the band does at rest. */
+.chat-foot::before {
   content: '';
   position: absolute;
-  z-index: -2;
-  /* (8 px of the band's light under the bar, then ink: the bar stands clear of the keys, 2.36) */
-  top: calc(100% + 8px);
-  left: -10px;
-  right: -10px;
-  height: calc(var(--pane-lift) + var(--pane-foot) + 2px);
-  background: var(--bg);
+  z-index: -1;
+  left: 0;
+  right: 0;
+  bottom: calc(-1 * var(--pane-lift) - 2px);
+  height: calc(var(--pane-lift) + var(--pane-foot) + 30px);
+  background: linear-gradient(rgb(7 7 8 / 0), var(--bg) 28px);
+  opacity: 0;
   pointer-events: none;
+  transition: opacity 160ms var(--ease-out);
+}
+
+:root[data-kb] .chat-foot::before {
+  opacity: 1;
 }
 
 /* the room the foot takes, after the last line (the content's own 28 px stay above the bar) */
@@ -2157,6 +2182,9 @@ button.bg-line:active .bg-line-text {
   container-type: inline-size;
 }
 
+/* 2.37: the mode is a bare chip, its icon alone (the owner: Bypass small, its icon only), with no disc at
+   rest: the bar has one filled disc (the tool key), bare chips (the mode, the phrase) and the send key,
+   never three like discs in a row. Held or open it takes the fill step and the hairline, as the phrase. */
 .mode-chip {
   display: grid;
   place-items: center;
@@ -2164,8 +2192,7 @@ button.bg-line:active .bg-line-text {
   width: 40px;
   height: 40px;
   border-radius: var(--r-pill);
-  background-color: var(--fill-2);
-  box-shadow: var(--press-up);
+  background-color: transparent;
   color: var(--text-2);
   transition: background-color 100ms, scale 120ms var(--ease-out);
 }
@@ -2189,14 +2216,14 @@ button.bg-line:active .bg-line-text {
 }
 
 .mode-chip:active {
-  background-color: var(--fill-3);
+  background-color: var(--fill-2);
   box-shadow: var(--press-down);
   scale: 0.94;
   transition-duration: 0ms, 70ms;
 }
 
 .mode-chip[aria-expanded='true'] {
-  background-color: var(--fill-3);
+  background-color: var(--fill-2);
   box-shadow: var(--press-down);
 }
 
@@ -2944,14 +2971,15 @@ button.queued-text[data-busy] {
   margin: -6px 0 -4px -13px;
 }
 
-/* a mark under the answer: a 44 px target, nothing at rest, the press fill */
+/* a mark under the answer: a 44 px target, nothing at rest, the press fill; in the second tone (2.37: in
+   the third they read as disabled) */
 .turn-act {
   display: grid;
   place-items: center;
   width: 44px;
   height: 44px;
   border-radius: var(--r-pill);
-  color: var(--text-3);
+  color: var(--text-2);
   transition: background-color 100ms, color 100ms, transform 100ms;
 }
 

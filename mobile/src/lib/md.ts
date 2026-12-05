@@ -28,10 +28,25 @@ function fileChip(text: string): string | null {
   return `<span class="md-file" role="button" tabindex="0" data-path="${esc(t)}" aria-label="${esc(name)}, copy path">${FILE_ICON}<span class="md-file-name">${esc(name)}</span>${line ? `<span class="md-file-line">${esc(line)}</span>` : ''}</span>`;
 }
 
+/**
+ * A heading's names that hold a hyphen ("relay-api", "session-store.ts") stay whole on their line (2.37):
+ * plain wrapping (no balance, so nothing moves while it is written) would cut such a name after its
+ * hyphen. Only the text between tags is touched; what is already markup stays as it is.
+ */
+export function keepHyphens(html: string): string {
+  return html
+    .split(/(<[^>]*>)/)
+    .map((part) => (part.startsWith('<') ? part : part.replace(/[^\s<>]*[^\s<>-]-[^\s<>]*/g, (w) => `<span class="md-nb">${w}</span>`)))
+    .join('');
+}
+
 const md = new Marked({
   gfm: true,
   breaks: false,
   renderer: {
+    heading({ tokens, depth }: Tokens.Heading) {
+      return `<h${depth}>${keepHyphens(this.parser.parseInline(tokens))}</h${depth}>\n`;
+    },
     html({ text }: Tokens.HTML | Tokens.Tag) {
       return esc(text);
     },
@@ -125,6 +140,15 @@ export function settledCut(text: string, from = 0): number {
   }
 }
 
+/** A file chip in parentheses: "(session.ts)" around a chip that is a token of its own. */
+const BRACKETED_FILE = /\((<span class="md-file"[^>]*>(?:(?!<\/span>)[\s\S])*?<span class="md-file-name">[^<]*<\/span>(?:<span class="md-file-line">[^<]*<\/span>)?<\/span>)\)/g;
+
+/**
+ * A file chip stands as its own token: the parentheses an answer wrote round it go (2.37: round the chip's
+ * box they stood apart from it, "( session.ts )").
+ */
+export const unbracketFiles = (html: string) => (html.includes('(<span class="md-file"') ? html.replace(BRACKETED_FILE, '$1') : html);
+
 export function renderMarkdown(text: string, streaming = false): string {
   if (!streaming) {
     const hit = cache.get(text);
@@ -133,7 +157,7 @@ export function renderMarkdown(text: string, streaming = false): string {
   let html: string;
   try {
     // Tables scroll sideways inside a card of their own.
-    html = (md.parse(text, { async: false }) as string).replace(/<table>/g, '<div class="md-table"><table>').replace(/<\/table>/g, '</table></div>');
+    html = unbracketFiles((md.parse(text, { async: false }) as string).replace(/<table>/g, '<div class="md-table"><table>').replace(/<\/table>/g, '</table></div>'));
   } catch {
     html = `<p>${esc(text)}</p>`;
   }

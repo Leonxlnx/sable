@@ -1763,6 +1763,7 @@ const Answer = memo(function Answer({ sid, id, tone = 'answer' }: { sid: string;
         data-id={id}
         data-tone={tone}
         data-streaming={streaming || undefined}
+        data-written={paced.current || undefined}
         data-cut={cut || undefined}
         onClick={copyCode}
         onContextMenu={(e) => holdMessage(e, e.currentTarget, () => (cut ? fetchItem(sid, id).then((r) => (r.item as TextItem).text) : it.text), 'md')}
