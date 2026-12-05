@@ -439,11 +439,27 @@ a.md-file:focus-visible,
 }
 
 /* Tables scroll sideways inside a soft well instead of squeezing the column. A long one also
-   scrolls down inside the well, under a header that stays. */
+   scrolls down inside the well, under a header that stays. The well (its fill, its corners, its
+   hairline) is the wrapper's: the scroller inside is a plain rectangle, since a scroller clipped
+   with a rounded corner sends every wheel step over it to the main thread first. Its corners'
+   cells round themselves instead. */
 .md-tablewrap {
   position: relative;
   min-width: 0;
+  border-radius: var(--r-lg);
+  background-color: rgb(0 0 0 / 0.2);
   timeline-scope: --md-table-x;
+}
+
+/* The well's hairline over what scrolls (the header's fill would cover a hairline under it). */
+.md-tablewrap::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--line);
+  pointer-events: none;
 }
 
 /* A table wider than the column fades at its right edge until it is scrolled to the end, so the
@@ -478,10 +494,20 @@ a.md-file:focus-visible,
   }
 }
 
-.md-table {
-  border-radius: var(--r-lg);
-  background-color: rgb(0 0 0 / 0.2);
-  box-shadow: inset 0 0 0 1px var(--line);
+.md-table thead th:first-child {
+  border-top-left-radius: var(--r-lg);
+}
+
+.md-table thead th:last-child {
+  border-top-right-radius: var(--r-lg);
+}
+
+.md-table tbody tr:last-child > :first-child {
+  border-bottom-left-radius: var(--r-lg);
+}
+
+.md-table tbody tr:last-child > :last-child {
+  border-bottom-right-radius: var(--r-lg);
 }
 
 .md-table[data-tall] {
@@ -490,11 +516,13 @@ a.md-file:focus-visible,
   overscroll-behavior-y: auto;
 }
 
-.md-table thead th {
+/* A long table's header stays while its rows pass beneath it: opaque, the well's tone over the
+   sheet. Only there: a sticky header is a layer of its own, and over a table that does not scroll
+   down it sent every wheel step over the header to the main thread for nothing. */
+.md-table[data-tall] thead th {
   position: sticky;
   top: 0;
   z-index: 1;
-  /* Opaque: rows pass beneath it. The well's tone over the sheet. */
   background-color: #0b0b0d;
 }
 

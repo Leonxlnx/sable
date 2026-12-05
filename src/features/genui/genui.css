@@ -384,7 +384,7 @@
 }
 
 .cb-preview .gw-box {
-  border-radius: 0;
+  border-radius: 0 0 calc(var(--r-lg) - 1px) calc(var(--r-lg) - 1px);
 }
 
 .cb-preview .gw-box::after {

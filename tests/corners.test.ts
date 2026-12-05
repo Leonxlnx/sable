@@ -137,7 +137,7 @@ describe('one family of corners', () => {
       [timeline, '.term {'],
       [timeline, '.plan {'],
       [timeline, '.notice-error {'],
-      [md, '.md-table {'],
+      [md, '.md-tablewrap {'],
       [md, '.md-callout {'],
       [read('src/features/genui/genui.css'), '.gw-box {'],
     ] as const)

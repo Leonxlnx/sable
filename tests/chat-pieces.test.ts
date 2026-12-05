@@ -60,12 +60,35 @@ describe('fades', () => {
     }
   });
 
-  it('“Jump to latest” stands over ink: a shade in the sheet’s colour over the column, never a mask', () => {
-    const shade = rule(read('src/features/timeline/timeline.css'), '.tl-jump-shade');
+  it('“Jump to latest” stands over ink: a static fade in the sheet’s colour over the column, never a mask', () => {
+    const css = read('src/features/timeline/timeline.css');
+    const shade = rule(css, '.tl::after');
     expect(shade).toContain('var(--sheet)');
     expect(shade).toContain('pointer-events: none');
-    expect(shade).not.toContain('mask');
-    expect(read('src/features/timeline/Timeline.tsx')).toContain('className="tl-jump-shade"');
+    expect(shade).not.toMatch(/mask|animation|transition|will-change/);
+    // The same fade across the whole column (a radial one was weak at the column's edges, where lines begin): 28 px, solid at the pane.
+    expect(shade).toContain('linear-gradient(to top, var(--sheet) 6px');
+    expect(shade).toContain('transparent 28px) 50% 100% / var(--column) 28px no-repeat');
+    // Only away from the end, and no element with an animation of its own over the scroller.
+    expect(rule(css, '.tl[data-away]::after')).toContain('visibility: visible');
+    // Away, what scrolls ends at the pane's top under the fade's foot (no line half behind the frost).
+    expect(rule(css, '.tl[data-away] > .tl-scroll')).toContain('clip-path: inset(0 0 calc(var(--dock-h, 150px) - 34px) 0)');
+    // The pill's glass takes no pointer; a plain box of its size over it is the button.
+    expect(rule(css, '.tl-jump-glass')).toContain('pointer-events: none');
+
+    const tl = read('src/features/timeline/Timeline.tsx');
+    expect(tl).toContain('data-away={away || undefined}');
+    expect(tl).not.toContain('tl-jump-shade');
+    expect(tl).toContain('className="tl-jump tl-jump-hit"');
+  });
+
+  it('no scroller in the conversation is held by a rounded clip (the wheel would wait for the main thread)', () => {
+    // A code block's well has no clip of its own; a table's well is its wrapper, the scroller a rectangle.
+    expect(rule(read('src/components/code.css'), '.cb')).not.toMatch(/overflow|clip-path/);
+    const md = read('src/components/markdown.css');
+    expect(rule(md, '.md-table')).toBe('');
+    expect(rule(md, '.md-tablewrap')).not.toMatch(/overflow|clip-path/);
+    expect(rule(md, '.md-tablewrap')).toContain('border-radius: var(--r-lg)');
   });
 });
 
