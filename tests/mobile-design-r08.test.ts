@@ -82,7 +82,7 @@ function share(img: Img, cells: Uint8Array, up0: number, up1: number): number {
 describe('the ridge rises into a screen\'s free space', () => {
   it('stands as the plain ridge where nothing is free or the content scrolls', () => {
     expect(ridge.ridgeRaise(0, 915)).toBe(1);
-    expect(ridge.ridgeRaise(120, 915)).toBe(1);
+    // (a content that ends low lowers it: tests/mobile-review-r08.test.ts)
   });
 
   it('never reaches the content: its peak ends the gap under the content\'s end, a third of the screen at the most', () => {
@@ -212,15 +212,5 @@ describe('a permission\'s keys on a tablet', () => {
     expect(asks.keysInWideRow(undefined, rest.slice(2), 2)).toBe(true);
     expect(asks.keysInWideRow('Allow once', ['Allow for this session', 'Always allow "cargo test --workspace --all-features"', 'Decline', 'Decline and stop'], 2)).toBe(false);
   });
-  it('a row said to fit is never wider than the card\'s row at the keys\' widest reckoning', () => {
-    // 8.6 px a character is wider than any key's 14 or 16 px Inter sets a label; 44 px of padding the widest key's.
-    const width = (first: string, rest: string[]) => [first, ...rest].reduce((a, l) => a + l.length * 7.4 + 44, 0) + rest.length * 8 + 24;
-    for (const [first, rest, d] of [
-      ['Allow edit', ['Allow all edits this session', 'Deny'], 1],
-      ['Allow once', ['Allow for this session', 'Decline'], 1],
-      ['Allow once', ['Always allow Bash(git status:*) in this project', 'Deny'], 1],
-    ] as const) {
-      if (asks.keysInWideRow(first, [...rest], d)) expect(width(first, [...rest])).toBeLessThanOrEqual(580);
-    }
-  });
+  // (the row's width is measured in a real page, not reckoned: tests/mobile-review-r08.test.ts)
 });
