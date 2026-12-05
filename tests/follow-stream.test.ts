@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { drawnY, followY, glideY, springAt, springPath } from '../src/features/composer/stack-glide';
 import { END_W, END_W_MAX, endFollow, endStiffness } from '../src/features/timeline/follow';
 import { steadyTail } from '../src/features/timeline/smooth';
@@ -117,5 +118,67 @@ describe('a streamed table grows a cell at a time (smooth.ts steadyTail)', () =>
   it('never cuts at an escaped pipe', () => {
     expect(steadyTail(head + '| x \\| y')).toBe(head);
     expect(steadyTail(head + '| x \\| y | z')).toBe(head + '| x \\| y |');
+  });
+});
+
+describe('the review of the follow (cook r03, findings 1, 2, 6, 7)', () => {
+  const timeline = () => readFileSync('src/features/timeline/Timeline.tsx', 'utf8');
+  const flat = (s: string) => s.split(/\s+/).join(' ');
+
+  it('a follow cut to the room never passes home: its start speed is bounded with the stiffness of the cut way', () => {
+    // A fast follow under way (200 px at 40 rad/s, 20 ms in: about 2,900 px/s), then a change whose way is cut to a room of 30 px.
+    const f = fakeEl();
+    f.at(0);
+    followY(f.el, 200, 0, 40);
+    f.at(20);
+    followY(f.el, 0, 20, endStiffness, { max: 30, easy: 32 });
+    const ys = f.made[1].frames.map((k) => parseFloat(String(k.translate).split(' ')[1]));
+    expect(ys[0]).toBeCloseTo(30, 1);
+    // Bounded with the stiffness of the uncut way (40) and played with that of the cut one (10), it went 13 px past.
+    for (const y of ys) expect(y).toBeGreaterThan(-0.05);
+  });
+
+  it('a start cut to the room moves the conversation less than the change: what a take shifts its card by is the change applied', () => {
+    const f = fakeEl();
+    f.at(0);
+    const was = drawnY(f.el, 0);
+    followY(f.el, 69, 0, endStiffness, { max: 64, easy: 32 });
+    expect(drawnY(f.el, 0) - was).toBeCloseTo(64, 5);
+    const src = flat(timeline());
+    // Shifted by what the follow really applied, and only when it made one (r03: by `d`, and also when it made none).
+    expect(src).toContain('const made = followY(inner, d, at, endStiffness, limit, hold);');
+    expect(src).toContain('if (held && made) shiftGlide(held, -(drawnY(inner, at) - drawn));');
+    expect(src).not.toContain('shiftGlide(held, -d)');
+  });
+
+  it('a take is found also when its row was mounted again, and its follow is not cut to the room', () => {
+    const src = flat(timeline());
+    expect(src).toContain('const take = takeGlideIn(inner);');
+    expect(src).toContain("for (const row of tg.querySelectorAll<HTMLElement>('.user[data-steered]'))");
+    expect(src).toContain('const limit = held ? TAKE_LIMIT : followRoom(el, inner, words[0]?.el) ?? undefined;');
+    expect(src).toContain('const TAKE_LIMIT: FollowLimit = { max: Infinity, easy: END_EASY };');
+  });
+
+  it('the room is measured where the newest words rest in the layout, never from a drawn box', () => {
+    const src = timeline();
+    const at = src.indexOf('function followRoom(');
+    const body = src.slice(at, src.indexOf('\n}\n', at));
+    expect(body).toContain('layoutTop(words, inner) + words.offsetHeight');
+    expect(body).not.toContain('words.getBoundingClientRect()');
+  });
+
+  it('a window that changes height keeps the end exactly, as a change of width does (no lag on a spring)', () => {
+    const src = flat(timeline());
+    expect(src).toContain('const resized = w !== wide || h !== tall;');
+    expect(src).toContain('if (stuck.current) { if (resized) pin();');
+  });
+
+  it('a jump from the map or the find bar lands where the row rests, not where a glide draws it', () => {
+    const nav = readFileSync('src/features/timeline/Navigator.tsx', 'utf8');
+    const at = nav.indexOf('function landing(');
+    expect(nav.slice(at, nav.indexOf('\n}\n', at))).toContain("- drawnY(el.closest('.tl-content'))");
+    const find = flat(readFileSync('src/features/session/FindBar.tsx', 'utf8'));
+    expect(find).toContain("const off = drawnY(row.closest('.tl-content')) * uiZoom();");
+    expect(find).toContain('scroller.scrollBy({ top: top - s.top - s.height * 0.38');
   });
 });

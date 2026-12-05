@@ -51,24 +51,30 @@ function lastWords(tg: Element): HTMLElement {
 /** Where some words stood in the conversation's own layout. */
 type Mark = { el: HTMLElement; at: number };
 
-/**
- * The newest words of the conversation, the last answer or message of its last turn, and the last
- * words of the turn before (follow.ts `endFollow`): what grows below the newest grows at the end.
- * When the newest are gone at the next change (a sent message's stand-in turn handed over to the real
- * one, which stands where it stood), the turn before says it. Reads only.
- */
-function newestWords(inner: HTMLElement): Mark[] {
+/** The conversation's last turn (`.tg`), or null. Reads only. */
+function lastTurn(inner: HTMLElement): Element | null {
   let tg: Element | null = inner.lastElementChild;
   while (tg && !tg.classList.contains('tg')) tg = tg.previousElementSibling;
+  return tg;
+}
+
+/**
+ * The newest words of the conversation, the last answer or message of its last turn, then the last
+ * words of the turn before and the message heading the last turn (follow.ts `endFollow`): what grows
+ * below the newest grows at the end. When the newest are gone at the next change (a sent message's
+ * stand-in turn handed over to the real one, which stands where it stood), the words above say it.
+ * The first is always the last turn's. Reads only.
+ */
+function newestWords(inner: HTMLElement): Mark[] {
+  const tg = lastTurn(inner);
   if (!tg) return [];
   let before: Element | null = tg.previousElementSibling;
   while (before && !before.classList.contains('tg')) before = before.previousElementSibling;
-  return [tg, before]
-    .filter((t): t is Element => !!t)
-    .map((t) => {
-      const el = lastWords(t);
-      return { el, at: layoutTop(el, inner) };
-    });
+  const last = lastWords(tg);
+  const head = tg.querySelector<HTMLElement>('.user-card');
+  return [last, before && lastWords(before), head !== last && head]
+    .filter((el): el is HTMLElement => !!el)
+    .map((el) => ({ el, at: layoutTop(el, inner) }));
 }
 
 /**
@@ -88,16 +94,19 @@ function standsAtEnd(inner: HTMLElement): HTMLElement | 'tail' | null {
 }
 
 /**
- * The glide a steered row just began from where its card stood (User.tsx, the take: a `transform`
- * from its old place, made in this frame's commit), or null. Reads only.
+ * The glide a steered row of the last turn just began from where its card stood (User.tsx, the take:
+ * a `transform` from its old place, made in this frame's commit, whether the row stayed the same
+ * element or was mounted again where the agent took it), and the row, or null. Reads only.
  */
-function takeGlide(words: HTMLElement): Animation | null {
-  const row = words.closest<HTMLElement>('.user[data-steered]');
-  if (!row) return null;
-  for (const a of row.getAnimations()) {
-    if (a.playState !== 'running' || (Number(a.currentTime) || 0) > 1) continue;
-    const k = (a.effect as KeyframeEffect | null)?.getKeyframes?.();
-    if (k && /^translate\(/.test(String(k[0]?.transform ?? ''))) return a;
+function takeGlideIn(inner: HTMLElement): { row: HTMLElement; anim: Animation } | null {
+  const tg = lastTurn(inner);
+  if (!tg) return null;
+  for (const row of tg.querySelectorAll<HTMLElement>('.user[data-steered]')) {
+    for (const a of row.getAnimations()) {
+      if (a.playState !== 'running' || (Number(a.currentTime) || 0) > 1) continue;
+      const k = (a.effect as KeyframeEffect | null)?.getKeyframes?.();
+      if (k && /^translate\(/.test(String(k[0]?.transform ?? ''))) return { row, anim: a };
+    }
   }
   return null;
 }
@@ -111,19 +120,28 @@ function shiftGlide(a: Animation, dy: number) {
   effect.setKeyframes([{ transform: `translate(${m[1]}px, ${(Number(m[2]) + dy).toFixed(1)}px)` }, { transform: String(k[k.length - 1].transform) }]);
 }
 
+/** A take's follow (`keepEndFollowing`): the hurried start of every follow, no cut to the room. */
+const TAKE_LIMIT: FollowLimit = { max: Infinity, easy: END_EASY };
+
 /**
  * How far the conversation may be drawn below its place while it follows its end (stack-glide.ts
  * `followStart`): the room between the newest words at rest and the dock's top edge (`--dock-cut`, set
  * on the stage's body by SessionView), less 2 px. Drawn further, the line being written stood behind
  * the composer's edge. Null when there is no dock to measure. Reads only (after the layout).
+ *
+ * Where the words rest is read from the layout (their offset in the conversation, `layoutTop`, from
+ * where the conversation's box is laid out), never from a drawn box: a drawn box carries every glide
+ * on the way (a taken steer's row is drawn where its card stood, 60 px and more below its place, which
+ * left a room of 30 to 40 px and cut the take's follow).
  */
 function followRoom(scroller: HTMLElement, inner: HTMLElement, words: HTMLElement | undefined): FollowLimit | null {
   const body = scroller.closest<HTMLElement>('.stage-body');
   const cut = body ? parseFloat(body.style.getPropertyValue('--dock-cut')) : NaN;
   if (!body || !words || !(cut > 0)) return null;
   const z = uiZoom();
-  // Screen pixels to the conversation's own (the follow's translate is in those); the follow under way drawn off.
-  const rest = words.getBoundingClientRect().bottom / z - drawnY(inner, frameTime());
+  // Screen pixels to the conversation's own (the follow's translate is in those); the glide under way on the conversation drawn off.
+  const top = inner.getBoundingClientRect().top / z - drawnY(inner, frameTime());
+  const rest = top + layoutTop(words, inner) + words.offsetHeight;
   const edge = body.getBoundingClientRect().bottom / z - cut;
   return { max: Math.max(0, edge - rest - 2), easy: END_EASY };
 }
@@ -410,6 +428,7 @@ export function Timeline({ sessionId }: { sessionId: string }) {
     if (!el || !inner) return;
     let pad = -1;
     let wide = el.clientWidth;
+    let tall = el.clientHeight;
     // The room above the conversation, below one device pixel, that keeps its end on whole device pixels (follow.ts `endSnap`).
     let snap = 0;
     // The newest words and where they stood in the layout at the last change (follow.ts `endFollow`).
@@ -432,13 +451,17 @@ export function Timeline({ sessionId }: { sessionId: string }) {
       pin();
       let mark = prevWords.find((m) => m.el.isConnected) ?? null;
       // The agent took the waiting steer: its row moved into the turn and glides there from where it
-      // stood (User.tsx), so the newest words say nothing of where the change was. The turn before
-      // does: unchanged, everything grew inside the last turn (the checkpoint it closed, the reply),
-      // and the conversation above follows instead of stepping up 69 px in the frame of the take.
-      let held: Animation | null = null;
-      if (mark && mark === prevWords[0] && prevWords[1]?.el.isConnected && Math.abs(layoutTop(mark.el, inner) - mark.at) > 2) {
-        held = takeGlide(mark.el);
-        if (held) mark = prevWords[1];
+      // stood (User.tsx), so the newest words say nothing of where the change was. The words above it
+      // do (the turn before's, else the head of this turn): unchanged, everything grew inside the last
+      // turn (the checkpoint it closed, the reply), and the conversation above follows instead of
+      // stepping up 69 px in the frame of the take. The row may be the same element or one mounted
+      // again in its new place (then the newest words are gone): its glide is found either way.
+      const take = takeGlideIn(inner);
+      const held = take?.anim ?? null;
+      if (take) {
+        const newest = prevWords[0];
+        const stayed = newest?.el.isConnected && !take.row.contains(newest.el) && Math.abs(layoutTop(newest.el, inner) - newest.at) <= 2;
+        if (!stayed) mark = prevWords.slice(1).find((m) => m.el.isConnected && !take.row.contains(m.el)) ?? null;
       }
       const d = endFollow(el.scrollTop - was, mark?.at ?? null, mark ? layoutTop(mark.el, inner) : null, el.clientHeight);
       const stands = d ? standsAtEnd(inner) : null;
@@ -450,19 +473,30 @@ export function Timeline({ sessionId }: { sessionId: string }) {
         // only the row's height is taken back: whatever rises stays covered by the row all the way, and
         // the line comes down by the rest and rises with it.
         const hold = stands ? { el: stands, share: Math.min(1, stands.offsetHeight / Math.abs(d)) } : undefined;
-        followY(inner, d, undefined, endStiffness, followRoom(el, inner, words[0]?.el) ?? undefined, hold);
-        // The row's own glide starts where the eye saw it: the conversation now draws it `d` lower.
-        if (held) shiftGlide(held, -d);
+        // At a take the card's own glide holds the eye where it stood and the reply under it has only just
+        // come: the follow keeps its hurried start but is not cut to the room. Cut (r03), the conversation
+        // above stepped by the cut in the frame of the take (4 to 36 px) and the card with it.
+        const limit = held ? TAKE_LIMIT : followRoom(el, inner, words[0]?.el) ?? undefined;
+        const at = frameTime();
+        const drawn = drawnY(inner, at);
+        const made = followY(inner, d, at, endStiffness, limit, hold);
+        // The row's own glide starts where the eye saw it: the conversation now draws it lower by what the
+        // follow really moved it (not `d`: a start cut or carried on moves it by another amount; none made, none).
+        if (held && made) shiftGlide(held, -(drawnY(inner, at) - drawn));
       }
     };
     const ro = new ResizeObserver(() => {
       // The view itself got another width (the window resized, the side panel moving): every line
       // wraps again and the end moves by hundreds of pixels per frame. Gliding after it left the
       // reader looking at some earlier part of the conversation until the resize stopped: the end
-      // is kept exactly instead.
+      // is kept exactly instead. So for another height: the scroll moves by it while the newest words
+      // stay where they are in the layout, which reads as growth at the end, and the conversation
+      // lagged behind the window's edge on a spring.
       const w = el.clientWidth;
-      const rewrapped = w !== wide;
+      const h = el.clientHeight;
+      const resized = w !== wide || h !== tall;
       wide = w;
+      tall = h;
       // The dock got lower (a permission or question card left): the end padding shrinks with it
       // and the browser clamps the scroll position, so the whole conversation used to drop by the
       // card's height in one frame. It glides down instead: the drop is undone by a transform that
@@ -535,7 +569,7 @@ export function Timeline({ sessionId }: { sessionId: string }) {
       words = stuck.current ? newestWords(inner) : [];
       if (restoreTo.current !== null && restore()) return;
       if (stuck.current) {
-        if (rewrapped) pin();
+        if (resized) pin();
         // The dock got taller (a permission card, a question, the queue tray came): the conversation
         // travels up with it instead of stepping by the card's height.
         else if (taller && -less > 24 && live.current && !glide.current.raf && !heldLive(inner, el)) {
