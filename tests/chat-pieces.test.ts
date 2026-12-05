@@ -234,6 +234,33 @@ describe('touch', () => {
     expect(rule(composer, '.ux[data-on]')).not.toContain('margin');
   });
 
+  it('ultracode off answers over its whole disc, and the phrase from its words on', () => {
+    const composer = read('src/features/composer/composer.css');
+    const web = read('src/web/web.css');
+    const gap = px(rule(composer, '.cmp-agent'), 'gap');
+    const off = rule(composer, '.ux:not([data-on])');
+    // The phrase comes after the disc and both are positioned: without a z-index the phrase's box,
+    // pulled 9 px into the disc, took the disc's right part and the mark's edge.
+    expect(Number(/z-index: (\d+);/.exec(off)?.[1])).toBeGreaterThanOrEqual(1);
+    const disc = Number(/\n\.ux \{\s*flex: none;[^}]*?width: (\d+)px/.exec(composer)?.[1]);
+    const ph = Number(/padding: 0 (\d+)px;/.exec(rule(composer, '.ph'))?.[1]);
+    const phraseBox = disc + gap + px(off, 'margin-right');
+    // Over the phrase's padding only: its words begin past the disc.
+    expect(phraseBox).toBeLessThan(disc);
+    expect(phraseBox + ph).toBeGreaterThan(disc);
+    // Touch: the disc's 44 px reach (the shared `::after`) stops where the phrase's words begin.
+    const tdisc = px(rule(web, 'html[data-web][data-touch] .ux'), 'width');
+    const tph = Number(/padding: 0 (\d+)px;/.exec(rule(web, 'html[data-web][data-touch] .tb-chip:not(.ux)'))?.[1]);
+    const toff = rule(web, 'html[data-web][data-touch] .ux:not([data-on])');
+    const reach = rule(web, 'html[data-web][data-touch] .ux:not([data-on])::after');
+    const words = tdisc + gap + px(toff, 'margin-right') + tph;
+    const reachEnd = tdisc - px(reach, 'right');
+    expect(reach).toContain('left: auto;');
+    expect(reachEnd).toBeLessThanOrEqual(words);
+    // It still reaches well past the disc on its far side.
+    expect(px(reach, 'width') - tdisc).toBeGreaterThanOrEqual(5);
+  });
+
   it('the acts under an answer keep the desktop’s 28 px rhythm, each glyph reached over 40 px', () => {
     const web = read('src/web/web.css');
     const tl = read('src/features/timeline/timeline.css');
