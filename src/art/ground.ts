@@ -14,7 +14,7 @@ export const GROUND_AIR = 12;
 export const GROUND_FEATHER = 110;
 
 /** The column's foot: the lowest part of the stage, where the dock stands and nothing is read. */
-export const GROUND_FOOT = 300;
+export const GROUND_FOOT = 180;
 /**
  * How much of the light the column takes: nearly all of it where text is read (what is left is tone,
  * `Field.levelsAt`, never single cells), and far less in its foot, so the light gathers under the
@@ -27,9 +27,14 @@ export const GROUND_FOOT_DEPTH = 0.18;
  * A stage with no room beside the column (the side panel open, a tablet) has only what the column
  * lets through: more of the tone there, and a taller foot that takes nothing, so the stage has a
  * field of its own, a glow that rises from under the composer, never a row of cells alone.
+ * The foot is 240 px: at 420 the default's light (since the low end was lifted) stood under the last
+ * lines above the composer at 12.3:1 for mint (tests/ground-contrast.test.ts holds 14:1).
  */
-export const GROUND_NARROW = READING_COLUMN + 2 * GROUND_AIR + 2 * 88;
-export const GROUND_COLUMN_NARROW: readonly [number, number, number, number, number] = [READING_COLUMN + 2 * GROUND_AIR, GROUND_FEATHER, 0.72, 420, 0];
+export const GROUND_NARROW_FOOT = 240;
+/** How far into the feather a stage must reach on each side before the ground counts it as having room (a pattern's 88 of 110). */
+export const GROUND_NARROW_SHARE = 0.8;
+export const GROUND_NARROW = READING_COLUMN + 2 * (GROUND_AIR + GROUND_NARROW_SHARE * GROUND_FEATHER);
+export const GROUND_COLUMN_NARROW: readonly [number, number, number, number, number] = [READING_COLUMN + 2 * GROUND_AIR, GROUND_FEATHER, 0.72, GROUND_NARROW_FOOT, 0];
 
 /** `DitherField`'s `column`: width, feather, how much of the light the column takes, and its foot. */
 export const GROUND_COLUMN: readonly [number, number, number, number, number] = [READING_COLUMN + 2 * GROUND_AIR, GROUND_FEATHER, GROUND_DEPTH, GROUND_FOOT, GROUND_FOOT_DEPTH];
@@ -39,18 +44,28 @@ export const GROUND_COLUMN: readonly [number, number, number, number, number] = 
  * pattern's, at about a sixth of what it has beside it (the brightest part of a picture lifts the ink
  * under text by a few levels of 255), and the composer stands in its light.
  */
-export const GROUND_IMAGE_DEPTH = 0.86;
+export const GROUND_IMAGE_DEPTH = 0.9;
 export const GROUND_IMAGE_FEATHER = 190;
+/**
+ * A picture keeps more air beside the text than a pattern: its brightest part (a ridge, a moon) ran
+ * under the words beside the column's edge. From this far outside the text the column is 90% ink, and
+ * only then does the picture come up.
+ */
+export const GROUND_IMAGE_AIR = 40;
 /**
  * A picture's foot is the dock's, no taller: lines read just above the composer stood over a quarter
  * of the picture (a ridge ran under body text), and under the glass a picture's colour is a cast.
  */
 export const GROUND_IMAGE_FOOT = 190;
-export const GROUND_COLUMN_IMAGE: readonly [number, number, number, number, number] = [READING_COLUMN + 2 * GROUND_AIR, GROUND_IMAGE_FEATHER, GROUND_IMAGE_DEPTH, GROUND_IMAGE_FOOT, 0.6];
+export const GROUND_COLUMN_IMAGE: readonly [number, number, number, number, number] = [READING_COLUMN + 2 * GROUND_IMAGE_AIR, GROUND_IMAGE_FEATHER, GROUND_IMAGE_DEPTH, GROUND_IMAGE_FOOT, 0.6];
 /** How much quieter a picture's colour is in a chat than on home (Look.imageSides). */
 export const GROUND_IMAGE_CALM = 0.2;
-/** A picture on a stage with no room beside the column (see GROUND_COLUMN_NARROW). */
-export const GROUND_COLUMN_IMAGE_NARROW: readonly [number, number, number, number, number] = [READING_COLUMN + 2 * GROUND_AIR, GROUND_IMAGE_FEATHER, 0.78, 420, 0.3];
+/**
+ * A picture on a stage with no room beside the column (see GROUND_COLUMN_NARROW). Its foot is the
+ * dock's as on a roomy stage: a stage of up to 1144 px is narrow for a picture (`groundNarrow`), and at
+ * 420 the lines above the composer stood over half of the picture there.
+ */
+export const GROUND_COLUMN_IMAGE_NARROW: readonly [number, number, number, number, number] = [READING_COLUMN + 2 * GROUND_AIR, GROUND_IMAGE_FEATHER, 0.78, GROUND_IMAGE_FOOT, 0.3];
 
 /**
  * The ground for a reading column of another width than the token's default (a tablet's is 600 px,
@@ -58,15 +73,18 @@ export const GROUND_COLUMN_IMAGE_NARROW: readonly [number, number, number, numbe
  */
 export function groundColumn(column: number, picture: boolean, narrow: boolean): readonly [number, number, number, number, number] {
   const base = picture ? (narrow ? GROUND_COLUMN_IMAGE_NARROW : GROUND_COLUMN_IMAGE) : narrow ? GROUND_COLUMN_NARROW : GROUND_COLUMN;
-  return column === READING_COLUMN ? base : [column + 2 * GROUND_AIR, base[1], base[2], base[3], base[4]];
+  return column === READING_COLUMN ? base : [column + 2 * (picture && !narrow ? GROUND_IMAGE_AIR : GROUND_AIR), base[1], base[2], base[3], base[4]];
 }
 
 /**
  * The stage width under which the ground has no room beside the column. A narrower column (a tablet's)
  * does not lower it: the feather needs its room too, and a tablet held level, 885 px of stage, had
- * two thin dim strips beside a dark column in place of the glow under the composer.
+ * two thin dim strips beside a dark column in place of the glow under the composer. A picture keeps
+ * its own air and feather (40 and 190): measured with a pattern's, a stage of 961 px showed it at 31%
+ * of its light at the very edge, the two dim strips again.
  */
-export const groundNarrow = (column: number) => Math.max(column, READING_COLUMN) + 2 * GROUND_AIR + 2 * 88;
+export const groundNarrow = (column: number, picture = false) =>
+  Math.max(column, READING_COLUMN) + 2 * (picture ? GROUND_IMAGE_AIR + GROUND_NARROW_SHARE * GROUND_IMAGE_FEATHER : GROUND_AIR + GROUND_NARROW_SHARE * GROUND_FEATHER);
 
 /**
  * A picture's cells, in CSS pixels, at the default Detail (`backdropCell` of `DEFAULT_BACKDROP.detail`):

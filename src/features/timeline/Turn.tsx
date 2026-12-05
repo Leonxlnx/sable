@@ -20,6 +20,7 @@ import { canCheckWith, checkedAlready, checkerOf } from './check-turn';
 import { useItem, useTimeline } from './ctx';
 import { responseText, turnShows, type TurnGroup } from './turns';
 import { endedParts } from './util';
+import { useDay } from '@/lib/day';
 import { goneAddresses, previewGone, servingSteps } from './preview-live';
 
 const textOf = (it: TimelineItem | undefined) => (it?.type === 'text' ? it.text.trim() : '');
@@ -85,6 +86,8 @@ export const TurnFoot = memo(function TurnFoot({ turn }: { turn: TurnGroup }) {
   }, [settled, sessionId, turn]);
   const [checking, setChecking] = useState(false);
   const limitHolds = useLimitHolds(sessionId, turn.ids, turn.state === 'failed');
+  // Today's time is written without its day: written again at midnight, so yesterday's never reads as today's.
+  useDay();
   if (!settled) return null;
   // A check is asked for by the message that opened the turn: a turn the agent began by itself has none.
   const canCheck = !!checker && checkerReady && changed && !checked && !!turn.segments[0]?.lead && mayCall('turn.check');
@@ -128,7 +131,8 @@ export const TurnFoot = memo(function TurnFoot({ turn }: { turn: TurnGroup }) {
   const parts: string[] = [];
   const tokens = end?.type === 'turn' ? end.outputTokens || end.inputTokens : 0;
   if (tokens) parts.push(`${formatTokens(tokens)} tokens`);
-  if (end?.type === 'turn' && end.costUsd) parts.push(formatCost(end.costUsd));
+  // A cost under a cent is no figure worth a place ("<$0.01" read as markup).
+  if (end?.type === 'turn' && end.costUsd && end.costUsd >= 0.01) parts.push(formatCost(end.costUsd));
   const breakdown = end?.type === 'turn' && (end.inputTokens || end.outputTokens) ? `${formatTokens(end.inputTokens)} tokens read, ${formatTokens(end.outputTokens)} written` : undefined;
 
   const retryShown = failed && !limitHolds && !!again() && mayCall('session.rewind');

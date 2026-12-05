@@ -9,6 +9,7 @@ import { formatDuration, formatTokens, plural, tildePath } from '@/lib/format';
 import { PathLabel } from '@/ui';
 import { useTimeline } from './ctx';
 import { stampParts } from './util';
+import { useDay } from '@/lib/day';
 import './synthetic.css';
 
 /**
@@ -59,6 +60,7 @@ const CaretSlot = () => <span className="syn-caret-slot" aria-hidden />;
 
 /** The time a line came in: the time of day, with the day when it is not today. */
 function When({ ts }: { ts: number }) {
+  useDay();
   if (!ts) return null;
   const { day, time } = stampParts(ts);
   return (

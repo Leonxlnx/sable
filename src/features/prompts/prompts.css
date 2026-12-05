@@ -484,6 +484,13 @@ button.qc-opt:active {
   border-radius: 50%;
 }
 
+/* With a description under its name, the mark stands on the name's line (its 18 px on the name's
+   line of 13 x 1.35), not between the two lines. */
+.qc-opt:has(.qc-opt-desc) .qc-mark {
+  align-self: flex-start;
+  margin-top: calc((var(--t-ui) * 1.35 - 18px) / 2);
+}
+
 .qc-box {
   border-radius: var(--r-xs);
 }

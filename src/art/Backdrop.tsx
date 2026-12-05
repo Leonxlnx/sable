@@ -5,6 +5,7 @@ import { backdropImageBlob, selectBackdrop } from '@/state/actions';
 import { useStore } from '@/state/store';
 import { DitherField, type DitherPalette } from './DitherField';
 import { GROUND_BAND, GROUND_CELLS, GROUND_IMAGE_CALM, GROUND_IMAGE_CELLS, GROUND_IMAGE_DEPTH, groundImageGain, GROUND_PACE, GROUND_PACE_WORKING, GROUND_WAITING, groundAmount, groundColumn, groundReach, HOME_IMAGE_TOP, READING_COLUMN } from './ground';
+import { bandHidden, fieldHue2, fieldPalette, fieldStrength, SESSION_PALETTE, SESSION_REFERENCE } from './backdrop-look';
 
 /**
  * The backdrop as configured in Settings (`AppSettings.backdropConfig`, see `shared/backdrop.ts`),
@@ -18,25 +19,6 @@ import { GROUND_BAND, GROUND_CELLS, GROUND_IMAGE_CALM, GROUND_IMAGE_CELLS, GROUN
  * - preview: the field inside Settings' miniature (`view` picks home or session); `config` overrides.
  * - swatch: a preset's tiny still frame.
  */
-
-/** The home light per agent. */
-const HOME_PALETTE: Record<ProviderId, DitherPalette> = { claude: 'ember', codex: 'iris', opencode: 'mint', demo: 'forest' };
-/** Inside a session Demo glows mint. */
-const SESSION_PALETTE: Record<ProviderId, DitherPalette> = { claude: 'ember', codex: 'iris', opencode: 'mint', demo: 'mint' };
-
-/** The amount at which a surface looks as it did before the config existed. */
-const REFERENCE_AMOUNT = 60;
-const SESSION_REFERENCE = 30;
-
-
-/**
- * Strength → the field's gain (input light) and opacity (output). Low amounts both fade and thin
- * out, so a subtle setting stays a sparse dither over dark ground instead of a faint wash of colour.
- */
-function strength(a: number) {
-  const k = a / REFERENCE_AMOUNT;
-  return { gain: a <= REFERENCE_AMOUNT ? 0.45 + 0.55 * k : 1 + ((a - REFERENCE_AMOUNT) / 40) * 0.6, opacity: Math.min(1, 0.15 + 0.85 * k) };
-}
 
 // ── images: fetched and decoded once per id, shared by every field ──
 
@@ -154,7 +136,8 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
   const ground = surface === 'ground';
   const amount = ground ? groundAmount(cfg) : session ? cfg.sessionAmount : surface === 'swatch' ? Math.min(100, Math.max(cfg.amount * 1.5, cfg.amount + 12)) : cfg.amount;
   const wantsImage = cfg.source === 'image' && !session;
-  const bitmap = useBackdropBitmap(wantsImage ? cfg.image : null);
+  // The session's band reads the picture too (one decode per id, shared): it stands aside only while the ground draws it.
+  const bitmap = useBackdropBitmap(cfg.source === 'image' && (wantsImage || surface === 'session') ? cfg.image : null);
   usePictureMark(!!bitmap && amount > 0 && (surface === 'home' || surface === 'onboarding' || surface === 'ground'));
   if (cfg.source === 'off' || amount <= 0) return null;
   // An image source draws nothing until its picture is decoded (a session's band stays a pattern).
@@ -183,19 +166,20 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
     // Just finished: still lit while the end of the turn plays, then it settles to rest.
     const glowing = working || (lit && status !== 'awaiting');
     const awaiting = status === 'awaiting';
-    // Over a picture the composer stands in the picture's own light (the ground's foot): no arc of the
-    // agent's colour is drawn across it at rest. Working and waiting still say so with the band.
-    // The field stays: it fades out and holds still, and comes up again with the next turn. Taken out
-    // at rest, every send made a new canvas and measured the band inside the send's own frames, and
-    // the lit band went in one frame when the turn ended.
-    const hidden = surface === 'session' && cfg.source === 'image' && !!cfg.image && !glowing && !awaiting;
+    // Over a picture the ground draws, the composer stands in the picture's own light (the ground's
+    // foot): no arc of the agent's colour is drawn across it, at rest or while the chat works or waits.
+    // The band's square cells over the picture's fine tone were two textures in the dock; the working
+    // mark, the last line and the waiting card say what the band said. The field stays mounted, faded
+    // out and still (taken out and made again, every send measured a new canvas inside the send's own
+    // frames), and holds no field awake.
+    const hidden = surface === 'session' && bandHidden(cfg, !!bitmap);
     const palette: DitherPalette = awaiting ? 'amber' : cfg.colour === 'mono' ? 'mono' : custom ? 'custom' : SESSION_PALETTE[agent];
     const k = amount / SESSION_REFERENCE;
     // Working is a presence over the composer, not a mound: the band was about four times home's (audit of 24 Nov).
     const base = glowing ? 0.7 : awaiting ? 0.82 : 0.72;
     // The horizon is a thin arc, not a floor of light: it holds a quiet presence at any amount
     // above zero (a line that cannot be seen is no horizon), and the amount adds to it.
-    const rest = Math.min(0.7, 0.3 + 0.2 * k);
+    const rest = Math.min(0.7, 0.38 + 0.2 * k);
     const lit2 = Math.min(0.85, 0.44 + 0.27 * k);
     // Working: the band drifts quicker. Waiting on you: it turns amber and stills (the field eases
     // its speed to nothing and stops drawing), so the stillness itself says "your turn".
@@ -210,17 +194,15 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
         speed={hidden ? 0 : (working ? 2.2 : awaiting ? 0 : glowing ? 1.1 : 0.35) * (cfg.speed / 30)}
         opacity={hidden ? 0 : glowing || awaiting ? lit2 : rest}
         reactGain={0.85}
-        awake={working && surface === 'session'}
+        awake={working && surface === 'session' && !hidden}
         // The stage's band: a canvas of a fixed size, the light eased to the dock and the stage.
         band={surface === 'session'}
       />
     );
   }
 
-  const palette: DitherPalette =
-    // A picture tinted in the agent's hue is the same picture in a chat as on home: home's palette (the session's is the band's, made to glow).
-    cfg.colour === 'mono' ? 'mono' : custom ? 'custom' : surface === 'onboarding' && cfg.colour === 'agent' ? 'mono' : ground && !wantsImage ? SESSION_PALETTE[agent] : HOME_PALETTE[agent];
-  const { gain, opacity } = wantsImage ? imageStrength(amount) : strength(amount);
+  const palette = fieldPalette(cfg.colour, agent, surface, wantsImage);
+  const { gain, opacity } = wantsImage ? imageStrength(amount) : fieldStrength(amount);
   const live = surface === 'home' || surface === 'onboarding';
   // An image is still unless an effect plays over it: drawn once, then the field rests until the
   // pointer or a beat moves it (beats and the pointer's light act on it like on a pattern).
@@ -270,8 +252,10 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
         imageColour={wantsImage && cfg.colour === 'image'}
         overlay={effect ? cfg.effectAmount / 100 : 0}
         column={mini ?? groundColumn(reading, wantsImage, narrow)}
-        // A picture let through at half that: it is brighter than a pattern's tone.
-        bloom={waiting || !bloom ? null : wantsImage ? [bloom[0], bloom[1], bloom[2] * 0.5, bloom[3], bloom[4], bloom[5]] : bloom}
+        hue2={fieldHue2(palette, wantsImage, waiting)}
+        // A picture is let through as a pattern is: in the void it keeps its own drawing (field.ts `image`),
+        // at about a quarter of its light; at half that, its trees and water were gone under the column.
+        bloom={waiting || !bloom ? null : bloom}
       />
     );
   }
@@ -289,6 +273,7 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
       // A pattern on home reaches up the stage at a low strength (field.ts Look.rise): the upper stage
       // was flat black over the light low on it. A picture has its own light there.
       rise={stage && !wantsImage ? HOME_RISE : 0}
+      hue2={fieldHue2(palette, wantsImage)}
       // A still picture follows no pointer: every move drew its whole stage of fine cells again.
       pointer={common.pointer && moving}
       still={swatch || (cfg.speed === 0 && !wantsImage)}
@@ -311,7 +296,7 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
 }
 
 /** The share of home's light that reaches higher up the stage (Look.rise). */
-export const HOME_RISE = 0.6;
+export const HOME_RISE = 0.85;
 
 /** An image's strength: it shows from the first step (a picture at a few percent is just a stain), up to as it is at 100. */
 function imageStrength(a: number) {

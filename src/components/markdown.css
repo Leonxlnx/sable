@@ -127,15 +127,31 @@
   overflow-wrap: anywhere;
 }
 
+/* Right after an opening bracket or before closing punctuation the chip hugs that side: its padding
+   beside the bracket's own bearing read as a typed space, "( src/server/session.ts )". */
+:is(.md-code, .md-fileref):is([data-hug='start'], [data-hug='both']) {
+  margin-left: -0.16em;
+}
+
+:is(.md-code, .md-fileref):is([data-hug='end'], [data-hug='both']) {
+  margin-right: -0.16em;
+}
+
 /* A short one keeps its line (Markdown.tsx SHORT_CODE). */
 .md-code[data-short] {
   white-space: nowrap;
   overflow-wrap: normal;
 }
 
-.md :is(h1, h2, h3, h4) .md-code {
-  font-size: 0.84em;
-  font-weight: 450;
+/* In a heading code is mono at the heading's own size and weight, with no chip: a filled chip made
+   the title the heaviest object on the screen. (Mono runs wider and taller than Inter: a step under.)
+   With no padding there is nothing for a hug to take back: a colon or bracket beside it stays clear. */
+.md :is(h1, h2, h3, h4, h5, h6) .md-code {
+  font-size: 0.92em;
+  font-weight: var(--w-medium);
+  padding: 0;
+  margin-inline: 0;
+  background-color: transparent;
 }
 
 /* In a table's cell code keeps its chip and its full ink, one fill step quieter: a column of the

@@ -71,9 +71,17 @@ describe('fades', () => {
     // It comes and goes by a short fade of its opacity (a transition on the compositor), hidden once gone.
     expect(shade).toContain('opacity: 0');
     expect(shade).toMatch(/transition:\s*opacity 140ms var\(--ease\),\s*visibility 0s linear 140ms;/);
-    // The same fade across the whole column (a radial one was weak at the column's edges, where lines begin): 28 px, solid at the pane.
-    expect(shade).toContain('linear-gradient(to top, var(--sheet) 6px');
-    expect(shade).toContain('transparent 28px) 50% 100% / min(var(--column), calc(100% - 240px)) 28px no-repeat');
+    // The same fade across the whole column (a radial one was weak at the column's edges, where lines begin): solid at the pane, gone 66 px up.
+    expect(shade).toContain('linear-gradient(to top, var(--sheet) 24px');
+    expect(shade).toContain('transparent 66px) 50% 100% / min(var(--column), calc(100% - 240px)) 66px no-repeat');
+    // The pill (16 to 46 px up, its middle 31) stands on ink: a solid ellipse covers it and 10 px round it.
+    const pill = /radial-gradient\(ellipse (\d+)px (\d+)px at 50% calc\(100% - (\d+)px\), var\(--sheet\) (\d+)%/.exec(shade);
+    expect(pill).not.toBeNull();
+    const [rx, ry, mid, solid] = pill!.slice(1).map(Number);
+    expect(mid).toBe(31);
+    const r = (x: number, y: number) => Math.sqrt((x / rx) ** 2 + (y / ry) ** 2);
+    // The pill's corner (about 60 x 15 from its middle) with 10 px of air.
+    expect(r(70, 25)).toBeLessThan(solid / 100);
     // Only away from the end, and no element with an animation of its own over the scroller.
     expect(rule(css, '.tl[data-away]::after')).toContain('visibility: visible');
     // No clip of its own away from the end: the resting cut (--dock-cut) already ends what scrolls.
@@ -205,6 +213,52 @@ describe('touch', () => {
     expect(on).toContain('padding: 0 12px 0 9px');
     expect(web).toMatch(/@container cmp \(max-width: 520px\) \{\s*html\[data-web\]\[data-touch\] \.ux\[data-on\] \{\s*width: 32px;\s*padding: 0;/);
     expect(web).toMatch(/@container cmp \(max-width: 330px\) \{\s*html\[data-web\]\[data-touch\] \.tb-chip\.cm-mode \{\s*width: 32px;\s*padding: 0;/);
+  });
+
+  it('ultracode off stands 8 px before the phrase’s words, on the desktop and on touch', () => {
+    const composer = read('src/features/composer/composer.css');
+    const web = read('src/web/web.css');
+    const MARK = 14;
+    const gap = px(rule(composer, '.cmp-agent'), 'gap');
+    const ph = Number(/padding: 0 (\d+)px;/.exec(rule(composer, '.ph'))?.[1]);
+    // The disc's own rule (the first `.ux {` is the overflow rule it shares with the phrase).
+    const disc = Number(/\n\.ux \{\s*flex: none;[^}]*?width: (\d+)px/.exec(composer)?.[1]);
+    const pull = -px(rule(composer, '.ux:not([data-on])'), 'margin-right');
+    expect((disc - MARK) / 2 + gap + ph - pull).toBe(8);
+    // Touch: a disc of 32 and the chips' 12 of padding.
+    const tdisc = px(rule(web, 'html[data-web][data-touch] .ux'), 'width');
+    const tph = Number(/padding: 0 (\d+)px;/.exec(rule(web, 'html[data-web][data-touch] .tb-chip:not(.ux)'))?.[1]);
+    const tpull = -px(rule(web, 'html[data-web][data-touch] .ux:not([data-on])'), 'margin-right');
+    expect((tdisc - MARK) / 2 + gap + tph - tpull).toBe(8);
+    // On, the chip keeps its place beside the phrase.
+    expect(rule(composer, '.ux[data-on]')).not.toContain('margin');
+  });
+
+  it('ultracode off answers over its whole disc, and the phrase from its words on', () => {
+    const composer = read('src/features/composer/composer.css');
+    const web = read('src/web/web.css');
+    const gap = px(rule(composer, '.cmp-agent'), 'gap');
+    const off = rule(composer, '.ux:not([data-on])');
+    // The phrase comes after the disc and both are positioned: without a z-index the phrase's box,
+    // pulled 9 px into the disc, took the disc's right part and the mark's edge.
+    expect(Number(/z-index: (\d+);/.exec(off)?.[1])).toBeGreaterThanOrEqual(1);
+    const disc = Number(/\n\.ux \{\s*flex: none;[^}]*?width: (\d+)px/.exec(composer)?.[1]);
+    const ph = Number(/padding: 0 (\d+)px;/.exec(rule(composer, '.ph'))?.[1]);
+    const phraseBox = disc + gap + px(off, 'margin-right');
+    // Over the phrase's padding only: its words begin past the disc.
+    expect(phraseBox).toBeLessThan(disc);
+    expect(phraseBox + ph).toBeGreaterThan(disc);
+    // Touch: the disc's 44 px reach (the shared `::after`) stops where the phrase's words begin.
+    const tdisc = px(rule(web, 'html[data-web][data-touch] .ux'), 'width');
+    const tph = Number(/padding: 0 (\d+)px;/.exec(rule(web, 'html[data-web][data-touch] .tb-chip:not(.ux)'))?.[1]);
+    const toff = rule(web, 'html[data-web][data-touch] .ux:not([data-on])');
+    const reach = rule(web, 'html[data-web][data-touch] .ux:not([data-on])::after');
+    const words = tdisc + gap + px(toff, 'margin-right') + tph;
+    const reachEnd = tdisc - px(reach, 'right');
+    expect(reach).toContain('left: auto;');
+    expect(reachEnd).toBeLessThanOrEqual(words);
+    // It still reaches well past the disc on its far side.
+    expect(px(reach, 'width') - tdisc).toBeGreaterThanOrEqual(5);
   });
 
   it('the acts under an answer keep the desktop’s 28 px rhythm, each glyph reached over 40 px', () => {

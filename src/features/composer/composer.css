@@ -1266,6 +1266,16 @@
   color: var(--text);
 }
 
+/* Off, the mark stands 8 px before the phrase's words (the disc's 7 of air after it, the line's gap
+   and the phrase's own 10 taken back), so it reads as the phrase's leading mark and not as a glyph
+   alone; on, the chip keeps its place beside the phrase. The phrase's box then starts 9 px inside the
+   disc (in its own padding, before its words): the disc lies over it, so the whole disc and its mark
+   answer as ultracode and the phrase from its words on. */
+.ux:not([data-on]) {
+  z-index: 1;
+  margin-right: -13px;
+}
+
 .ux[data-on] {
   --chip-bg: var(--fill-2);
   --chip-ring: var(--press-down);

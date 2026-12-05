@@ -402,6 +402,18 @@ html[data-web][data-touch] .tb-chip.cm-mode {
 html[data-web][data-touch] .ux {
   width: 32px;
 }
+/* Off, 8 px from the phrase's words as on the desktop: the disc's 9 of air, the gap, the phrase's 12.
+   The disc lies over the phrase's padding (composer.css); its 44 px reach stops where the phrase's words
+   begin (1 px inside its own right edge), so a finger on the model's name never turns ultracode on. */
+html[data-web][data-touch] .ux:not([data-on]) {
+  margin-right: -17px;
+}
+html[data-web][data-touch] .ux:not([data-on])::after {
+  left: auto;
+  right: 1px;
+  width: 38px;
+  translate: 0 -50%;
+}
 html[data-web][data-touch] .ux[data-on] {
   width: auto;
   padding: 0 12px 0 9px;
