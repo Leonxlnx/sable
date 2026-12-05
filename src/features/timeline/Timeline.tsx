@@ -781,7 +781,7 @@ export function Timeline({ sessionId }: { sessionId: string }) {
   const reading = useStore((s) => !s.data[sessionId]?.loaded && !s.data[sessionId]?.historyFailed);
 
   // The empty stage under a short conversation, for the ground's bloom (session/void.ts): observers only.
-  useTellVoid(scroller, content, loaded);
+  useTellVoid(sessionId, scroller, content, loaded && !ahead);
 
   return (
     <TimelineCtx.Provider value={ctx}>

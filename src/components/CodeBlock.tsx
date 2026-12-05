@@ -51,10 +51,17 @@ function countLines(text: string): number {
 }
 
 const DIFF_LANG = /^(diff|patch)$/i;
-/** What a line of a diff fence is: added, removed, or neither (a header's `+++` and `---` are neither). */
-export function diffRow(line: string): '+' | '-' | undefined {
-  if (line.startsWith('+') && !line.startsWith('+++')) return '+';
-  if (line.startsWith('-') && !line.startsWith('---')) return '-';
+/** A file header by its own words: `--- a/x`, `+++ b/x`, `--- /dev/null`. */
+const DIFF_FILE = /^(?:---|\+\+\+) (?:[ab]\/|\/dev\/null)/;
+/**
+ * What a line of a diff fence is: added, removed, or neither. A header's `+++` and `---` are neither,
+ * and a header is known by more than its first three characters: a removed SQL or Lua comment is
+ * written `--- x` and an added `++x` is `+++x`. A header names a file as git does, or is the `---`
+ * line right before a `+++` line (`next`), or the `+++` line right after such a `---` line (`prev`).
+ */
+export function diffRow(line: string, prev?: string, next?: string): '+' | '-' | undefined {
+  if (line.startsWith('+')) return line.startsWith('+++') && (DIFF_FILE.test(line) || (line.startsWith('+++ ') && !!prev?.startsWith('--- '))) ? undefined : '+';
+  if (line.startsWith('-')) return line.startsWith('---') && (DIFF_FILE.test(line) || (line.startsWith('--- ') && !!next?.startsWith('+++ '))) ? undefined : '-';
   return undefined;
 }
 
@@ -100,7 +107,7 @@ export const CodeBlock = memo(function CodeBlock({ code, lang, title, maxHeight 
       // A diff reads as the Changes tab's does: ink text, the row tinted, a bar at its edge, colour only in the sign.
       const lines = text.split('\n');
       return lines.map((line, i) => (
-        <span className="cb-dline" key={i} data-t={diffRow(line)}>
+        <span className="cb-dline" key={i} data-t={diffRow(line, lines[i - 1], lines[i + 1])}>
           {ok ? hlLine(ok[i]) : line}
           {'\n'}
         </span>

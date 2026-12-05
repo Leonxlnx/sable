@@ -243,6 +243,8 @@
     linear-gradient(to right, rgb(6 6 7 / 0.42) 1px, transparent 1px),
     linear-gradient(to bottom, rgb(6 6 7 / 0.42) 1px, transparent 1px);
   background-size: var(--cell) var(--cell);
+  /* A canvas that starts its rows above its box (DitherField `under`) takes the screen with it. */
+  background-position: 0 var(--cell-top, 0px);
 }
 
 /* ── the dither veil (veil.ts): four quarter-tiles of the ordered dither in the surface colour,

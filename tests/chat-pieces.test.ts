@@ -18,6 +18,18 @@ describe('a diff fence', () => {
     expect(diffRow('  const a = 1;')).toBeUndefined();
   });
 
+  it('reads a removed line that begins with two dashes, or an added one with two pluses, as a line', () => {
+    // A removed SQL or Lua comment and an added pre-increment: three signs, no header.
+    expect(diffRow('--- drop the old index', '@@ -1,3 +1,3 @@', '+-- keep the index')).toBe('-');
+    expect(diffRow('+++count;', ' int count = 0;', ' return count;')).toBe('+');
+    expect(diffRow('--- a comment', '- x', '- y')).toBe('-');
+    expect(diffRow('---', undefined, '+ x')).toBe('-');
+    // A header pair with no a/ and b/ is still a header, and so is /dev/null.
+    expect(diffRow('--- src/a.ts', undefined, '+++ src/a.ts')).toBeUndefined();
+    expect(diffRow('+++ src/a.ts', '--- src/a.ts', '@@ -1 +1 @@')).toBeUndefined();
+    expect(diffRow('--- /dev/null', undefined, '+++ b/new.ts')).toBeUndefined();
+  });
+
   it('speaks the Changes tab’s language: ink text, a tinted row with a 1px rule, colour only in the sign', () => {
     const css = read('src/components/code.css');
     expect(rule(css, ".cb-dline[data-t='+']")).toContain('background: var(--add-bg)');
@@ -67,5 +79,17 @@ describe('edges', () => {
 
   it('the header’s working arc keeps clear of the title', () => {
     expect(read('src/features/session/work-mark.css')).toMatch(/\.tb-agent \{\s*margin-right: 5px;/);
+  });
+});
+
+describe('the tablet’s drawer', () => {
+  it('rounds its corners without clipping the sidebar’s scroller', () => {
+    const web = read('src/web/web.css');
+    const drawer = rule(web, 'html[data-web][data-drawer] .app-side');
+    expect(drawer).toContain('border-radius: var(--r-float)');
+    // The column clips in the window (app.css); with rounded corners that is a rounded clip round a scroller.
+    expect(rule(read('src/app/app.css'), '.app-side')).toContain('overflow: hidden');
+    expect(drawer).toContain('overflow: visible');
+    expect(drawer).not.toMatch(/clip-path|contain:/);
   });
 });

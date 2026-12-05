@@ -4,7 +4,7 @@ import { backdropCell, DIRECTIONAL } from '@shared/backdrop';
 import { backdropImageBlob, selectBackdrop } from '@/state/actions';
 import { useStore } from '@/state/store';
 import { DitherField, type DitherPalette } from './DitherField';
-import { GROUND_CELLS, GROUND_COLUMN, GROUND_COLUMN_IMAGE, GROUND_COLUMN_IMAGE_NARROW, GROUND_COLUMN_NARROW, GROUND_IMAGE_CELL, GROUND_IMAGE_CELLS, GROUND_IMAGE_GAIN, GROUND_PACE, GROUND_PACE_WORKING, GROUND_WAITING, groundAmount, groundReach, HOME_IMAGE_TOP } from './ground';
+import { GROUND_BAND, GROUND_CELLS, GROUND_IMAGE_CELLS, GROUND_IMAGE_DEPTH, groundImageGain, GROUND_PACE, GROUND_PACE_WORKING, GROUND_WAITING, groundAmount, groundColumn, groundReach, HOME_IMAGE_TOP, READING_COLUMN } from './ground';
 
 /**
  * The backdrop as configured in Settings (`AppSettings.backdropConfig`, see `shared/backdrop.ts`),
@@ -116,9 +116,11 @@ interface Props {
   narrow?: boolean;
   /** Ground: a soft bloom in the column's empty part (centre above the stage's lower edge, radius, strength; session/void.ts). */
   bloom?: readonly [number, number, number] | null;
+  /** Ground: the reading column's width as the stage has it (the `--column` token; a tablet's is narrower). */
+  reading?: number;
 }
 
-export function Backdrop({ surface, view = 'home', config, provider, status = 'idle', column, narrow = false, bloom = null }: Props) {
+export function Backdrop({ surface, view = 'home', config, provider, status = 'idle', column, narrow = false, bloom = null, reading = READING_COLUMN }: Props) {
   const stored = useStore(selectBackdrop);
   const homeProvider = useStore((s) => s.ui.homeProvider);
   // Any turn running anywhere: the home field drifts a little quicker and does not rest meanwhile.
@@ -166,7 +168,10 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
     const awaiting = status === 'awaiting';
     // Over a picture the composer stands in the picture's own light (the ground's foot): no arc of the
     // agent's colour is drawn across it at rest. Working and waiting still say so with the band.
-    if (surface === 'session' && cfg.source === 'image' && cfg.image && !glowing && !awaiting) return null;
+    // The field stays: it fades out and holds still, and comes up again with the next turn. Taken out
+    // at rest, every send made a new canvas and measured the band inside the send's own frames, and
+    // the lit band went in one frame when the turn ended.
+    const hidden = surface === 'session' && cfg.source === 'image' && !!cfg.image && !glowing && !awaiting;
     const palette: DitherPalette = awaiting ? 'amber' : cfg.colour === 'mono' ? 'mono' : custom ? 'custom' : SESSION_PALETTE[agent];
     const k = amount / SESSION_REFERENCE;
     // Working is a presence over the composer, not a mound: the band was about four times home's (audit of 24 Nov).
@@ -184,8 +189,9 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
         palette={palette}
         focus={[0.5, 1.15]}
         gain={base * (k <= 1 ? 1 : 1 + ((amount - SESSION_REFERENCE) / 70) * 0.6)}
-        speed={(working ? 2.2 : awaiting ? 0 : glowing ? 1.1 : 0.35) * (cfg.speed / 30)}
-        opacity={glowing || awaiting ? lit2 : rest}
+        still={common.still || hidden}
+        speed={hidden ? 0 : (working ? 2.2 : awaiting ? 0 : glowing ? 1.1 : 0.35) * (cfg.speed / 30)}
+        opacity={hidden ? 0 : glowing || awaiting ? lit2 : rest}
         reactGain={0.85}
         awake={working && surface === 'session'}
         // The stage's band: a canvas of a fixed size, the light eased to the dock and the stage.
@@ -195,7 +201,8 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
   }
 
   const palette: DitherPalette =
-    cfg.colour === 'mono' ? 'mono' : custom ? 'custom' : surface === 'onboarding' && cfg.colour === 'agent' ? 'mono' : ground ? SESSION_PALETTE[agent] : HOME_PALETTE[agent];
+    // A picture tinted in the agent's hue is the same picture in a chat as on home: home's palette (the session's is the band's, made to glow).
+    cfg.colour === 'mono' ? 'mono' : custom ? 'custom' : surface === 'onboarding' && cfg.colour === 'agent' ? 'mono' : ground && !wantsImage ? SESSION_PALETTE[agent] : HOME_PALETTE[agent];
   const { gain, opacity } = wantsImage ? imageStrength(amount) : strength(amount);
   const live = surface === 'home' || surface === 'onboarding';
   // An image is still unless an effect plays over it: drawn once, then the field rests until the
@@ -204,20 +211,23 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
   const variant = wantsImage ? (effect ?? cfg.pattern) : cfg.pattern;
   const moving = !wantsImage || effect != null;
   if (ground) {
-    // The person's backdrop as on home (its pattern or image, its focus and reach), at the Sessions
-    // amount, slower, and with no light behind the reading column. It follows no pointer and never
+    // The person's backdrop as on home (its pattern or image, its focus and reach), at home's Amount
+    // (`groundAmount`; the Sessions amount is the band's and only takes the ground down), slower, and with no light behind the reading column. It follows no pointer and never
     // holds the field awake: beside a turn that runs for an hour it rests like everything else.
     // While the chat waits on the person it steps back, stills and cools to the waiting tone with the band.
     const waiting = status === 'awaiting';
-    // A picture is tone in fine cells with no seams, whatever texture the pattern has: drawn once.
-    // With a moving effect over it, it keeps the pattern's cells (a frame of fine cells costs four times as much).
-    const picture = wantsImage && !column;
-    const fine = picture && !effect;
+    // A picture in the Dither style is tone in fine cells with no seams, drawn once: the person's Detail
+    // sets the cells (4 px at the default), and a still one may have many of them. With a moving effect
+    // over it, it keeps the pattern's cap (a frame of fine cells costs four times as much). Every other
+    // style is the person's choice and is drawn as it is for a pattern (Soft: the picture itself).
+    const tonal = wantsImage && cfg.style === 'dither';
+    const fine = tonal && !effect;
+    // The Settings miniature gives its own column; a picture passes behind it as it does in a chat.
+    const mini = column ? ([column[0], column[1], wantsImage ? GROUND_IMAGE_DEPTH : column[2], column[3], column[4]] as const) : null;
     return (
       <DitherField
         {...common}
-        {...(picture ? { texture: 'dither' as const, grid: false } : null)}
-        {...(fine ? { cell: GROUND_IMAGE_CELL } : null)}
+        {...(tonal ? { grid: false } : null)}
         still={cfg.speed === 0 && !wantsImage}
         pointer={false}
         variant={variant}
@@ -225,31 +235,38 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
         palette={waiting && !wantsImage ? 'amber' : palette}
         full
         cells={fine ? GROUND_IMAGE_CELLS : GROUND_CELLS}
+        // A pattern is one grid with the band under it (the miniature's band has other measures).
+        under={wantsImage || column ? undefined : GROUND_BAND}
         // Waiting, a pattern keeps its cells' full warmth and lights fewer of them (less light in, the same out):
         // dimmed as a whole the amber went khaki. A picture, which keeps its colours, steps back as a whole.
-        gain={picture ? gain * GROUND_IMAGE_GAIN : waiting ? gain * GROUND_WAITING : gain}
+        gain={wantsImage ? gain * groundImageGain(cfg.colour === 'image') : waiting ? gain * GROUND_WAITING : gain}
         opacity={waiting && wantsImage ? opacity * GROUND_WAITING : opacity}
         reactGain={Math.min(2.4, Math.max(1, 0.62 / opacity))}
         speed={moving && !waiting ? (cfg.speed / 50) * (status === 'running' || status === 'starting' ? GROUND_PACE_WORKING : GROUND_PACE) : 0}
-        spot={[cfg.focus.x, cfg.focus.y, groundReach(cfg.reach) / 100]}
+        spot={[cfg.focus.x, cfg.focus.y, groundReach(cfg.reach, wantsImage) / 100]}
         angle={DIRECTIONAL.includes(variant) ? cfg.angle : undefined}
         image={wantsImage ? bitmap : null}
         imageColour={wantsImage && cfg.colour === 'image'}
         overlay={effect ? cfg.effectAmount / 100 : 0}
-        column={column ?? (wantsImage ? (narrow ? GROUND_COLUMN_IMAGE_NARROW : GROUND_COLUMN_IMAGE) : narrow ? GROUND_COLUMN_NARROW : GROUND_COLUMN)}
+        column={mini ?? groundColumn(reading, wantsImage, narrow)}
         // A picture let through at half that: it is brighter than a pattern's tone.
         bloom={waiting || !bloom ? null : wantsImage ? [bloom[0], bloom[1], bloom[2] * 0.5] : bloom}
       />
     );
   }
-  // A picture on home is the picture a chat has behind it: tone in fine cells with no screen over it
-  // (a photo under the pattern's 8px cells and their hairlines was a screen door), and stood on its top
-  // edge a little larger, so a horizon in its lower middle lies under the card and is not cut by it.
-  const homePicture = wantsImage && !effect && (surface === 'home' || surface === 'onboarding');
+  // A picture on home is the picture a chat has behind it: in the Dither style, tone in fine cells with
+  // no screen over it (a photo under the pattern's 8px cells and their hairlines was a screen door), the
+  // person's Detail setting the cells; and stood on its top edge a little larger, so a horizon in its
+  // lower middle lies under the card and is not cut by it. Settings' preview is drawn the same way.
+  const stage = surface === 'home' || surface === 'onboarding' || surface === 'preview';
+  const homePicture = wantsImage && !effect && stage;
   return (
     <DitherField
       {...common}
-      {...(homePicture ? { texture: 'dither' as const, grid: false, cell: GROUND_IMAGE_CELL, cells: GROUND_IMAGE_CELLS, imageTop: HOME_IMAGE_TOP } : null)}
+      {...(homePicture ? { imageTop: HOME_IMAGE_TOP } : null)}
+      {...(homePicture && cfg.style === 'dither' ? { grid: false, cells: GROUND_IMAGE_CELLS } : null)}
+      // A still picture follows no pointer: every move drew its whole stage of fine cells again.
+      pointer={common.pointer && moving}
       still={swatch || (cfg.speed === 0 && !wantsImage)}
       variant={variant}
       palette={palette}

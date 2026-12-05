@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { ditherLayout, Field, GROUND_IMAGE_LEVELS, GROUND_LEVELS, groundLight, IMAGE_LEVELS, type Look } from '../src/art/field';
-import { bloomOf, BLOOM_DEPTH, BLOOM_DEPTH_WORKING, VOID_MIN, voidOf } from '../src/features/session/void';
-import { GROUND_AIR, GROUND_CELLS, GROUND_COLUMN, GROUND_COLUMN_IMAGE, GROUND_FEATHER, GROUND_WAITING, groundAmount, groundReach, READING_COLUMN } from '../src/art/ground';
+import { ditherLayout, Field, fieldLayout, GROUND_IMAGE_LEVELS, GROUND_LEVELS, groundLight, IMAGE_LEVELS, overLayout, type Look } from '../src/art/field';
+import { backdropCell, DEFAULT_BACKDROP } from '../shared/backdrop';
+import { bloomOf, BLOOM_DEPTH, BLOOM_DEPTH_WORKING, sayVoid, VOID_MIN, voidNow, voidOf } from '../src/features/session/void';
+import { GROUND_AIR, GROUND_BAND, GROUND_COLUMN, GROUND_COLUMN_IMAGE, GROUND_COLUMN_IMAGE_NARROW, GROUND_FEATHER, GROUND_IMAGE_CELL, GROUND_IMAGE_GAIN, GROUND_NARROW, GROUND_WAITING, groundAmount, groundColumn, groundImageGain, groundNarrow, groundReach, READING_COLUMN } from '../src/art/ground';
 
 // The chat's ground: the person's backdrop across the whole stage of a chat, with no light behind the
 // reading column (Look.column), so the conversation stands on ink whatever the backdrop is.
@@ -92,6 +93,27 @@ describe('the ground’s reach', () => {
     expect(groundReach(100)).toBe(100);
     expect(groundReach(0)).toBe(88);
   });
+
+  it('is the person’s own for a picture: the same picture as on home, dark where home has it dark', () => {
+    for (const r of [0, 40, 70, 100]) expect(groundReach(r, true)).toBe(r);
+  });
+});
+
+describe('a picture tinted in a chosen colour', () => {
+  it('gets home’s light and no more: only a picture in its own colours is lifted beside the column', () => {
+    expect(groundImageGain(true)).toBe(GROUND_IMAGE_GAIN);
+    expect(groundImageGain(false)).toBe(1);
+    const src = readFileSync(new URL('../src/art/Backdrop.tsx', import.meta.url), 'utf8');
+    expect(src).toContain("groundImageGain(cfg.colour === 'image')");
+    expect(src).toContain('groundReach(cfg.reach, wantsImage)');
+    // The same picture as on home: home's palette, not the band's (Demo's band glows mint, its home is forest).
+    expect(src).toContain('ground && !wantsImage ? SESSION_PALETTE[agent] : HOME_PALETTE[agent]');
+  });
+
+  it('is held down at its brightest as a pattern is; a picture in its own colours keeps its range', () => {
+    const src = readFileSync(new URL('../src/art/field.ts', import.meta.url), 'utf8');
+    expect(src).toContain('else if (colK >= 0 && !this.imgColour && v > GROUND_CAP) v = GROUND_CAP + (v - GROUND_CAP) * 0.4;');
+  });
 });
 
 describe('waiting on the person', () => {
@@ -101,6 +123,7 @@ describe('waiting on the person', () => {
     const src = readFileSync(new URL('../src/art/Backdrop.tsx', import.meta.url), 'utf8');
     // A pattern lights fewer cells at their full warmth; only a picture is dimmed as a whole.
     expect(src).toContain('waiting ? gain * GROUND_WAITING : gain}');
+    expect(src).toContain("gain={wantsImage ? gain * groundImageGain(cfg.colour === 'image') : waiting");
     expect(src).toContain('opacity={waiting && wantsImage ? opacity * GROUND_WAITING : opacity}');
     expect(src).toContain('speed={moving && !waiting ?');
     expect(src).toContain("palette={waiting && !wantsImage ? 'amber' : palette}");
@@ -115,10 +138,29 @@ describe('one set of numbers', () => {
     expect(tokens).toMatch(new RegExp(`--column: ${READING_COLUMN}px`));
   });
 
-  it('the screen’s mask in session.css uses the column, its air and the feather', () => {
-    const half = READING_COLUMN / 2 + GROUND_AIR;
-    const far = half + GROUND_FEATHER;
-    expect(css).toContain(`#000 calc(50% - ${far}px), transparent calc(50% - ${half}px), transparent calc(50% + ${half}px), #000 calc(50% + ${far}px)`);
+  it('the screen’s mask in session.css uses the column’s own token, its air and the feather', () => {
+    const mask = /\.session-ground > \.dither-grid::after \{([^}]*)\}/.exec(css)?.[1] ?? '';
+    expect(mask).toContain(`--edge: calc(var(--column) / 2 + ${GROUND_AIR}px)`);
+    expect(mask).toContain(`--far: calc(var(--column) / 2 + ${GROUND_AIR}px + ${GROUND_FEATHER}px)`);
+    expect(mask).toContain('#000 calc(50% - var(--far)), transparent calc(50% - var(--edge)), transparent calc(50% + var(--edge)), #000 calc(50% + var(--far))');
+  });
+
+  it('the ground keeps clear the column the stage has: a tablet’s 600 px, not the default’s 760', () => {
+    expect(groundColumn(READING_COLUMN, false, false)).toBe(GROUND_COLUMN);
+    expect(groundColumn(READING_COLUMN, true, true)).toBe(GROUND_COLUMN_IMAGE_NARROW);
+    expect(groundNarrow(READING_COLUMN)).toBe(GROUND_NARROW);
+    const tablet = groundColumn(600, false, false);
+    expect(tablet[0]).toBe(600 + 2 * GROUND_AIR);
+    expect(tablet.slice(1)).toEqual(GROUND_COLUMN.slice(1));
+    expect(groundColumn(600, true, false).slice(1)).toEqual(GROUND_COLUMN_IMAGE.slice(1));
+    // A narrower column does not make a stage roomy: a tablet held level keeps the glow under the composer.
+    expect(groundNarrow(600)).toBe(GROUND_NARROW);
+    expect(groundNarrow(900)).toBe(GROUND_NARROW + 140);
+    // The token a tablet sets, and the stage reading it where it is measured.
+    expect(readFileSync(new URL('../src/web/web.css', import.meta.url), 'utf8')).toMatch(/html\[data-web\]\[data-touch\] \{\s*--column: 600px;/);
+    const view = readFileSync(new URL('../src/features/session/SessionView.tsx', import.meta.url), 'utf8');
+    expect(view).toContain("getPropertyValue('--column')");
+    expect(view).toContain('reading={reading}');
   });
 
   it('the ground is cut to the stage by a rectangle: nothing of it stands in the window’s body under the stage', () => {
@@ -137,21 +179,71 @@ describe('one set of numbers', () => {
     expect(view.indexOf('className="session-light"')).toBeLessThan(view.indexOf('className="session-ground"'));
   });
 
-  it('the ground’s canvas is as wide as the window, stands on the band’s edge and is taller by whole cells', () => {
+  it('the ground’s canvas is as wide as the window, stands on the band’s edge and never sizes itself by its own cells', () => {
     const rule = /\.session-ground > \.dither \{([^}]*)\}/.exec(css)?.[1] ?? '';
     const band = /\.session-light > \.dither \{([^}]*)\}/.exec(css)?.[1] ?? '';
     expect(rule).toContain('width: calc(100vw / var(--ui-zoom, 1))');
     expect(band).toContain('width: calc(100vw / var(--ui-zoom, 1))');
     expect(rule).toContain('bottom: 0');
     expect(band).toContain('bottom: 0');
-    expect(band).toContain('height: calc(64vh / var(--ui-zoom, 1))');
-    expect(rule).toContain('height: calc(64vh / var(--ui-zoom, 1) + round(up, 36vh / var(--ui-zoom, 1), var(--cell, 8px)))');
+    expect(band).toContain(`height: calc(${GROUND_BAND * 100}vh / var(--ui-zoom, 1))`);
+    expect(rule).toContain('height: calc(100vh / var(--ui-zoom, 1))');
+    // The field writes --cell on this element after every layout: a size that reads it is a loop.
+    expect(rule).not.toContain('--cell');
+    expect(band).not.toContain('--cell');
+    const backdrop = readFileSync(new URL('../src/art/Backdrop.tsx', import.meta.url), 'utf8');
+    expect(backdrop).toContain('under={wantsImage || column ? undefined : GROUND_BAND}');
   });
 
-  it('keeps the band’s cell on a large window', () => {
-    const band = ditherLayout(1920, 1080 * 0.64, 8);
-    expect(ditherLayout(1920, 1080, 8).cell).toBeGreaterThan(band.cell);
-    expect(ditherLayout(1920, 1080, 8, GROUND_CELLS).cell).toBe(band.cell);
+  // The window sizes a person can have, at every Detail: the real default starts from 4 px cells.
+  const sizes: [number, number][] = [];
+  for (let w = 800; w <= 3840; w += 37) for (let h = 600; h <= 2160; h += 29) sizes.push([w, h]);
+  for (const [w, h] of [[802, 869], [1280, 800], [1440, 900], [1600, 900], [1920, 1080], [2560, 1440], [3840, 2160]] as const) sizes.push([w, h]);
+  const start = backdropCell(DEFAULT_BACKDROP.detail);
+
+  it('the default Detail starts from the picture’s cell', () => {
+    expect(start).toBe(GROUND_IMAGE_CELL);
+  });
+
+  it('is on the band’s grid at every window size with the real defaults: one cell, the band’s rows', () => {
+    for (const [w, h] of sizes) {
+      const band = ditherLayout(w, h * GROUND_BAND, start);
+      const ground = fieldLayout('dither', false, w, h, 1, start, undefined, GROUND_BAND);
+      expect(ground.cell, `${w}x${h}`).toBe(band.cell);
+      // The band's first row starts where its box does, 36% of the window down; a row of the ground starts there.
+      const top = ground.top ?? 0;
+      expect(top).toBeLessThanOrEqual(0);
+      expect(top).toBeGreaterThan(-ground.cell);
+      const rowsAbove = (h - h * GROUND_BAND - top) / ground.cell;
+      expect(Math.abs(rowsAbove - Math.round(rowsAbove)), `${w}x${h}`).toBeLessThan(1e-6);
+      // And it covers its box.
+      expect(top + ground.cssH).toBeGreaterThanOrEqual(h);
+      expect(ground.cssW).toBe(Math.ceil(w / band.cell) * band.cell);
+    }
+    // The sizes the review named, where a cap of the ground's own gave another cell than the band's.
+    expect(overLayout(1920, 1080, start, GROUND_BAND).cell).toBe(ditherLayout(1920, 1080 * GROUND_BAND, start).cell);
+    expect(overLayout(1920, 1080, start, GROUND_BAND).cell).toBe(8);
+  });
+
+  it('comes to one cell and stays there: laying out again from what it was given changes nothing', () => {
+    // What the host does: it lays the field out for the box it measured and writes the cell back on
+    // itself. The box is the window (session.css), whatever the cell: the same input, the same answer.
+    // The old box was 64vh + 36vh rounded up to the cell it had just written, and at 802 x 869 with
+    // the default Detail that went 4, 5, 4, 5 for ever.
+    for (const detail of [0, 30, 60, DEFAULT_BACKDROP.detail, 100]) {
+      const c = backdropCell(detail);
+      for (const [w, h] of sizes) {
+        const a = fieldLayout('dither', false, w, h, 1, c, undefined, GROUND_BAND);
+        // The cell written back does not reach the box, so the second layout has the same input; and
+        // even started from the cell it came to, it stays.
+        const b = fieldLayout('dither', false, w, h, 1, c, undefined, GROUND_BAND);
+        expect(b).toEqual(a);
+        expect(fieldLayout('dither', false, w, h, 1, a.cell, undefined, GROUND_BAND).cell, `${w}x${h}@${c}`).toBe(a.cell);
+      }
+    }
+    const old = (cell: number) => ditherLayout(802, 869 * 0.64 + Math.ceil((869 * 0.36) / cell) * cell, start, 44000).cell;
+    expect(old(4)).toBe(5);
+    expect(old(5)).toBe(4);
   });
 });
 
@@ -280,5 +372,100 @@ describe('a composed field (round 4)', () => {
     // Never over the last line: the radius ends about where the void does.
     expect(rest[1]).toBeLessThanOrEqual(456 / 2 + 10);
     expect(bloomOf(null, true)).toBeNull();
+  });
+
+  it('keeps a void per chat: another chat’s view, or one that goes, never moves or clears this chat’s', () => {
+    const a = {};
+    const b = {};
+    const v = voidOf(300, 760, 880)!;
+    sayVoid('one', v, a);
+    // A chat built beside it (or the chat a switch leaves) says its own.
+    sayVoid('two', voidOf(200, 760, 880), b);
+    expect(voidNow('one')).toEqual(v);
+    // The view that goes clears its own entry only.
+    sayVoid('two', null, b);
+    expect(voidNow('two')).toBeNull();
+    expect(voidNow('one')).toEqual(v);
+    // Two views of one chat (the one arriving, then the one leaving unmounts): the newer one owns the entry.
+    const next = {};
+    sayVoid('one', v, next);
+    sayVoid('one', null, a);
+    expect(voidNow('one')).toEqual(v);
+    sayVoid('one', null, next);
+    expect(voidNow('one')).toBeNull();
+    // The conversation says nothing from a view built ahead of its click, and under its chat's id.
+    const tl = readFileSync(new URL('../src/features/timeline/Timeline.tsx', import.meta.url), 'utf8');
+    expect(tl).toContain('useTellVoid(sessionId, scroller, content, loaded && !ahead)');
+    const view = readFileSync(new URL('../src/features/session/SessionView.tsx', import.meta.url), 'utf8');
+    expect(view).toContain('useVoid(sessionId)');
+  });
+});
+
+describe('the review of round 4', () => {
+  const backdrop = readFileSync(new URL('../src/art/Backdrop.tsx', import.meta.url), 'utf8');
+  const fieldSrc = readFileSync(new URL('../src/art/DitherField.tsx', import.meta.url), 'utf8');
+
+  it('over a picture the band stays mounted at rest: faded out and still, never taken out and made again', () => {
+    expect(backdrop).not.toMatch(/cfg\.source === 'image' && cfg\.image && !glowing && !awaiting\) return null/);
+    expect(backdrop).toContain('opacity={hidden ? 0 :');
+    expect(backdrop).toContain('still={common.still || hidden}');
+    expect(backdrop).toContain('speed={hidden ? 0 :');
+  });
+
+  it('a change of the cell cap alone lays the canvas out again', () => {
+    expect(fieldSrc).toContain('}, [tex, cell, image != null, cells, under]);');
+    expect(fieldSrc).toContain('const key = `${t}/${img}/${cap}/${under}`;');
+  });
+
+  it('a picture keeps the person’s Style and Detail, on home, in a chat and in both of Settings’ previews', () => {
+    // No texture or cell is forced on a picture any more: the Dither style alone gets the fine tonal cells.
+    expect(backdrop).not.toContain("texture: 'dither' as const");
+    expect(backdrop).not.toContain('GROUND_IMAGE_CELL }');
+    expect(backdrop).toContain("const tonal = wantsImage && cfg.style === 'dither';");
+    expect(backdrop).toContain("homePicture && cfg.style === 'dither' ? { grid: false, cells: GROUND_IMAGE_CELLS }");
+    // Settings' home preview is the home path, and the miniature's own column does not turn the picture off.
+    expect(backdrop).toContain("surface === 'home' || surface === 'onboarding' || surface === 'preview'");
+    expect(backdrop).not.toContain('wantsImage && !column');
+    // Detail is the cell: 4 px at the default, finer above it, coarser below.
+    expect(backdropCell(100)).toBeLessThan(GROUND_IMAGE_CELL);
+    expect(backdropCell(60)).toBeGreaterThan(GROUND_IMAGE_CELL);
+    // Soft with a picture is its own renderer at the stage's size, whatever the cells.
+    expect(fieldLayout('soft', true, 1440, 900, 1, 4, 160000)).toMatchObject({ cssW: 1440, cssH: 900 });
+  });
+
+  it('a still picture follows no pointer on home', () => {
+    expect(backdrop).toContain('pointer={common.pointer && moving}');
+  });
+
+  it('a bloom that moves alone draws its own rows again, and anything else the whole frame', () => {
+    const base: Look = { ...look(chat), speed: 0, bloom: [0.3, 0.15, 0.4] };
+    const f = new Field(base);
+    let t = 0;
+    const step = (l: Look) => f.step(l, (t += 60), ASPECT);
+    step(base);
+    expect(f.bloomSpan).toBeNull();
+    // Settled: nothing moves, nothing is drawn again.
+    for (let i = 0; i < 40; i++) step(base);
+    expect(f.bloomSpan).toEqual([1, 0]);
+    // The void moved a step: the rows of where the bloom stood and where it stands, not the stage.
+    const moved: Look = { ...base, bloom: [0.34, 0.17, 0.4] };
+    step(moved);
+    const span = f.bloomSpan!;
+    expect(span).not.toBeNull();
+    expect(span[0]).toBeLessThanOrEqual(1 - 0.3 - 0.15);
+    expect(span[1]).toBeGreaterThanOrEqual(1 - 0.3 + 0.15);
+    expect(span[1] - span[0]).toBeLessThan(0.45);
+    // Anything else that changes with it is a whole frame: the light, the column, a beat.
+    for (let i = 0; i < 40; i++) step(moved);
+    step({ ...moved, gain: 1.2, bloom: [0.3, 0.15, 0.4] });
+    expect(f.bloomSpan).toBeNull();
+    for (let i = 0; i < 80; i++) step({ ...moved, gain: 1.2 });
+    expect(f.bloomSpan).not.toBeNull();
+    step({ ...moved, gain: 1.2, column: [chat[0] * 0.8, chat[1], chat[2], chat[3], chat[4]] });
+    expect(f.bloomSpan).toBeNull();
+    for (let i = 0; i < 5; i++) step({ ...moved, gain: 1.2 });
+    f.beat('send', 0.5, 0.5, 1, t);
+    step({ ...moved, gain: 1.2, bloom: [0.5, 0.2, 0.4] });
+    expect(f.bloomSpan).toBeNull();
   });
 });

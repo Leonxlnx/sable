@@ -42,22 +42,42 @@ export function bloomOf(v: Void | null, working: boolean): readonly [number, num
   return [v.y, Math.min(BLOOM_RADIUS, v.h / 2 + 10), k];
 }
 
-let now: Void | null = null;
+/**
+ * One void per chat: two conversations stand in the page while one changes to the other, and a chat
+ * whose row the pointer rests on is built beside the one on screen (app/ahead.ts). Each entry keeps
+ * who wrote it, so a view that goes clears only what it said itself.
+ */
+const voids = new Map<string, { v: Void; by: object }>();
 const heard = new Set<() => void>();
-const say = (v: Void | null) => {
-  if (v?.y === now?.y && v?.h === now?.h) return;
-  now = v;
-  heard.forEach((f) => f());
-};
+const same = (a: Void | null, b: Void | null) => a?.y === b?.y && a?.h === b?.h;
 
-/** The void of the conversation on screen (null: none). */
-export function useVoid(): Void | null {
+/** A conversation says its void (null: none). `by` is the view that says it. */
+export function sayVoid(id: string, v: Void | null, by: object) {
+  const was = voids.get(id);
+  if (v) {
+    if (was && was.by === by && same(was.v, v)) return;
+    // The same void said by the next view of the chat changes nothing the ground reads: no call.
+    const moved = !same(was?.v ?? null, v);
+    voids.set(id, { v: moved || !was ? v : was.v, by });
+    if (!moved) return;
+  } else {
+    if (!was || was.by !== by) return;
+    voids.delete(id);
+  }
+  heard.forEach((f) => f());
+}
+
+/** The void a chat's conversation last said (null: none). */
+export const voidNow = (id: string): Void | null => voids.get(id)?.v ?? null;
+
+/** The void of one chat's conversation (null: none). */
+export function useVoid(id: string): Void | null {
   return useSyncExternalStore(
     (f) => {
       heard.add(f);
       return () => heard.delete(f);
     },
-    () => now,
+    () => voidNow(id),
   );
 }
 
@@ -65,9 +85,12 @@ export function useVoid(): Void | null {
  * The conversation tells where it ends. Observers only (they answer after layout, where a read costs
  * nothing): the scroller, and the last piece of the conversation, which is what grows while a short
  * answer is written (the content itself is as tall as the view and never changes size then).
+ * `on` is false for a view built ahead of its click: it is not the chat on screen and says nothing.
  */
-export function useTellVoid(scroller: RefObject<HTMLElement | null>, content: RefObject<HTMLElement | null>, on: boolean) {
+export function useTellVoid(id: string, scroller: RefObject<HTMLElement | null>, content: RefObject<HTMLElement | null>, on: boolean) {
   useEffect(() => {
+    const by = {};
+    const say = (v: Void | null) => sayVoid(id, v, by);
     const el = scroller.current;
     const inner = content.current;
     if (!on || !el || !inner || typeof ResizeObserver !== 'function') return;
@@ -99,5 +122,5 @@ export function useTellVoid(scroller: RefObject<HTMLElement | null>, content: Re
       mo.disconnect();
       say(null);
     };
-  }, [scroller, content, on]);
+  }, [id, scroller, content, on]);
 }
