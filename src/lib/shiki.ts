@@ -127,7 +127,7 @@ const THEME: ThemeRegistrationRaw = {
       settings: { foreground: 'var(--syn-type)' },
     },
     { scope: ['variable.parameter', 'variable.other.readwrite', 'variable.other.object', 'variable.other.property', 'meta.object-literal.key'], settings: { foreground: 'var(--syn-fg)' } },
-    { scope: ['markup.bold'], settings: { fontStyle: 'bold' } },
+    // Code is never bold (tone carries its structure): bold Markdown in a fence keeps its ink.
     { scope: ['markup.italic'], settings: { fontStyle: 'italic' } },
     { scope: ['markup.underline.link', 'string.other.link'], settings: { foreground: 'var(--syn-keyword)' } },
     // A diff's lines stay ink (the row carries the tint, CodeBlock's `cb-dline`): colour only in the sign.

@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { Markdown } from '@/components/Markdown';
+import { Markdown, SHORT_CODE } from '@/components/Markdown';
 import { FileLinksProvider } from '@/lib/file-links';
 
 const LINKS = { files: { 'src/app.ts': '/work/src/app.ts' }, cwd: '/work' };
@@ -16,7 +16,7 @@ describe('Markdown', () => {
     expect(out).toContain('>Note</div>');
     expect(out).not.toContain('[!NOTE]');
     expect(out).not.toMatch(/<p><br\/?>/);
-    expect(out).toContain('<code class="md-code">.env</code>');
+    expect(out).toContain('<code class="md-code" data-short="">.env</code>');
     // A marker with words on its own line, and the other kinds.
     expect(html('> [!WARNING] Careful\n> with this')).toContain('>Warning</div>');
     expect(html('> [!TIP]\n> one')).toContain('data-kind="tip"');
@@ -33,12 +33,17 @@ describe('Markdown', () => {
     expect(out).toContain('class="md-fileref"');
     expect(out).toContain('<span class="md-fileref-dir">src/</span><span class="md-fileref-name">app.ts</span>');
     expect(out).toContain('title="/work/src/app.ts"');
-    expect(out).toContain('<code class="md-code">npm test</code>');
+    expect(out).toContain('<code class="md-code" data-short="">npm test</code>');
   });
 
   it('keeps streamed text plain: no chips while it is written', () => {
     const out = linked('See `src/app.ts` now', true);
     expect(out).not.toContain('md-fileref');
-    expect(out).toContain('<code class="md-code">src/app.ts</code>');
+    expect(out).toContain('<code class="md-code" data-short="">src/app.ts</code>');
+  });
+  it('keeps a short code chip whole on its line, and lets a long one break', () => {
+    expect(linked('Run `npm test` now', true)).toContain('data-short=""');
+    const long = 'x'.repeat(SHORT_CODE + 1);
+    expect(linked('See `' + long + '` here', true)).not.toContain('data-short');
   });
 });

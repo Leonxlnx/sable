@@ -5,14 +5,17 @@
  */
 
 :root {
-  /* Monochrome by intent: structure comes from brightness; hue is a faint tint at most. */
-  --syn-fg: color-mix(in oklab, var(--text) 82%, var(--text-3));
-  --syn-fn: var(--text);
+  /* Monochrome by intent: structure comes from brightness; hue is a faint tint at most. The range is
+     narrow: names one step over the rest, punctuation one step under. Full white beside the dimmest
+     ink made names look bold and blotchy, and a dim "(" or "," read as a gap before it (a mono
+     glyph stands in the middle of its cell; nothing in the tokens or the spacing adds room). */
+  --syn-fg: color-mix(in oklab, var(--text) 80%, var(--text-2));
+  --syn-fn: color-mix(in oklab, var(--text) 92%, var(--text-2));
   /* A comment is read: a step under the dimmest ink it was hard to make out on a well. */
   --syn-comment: color-mix(in oklab, var(--text-3) 72%, var(--text-4));
-  --syn-punct: var(--text-3);
+  --syn-punct: color-mix(in oklab, var(--text-2) 72%, var(--text-3));
   --syn-keyword: color-mix(in oklab, var(--text-2) 82%, var(--blue));
-  --syn-type: color-mix(in oklab, var(--text) 88%, var(--blue));
+  --syn-type: color-mix(in oklab, var(--text) 84%, var(--blue));
   --syn-string: color-mix(in oklab, var(--text-2) 80%, var(--amber));
   --syn-const: color-mix(in oklab, var(--text) 80%, var(--violet));
 
@@ -169,12 +172,14 @@
   pointer-events: none;
 }
 
+/* Code is never bold, and light on ink reads heavier than it is: a hair under regular. */
 .cb-pre {
   margin: 0;
   padding: 1px 15px 13px;
   width: max-content;
   min-width: 100%;
   font-family: var(--font-mono);
+  font-weight: 370;
   font-size: var(--code-size);
   line-height: var(--code-lh);
   color: var(--syn-fg);

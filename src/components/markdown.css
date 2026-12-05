@@ -112,16 +112,25 @@
 /* A chip that breaks across lines is cut at the break (slice), not closed on each line: the line
    breaker does not reserve a cloned end padding, so a closed piece at a line's end reached past
    the column's edge. */
+/* Code in a line weighs what the line does: regular in every context (a bold lead-in made its chips
+   bold), in the prose's own ink, on a quiet chip one step under the hover fill. Mono at the body's
+   weight and in full white read heavier than the words round it. */
 .md-code {
   font-family: var(--font-mono);
   font-size: 0.857em;
+  font-weight: var(--w-regular);
   font-variant-ligatures: none;
   padding: 0.12em 0.38em;
   border-radius: var(--r-xs);
-  color: var(--text);
-  /* One fill step above a hover: on the sheet's ink the chip under it was hard to tell from the line. */
-  background-color: var(--fill-3);
+  color: var(--md-fg, var(--text));
+  background-color: var(--fill-2);
   overflow-wrap: anywhere;
+}
+
+/* A short one keeps its line (Markdown.tsx SHORT_CODE). */
+.md-code[data-short] {
+  white-space: nowrap;
+  overflow-wrap: normal;
 }
 
 .md :is(h1, h2, h3, h4) .md-code {

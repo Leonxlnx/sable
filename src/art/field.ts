@@ -74,7 +74,7 @@ export interface Look {
    * centre (canvas heights up from the canvas's lower edge), its vertical radius (canvas heights), how
    * much of the column's depth it opens there (0..1), and optionally its centre right of the canvas's
    * middle and its horizontal radius (canvas heights) and its tilt (degrees, the left end higher).
-   * Its cells are the field's own (`Field.bloomCells`), never tone. Eased in the field; absent or 0: none.
+   * Its cells are the field's own (`Field.bloomLevels`), never tone. Eased in the field; absent or 0: none.
    */
   bloom?: [number, number, number, number?, number?, number?] | null;
   /**

@@ -92,6 +92,23 @@ describe('fades', () => {
   });
 });
 
+describe('code and the live line', () => {
+  it('code is never bold, and inline code weighs what its line does', () => {
+    expect(read('src/lib/shiki.ts')).not.toContain("fontStyle: 'bold'");
+    const code = read('src/components/code.css');
+    expect(Number(/font-weight: (\d+)/.exec(rule(code, '.cb-pre'))![1])).toBeLessThan(400);
+    const md = rule(read('src/components/markdown.css'), '.md-code');
+    expect(md).toContain('font-weight: var(--w-regular)');
+    expect(md).toContain('background-color: var(--fill-2)');
+  });
+
+  it('the live line says what it does now in full ink, its time and steps a step back', () => {
+    const css = read('src/features/timeline/timeline.css');
+    expect(css).toMatch(/\.work-live \.work-live-title,\s*\.work-live \.work-title-old \{\s*color: var\(--text\);/);
+    expect(rule(css, '.work-live .work-time')).toContain('color: var(--text-2)');
+  });
+});
+
 describe('edges', () => {
   it('the dock keeps the conversation’s least gutter and the scroller’s bar gutter', () => {
     expect(rule(read('src/features/session/session.css'), '.dock')).toContain('padding: 0 34px 18px');
