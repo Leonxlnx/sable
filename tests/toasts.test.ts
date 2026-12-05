@@ -231,19 +231,19 @@ describe('a queued message removed leaves in the frame of the click', () => {
     const glide = tray.slice(tray.indexOf('function glideTray'), tray.indexOf('export interface QueueTrayProps'));
     expect(glide).not.toMatch(/style\.height|height: 0|requestAnimationFrame/);
     // The tray, the rows that stay, a removed row's copy and what stands above: one clock (stack-glide.ts),
-    // from the dock's change of height (`glideMs`: longer for a longer way, the same for all of them).
-    expect(glide).toContain('const ms = glideMs(share);');
+    // and one curve, the rise's, from the dock's change of height (`riseMs`: the same for all of them).
+    expect(glide).toContain('const ms = riseMs(share);');
     // (`hold`: after a row taken out by hand they all wait for the page on one gate, stack-glide.ts `together`.)
-    expect(glide).toContain('const edge = glideY(cq, m.tray, t, { ms, hold });');
-    expect(glide).toContain('glideY(g, -m.tray, t, { ms, hold });');
-    expect(glide).toContain('for (const el of aboveTray(clip)) glideY(el, share, t, { ms, hold });');
+    expect(glide).toContain('const edge = glideY(cq, m.tray, t, { ms, ease, hold });');
+    expect(glide).toContain('glideY(g, -m.tray, t, { ms, ease, hold });');
+    expect(glide).toContain('for (const el of aboveTray(clip)) glideY(el, share, t, { ms, ease, hold });');
     // The folding copy carries no clip-path: on a moving box it made the GPU paint a masked layer for 36 to 50 ms.
     expect(glide).toContain("if (copy) copy.style.clipPath = 'none';");
     // The last row: the tray goes into the pane as one dead copy, the strips come down with it.
     expect(glide).toContain("const ghost = reducedMotion() ? null : ghostOf(clip, { anchor: 'bottom' });");
     expect(glide).toContain("clip.style.display = 'none';");
     const sg = readFileSync('src/features/composer/stack-glide.ts', 'utf8');
-    expect(sg).toContain("play(el, [{ translate: `0 ${from.toFixed(2)}px` }, { translate: '0 0' }], { duration: ms, easing: STACK_EASE })");
+    expect(sg).toContain("play(el, [{ translate: `0 ${from.toFixed(2)}px` }, { translate: '0 0' }], { duration: ms, easing: opts.ease?.css ?? STACK_EASE })");
     const css = readFileSync('src/features/composer/composer.css', 'utf8').replace(/\r\n/g, '\n');
     expect(css).toMatch(/\.cq-clip \{[^}]*margin-bottom: -20px;/);
     // Only its lower edge cuts, and the tray's body goes on below its box: a tray drawn higher never shows a gap.
