@@ -350,6 +350,8 @@ interface Props extends Partial<Omit<Look, 'pointer' | 'react' | 'band' | 'colum
    * beyond it in CSS pixels, and how much of the light it takes (0..1). Sent as `Look.column`.
    */
   column?: readonly [number, number, number] | null;
+  /** Dither texture: how many cells the canvas may have before they grow coarser (absent: the field's own cap). */
+  cells?: number;
   /** Cell size in CSS pixels (dither texture); large stages may use coarser cells. */
   cell?: number;
   /** Draw hairline gaps between cells (dither texture). */
@@ -416,6 +418,7 @@ export function DitherField({
   overlay,
   band = false,
   column = null,
+  cells,
 }: Props) {
   const wrap = useRef<HTMLDivElement>(null);
   /** The band as last measured (Look.band), sent with every look. */
@@ -444,6 +447,8 @@ export function DitherField({
   };
   live.current = { ...look, ...(band ? { band: bandRef.current } : null), column: columnOf() };
   // What the running effect reads when it (re)lays out or decides whether to move.
+  const capRef = useRef(cells);
+  capRef.current = cells;
   const cellRef = useRef(cell);
   cellRef.current = cell;
   const texRef = useRef(tex);
@@ -591,7 +596,7 @@ export function DitherField({
       const key = `${t}/${img}`;
       if (key === layoutKey && width === metrics.width && height === metrics.height && dpr === metrics.dpr && c === metrics.cell) return;
       layoutKey = key;
-      metrics = { width, height, dpr, cell: c };
+      metrics = { width, height, dpr, cell: c, cap: capRef.current };
       if (height !== hostH.current) {
         hostH.current = height;
         if (columnRef.current) {
@@ -599,7 +604,7 @@ export function DitherField({
           p.look(live.current);
         }
       }
-      const L = fieldLayout(t, img, width, height, dpr, c);
+      const L = fieldLayout(t, img, width, height, dpr, c, capRef.current);
       el.style.width = `${L.cssW}px`;
       el.style.height = `${L.cssH}px`;
       host.style.setProperty('--cell', `${L.cell}px`);

@@ -84,6 +84,8 @@ export interface Metrics {
   height: number;
   dpr: number;
   cell: number;
+  /** Dither: the most cells before they grow coarser (absent: MAX_CELLS). */
+  cap?: number;
 }
 
 type RGB = [number, number, number];
@@ -1392,11 +1394,11 @@ export class Field {
         this.hq = ey * ey;
       }
       // The session's ground: the light thins out toward the reading column instead of home's hollow.
-      // A pattern thins out before the knee; an image keeps its light until the end (below), or its
-      // brightest parts would stand whole a few pixels from the column and read as an edge.
+      // The light keeps its strength until the end (below the floor): thinned out before the floor it
+      // stood whole a few pixels from where it began and read as a wall beside the column.
       colK = this.colD > 0 ? 1 - this.colD * (1 - this.columnAt(px)) : -1;
       if (colK >= 0) {
-        v *= img ? this.gainNow * 1.15 : colK * this.fullK;
+        v *= img ? this.gainNow * 1.15 : this.fullK;
       } else {
         const ex = (px - this.aspect * 0.5) / HOLLOW_RX;
         const q = ex * ex + this.hq;
@@ -1454,8 +1456,9 @@ export class Field {
     v *= spot;
     // A floor, so the dark side is clean ground rather than a scatter of stray cells.
     v = v < 0.09 ? 0 : (v - 0.09) * 1.099;
-    // An image beside the reading column: what is left of it falls off evenly across the feather.
-    if (img && colK >= 0) v *= colK;
+    // Beside the reading column what is left of the light falls off evenly across the feather, after
+    // the floor, so the quantization thins it out cell by cell: an edge that dissolves, never a line.
+    if (colK >= 0) v *= colK;
     if (this.px && this.imgColour) {
       // The image's own colour at this point, scaled by what happened to its brightness.
       const k = v <= 0 ? 0 : Math.min(1.6, v / (this.ilum > 0.03 ? this.ilum : 0.03));
@@ -1495,11 +1498,11 @@ export class Field {
 /** Above this many cells a dither stage gets coarser cells: the frame cost stays flat on big screens. */
 const MAX_CELLS = 24000;
 
-export function ditherLayout(width: number, height: number, cell: number) {
+export function ditherLayout(width: number, height: number, cell: number, cap = MAX_CELLS) {
   let c = cell;
   let cols = Math.max(2, Math.ceil(width / c));
   let rows = Math.max(2, Math.ceil(height / c));
-  while (cols * rows > MAX_CELLS && c < 24) {
+  while (cols * rows > cap && c < 24) {
     c++;
     cols = Math.max(2, Math.ceil(width / c));
     rows = Math.max(2, Math.ceil(height / c));
@@ -1558,7 +1561,7 @@ export function softImageLayout(width: number, height: number, dpr: number) {
  * How big the host should make the canvas element (CSS px) for a texture, and for glyphs the
  * atlas it must draw and send.
  */
-export function fieldLayout(texture: DitherTexture, image: boolean, width: number, height: number, dpr: number, cell: number): { cssW: number; cssH: number; cell: number; atlas?: { gw: number; gh: number; dpr: number; font: number } } {
+export function fieldLayout(texture: DitherTexture, image: boolean, width: number, height: number, dpr: number, cell: number, cap?: number): { cssW: number; cssH: number; cell: number; atlas?: { gw: number; gh: number; dpr: number; font: number } } {
   if (texture === 'soft' && image) return { cssW: width, cssH: height, cell };
   if (texture === 'ascii') {
     const L = asciiLayout(width, height, dpr, cell);
@@ -1568,7 +1571,7 @@ export function fieldLayout(texture: DitherTexture, image: boolean, width: numbe
     const L = halftoneLayout(width, height, dpr, cell);
     return { cssW: (L.cols * L.gw) / L.dpr, cssH: (L.rows * L.gh) / L.dpr, cell: L.gw / L.dpr };
   }
-  const L = ditherLayout(width, height, cell);
+  const L = ditherLayout(width, height, cell, cap);
   return { cssW: L.cols * L.cell, cssH: L.rows * L.cell, cell: L.cell };
 }
 
@@ -1601,6 +1604,8 @@ interface Renderer {
 type ImageSource = CanvasImageSource & { width: number; height: number };
 
 const LEVELS = 4;
+/** Tone levels of an image drawn as a chat's ground. */
+export const GROUND_IMAGE_LEVELS = 32;
 const NONE: [number, number] = [1, 0];
 const FULL_ROW: [number, number] = [0, 1e9];
 
@@ -1627,7 +1632,7 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
   let coarseW = 0;
   return {
     resize(m) {
-      const { cols, rows } = ditherLayout(m.width, m.height, m.cell);
+      const { cols, rows } = ditherLayout(m.width, m.height, m.cell, m.cap);
       if (cols === w && rows === h) return;
       w = cols;
       h = rows;
@@ -1656,7 +1661,9 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
       const smooth = look.variant !== 'tubes' && look.variant !== 'tiles' && (!field.hasImage || field.overlaying);
       field.cellRows = h;
       // A full-bleed backdrop gets a couple more levels: its dim reaches read as soft light, not scattered dots.
-      const levels = look.full ? LEVELS + 2 : LEVELS;
+      // A picture behind a reading column (the chat's ground) gets many: at six its dark parts were
+      // single cells on a regular grid, an LED panel, and what is left of it behind the text must be tone.
+      const levels = look.full ? (look.column && field.hasImage ? GROUND_IMAGE_LEVELS : LEVELS + 2) : LEVELS;
       if (smooth) {
         const cw = (w >> 1) + 2;
         const ch = (h >> 1) + 2;

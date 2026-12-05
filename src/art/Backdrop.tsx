@@ -4,7 +4,7 @@ import { backdropCell, DIRECTIONAL } from '@shared/backdrop';
 import { backdropImageBlob, selectBackdrop } from '@/state/actions';
 import { useStore } from '@/state/store';
 import { DitherField, type DitherPalette } from './DitherField';
-import { GROUND_COLUMN, GROUND_PACE, GROUND_WAITING, groundAmount, groundReach } from './ground';
+import { GROUND_CELLS, GROUND_COLUMN, GROUND_COLUMN_IMAGE, GROUND_PACE, GROUND_WAITING, groundAmount, groundReach } from './ground';
 
 /**
  * The backdrop as configured in Settings (`AppSettings.backdropConfig`, see `shared/backdrop.ts`),
@@ -200,7 +200,7 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
     // The person's backdrop as on home (its pattern or image, its focus and reach), at the Sessions
     // amount, slower, and with no light behind the reading column. It follows no pointer and never
     // holds the field awake: beside a turn that runs for an hour it rests like everything else.
-    // While the chat waits on the person it steps back and stills, so the amber band is the one signal.
+    // While the chat waits on the person it steps back, stills and cools to the waiting tone with the band.
     const waiting = status === 'awaiting';
     return (
       <DitherField
@@ -208,8 +208,10 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
         still={cfg.speed === 0 && !wantsImage}
         pointer={false}
         variant={variant}
-        palette={palette}
+        // Waiting, the whole field is the waiting tone: a pattern turns amber with the band (a picture keeps its colours).
+        palette={waiting && !wantsImage ? 'amber' : palette}
         full
+        cells={GROUND_CELLS}
         gain={gain}
         opacity={waiting ? opacity * GROUND_WAITING : opacity}
         reactGain={Math.min(2.4, Math.max(1, 0.62 / opacity))}
@@ -219,7 +221,7 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
         image={wantsImage ? bitmap : null}
         imageColour={wantsImage && cfg.colour === 'image'}
         overlay={effect ? cfg.effectAmount / 100 : 0}
-        column={column ?? GROUND_COLUMN}
+        column={column ?? (wantsImage ? GROUND_COLUMN_IMAGE : GROUND_COLUMN)}
       />
     );
   }

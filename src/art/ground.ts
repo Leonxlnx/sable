@@ -11,10 +11,17 @@ export const READING_COLUMN = 760;
 /** The air the column's text keeps on each side before any light begins. */
 export const GROUND_AIR = 12;
 /** Over how many pixels the light comes up beside the column. */
-export const GROUND_FEATHER = 130;
+export const GROUND_FEATHER = 100;
 
 /** `DitherField`'s `column`: width, feather, and how much of the light the column takes (all of it). */
 export const GROUND_COLUMN: readonly [number, number, number] = [READING_COLUMN + 2 * GROUND_AIR, GROUND_FEATHER, 1];
+
+/**
+ * An image is one picture, so a whisper of it stays behind the column (7% of its light: the brightest
+ * part of a picture lifts the ink under text by about eight levels of 255), and the margins are not two curtains.
+ */
+export const GROUND_IMAGE_DEPTH = 0.92;
+export const GROUND_COLUMN_IMAGE: readonly [number, number, number] = [READING_COLUMN + 2 * GROUND_AIR, GROUND_FEATHER, GROUND_IMAGE_DEPTH];
 
 /** The Sessions amount at which the ground is as strong as home at the same Amount (the default's). */
 export const GROUND_REFERENCE = 16;
@@ -32,7 +39,7 @@ export function groundAmount(cfg: Pick<BackdropConfig, 'amount' | 'sessionAmount
 }
 
 /** What is left of the ground's opacity while the chat waits on the person (the band turns amber then). */
-export const GROUND_WAITING = 0.45;
+export const GROUND_WAITING = 0.6;
 
 /** The Settings miniature: its reading column and the feather beyond it, as shares of its stage's width. */
 export const MINI_COLUMN = 0.64;
@@ -42,7 +49,7 @@ export const MINI_FEATHER = 0.11;
 export const GROUND_PACE = 0.6;
 
 /** How far the ground opens the person's Reach toward the whole stage. */
-export const GROUND_OPEN = 0.7;
+export const GROUND_OPEN = 0.88;
 
 /**
  * The ground's reach (0..100): home keeps its light off the middle with a short reach, which the
@@ -52,3 +59,11 @@ export const GROUND_OPEN = 0.7;
 export function groundReach(reach: number): number {
   return reach + (100 - reach) * GROUND_OPEN;
 }
+
+/**
+ * The ground's canvas is the whole window, the band's about two thirds of it: with the field's own cap
+ * the ground's cells grew coarser first (10 px beside the band's 8 at 1920 x 1080) and the two grids
+ * no longer met. Up to this many cells the ground keeps the cell the band has; behind the column none
+ * of them is evaluated.
+ */
+export const GROUND_CELLS = 44000;

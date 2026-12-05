@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { Field, type Look } from '../src/art/field';
-import { GROUND_AIR, GROUND_COLUMN, GROUND_FEATHER, GROUND_WAITING, groundAmount, groundReach, READING_COLUMN } from '../src/art/ground';
+import { ditherLayout, Field, GROUND_IMAGE_LEVELS, type Look } from '../src/art/field';
+import { GROUND_AIR, GROUND_CELLS, GROUND_COLUMN, GROUND_COLUMN_IMAGE, GROUND_FEATHER, GROUND_WAITING, groundAmount, groundReach, READING_COLUMN } from '../src/art/ground';
 
 // The chat's ground: the person's backdrop across the whole stage of a chat, with no light behind the
 // reading column (Look.column), so the conversation stands on ink whatever the backdrop is.
@@ -80,19 +80,20 @@ describe('the ground’s strength', () => {
 
 describe('the ground’s reach', () => {
   it('opens most of the way to the whole stage and never past it', () => {
-    expect(groundReach(72)).toBeCloseTo(91.6, 5);
+    expect(groundReach(72)).toBeCloseTo(96.64, 5);
     expect(groundReach(100)).toBe(100);
-    expect(groundReach(0)).toBe(70);
+    expect(groundReach(0)).toBe(88);
   });
 });
 
 describe('waiting on the person', () => {
-  it('the ground steps back and stills, in the backdrop’s own branch', () => {
+  it('the ground steps back, stills and takes the waiting tone with the band, in the backdrop’s own branch', () => {
     expect(GROUND_WAITING).toBeGreaterThan(0);
-    expect(GROUND_WAITING).toBeLessThan(0.6);
+    expect(GROUND_WAITING).toBeLessThan(0.7);
     const src = readFileSync(new URL('../src/art/Backdrop.tsx', import.meta.url), 'utf8');
     expect(src).toContain('opacity={waiting ? opacity * GROUND_WAITING : opacity}');
     expect(src).toContain('speed={moving && !waiting ?');
+    expect(src).toContain("palette={waiting && !wantsImage ? 'amber' : palette}");
   });
 });
 
@@ -110,17 +111,60 @@ describe('one set of numbers', () => {
     expect(css).toContain(`#000 calc(50% - ${far}px), transparent calc(50% - ${half}px), transparent calc(50% + ${half}px), #000 calc(50% + ${far}px)`);
   });
 
-  it('the ground sinks into ink above the band, in a layer of its own under it', () => {
-    const ground = /.session-ground {([^}]*)}/.exec(css)?.[1] ?? '';
-    expect(ground).toContain('isolation: isolate');
-    const foot = /.session-ground::before {([^}]*)}/.exec(css)?.[1] ?? '';
-    expect(foot).toContain('bottom: 0');
-    expect(foot).toContain('linear-gradient(to top, var(--sheet)');
+  it('the ground is cut to the stage by a rectangle: nothing of it stands in the window’s body under the stage', () => {
+    const ground = /\.session-ground \{([^}]*)\}/.exec(css)?.[1] ?? '';
+    expect(ground).toContain('inset: 0');
+    expect(ground).toContain('overflow: clip');
+    // Never a rounded clip (the stage draws its own lower corners over it).
+    expect(ground).not.toMatch(/border-radius|clip-path/);
   });
 
-  it('the ground’s canvas is as large as the window, never the stage', () => {
+  it('is one field with the band: over it, lighter cells only, no fade between them', () => {
+    const ground = /\.session-ground \{([^}]*)\}/.exec(css)?.[1] ?? '';
+    expect(ground).toContain('mix-blend-mode: lighten');
+    expect(css).not.toMatch(/\.session-ground::before/);
+    const view = readFileSync(new URL('../src/features/session/SessionView.tsx', import.meta.url), 'utf8');
+    expect(view.indexOf('className="session-light"')).toBeLessThan(view.indexOf('className="session-ground"'));
+  });
+
+  it('the ground’s canvas is as wide as the window, stands on the band’s edge and is taller by whole cells', () => {
     const rule = /\.session-ground > \.dither \{([^}]*)\}/.exec(css)?.[1] ?? '';
+    const band = /\.session-light > \.dither \{([^}]*)\}/.exec(css)?.[1] ?? '';
     expect(rule).toContain('width: calc(100vw / var(--ui-zoom, 1))');
-    expect(rule).toContain('height: calc(100vh / var(--ui-zoom, 1))');
+    expect(band).toContain('width: calc(100vw / var(--ui-zoom, 1))');
+    expect(rule).toContain('bottom: 0');
+    expect(band).toContain('bottom: 0');
+    expect(band).toContain('height: calc(64vh / var(--ui-zoom, 1))');
+    expect(rule).toContain('height: calc(64vh / var(--ui-zoom, 1) + round(up, 36vh / var(--ui-zoom, 1), var(--cell, 8px)))');
+  });
+
+  it('keeps the band’s cell on a large window', () => {
+    const band = ditherLayout(1920, 1080 * 0.64, 8);
+    expect(ditherLayout(1920, 1080, 8).cell).toBeGreaterThan(band.cell);
+    expect(ditherLayout(1920, 1080, 8, GROUND_CELLS).cell).toBe(band.cell);
+  });
+});
+
+describe('the edge beside the column', () => {
+  it('dissolves: the light rises step by step across the feather, never whole a few pixels in', () => {
+    const f = field(look(column));
+    const past = lightAt(f, column[0] + column[1] + 0.02);
+    let last = 0;
+    for (const k of [0.1, 0.25, 0.4, 0.55, 0.7, 0.85]) {
+      const v = lightAt(f, column[0] + column[1] * k);
+      expect(v).toBeGreaterThan(last);
+      // After the floor the falloff is the feather's own curve: at most a little over its share.
+      const u = k * k * (3 - 2 * k);
+      expect(v).toBeLessThan(past * (u + 0.2));
+      last = v;
+    }
+    expect(lightAt(f, column[0] + column[1] * 0.1)).toBeGreaterThan(0);
+  });
+
+  it('a picture leaves a whisper behind the column, a pattern nothing', () => {
+    expect(GROUND_COLUMN[2]).toBe(1);
+    expect(GROUND_COLUMN_IMAGE[2]).toBeGreaterThan(0.9);
+    expect(GROUND_COLUMN_IMAGE[2]).toBeLessThan(1);
+    expect(GROUND_IMAGE_LEVELS).toBeGreaterThanOrEqual(16);
   });
 });
