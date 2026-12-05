@@ -186,7 +186,8 @@ export const TurnFoot = memo(function TurnFoot({ turn }: { turn: TurnGroup }) {
         <BeforeAfter sessionId={sessionId} turnId={turn.key} />
         {hasAnswer && canCheck && checker && (
           <button type="button" className="preview-btn turn-check" disabled={checking} onClick={check}>
-            <ProviderMark provider={checker} size={12} />
+            {/* At the row's glyph size (Preview's 14): at 12 the mark's cells stood under the words' x-height. */}
+            <ProviderMark provider={checker} size={14} />
             <span className="preview-name">Check with {PROVIDER_NAME[checker]}</span>
           </button>
         )}

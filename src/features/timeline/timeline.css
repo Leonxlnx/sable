@@ -2430,8 +2430,19 @@ button:hover > .row-caret {
   transition: none;
 }
 
+/* What it does now leads: its words in full ink (history keeps its tones), its time and steps a step
+   back. No sweep over words already at full ink: the tiles say it works. */
+.work-live .work-live-title,
+.work-live .work-title-old {
+  color: var(--text);
+}
+
+.work-live :is(.work-live-title, .work-title-old) > .shim {
+  display: none;
+}
+
 .work-live .work-time {
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 /* A command past its own time limit: the one word that asks the reader to look (and stop it). */
@@ -2557,7 +2568,8 @@ button:hover > .row-caret {
 
 /* ── time on hover ── */
 
-/* Out in the right margin, level with the first line; it appears in the frame the pointer arrives. */
+/* Out in the right margin, level with the first line; it appears in the frame the pointer arrives.
+   (A text's time on hover is gone from the conversation, below: the turn's time stands in its foot.) */
 .stamp {
   position: absolute;
   top: 11px;
@@ -2613,16 +2625,15 @@ button:hover > .row-caret {
   margin-right: 3px;
 }
 
-/* A narrow conversation (the side panel open) has no margin to spare, and a time laid over the end
-   of a line hides words: the texts carry none, and the turn's foot gives the time with its facts. */
-@container tl (max-width: 880px) {
-  .tl-item > .stamp:not(.user-stamp) {
-    display: none;
-  }
+/* A text carries no time of its own: out in the margin it hung outside the column's edge, and laid
+   over the end of a line it hid words. The turn's foot gives the time with its facts, inside the
+   column, at every width. */
+.tl-item > .stamp:not(.user-stamp) {
+  display: none;
+}
 
-  .turn-when {
-    display: inline;
-  }
+.turn-when {
+  display: inline;
 }
 
 /* ── under the answer ── */
