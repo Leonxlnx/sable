@@ -35,7 +35,7 @@ export function groundAmount(cfg: Pick<BackdropConfig, 'amount' | 'sessionAmount
 export const GROUND_PACE = 0.6;
 
 /** How far the ground opens the person's Reach toward the whole stage. */
-export const GROUND_OPEN = 0.5;
+export const GROUND_OPEN = 0.7;
 
 /**
  * The ground's reach (0..100): home keeps its light off the middle with a short reach, which the

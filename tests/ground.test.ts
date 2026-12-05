@@ -79,10 +79,10 @@ describe('the ground’s strength', () => {
 });
 
 describe('the ground’s reach', () => {
-  it('opens half way to the whole stage and never past it', () => {
-    expect(groundReach(72)).toBe(86);
+  it('opens most of the way to the whole stage and never past it', () => {
+    expect(groundReach(72)).toBeCloseTo(91.6, 5);
     expect(groundReach(100)).toBe(100);
-    expect(groundReach(0)).toBe(50);
+    expect(groundReach(0)).toBe(70);
   });
 });
 
