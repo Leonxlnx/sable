@@ -3104,11 +3104,11 @@ button:hover > .row-caret {
   translate: -50% 0;
   /* The pill (16 to 46 px up from here) stands on ink: whatever line lies behind it has faded out
      wholly under the pill and 10 px round it (a solid ellipse of 124 x 30 about its middle), and the
-     column's fade is all but solid up to the pill's middle, so no line reads half lit beside it. */
+     column's fade is all but solid up to the pill's top, so no line reads half lit beside it. */
   background:
     radial-gradient(ellipse 200px 52px at 50% calc(100% - 31px), var(--sheet) 62%, color-mix(in srgb, var(--sheet) 72%, transparent) 82%, transparent),
     radial-gradient(ellipse 100% 40px at 100% 100%, var(--sheet) 22%, color-mix(in srgb, var(--sheet) 55%, transparent) 55%, transparent) 0 100% / 120px 40px no-repeat,
-    linear-gradient(to top, var(--sheet) 18px, color-mix(in srgb, var(--sheet) 88%, transparent) 32px, color-mix(in srgb, var(--sheet) 45%, transparent) 44px, transparent 54px) 50% 100% / min(var(--column), calc(100% - 240px)) 54px no-repeat,
+    linear-gradient(to top, var(--sheet) 24px, color-mix(in srgb, var(--sheet) 90%, transparent) 40px, color-mix(in srgb, var(--sheet) 50%, transparent) 54px, transparent 66px) 50% 100% / min(var(--column), calc(100% - 240px)) 66px no-repeat,
     radial-gradient(ellipse 100% 40px at 0% 100%, var(--sheet) 22%, color-mix(in srgb, var(--sheet) 55%, transparent) 55%, transparent) 100% 100% / 120px 40px no-repeat;
   pointer-events: none;
   opacity: 0;
