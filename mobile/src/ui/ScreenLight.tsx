@@ -1,6 +1,7 @@
 import type { ProviderId } from '@shared/protocol';
 import { useStore } from '@m/lib/store';
 import { Field, paletteFor } from '@m/ui/Field';
+import { useCovered } from '@m/ui/covered';
 
 /**
  * The light every screen stands in (2.36). One place for it on every screen: the foot. A chat and home
@@ -15,7 +16,9 @@ export const FOOT_LIGHT_H = 168;
 const FOOT_BAND = { rise: 0, ink: false };
 
 export function FootLight({ provider, active, waiting }: { provider?: ProviderId; active?: boolean; waiting?: boolean }) {
-  return <Field className="foot-light" palette={paletteFor(provider)} amount={0.5} focusX={0.5} spread={0.9} band={FOOT_BAND} steady={0.5} glow={0.8} active={active} waiting={waiting} />;
+  // Under a newer screen it rests (ui/covered.ts).
+  const covered = useCovered();
+  return <Field className="foot-light" palette={paletteFor(provider)} amount={0.5} focusX={0.5} spread={0.9} band={FOOT_BAND} steady={0.5} glow={0.8} active={active && !covered} waiting={waiting} hidden={covered} />;
 }
 
 /** The foot's light of a screen that belongs to no chat: the colour of the agent new chats start with. */

@@ -48,8 +48,21 @@ function serial<T>(e: number, fn: () => Promise<T>): Promise<T> {
   return task;
 }
 
+/**
+ * A second press of a composition whose first press is still being committed (review r04 #8: a double tap
+ * before the field cleared made a second submission id for the same words). Nothing is sent; the first
+ * press goes on, so the composer says nothing.
+ */
+export class SamePress extends Error {
+  constructor() {
+    super('That message is already on its way.');
+  }
+}
+
 async function change(e: number, expected: Submission | undefined, event: SendEvent) {
   return serial(e, async () => {
+    // Checked again in turn: a press of the same composition committed while this one waited is this one.
+    if (event.type === 'press' && cleared[event.press.source] >= event.press.revision) throw new SamePress();
     const id = event.type === 'press' ? event.press.packet.submitId : expected?.packet.submitId;
     const before = entries.find(s => s.packet.submitId === id);
     // Refusals and retries belong to one attempt. A matching durable receipt

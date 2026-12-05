@@ -32,6 +32,7 @@ import { NowScreen } from './screens/Now';
 import { useSplit, WEB } from './web/allow';
 import { Split } from './web/Split';
 import { WebPair } from './web/WebPair';
+import { Covered } from './ui/covered';
 
 // The conversation (markdown, steps, composer) loads as its own chunk: home draws first, then it is fetched while idle.
 const loadChat = () => import('./screens/Chat');
@@ -526,7 +527,7 @@ function Layer({ route, index, covered, split = false, children }: { route: Rout
   return (
     <div ref={ref} className="layer" style={{ zIndex: 10 + index }} data-route={route.name} data-swaps={swaps || undefined}>
       <div ref={body} className="layer-body">
-        {children}
+        <Covered.Provider value={covered}>{children}</Covered.Provider>
       </div>
     </div>
   );

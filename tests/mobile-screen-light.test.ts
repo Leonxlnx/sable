@@ -97,12 +97,9 @@ describe('the chat', () => {
 
 describe('a permission for one changed file', () => {
   const tsx = src('screens/Prompts.tsx');
-  it('shows the whole path once, as the change\'s own label', () => {
-    expect(tsx).toContain('{path && !content && !oneFile && (');
-    expect(tsx).toContain('{oneFile ? <PathLabel path={path!} />');
-  });
-  it('a path breaks after a folder', () => {
-    expect(tsx).toContain('.split(/(?<=[\\/])/)');
+  // (which path it shows, and that it is never cut: tests/mobile-review-r04.test.ts)
+  it('a path breaks after a folder (either slash)', () => {
+    expect(tsx).toContain('.split(/(?<=[\\\\/])/)');
     expect(tsx).toContain('<wbr />');
     expect(src('styles/sheets.css')).toMatch(/\.ask-path \{[^}]*overflow-wrap: anywhere;/);
   });
@@ -228,7 +225,8 @@ describe('2.36: one system', () => {
   });
   it('the send key is the stop key from the press on', () => {
     const tsx = src('screens/Composer.tsx');
-    expect(tsx).toContain('const held = sent && !running && empty;');
+    // (held until the turn shows, and says so: lib/send-key.ts, tests/mobile-review-r04.test.ts)
+    expect(tsx).toContain('const held = keyHeld(hold, running, empty);');
     expect(tsx).toContain('const stopping = (running && empty) || held;');
   });
   it('the live line counts its checkpoint\'s time and stands in flow under the newest (2.37: never pinned over empty ink)', () => {

@@ -85,7 +85,7 @@ export function Settings() {
         <span className="sub-head-title">Settings</span>
         <span className="icon-btn-spacer" />
       </header>
-      <div className="settings-scroll">
+      <div className="settings-scroll" data-head-scroller>
 
         <Computer name={name} state={state} />
 

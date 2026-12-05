@@ -53,3 +53,18 @@ export function followStep(left: number, dt: number): number {
   const step = Math.max(FOLLOW_MIN * dt, left * (1 - Math.exp(-dt / FOLLOW_TAU_MS)));
   return left - step < 0.5 ? left : step;
 }
+
+/** Within this many px of the end the view is at the newest line. */
+export const END_NEAR = 48;
+
+/**
+ * Whether the view still keeps the newest line after a scroll (review r04 #2). Near the end it does. Only
+ * the person's own scroll lets go: upward while a finger is or was just down (or anywhere while the
+ * newest is not mounted). The travel's own writes go downward and a tap moves nothing, so neither lets go,
+ * however recent the touch (they used to: a tap during a stream stopped the view partway).
+ */
+export function keepsEnd(was: boolean, s: { gap: number; newest: boolean; byHand: boolean; top: number; lastTop: number }): boolean {
+  if (s.gap < END_NEAR && s.newest) return true;
+  if (s.byHand && (!s.newest || s.top < s.lastTop - 0.5)) return false;
+  return was;
+}

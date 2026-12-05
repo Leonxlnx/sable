@@ -210,6 +210,29 @@ describe('phone outbox over committed storage and bridge replies', () => {
     expect(app.field().rows.map(s => s.packet.text)).toEqual(['A']);
   });
 
+  it('a second press of the same words before the field cleared sends nothing more (review r04 #8)', async () => {
+    const app = await boot();
+    let commit!: () => void;
+    keep.mockImplementationOnce((key, value) => new Promise<void>(resolve => {
+      commit = () => { disk.set(key, value!); resolve(); };
+    }));
+    desktop.call.mockImplementation(async (_: string, p: typeof packet) => ({ ok: true, submitId: p.submitId }));
+    app.type('A');
+    // The first press waits on the outbox's write (a photo makes it slow): the words are still in the field.
+    const first = app.tap();
+    await vi.waitFor(() => expect(commit).toBeDefined());
+    expect(app.getDraft('chat')).toBe('A');
+    // The second press reads the same composition, makes a fresh id and passes the check before the queue.
+    const second = app.tap();
+    commit();
+    await first;
+    await expect(second).rejects.toBeInstanceOf(app.SamePress);
+    const sends = desktop.call.mock.calls.filter(([method]) => method === 'session.send');
+    expect(sends).toHaveLength(1);
+    expect(app.outgoing()).toEqual([]);
+    expect(app.getDraft('chat')).toBe('');
+  });
+
   it('replays a native clear after Android loses the page write, even after acceptance', async () => {
     let app = await boot();
     app.type('A');
