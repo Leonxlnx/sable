@@ -57,8 +57,8 @@ describe('the prompt bar', () => {
   });
   it('the foot band is held level under the bar: no hot core', () => {
     const field = src('ui/Field.tsx');
-    expect(field).toContain('base[i] = Math.min(BAND_FULL, v ** 1.7) * (1 - 0.12 * Math.min(1, Math.abs(x / cols - fx) / sp));');
-    expect(field).toMatch(/export const BAND_FULL = 0\.\d+;/);
+    // r05: no lean to the focus at all; the side fade is lib/haze.ts (tests/mobile-design-r05.test.ts).
+    expect(field).toContain('base[i] = Math.min(BAND_FULL, v ** 1.7) * sideCols[x];');
   });
   it('the marks under an answer are in the second tone', () => {
     expect(rule(src('styles/chat.css'), '.turn-act')).toContain('color: var(--text-2);');
@@ -92,7 +92,8 @@ describe('sheets on one edge', () => {
   });
   it('a permission\'s first lines wrap inside the card, the next lines on the code\'s edge', () => {
     expect(rule(css, '.ask-patch[data-peek]')).toContain('white-space: pre-wrap;');
-    expect(rule(css, '.ask-patch[data-peek] .pl')).toContain('text-indent: -32px;');
+    // r05: a wrapped line hangs two characters in from the code's edge
+    expect(rule(css, '.ask-patch[data-peek] .pl')).toContain('text-indent: calc(-32px - 2ch);');
   });
 });
 
