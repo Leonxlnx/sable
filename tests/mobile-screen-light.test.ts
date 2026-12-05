@@ -51,7 +51,7 @@ describe('the light of every screen lives at its foot (2.36)', () => {
   it('the field works a cell out with no closure of its own', () => {
     const field = src('ui/Field.tsx');
     expect(field).not.toMatch(/const dim = \(\) =>/);
-    expect(field).toContain('const level = Math.max(0, b - tail) * 3 + bay - 0.5;');
+    expect(field).toContain('const level = Math.max(0, b - (sideCells.length ? tail * sideCells[i] : tail)) * 3 + bay - 0.5;');
   });
 });
 

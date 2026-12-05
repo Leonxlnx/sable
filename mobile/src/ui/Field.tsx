@@ -38,6 +38,10 @@ export const paletteRgb = (p: Palette) => PALETTES[p];
 const INK: RGB = [7, 7, 8];
 
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);
+/** How far a band's side edge wanders from row to row (CSS px each way). */
+const SIDE_WANDER = 30;
+/** How far down a band's top edge wanders along its width (CSS px, up to twice this). */
+const TOP_WANDER = 10;
 
 /** The bar's left and right edge in its screen's layout (CSS px; a lift by the keyboard is a transform and does not count). */
 function spanOf(bar: HTMLElement | null, host: HTMLElement | null): { left: number; right: number } | null {
@@ -235,6 +239,10 @@ export function Field({
     // The band's reach across the screen (lib/haze.ts), per column; and the haze's cover under it, per cell.
     let sideCols = new Float32Array(0);
     let hz = new Float32Array(0);
+    // The cells' own side fade, per cell: the reach's ends wander a little from row to row (the grain), so the
+    // cells thin out along an uneven edge (one straight edge for every row read as a block with ruled sides).
+    let sideCells = new Float32Array(0);
+    let topOff = new Float32Array(0);
 
     const shape = () => {
       const { focusX: fx, focusY: fy, spread: sp } = live.current;
@@ -248,6 +256,18 @@ export function Field({
         const rc = reach(box.width, span);
         sideCols = new Float32Array(cols);
         for (let x = 0; x < cols; x++) sideCols[x] = side((x + 0.5) * CELL, rc);
+        topOff = Float32Array.from({ length: cols }, (_, x) => noise2((x * CELL) / 52 + 2.2, 4.4) * ((2 * TOP_WANDER) / CELL));
+        sideCells = new Float32Array(cols * rows);
+        const mid = (rc[0] + rc[1]) / 2;
+        for (let y = 0; y < rows; y++) {
+          const yy = (y * CELL) / 46;
+          const wl = (noise2(yy + 5.1, 1.3) - 0.5) * 2 * SIDE_WANDER;
+          const wr = (noise2(yy + 9.4, 7.7) - 0.5) * 2 * SIDE_WANDER;
+          for (let x = 0; x < cols; x++) {
+            const px = (x + 0.5) * CELL;
+            sideCells[y * cols + x] = side(px - (px < mid ? wl : wr), rc);
+          }
+        }
         hz = new Float32Array(live.current.band.haze ? cols * rows : 0);
         if (hz.length)
           for (let y = cutRow; y < rows; y++) {
@@ -267,8 +287,9 @@ export function Field({
             // 2.37: its foot is held level (BAND_FULL), so the light under the bar glows evenly across the width
             // instead of gathering into one bright core under the pane; r05: no lean to the focus at all, and the
             // sides fade out well inside the screen (no cell beside the pane or in a margin).
-            const v = y < cutRow ? 0 : (y - cutRow + 1) / Math.max(1, rows - cutRow);
-            base[i] = Math.min(BAND_FULL, v ** 1.7) * sideCols[x];
+            // (its top wanders a little along the width too, never above its first row: no ruled top edge)
+            const v = y < cutRow ? 0 : Math.max(0, y - cutRow + 1 - topOff[x]) / Math.max(1, rows - cutRow);
+            base[i] = Math.min(BAND_FULL, v ** 1.7) * sideCells[i];
           } else base[i] = y < cutRow ? 0 : Math.max(0, 1 - d) ** 1.6;
           // two octaves of the grain, in square units (the bands keep their shape on any screen)
           const u = x / cols;
@@ -470,7 +491,9 @@ export function Field({
               b += (crest - trough) * wave * (stage ? lightAt * 1.7 : 0.25 + base[i]) * low * low;
             }
             // With an underlight the far tail is the tint alone: no lonely cells, no dotted rows where the light ends.
-            const level = Math.max(0, b - tail) * 3 + bay - 0.5;
+            // r05: in a band the tail follows the side fade, so the cells thin out evenly across it (with the full
+            // tail they stopped within some 30 px: a block of cells with straight sides)
+            const level = Math.max(0, b - (sideCells.length ? tail * sideCells[i] : tail)) * 3 + bay - 0.5;
             // r05: a band lights no cell above the bar's top edge (over the words it is ink and tint alone).
             k = (top && stage && stage.cells === false) || y < cellRow ? 0 : Math.min(3, Math.floor(level + 0.5));
           }

@@ -58,7 +58,7 @@ describe('the prompt bar', () => {
   it('the foot band is held level under the bar: no hot core', () => {
     const field = src('ui/Field.tsx');
     // r05: no lean to the focus at all; the side fade is lib/haze.ts (tests/mobile-design-r05.test.ts).
-    expect(field).toContain('base[i] = Math.min(BAND_FULL, v ** 1.7) * sideCols[x];');
+    expect(field).toContain('base[i] = Math.min(BAND_FULL, v ** 1.7) * sideCells[i];');
   });
   it('the marks under an answer are in the second tone', () => {
     expect(rule(src('styles/chat.css'), '.turn-act')).toContain('color: var(--text-2);');
