@@ -9,11 +9,23 @@ import { useEffect, useSyncExternalStore, type RefObject } from 'react';
 /** Below this much empty stage there is no bloom; from `VOID_FULL` on it has its whole strength. */
 export const VOID_MIN = 220;
 export const VOID_FULL = 420;
-/** The bloom's radius: half the void, at most this (a bloom, not a lit column). */
-export const BLOOM_RADIUS = 250;
+/**
+ * The bloom is a low light, not a blob: a wide ellipse low in the void and right of the column's
+ * middle, tilted so its left end rises toward the app's one light (top left), where the light falls.
+ * Its top edge stays `BLOOM_CLEAR` under the last line, so nothing of it lies under text.
+ */
+export const BLOOM_CLEAR = 56;
+/** Its vertical radius: this share of the room between that clear line and the composer, at most `BLOOM_RY`. */
+export const BLOOM_LOW = 0.62;
+export const BLOOM_RY = 260;
+/** Its centre right of the column's middle and its horizontal radius, as shares of the column's width. */
+export const BLOOM_SHIFT = 0.17;
+export const BLOOM_WIDE = 0.6;
+/** Its tilt in degrees: the left end higher. */
+export const BLOOM_TILT = 9;
 /** How much of the light beside the column the bloom lets through at its centre, at rest and while the chat's turn runs. */
-export const BLOOM_DEPTH = 0.46;
-export const BLOOM_DEPTH_WORKING = 0.62;
+export const BLOOM_DEPTH = 0.6;
+export const BLOOM_DEPTH_WORKING = 0.72;
 /** The void is read in steps: a line streamed in moves the bloom at most every few lines. */
 export const VOID_STEP = 24;
 
@@ -34,12 +46,29 @@ export function voidOf(end: number, foot: number, height: number): Void | null {
   return { y: Math.round(height - foot + h / 2), h };
 }
 
-/** `DitherField`'s `bloom` for a void: centre above the lower edge, radius, strength. */
-export function bloomOf(v: Void | null, working: boolean): readonly [number, number, number] | null {
+/** How far a tilted ellipse reaches up from its centre. */
+export const bloomReach = (rx: number, ry: number, tilt = BLOOM_TILT) => {
+  const t = (tilt * Math.PI) / 180;
+  return Math.sqrt(ry * ry * Math.cos(t) ** 2 + rx * rx * Math.sin(t) ** 2);
+};
+
+/**
+ * `DitherField`'s `bloom` for a void, in layout pixels: centre above the lower edge, vertical radius,
+ * strength, centre right of the stage's middle, horizontal radius, tilt (degrees). `column` is the
+ * reading column's width.
+ */
+export function bloomOf(v: Void | null, working: boolean, column = 760): readonly [number, number, number, number, number, number] | null {
   if (!v) return null;
   const u = Math.min(1, (v.h - VOID_MIN) / (VOID_FULL - VOID_MIN));
   const k = (working ? BLOOM_DEPTH_WORKING : BLOOM_DEPTH) * (0.4 + 0.6 * u * u * (3 - 2 * u));
-  return [v.y, Math.min(BLOOM_RADIUS, v.h / 2 + 10), k];
+  // The clear line under the last line, and the room from it down to the composer.
+  const top = v.y + v.h / 2 - BLOOM_CLEAR;
+  const room = v.h - BLOOM_CLEAR;
+  const ry = Math.min(BLOOM_RY, room * BLOOM_LOW);
+  const rx = Math.max(ry * 1.6, column * BLOOM_WIDE);
+  // The centre as low as the tilted ellipse's top edge allows.
+  const y = Math.round(top - bloomReach(rx, ry));
+  return [y, Math.round(ry), k, Math.round(column * BLOOM_SHIFT), Math.round(rx), BLOOM_TILT];
 }
 
 /**

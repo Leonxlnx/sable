@@ -345,8 +345,12 @@ interface Port {
 }
 
 interface Props extends Partial<Omit<Look, 'pointer' | 'react' | 'band' | 'column' | 'bloom'>> {
-  /** A bloom in the column's empty part, in CSS pixels: its centre above the host's lower edge, its radius, and its strength (`Look.bloom`). */
-  bloom?: readonly [number, number, number] | null;
+  /**
+   * A low light in the column's empty part, in CSS pixels: its centre above the host's lower edge, its
+   * vertical radius, its strength, its centre right of the host's middle, its horizontal radius and its
+   * tilt in degrees (`Look.bloom`).
+   */
+  bloom?: readonly [number, number, number, number, number, number] | null;
   /**
    * A reading column in the middle of a full field (the session's ground): its width and the feather
    * beyond it in CSS pixels, and how much of the light it takes (0..1). Sent as `Look.column`.
@@ -460,7 +464,8 @@ export function DitherField({
   bloomRef.current = bloom;
   const bloomOf = (): Look['bloom'] => {
     const b = bloomRef.current;
-    return b && hostH.current ? [b[0] / hostH.current, b[1] / hostH.current, b[2]] : null;
+    const H = hostH.current;
+    return b && H ? [b[0] / H, b[1] / H, b[2], b[3] / H, b[4] / H, b[5]] : null;
   };
   live.current = { ...look, ...(band ? { band: bandRef.current } : null), column: columnOf(), bloom: bloomOf() };
   // What the running effect reads when it (re)lays out or decides whether to move.
@@ -828,7 +833,7 @@ export function DitherField({
 
   useEffect(() => {
     port.current?.look(live.current);
-  }, [variant, palette, focus[0], focus[1], gain, speed, seed, full, spot?.[0], spot?.[1], spot?.[2], angle, hue, sat, imageColour, imageTop, overlay, react, reactGain, column?.[0], column?.[1], column?.[2], column?.[3], column?.[4], bloom?.[0], bloom?.[1], bloom?.[2]]);
+  }, [variant, palette, focus[0], focus[1], gain, speed, seed, full, spot?.[0], spot?.[1], spot?.[2], angle, hue, sat, imageColour, imageTop, overlay, react, reactGain, column?.[0], column?.[1], column?.[2], column?.[3], column?.[4], bloom?.[0], bloom?.[1], bloom?.[2], bloom?.[3], bloom?.[4], bloom?.[5]]);
 
   useEffect(() => {
     syncRef.current();

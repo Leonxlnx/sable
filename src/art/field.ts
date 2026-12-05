@@ -70,11 +70,13 @@ export interface Look {
    */
   column?: [number, number, number, number?, number?] | null;
   /**
-   * A soft bloom inside the reading column, where a short conversation leaves the stage empty: its
-   * centre (canvas heights up from the canvas's lower edge), its radius (canvas heights) and how much
-   * of the column's depth it opens there (0..1). Eased in the field; absent or 0: none.
+   * A low light inside the reading column, where a short conversation leaves the stage empty: its
+   * centre (canvas heights up from the canvas's lower edge), its vertical radius (canvas heights), how
+   * much of the column's depth it opens there (0..1), and optionally its centre right of the canvas's
+   * middle and its horizontal radius (canvas heights) and its tilt (degrees, the left end higher).
+   * Its cells are the field's own (`Field.bloomCells`), never tone. Eased in the field; absent or 0: none.
    */
-  bloom?: [number, number, number] | null;
+  bloom?: [number, number, number, number?, number?, number?] | null;
   /**
    * A picture stood on its top edge: the share of its height (and, about its middle, of its width) that
    * shows, so what lies in its lower middle, where a horizon usually is, stands lower on the stage.
@@ -553,8 +555,12 @@ export class Field {
   /** Look.imageTop, or 0. */
   private imgTop = 0;
   private hollowS = 1;
-  /** The bloom as eased (Look.bloom): centre from the top, radius, strength. */
-  private readonly bloomNow = [0.5, 0.2, 0];
+  /** The bloom as eased (Look.bloom): centre from the top, vertical radius, strength, centre right of the middle, horizontal radius. */
+  private readonly bloomNow = [0.5, 0.2, 0, 0, 0.4];
+  /** The bloom's tilt (cos, sin) and the reach of its tilted ellipse above and below its centre. */
+  private blC = 1;
+  private blS = 0;
+  private blReach = 0.2;
   /** Streak direction (cos, sin). */
   private sc = STREAKS_COS;
   private ss = STREAKS_SIN;
@@ -735,20 +741,32 @@ export class Field {
     const b0 = bl[0];
     const b1 = bl[1];
     const b2 = bl[2];
+    const b3 = bl[3];
+    const b4 = bl[4];
+    const r0 = this.blReach;
     const before = moved;
     if (bloom) {
       const at = bl[2] < 0.004 ? 1 : kq;
+      // Absent, the shift is none and the horizontal radius the column's own reach (the first bloom's shape).
+      const bx = bloom[3] ?? 0;
+      const brx = bloom[4] ?? (this.colH + this.colF) * 1.3;
       bl[0] += (1 - bloom[0] - bl[0]) * at;
       bl[1] += (Math.max(0.01, bloom[1]) - bl[1]) * at;
-      moved += (Math.abs(1 - bloom[0] - bl[0]) + Math.abs(bloom[1] - bl[1])) * 4;
+      bl[3] += (bx - bl[3]) * at;
+      bl[4] += (Math.max(0.01, brx) - bl[4]) * at;
+      moved += (Math.abs(1 - bloom[0] - bl[0]) + Math.abs(bloom[1] - bl[1]) + Math.abs(bx - bl[3]) + Math.abs(brx - bl[4])) * 4;
+      const tilt = ((bloom[5] ?? 0) * Math.PI) / 180;
+      this.blC = Math.cos(tilt);
+      this.blS = Math.sin(tilt);
     }
+    this.blReach = Math.sqrt(bl[1] * bl[1] * this.blC * this.blC + bl[4] * bl[4] * this.blS * this.blS);
     if (Math.abs(to - bl[2]) < 0.004) bl[2] = to;
     else {
       bl[2] += (to - bl[2]) * kq;
       moved += Math.abs(to - bl[2]) * 4;
     }
     const bloomMoved = moved - before;
-    const bloomChanged = b0 !== bl[0] || b1 !== bl[1] || b2 !== bl[2];
+    const bloomChanged = b0 !== bl[0] || b1 !== bl[1] || b2 !== bl[2] || b3 !== bl[3] || b4 !== bl[4];
     const ang = s.angle == null ? null : (s.angle * Math.PI) / 180;
     this.sc = ang == null ? STREAKS_COS : Math.cos(ang);
     this.ss = ang == null ? STREAKS_SIN : Math.sin(ang);
@@ -828,7 +846,7 @@ export class Field {
     // differ from that frame (where it stood then, and where it stands now).
     const calm = moved - bloomMoved < 2e-4 && this.fn === 0;
     const only = JSON.stringify([s.variant, s.full, s.column ?? 0, s.angle ?? 0, s.seed, s.imageColour ?? 0, s.imageTop ?? 0, s.overlay ?? 0, s.react ?? 1, aspect, this.restK, this.lite, this.flat, this.px ? 1 : 0]);
-    this.bloomSpan = !fresh && calm && this.calm && only === this.only ? (bloomChanged ? [Math.min(b0 - b1, bl[0] - bl[1]), Math.max(b0 + b1, bl[0] + bl[1])] : [1, 0]) : null;
+    this.bloomSpan = !fresh && calm && this.calm && only === this.only ? (bloomChanged ? [Math.min(b0 - r0, bl[0] - this.blReach), Math.max(b0 + r0, bl[0] + this.blReach)] : [1, 0]) : null;
     this.calm = calm;
     this.only = only;
   }
@@ -1087,6 +1105,39 @@ export class Field {
     if (this.colD <= 0) return base;
     const k = this.columnAt(px);
     return base + (GROUND_IMAGE_LEVELS - base) * (1 - k) * (1 - k);
+  }
+
+  /**
+   * The bloom's shape at (px, py): 1 at its centre, 0 at its edge and outside (Look.bloom). A tilted
+   * ellipse, wide and low, whose right end lies lower: light from the top left, where it falls.
+   */
+  bloomShape(px: number, py: number): number {
+    const bl = this.bloomNow;
+    if (!(bl[2] > 0)) return 0;
+    const dy = py - bl[0];
+    if (dy > this.blReach || dy < -this.blReach) return 0;
+    const dx = px - this.aspect * 0.5 - bl[3];
+    const ex = (dx * this.blC + dy * this.blS) / bl[4];
+    const ey = (dy * this.blC - dx * this.blS) / bl[1];
+    const q = 1 - ex * ex - ey * ey;
+    return q > 0 ? q : 0;
+  }
+
+  /**
+   * Tone levels inside the bloom: the field's own few (`base`), so the light there is cells as beside
+   * the column, crisp at the field's cell size; tone (`tone`, the column's) only at its very edge.
+   */
+  bloomLevels(px: number, py: number, tone: number, base: number): number {
+    const q = this.bloomShape(px, py);
+    if (q <= 0) return tone;
+    const k = q >= 0.3 ? 1 : q / 0.3;
+    return tone + (base - tone) * k;
+  }
+
+  /** The rows (0..1 from the top) the bloom can reach, or null without one. */
+  bloomRows(): [number, number] | null {
+    const bl = this.bloomNow;
+    return bl[2] > 0 ? [bl[0] - this.blReach, bl[0] + this.blReach] : null;
   }
 
   /**
@@ -1540,11 +1591,8 @@ export class Field {
         let open = 0;
         const bl = this.bloomNow;
         if (bl[2] > 0) {
-          // The bloom: the column lets more through in a soft ellipse where nothing is read.
-          const ey = (py - bl[0]) / bl[1];
-          // Wider than the column, so it runs out into the light beside it and no dark seam stands between.
-          const ex = (px - this.aspect * 0.5) / ((this.colH + this.colF) * 1.3);
-          const q = 1 - ey * ey - ex * ex;
+          // The bloom: the column lets more through in a low, tilted ellipse where nothing is read.
+          const q = this.bloomShape(px, py);
           if (q > 0) open = bl[2] * q * q;
         }
         const out = this.columnAt(px);
@@ -1899,6 +1947,8 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
       }
       // A still picture whose bloom alone moved: the rows the bloom touches, the rest stands as drawn.
       const span = !smooth && whole && field.hasImage ? field.bloomSpan : null;
+      // The bloom under a short conversation is the field's own cells, not the column's tone.
+      const bloomRows = byX ? field.bloomRows() : null;
       const ya = span ? Math.max(0, Math.floor(span[0] * h) - 1) : 0;
       const yb = span ? Math.min(h - 1, Math.ceil(span[1] * h) + 1) : h - 1;
       let o = ya * w * 4;
@@ -1910,6 +1960,7 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
         const row0 = (y >> 1) * coarseW * 3;
         const row1 = row0 + coarseW * 3;
         const fy = (y & 1) * 0.5;
+        const bloomRow = bloomRows !== null && py >= bloomRows[0] && py <= bloomRows[1];
         for (let x = 0; x < w; x++, o += 4) {
           if (x < xa || x > xb) {
             data[o] = R0;
@@ -1967,7 +2018,7 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
             continue;
           }
           // Light above the ground is never negative, so truncation is the floor.
-          const lv = byX ? tones[x] : rowLv;
+          const lv = bloomRow ? field.bloomLevels(((x + 0.5) / w) * aspect, py, tones[x], levels) : byX ? tones[x] : rowLv;
           const q = (((m * lv + BAYER[brow + (x & 7)] + 0.5) | 0) / lv / m) * 255;
           data[o] = R0 + lr * q;
           data[o + 1] = G0 + lg * q;

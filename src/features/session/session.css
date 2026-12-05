@@ -83,6 +83,15 @@
   mask-image: linear-gradient(to right, #000 calc(50% - var(--far)), transparent calc(50% - var(--edge)), transparent calc(50% + var(--edge)), #000 calc(50% + var(--far)));
 }
 
+/* The low light under a short conversation (session/void.ts) is the field's own cells: the screen
+   shows over it too, falling off with it (its centre and radii from SessionView, static between
+   changes of the void), so its cells are tiles as beside the column. */
+.session-ground[data-bloom] > .dither-grid::after {
+  mask-image:
+    linear-gradient(to right, #000 calc(50% - var(--far)), transparent calc(50% - var(--edge)), transparent calc(50% + var(--edge)), #000 calc(50% + var(--far))),
+    radial-gradient(var(--bloom-rx) var(--bloom-ry) at calc(50% + var(--bloom-x)) calc(100% - var(--bloom-y)), #000 0%, rgb(0 0 0 / 0.55) 40%, transparent 78%);
+}
+
 /* Its layer in the stage (App.tsx): a stage view under the conversation, kept across switches. */
 .stage-light {
   pointer-events: none;

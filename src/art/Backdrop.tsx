@@ -114,8 +114,8 @@ interface Props {
   column?: readonly [number, number, number, number?, number?];
   /** Ground: the stage has no room beside the column, so the column itself lets more through (art/ground.ts). */
   narrow?: boolean;
-  /** Ground: a soft bloom in the column's empty part (centre above the stage's lower edge, radius, strength; session/void.ts). */
-  bloom?: readonly [number, number, number] | null;
+  /** Ground: a low light in the column's empty part (centre above the stage's lower edge, vertical radius, strength, shift right, horizontal radius, tilt; session/void.ts). */
+  bloom?: readonly [number, number, number, number, number, number] | null;
   /** Ground: the reading column's width as the stage has it (the `--column` token; a tablet's is narrower). */
   reading?: number;
 }
@@ -250,7 +250,7 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
         overlay={effect ? cfg.effectAmount / 100 : 0}
         column={mini ?? groundColumn(reading, wantsImage, narrow)}
         // A picture let through at half that: it is brighter than a pattern's tone.
-        bloom={waiting || !bloom ? null : wantsImage ? [bloom[0], bloom[1], bloom[2] * 0.5] : bloom}
+        bloom={waiting || !bloom ? null : wantsImage ? [bloom[0], bloom[1], bloom[2] * 0.5, bloom[3], bloom[4], bloom[5]] : bloom}
       />
     );
   }
