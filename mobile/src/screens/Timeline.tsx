@@ -36,6 +36,7 @@ import { foldKey, keepDetail, keepOpen, keptDetail, stepKey, wasOpen } from '@m/
 import { useChanges } from '@m/lib/changes';
 import { checkpointStart, runSpan, turnSpan, type Segment, type StepsChunk, type TurnGroup } from '@m/lib/turns';
 import { hasWork, waited } from '@shared/work-label';
+import { stepNoun, thoughtFor } from '@shared/step-word';
 import { Icon, TOOL_ICON, type IconName } from '@m/ui/icons';
 import { FileGlyph, kindName } from '@m/ui/FileGlyph';
 import { PROVIDER_NAME, ProviderMark, Ring, StatusMark, Tiles } from '@m/ui/marks';
@@ -634,22 +635,27 @@ function WorkHead({ sid, mode, run, from, until, cap, seg, turn, open, onToggle 
   return null;
 }
 
-const workedLabel = (thought: boolean, took: string) => (thought ? (took ? `Thought for ${took}` : 'Thought') : took ? `Worked ${took}` : 'Worked');
+// The desktop's words (TurnView.tsx, shared/step-word.ts): a line that only thought says how long from the thoughts
+// themselves when the span is not known, and a count names its kind when every step is one ("2 commands").
+const workedLabel = (thought: boolean, took: string, mused: string) => (thought ? (mused ? `Thought for ${mused}` : 'Thought') : took ? `Worked ${took}` : 'Worked');
 
 /** "Worked 45s · 5 steps": one closed checkpoint, opening to its steps. */
 function RunLine({ sid, run, from, until, cap, open, onToggle, landed }: { sid: string; run: StepsChunk; from: string | null; until: string | null; cap?: string; open: boolean; onToggle?: () => void; landed: boolean }) {
-  const { span, thought } = useMemo(() => {
+  const { span, thought, noun, thoughtSpan } = useMemo(() => {
     const items = sessionData(getState(), sid).items;
-    return { span: runSpan(items, run, from ?? run.ids[0], until, cap), thought: !run.count && run.ids.some((id) => items[id]?.type === 'thinking') };
+    const span = runSpan(items, run, from ?? run.ids[0], until, cap);
+    const thought = !run.count && run.ids.some((id) => items[id]?.type === 'thinking');
+    return { span, thought, noun: stepNoun(items, run.ids, run.count), thoughtSpan: thought ? thoughtFor(items, run.ids, span) : 0 };
   }, [sid, run, from, until, cap]);
   // The desktop's rule (TurnView.tsx): a stretch of a second or more says its time; under a second, or not known, none
   // (review r08 #8: "Worked 1s" for 200 ms was the phone's alone).
   const took = span && span >= 1000 ? shortDuration(span) : '';
+  const mused = thoughtSpan ? shortDuration(thoughtSpan) : '';
   return (
     <div className="work" data-landed={landed || undefined} data-open={open || undefined}>
       <button type="button" className="work-line" aria-expanded={open} onClick={onToggle}>
-        <span className="work-title">{workedLabel(thought, took)}</span>
-        {run.count > 0 && <span className="work-meta num">{plural(run.count, 'step')}</span>}
+        <span className="work-title">{workedLabel(thought, took, mused)}</span>
+        {run.count > 0 && <span className="work-meta num">{plural(run.count, noun)}</span>}
         <Icon name="caretDown" size={12} weight="bold" className="work-caret" />
       </button>
     </div>
@@ -661,28 +667,35 @@ function TotalLine({ sid, turn, open, onToggle, landed }: { sid: string; turn: T
   // Read again when a sub-agent's steps arrive or a step that writes files settles (its edits count too).
   const children = useStore((s) => sessionData(s, sid).children);
   const fileSteps = useStore((s) => sessionData(s, sid).fileSteps);
-  const { span, add, del, thought, edits, files, steps } = useMemo(() => {
+  const { span, add, del, thought, edits, files, steps, noun, thoughtSpan } = useMemo(() => {
     const items = sessionData(getState(), sid).items;
     let n = 0;
     let thinking = false;
+    const work: string[] = [];
     for (const s of turn.segments) {
       n += s.steps;
-      for (const id of s.work) if (items[id]?.type === 'thinking') thinking = true;
+      for (const id of s.work) {
+        work.push(id);
+        if (items[id]?.type === 'thinking') thinking = true;
+      }
     }
     // The steps that change files, sub-agents' included (the desktop gathers the turn's changes from them).
     const c = turnChanges(items, children, turn.ids);
-    return { span: turnSpan(items, turn), add: c.add, del: c.del, thought: !n && thinking, edits: c.edits, files: c.files, steps: n };
+    const span = turnSpan(items, turn);
+    const thought = !n && thinking;
+    return { span, add: c.add, del: c.del, thought, edits: c.edits, files: c.files, steps: n, noun: stepNoun(items, work, n), thoughtSpan: thought ? thoughtFor(items, work, span) : 0 };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sid, turn, children, fileSteps]);
   // The desktop's rule (TurnView.tsx): a stretch of a second or more says its time; under a second, or not known, none
   // (review r08 #8: "Worked 1s" for 200 ms was the phone's alone).
   const took = span && span >= 1000 ? shortDuration(span) : '';
+  const mused = thoughtSpan ? shortDuration(thoughtSpan) : '';
   const lead = turn.segments[0]?.lead;
   return (
     <div className="work" data-total data-landed={landed || undefined} data-open={open || undefined}>
       <button type="button" className="work-line" aria-expanded={open} onClick={onToggle}>
-        <span className="work-title">{workedLabel(thought, took)}</span>
-        {steps > 0 && <span className="work-meta num">{plural(steps, 'step')}</span>}
+        <span className="work-title">{workedLabel(thought, took, mused)}</span>
+        {steps > 0 && <span className="work-meta num">{plural(steps, noun)}</span>}
         <Icon name="caretDown" size={12} weight="bold" className="work-caret" />
       </button>
       {(add > 0 || del > 0) && (
@@ -811,6 +824,8 @@ function LiveLine({ sid, seg, run, from, open, onToggle }: { sid: string; seg: S
   const title = useHeld(rest.join('|'), TITLE_HOLD_MS);
   const elapsed = since === undefined ? 0 : now - since;
   const steps = run?.count ?? 0;
+  // A step joins the run as a new run object: the word is read again only then (the desktop's live line).
+  const noun = useMemo(() => (run ? stepNoun(sessionData(getState(), sid).items, run.ids, run.count) : 'step'), [sid, run]);
   // r05: the desktop's size beside a line of 16 px words (16 stood as a white block)
   const tiles = useMemo(() => <Tiles size={14} />, []);
   return (
@@ -827,7 +842,7 @@ function LiveLine({ sid, seg, run, from, open, onToggle }: { sid: string; seg: S
         </span>
         {/* 2.36: the checkpoint's time is what the line counts (from its first second); its steps only once there are several. */}
         {since !== undefined && <span className="work-meta num">{shortDuration(Math.max(1000, elapsed))}</span>}
-        {steps > 1 && <span className="work-meta num">{plural(steps, 'step')}</span>}
+        {steps > 1 && <span className="work-meta num">{plural(steps, noun)}</span>}
         {onToggle && <Icon name="caretDown" size={12} weight="bold" className="work-caret" />}
       </button>
       </div>

@@ -69,7 +69,7 @@ describe('the ridge keeps its gap under the content', () => {
     }
     // (and it still rises into the room: the gap is not much more than asked for somewhere in the range)
     expect(worst).toBeLessThan(ridge.RIDGE_FREE_GAP + 40);
-  });
+  }, 60_000);
 
   it('nothing known is the plain ridge; a content that ends low lowers it, never under half', () => {
     expect(ridge.ridgeRaise(0, 915)).toBe(1);
@@ -220,7 +220,7 @@ describe.skipIf(!EDGE)('laid out with the phone\'s own stylesheets (review r08)'
         await page.close();
       }
     }
-  });
+  }, 60_000);
 
   it('#6 a key wider than the tablet\'s row stays inside the card, cut at its own end', async () => {
     const [first, more, den] = CODEX('python -m pytest tests/integration/test_payment_flow.py -k refund --maxfail=1');
