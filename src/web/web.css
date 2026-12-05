@@ -467,9 +467,10 @@ html[data-web][data-touch] .app[data-snap] .topbar-title {
   transition: none;
 }
 
-/* Home on a tablet: the field fades out over the top bar's first 120 px, as a session's ground does
+/* Home on a tablet (touch only: a desktop browser keeps the field up behind the bar, as the app does):
+   the field fades out over the top bar's first 120 px, as a session's ground does
    (cells ran under the mark, the toggle and search). The veil's own shade, taken to the sheet's ink. */
-:root[data-web] .home-veil {
+html[data-web][data-touch] .home-veil {
   background:
     radial-gradient(ellipse 62% 48% at 50% 40%, rgb(12 12 14 / 0.26) 0%, rgb(12 12 14 / 0.1) 55%, transparent 100%),
     linear-gradient(to bottom, var(--sheet) 0, var(--sheet) 28px, color-mix(in srgb, var(--sheet) 62%, transparent) 64px, color-mix(in srgb, var(--sheet) 22%, transparent) 96px, transparent 120px);
