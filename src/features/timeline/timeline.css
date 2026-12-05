@@ -70,7 +70,9 @@
   display: flex;
   flex-direction: column;
   min-height: 100%;
-  padding: 30px 0 calc(var(--dock-h, 150px) - 4px);
+  /* The first message starts where the top fade (.tl::before) has cleared: at 30 px its hairline and
+     first line lay under 45% of the fade on every chat not scrolled yet. */
+  padding: 48px 0 calc(var(--dock-h, 150px) - 4px);
 }
 
 .tl-content[data-empty] {
@@ -2245,11 +2247,16 @@ button:hover > .row-caret {
 /* One guide per level on one x: an opened checkpoint's own hairline lies on the level's guide (below)
    and runs its whole length, so the line beside the steps and the one beside the notes are one line
    (2 px apart, with a gap where a run ended, they read as two guides). */
-.tl-fold.nest .tl-steps[data-settled] > .collapse-inner > .story::before,
 .tl-steps.nest[data-settled] > .collapse-inner > .story::before {
   left: calc(var(--gutter) + 5px);
   top: 0;
   bottom: 0;
+}
+
+/* Inside a nested fold the fold's own guide (below) already runs there: a second hairline on the same
+   x doubled its ink beside the steps. */
+.tl-fold.nest .tl-steps[data-settled] > .collapse-inner > .story::before {
+  content: none;
 }
 
 /* The opened block has a guide: one hairline down its left edge, drawn piece by piece (each nested
