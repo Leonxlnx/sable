@@ -2716,7 +2716,8 @@ button:hover > .row-caret {
 .turn-fork {
   --ib: 26px;
   border-radius: var(--r-ctl-sm);
-  color: var(--text-3);
+  /* A hairline glyph reads fainter than a word in the same tone: half a step up, so the row is one ink to the eye. */
+  color: color-mix(in srgb, var(--text-2) 50%, var(--text-3));
 }
 
 .turn-acts :is(.turn-copy, .turn-fork):is(:hover, :focus-visible) {
@@ -3037,18 +3038,41 @@ button:hover > .row-caret {
 }
 
 /* Under "Jump to latest": the conversation sinks into the sheet's ink before the dock, so the pill
-   never lies on a line of text and no line stands cut at the composer's top. An overlay in the
-   surface colour over the column (the margins keep the ground's light), never a mask. */
+   never lies on a line of text and no line stands cut at the composer's top. Two static layers in the
+   surface colour over the column (the margins keep the ground's light), never a mask: a fade over the
+   last 40px above the pane, and a darker zone round the pill alone (it shows only with the pill), so
+   what lies under the pill is ink while a line 40px above the pane is still read. */
 .tl-jump-shade {
   position: absolute;
   left: 50%;
-  bottom: calc(var(--dock-h, 150px) - 30px);
+  /* The pane's top is 32px under the dock's height (the pill's foot stands 14px above it). */
+  bottom: calc(var(--dock-h, 150px) - 34px);
   translate: -50% 0;
   z-index: 1;
-  width: min(calc(var(--column) + 24px), 100%);
-  /* 30px of it stand above the dock: a short fade, never a band that hides two lines. */
-  height: 60px;
-  /* Round the pill, falling off to every side: a band of the sheet's ink had edges over the ground's tone. */
-  background: radial-gradient(ellipse 46% 100% at 50% 100%, var(--sheet), color-mix(in srgb, var(--sheet) 80%, transparent) 46%, transparent);
+  /* Wider than the column and falling off to both sides: a band of ink had edges over the ground's tone. */
+  width: min(calc(var(--column) + 200px), 100%);
+  height: 76px;
+  background:
+    radial-gradient(ellipse 150px 40px at 50% calc(100% - 31px), var(--sheet) 52%, color-mix(in srgb, var(--sheet) 70%, transparent) 76%, transparent),
+    radial-gradient(ellipse 58% 48px at 50% 100%, var(--sheet) 12%, color-mix(in srgb, var(--sheet) 55%, transparent) 52%, transparent);
   pointer-events: none;
+}
+
+/* A well in the conversation is ink: over a picture a translucent shade took the picture's colour
+   (a code block went rose). The same tones as before over the plain sheet, now whatever lies under. */
+.tl-content {
+  --well: color-mix(in srgb, #000 22%, var(--sheet));
+  --well-strong: color-mix(in srgb, #000 30%, var(--sheet));
+}
+
+.tl-content .cb {
+  background-color: color-mix(in srgb, #000 28%, var(--sheet));
+}
+
+.tl-content .dv {
+  background-color: color-mix(in srgb, #000 30%, var(--sheet));
+}
+
+.tl-content .md-table {
+  background-color: color-mix(in srgb, #000 20%, var(--sheet));
 }
