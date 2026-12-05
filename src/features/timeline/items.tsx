@@ -142,8 +142,8 @@ const REST_AFTER_MS = 700;
  * write head; when the stream ends the head fades out.
  */
 export const LiveText = memo(function LiveText({ text, streaming, id }: { text: string; streaming: boolean; id?: string }) {
-  const { stuck } = useTimeline();
-  const len = useSmoothLength(text, streaming, stuck, id);
+  const { stuck, live: arriving } = useTimeline();
+  const len = useSmoothLength(text, streaming, stuck, id, arriving.current);
   // While pacing catches up after the stream ended, the text keeps its live rendering.
   const live = streaming || len < text.length;
   const was = useRef(live);

@@ -321,7 +321,9 @@ export function Timeline({ sessionId }: { sessionId: string }) {
     const top = el.scrollTop;
     pin();
     const moved = el.scrollTop - top;
-    if (moved > 0.5) glideY(inner, moved, undefined, atEnd ? { ms: riseMs(moved), ease: RISE } : { ms: glideMs(moved) });
+    // On the rise's clock for the whole way it goes (`from`: a glide or follow under way is carried on), so
+    // a steer during a rise keeps the curve's top speed. A follow's hold on the live line goes on (`glideY`).
+    if (moved > 0.5) glideY(inner, moved, undefined, atEnd ? { ms: riseMs(moved + drawnY(inner)), ease: RISE } : { ms: glideMs(moved) });
     return true;
   }, [pin, endOf]);
 
@@ -511,8 +513,8 @@ export function Timeline({ sessionId }: { sessionId: string }) {
       // The dock's own glide took this change (below): the end is not followed again for it.
       let docked = false;
       // The queue tray is what changed the dock (QueueTray `cueTrayMoved`): the conversation's end takes the
-      // tray's curve and clock, the rise's, and waits with a row that came as the tray does.
-      const byTray = pad >= 0 && Math.abs(less) > 0.5 && takeTrayMoved();
+      // tray's curve and clock, the rise's (and waits for the page only with a change made by hand, as the tray does).
+      const byTray = pad >= 0 && Math.abs(less) > 0.5 && takeTrayMoved(chat.current);
       if (pad >= 0 && less > 24) {
         // A prompt card left (cued by the prompts): the page is busy for some 100 ms right now (the
         // card's copy is drawn, the bridge's answer brings the working line and the step), and a glide
@@ -587,7 +589,7 @@ export function Timeline({ sessionId }: { sessionId: string }) {
           const moved = el.scrollTop - top;
           // From where the conversation is drawn: a glide that still waits or runs (the card before was
           // just answered) is taken into this one, never played over it.
-          if (moved > 0.5) glideY(inner, moved, undefined, byTray ? { ms: riseMs(moved), ease: RISE, hold: true } : { ms: glideMs(moved) });
+          if (moved > 0.5) glideY(inner, moved, undefined, byTray ? { ms: riseMs(moved), ease: RISE } : { ms: glideMs(moved) });
         } else if (taller) follow();
         else if (standInRising(chat.current) && live.current && !glide.current.raf && !reducedMotion() && standInBelow(inner, prevWords)) {
           // A sent message's card was laid out at the end (stand-in.ts): the end is kept in this frame

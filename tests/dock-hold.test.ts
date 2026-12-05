@@ -34,6 +34,14 @@ describe('frames flow again (composer/stack-glide.ts frameGate)', () => {
     for (let t = 0; t <= 300; t += 60) out.push(slow(t));
     expect(out).toEqual([false, false, false, false, false, false]);
   });
+
+  it('a screen that draws every 33 ms (30 Hz) lets it go at its limit, not at the 400 ms timer', () => {
+    const flows = frameGate(2, 24, 240);
+    const frames = Array.from({ length: 10 }, (_, i) => i * 33.3);
+    const open = frames.findIndex(flows);
+    expect(frames[open]).toBeGreaterThanOrEqual(240);
+    expect(frames[open]).toBeLessThan(280);
+  });
 });
 
 describe('the cue of a card that left (session/dock-glide.ts)', () => {

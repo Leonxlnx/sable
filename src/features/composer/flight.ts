@@ -5,7 +5,7 @@ import { freezeSignal, pour, prewarmSignal, type Pour } from './signal';
 import { fieldBeatAt } from '@/art/events';
 import { quarterTiles } from '@/art/veil';
 import { addStandIn, dropStandIn, scopeStandIn, standInTaken } from '@/features/timeline/stand-in';
-import { drawnY, gliding, rideAgainst, riseReaches } from './stack-glide';
+import { drawnY, gliding, rideAgainst, rideOn, riseReaches } from './stack-glide';
 import { BORN, COLLAPSE, collapseEase, linearEasing, planSignal, shiftAt, shiftEase, type Box, type SignalPlan, type SignalSpec } from './signal-shape';
 
 /**
@@ -662,10 +662,11 @@ export function launchFlight(source: Source, opts: { dest: FlightDest; submitId?
   // From here on, writes only.
   const plain: SignalSpec = { from, to: box, kind: bubble ? 'bubble' : 'row', ...(steer ? { tone: 0.6 } : {}) };
   // At the end of a conversation that fills the view the last lines rise out of the card's place first.
-  // A first queued message: the tray rises from behind the pane for it, held until frames flow and on the
-  // rise's clock (QueueTray), and its body is under the row's place some 200 ms after the press; the line
-  // that arrived after its usual 100 drew the row's outline on the bare field for two or three frames.
-  const firstRow = !bubble && !source.oneLine && !document.querySelector('.cq-clip [data-qrow]');
+  // A first queued message: the tray rises from behind the pane for it on the rise's clock (QueueTray),
+  // which leaves slower than the dock's, and its body is under the row's place some 200 ms after the press;
+  // the line that arrived after its usual 100 drew the row's outline on the bare field for two or three
+  // frames. A row that is leaving (out of the layout, its exit still running) or a tray folding is none.
+  const firstRow = !bubble && !source.oneLine && ![...document.querySelectorAll<HTMLElement>('.cq-clip [data-qrow]')].some((r) => r.style.display !== 'none' && r.closest<HTMLElement>('.cq-clip')?.style.display !== 'none');
   const wait = firstRow ? TRAY_WAIT : room > 0.5 && g.fromEnd <= 2 && room <= g.viewH ? riseWait(room, LANDING_GAP, planSignal(plain).land) : 0;
   const spec: SignalSpec = wait > 0.5 ? { ...plain, wait } : plain;
   // Under a first message the bar leaves while the line draws: room for that below.
@@ -1008,6 +1009,8 @@ const followAt = (ms: number) => {
 const AHEAD_MS = 300;
 const AHEAD_WAIT = 64;
 
+/** The longest the words wait on a tray row that is still moving (ms). */
+const STILL_MAX_MS = 900;
 /** How long after the press the conversation's rise for a sent card has begun (ms): the stand-in's render and the frame that first draws the glide. */
 const RISE_BEGINS = 30;
 /** How much longer the line takes to a first queue row, whose tray is still rising (ms). */
@@ -1257,15 +1260,16 @@ function rest(f: Flight) {
  */
 function still(f: Flight) {
   let last: { left: number; top: number } | null = null;
-  let tries = 0;
+  const began = performance.now();
   const tick = () => {
     if (f.ending) return;
     const to = targetAt(f);
     if (!to) return abort(f);
     // At rest: the swap moves the row by whatever is left between the words and it. A tray that still
-    // waits to set off (held for the page, QueueTray) stands still too, and is not at rest.
+    // glides (or waits for the page to set off, QueueTray) is not at rest, also where it stands still.
+    // Bounded by time, not by frames: 45 frames were 750 ms at 60 Hz and 312 ms at 144 Hz.
     const waits = gliding(landingEl(f)) || gliding(f.target?.closest('.cq'));
-    if ((!waits && last && Math.abs(to.left - last.left) < 0.3 && Math.abs(to.top - last.top) < 0.3) || ++tries > 45) return land(f);
+    if ((!waits && last && Math.abs(to.left - last.left) < 0.3 && Math.abs(to.top - last.top) < 0.3) || performance.now() - began > STILL_MAX_MS) return land(f);
     last = to;
     requestAnimationFrame(tick);
   };
@@ -1308,6 +1312,8 @@ function land(f: Flight) {
       const rising = f.dest === 'timeline' && content ? drawnY(content) : 0;
       const rides = Math.abs(dx) <= 0.6 && Math.abs(rising) > 0.5 && Math.abs(dy + rising) <= 1 ? rideAgainst(content, shown) : null;
       if (!rides) play(shown, [{ translate: `${dx.toFixed(2)}px ${dy.toFixed(2)}px` }, { translate: '0px 0px' }], { duration: 200, easing: EASE_OUT });
+      // Landed on a stand-in: the real row that takes its place before the rise is over rides on (`landInTimeline`).
+      else if (f.submitId && shown.closest('[data-standin]')) rideLeft = { submitId: f.submitId, ride: rides };
     }
   }
   f.el.remove();
@@ -1341,6 +1347,9 @@ function drop(f: Flight) {
   const i = pending.indexOf(f);
   if (i >= 0) pending.splice(i, 1);
 }
+
+/** The ride of a card that landed on its stand-in (`land`), for the real row that takes the stand-in's place. */
+let rideLeft: { submitId: string; ride: Animation } | null = null;
 
 /** A message in the air whose landing was a stand-in that has just left the page for its real row. */
 function fromStandIn(site: LandingSite): Flight | null {
@@ -1436,6 +1445,12 @@ export function landInTimeline(root: HTMLElement, text: string, opts: { steer?: 
   // stand-in's place in the same commit: the same place, so nothing moves (timeline/stand-in.ts).
   const f = claim('timeline', text, opts) ?? fromStandIn(opts);
   if (!f) {
+    // Its stand-in was landed on and rode the conversation's rise: the row goes on with that ride, in the
+    // same place (it stood h px low, drawn by the conversation, and would step down by what was left).
+    if (rideLeft && opts.submitId && rideLeft.submitId === opts.submitId) {
+      rideOn(rideLeft.ride, root);
+      rideLeft = null;
+    }
     if (!opts.late) {
       const now = performance.now();
       pruneUnclaimed(now);
