@@ -351,8 +351,34 @@ html[data-web][data-touch] .cmp-side {
 html[data-web][data-touch] :is(.tb-chip, .chip-skel) {
   height: 36px;
 }
-html[data-web][data-touch] .tb-chip {
+html[data-web][data-touch] .tb-chip:not(.ux) {
   padding: 0 13px;
+}
+/* The mode chip keeps its icon side 2 px shorter, as on the desktop. */
+html[data-web][data-touch] .tb-chip.cm-mode {
+  padding: 0 13px 0 11px;
+}
+/* Ultracode: off, a disc of 36 with its mark in the middle (18); on, the mark 11 in from the chip's
+   near end, so its centre stays at 18 and it rides that end as the chip opens. The narrow pane's
+   discs (ultracode on, the mode as its icon) are 36 as well. */
+html[data-web][data-touch] .ux {
+  width: 36px;
+}
+html[data-web][data-touch] .ux[data-on] {
+  width: auto;
+  padding: 0 13px 0 11px;
+}
+@container cmp (max-width: 520px) {
+  html[data-web][data-touch] .ux[data-on] {
+    width: 36px;
+    padding: 0;
+  }
+}
+@container cmp (max-width: 330px) {
+  html[data-web][data-touch] .tb-chip.cm-mode {
+    width: 36px;
+    padding: 0;
+  }
 }
 html[data-web][data-touch] .cmp-attach {
   width: 36px;
