@@ -484,11 +484,12 @@ button.qc-opt:active {
   border-radius: 50%;
 }
 
-/* With a description under its name, the mark stands on the name's line (its 18 px on the name's
-   line of 13 x 1.35), not between the two lines. */
-.qc-opt:has(.qc-opt-desc) .qc-mark {
+/* The mark stands on the name's line (its 18 px on the name's line of 13 x 1.35), never between the name
+   and a description under it or between two lines of a name that wraps. No :has() here: a :has() styles
+   only its own anchor (tests/has-subject.test.ts). */
+.qc-opt .qc-mark {
   align-self: flex-start;
-  margin-top: calc((var(--t-ui) * 1.35 - 18px) / 2);
+  margin-top: max(0px, calc((var(--t-ui) * 1.35 - 18px) / 2));
 }
 
 .qc-box {
