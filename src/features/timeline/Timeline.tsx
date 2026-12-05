@@ -20,6 +20,7 @@ import { DOCK_GLIDE_EASE, takeCardLeft, takeTrayMoved } from '@/features/session
 import { drawnY, followOwed, followY, frameTime, glideMs, glideY, RISE, riseMs, type FollowLimit } from '@/features/composer/stack-glide';
 import { END_EASY, endFollow, endSnap, endStiffness, glideFrame, sendFollower, tailGlide, tailPlace } from './follow';
 import { waitForRoom } from './smooth';
+import { gatherDrawn } from './gather';
 import { useStaged } from '@/features/session/staged';
 import { useTellVoid } from '@/features/session/void';
 import { waitingIn } from '@/art/veil';
@@ -139,8 +140,9 @@ function followRoom(scroller: HTMLElement, inner: HTMLElement, words: HTMLElemen
   const cut = body ? parseFloat(body.style.getPropertyValue('--dock-cut')) : NaN;
   if (!body || !words || !(cut > 0)) return null;
   const z = uiZoom();
-  // Screen pixels to the conversation's own (the follow's translate is in those); the glide under way on the conversation drawn off.
-  const top = inner.getBoundingClientRect().top / z - drawnY(inner, frameTime());
+  // Screen pixels to the conversation's own (the follow's translate is in those); the glide under way on the conversation
+  // drawn off, and a turn's gather (gather.ts: its own transform, the newest words held against it).
+  const top = inner.getBoundingClientRect().top / z - drawnY(inner, frameTime()) - gatherDrawn(inner, frameTime());
   const rest = top + layoutTop(words, inner) + words.offsetHeight;
   const edge = body.getBoundingClientRect().bottom / z - cut;
   return { max: Math.max(0, edge - rest - 2), easy: END_EASY };

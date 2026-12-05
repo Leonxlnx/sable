@@ -2156,6 +2156,33 @@ button:hover > .row-caret {
   }
 }
 
+/* A turn's end while the view keeps its end (gather.ts, `data-gather` on the turn): the words of the
+   pieces that fold go first, by opacity alone, every piece keeping its height and the turn's line
+   waiting closed; then (`data-gathered`) the layout takes its final shape in one frame, and the
+   conversation above comes down by translate on the compositor while the answer stays. A height laid
+   out frame by frame stepped 52 to 68 px whenever the page was busy at a turn's end. */
+/* While it gathers the settled turn does not contain its paint: the answer, held where it stood, stands
+   below the turn's shrunken box until the conversation has come down, and was cut off there (it sank
+   out of sight for three frames, though every box on the main thread said it stayed). */
+.tg[data-gather] {
+  content-visibility: visible;
+}
+
+.tg[data-gather]:not([data-gathered]) .tl-fold:not([data-open]) {
+  grid-template-rows: 1fr;
+  transition: opacity 110ms var(--ease);
+}
+
+.tg[data-gather]:not([data-gathered]) .fold-line[data-open]:not([data-settled]) {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: none;
+}
+
+.tg[data-gathered] .tl-fold {
+  transition: opacity 160ms linear;
+}
+
 /* A piece that is folding away never holds the reader's place: the scroller keeps the first thing
    in view that stays (the answer, the turn's line) where it is, and what stood above slides down
    into the room the fold leaves. A reader scrolled up in a turn as it ends keeps the answer in place. */
