@@ -181,8 +181,9 @@ function PlanCard({ item }: { item: ToolItem }) {
   const typing = !item.detail.plan && item.input === undefined;
   const plan = item.detail.plan ?? partialJsonString(item.inputText, 'plan') ?? '';
   const state =
+    // Waiting is said once, by the line under it and the card in the dock: no label here.
     item.status === 'awaiting'
-      ? 'Needs your approval'
+      ? null
       : item.status === 'done'
         ? 'Approved'
         : item.status === 'denied'

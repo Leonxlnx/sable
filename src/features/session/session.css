@@ -153,7 +153,9 @@
   right: 0;
   bottom: 0;
   z-index: 3;
-  padding: 0 24px 18px;
+  /* 34 at the sides: the conversation's own least gutter (24) and the bar's gutter the scroller keeps on
+     both edges (10), so on a narrow stage the pane and the words above it share one left edge. */
+  padding: 0 34px 18px;
   pointer-events: none;
 }
 

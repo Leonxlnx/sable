@@ -219,3 +219,33 @@
   margin-top: -5px;
   border-top: 0;
 }
+
+/* A line cut at the well's right edge fades out there instead of ending mid-glyph. The fade is the
+   well's own colour over the scroller's edge (an overlay, never a mask), and it follows the scroll
+   by the scroller's own timeline: nothing shows where no line is cut, and it is gone at the lines' end. */
+.dv {
+  timeline-scope: --dv-x;
+}
+
+.dv-body {
+  scroll-timeline: --dv-x x;
+}
+
+.dv::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 36px;
+  background: linear-gradient(to right, transparent, var(--well-solid));
+  border-radius: 0 calc(var(--r-lg) - 1px) calc(var(--r-lg) - 1px) 0;
+  pointer-events: none;
+  opacity: 0;
+  animation: cut-fade linear both;
+  animation-timeline: --dv-x;
+}
+
+/* The head stands over the fade. */
+.dv-head {
+  position: relative;
+  z-index: 1;
+}

@@ -130,8 +130,10 @@ const THEME: ThemeRegistrationRaw = {
     { scope: ['markup.bold'], settings: { fontStyle: 'bold' } },
     { scope: ['markup.italic'], settings: { fontStyle: 'italic' } },
     { scope: ['markup.underline.link', 'string.other.link'], settings: { foreground: 'var(--syn-keyword)' } },
-    { scope: ['markup.inserted', 'punctuation.definition.inserted'], settings: { foreground: 'var(--add)' } },
-    { scope: ['markup.deleted', 'punctuation.definition.deleted'], settings: { foreground: 'var(--del)' } },
+    // A diff's lines stay ink (the row carries the tint, CodeBlock's `cb-dline`): colour only in the sign.
+    { scope: ['markup.inserted', 'markup.deleted'], settings: { foreground: 'var(--syn-fg)' } },
+    { scope: ['punctuation.definition.inserted'], settings: { foreground: 'var(--add)' } },
+    { scope: ['punctuation.definition.deleted'], settings: { foreground: 'var(--del)' } },
     { scope: ['markup.changed'], settings: { foreground: 'var(--amber)' } },
     { scope: ['invalid', 'invalid.illegal'], settings: { foreground: 'var(--del)' } },
   ],

@@ -2207,6 +2207,28 @@ button:hover > .row-caret {
   left: calc(var(--gutter) + var(--nest) - 15px);
 }
 
+/* The opened block has a guide: one hairline down its left edge, drawn piece by piece (each nested
+   fold draws its own length of it, so it grows and goes with the folds and nothing measures). */
+.tg > .tl-fold.nest {
+  position: relative;
+}
+
+.tg > .tl-fold.nest::before {
+  content: '';
+  position: absolute;
+  left: calc(var(--gutter) + 5px);
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background-color: var(--line);
+  pointer-events: none;
+}
+
+/* A checkpoint's line belongs to the note under it: more air above it than below. */
+.tg > .fold-text.nest + .fold-run.nest > .collapse-inner > .seg-work > .tl-work:first-child {
+  padding-top: 12px;
+}
+
 /* Opened, the turn reads by rank: the answer in full ink on the column's edge, the notes along the
    way one level in and a step back (`--text-2`), their steps quieter still. The reply to a steered
    message keeps the answer's ink on the notes' inset: it answers the person. While the turn runs,
@@ -3004,4 +3026,19 @@ button:hover > .row-caret {
 
 .story .tl-sub[data-t='text'] .md :is(strong, .md-code, .md-link) {
   color: var(--text-3);
+}
+
+/* Under "Jump to latest": the conversation sinks into the sheet's ink before the dock, so the pill
+   never lies on a line of text and no line stands cut at the composer's top. An overlay in the
+   surface colour over the column (the margins keep the ground's light), never a mask. */
+.tl-jump-shade {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--dock-h, 150px) - 30px);
+  translate: -50% 0;
+  z-index: 1;
+  width: min(calc(var(--column) + 24px), 100%);
+  height: 96px;
+  background: linear-gradient(to top, var(--sheet) 46%, transparent);
+  pointer-events: none;
 }

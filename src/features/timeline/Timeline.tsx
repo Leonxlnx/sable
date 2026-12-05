@@ -583,8 +583,10 @@ export function Timeline({ sessionId }: { sessionId: string }) {
         </div>
         {!NO_NAV && mapped && whole && !ahead && <Navigator key={sessionId} sessionId={sessionId} feed={feed} scroller={scroller} content={content} hold={hold} />}
         <AnimatePresence>
+          {away && <motion.div key="shade" className="tl-jump-shade" aria-hidden initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.14 }} />}
           {away && (
             <motion.button
+              key="jump"
               type="button"
               className="tl-jump glass"
               onClick={jump}
