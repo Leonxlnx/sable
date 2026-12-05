@@ -244,6 +244,8 @@ interface Run {
   ease?: GlideEase;
   /** A follow (`followY`): a critically damped spring of frequency `w` (rad/s) from `from` at `v0` px/s, in place of the dock's curve. */
   spring?: { w: number; v0: number };
+  /** The follow's path as laid down (`followPath`): where it stands and how fast, every `SPRING_STEP_MS`. */
+  path?: { xs: number[]; vs: number[] };
 }
 
 /**
@@ -263,6 +265,58 @@ const SPRING_REST_V = 6;
 const SPRING_STEP_MS = 12;
 /** The longest a follow is laid down for (ms); its tail is a few tenths of a pixel by then. */
 const SPRING_MAX_MS = 1600;
+
+/** The fastest a follow moves (px/s): 12 px in a frame of 60 Hz, as a rise (`RISE_SPEED`). */
+export const FOLLOW_VMAX = RISE_SPEED * 1000;
+
+/**
+ * The path a follow takes (pure): a critically damped spring of frequency `w` from `x0` at `v0` px/s
+ * home to 0, never faster than `vmax`: where the spring would go faster it keeps `vmax` until the
+ * spring itself slows below it. Sampled every `SPRING_STEP_MS` (`xs`, and the speed there, `vs`), as
+ * keyframes played linearly between, so the compositor runs it.
+ *
+ * Without the bound, a block that opened at once (a heading with its air, a list, a code block: 60
+ * to 78 px) took a stiffness in proportion to its way and left at the speed that takes the excess
+ * home at once (`followStart`): about 830 px/s, 14 px in a frame of 60 Hz, and more where the follow
+ * still carried the last block's speed. Bounded, what the block adds comes over its next frames at no
+ * more than 12 px a frame; the room under the newest words takes the lag (`FollowLimit`), and the
+ * reveal does not open the next block before it fits (smooth.ts, `followOwed`).
+ */
+export function followPath(x0: number, v0: number, w: number, vmax = FOLLOW_VMAX): { frames: Keyframe[]; ms: number; xs: number[]; vs: number[] } {
+  let x = x0;
+  let v = Math.max(-vmax, Math.min(vmax, v0));
+  const xs = [x];
+  const vs = [v];
+  let ms = 0;
+  while (ms < SPRING_MAX_MS) {
+    for (let k = 0; k < SPRING_STEP_MS; k++) {
+      // Held at the bound while the spring would go faster still, else its own exact step.
+      const a = -w * w * x - 2 * w * v;
+      if (Math.abs(v) >= vmax && Math.sign(a) === Math.sign(v)) x += v / 1000;
+      else {
+        const s = springAt(x, v, w, 0.001);
+        x = s.x;
+        v = Math.max(-vmax, Math.min(vmax, s.v));
+      }
+    }
+    ms += SPRING_STEP_MS;
+    xs.push(x);
+    vs.push(v);
+    if (Math.abs(x) < 0.25 && Math.abs(v) < SPRING_REST_V) break;
+  }
+  xs[xs.length - 1] = 0;
+  vs[vs.length - 1] = 0;
+  const frames: Keyframe[] = xs.map((p, i) => (i === xs.length - 1 ? { translate: '0 0', offset: 1 } : { translate: `0 ${p.toFixed(2)}px`, offset: (i * SPRING_STEP_MS) / ms }));
+  return { frames, ms, xs, vs };
+}
+
+/** Where a laid-down path stands `elapsed` ms in (`at`: positions, or speeds), linearly between its samples as the compositor plays it. */
+function onPath(at: number[], elapsed: number): number {
+  const u = Math.max(0, elapsed) / SPRING_STEP_MS;
+  const i = Math.floor(u);
+  if (i >= at.length - 1) return at[at.length - 1];
+  return at[i] + (at[i + 1] - at[i]) * (u - i);
+}
 
 /**
  * The path of a follow as keyframes (pure): `translate` from `x0` at `v0` px/s home to 0 on a
@@ -299,6 +353,7 @@ function leftOf(r: Run, now: number): number {
   // Pending: still where it stood. (A stand-in without a timeline of its own, in tests: from when it was made.)
   if (start === null) return r.from;
   const elapsed = now - (typeof start === 'number' ? start : r.t0);
+  if (r.path) return elapsed >= r.ms ? 0 : onPath(r.path.xs, elapsed);
   if (r.spring) return elapsed >= r.ms ? 0 : springAt(r.from, r.spring.v0, r.spring.w, elapsed / 1000).x;
   return glideLeft(r.from, elapsed, r.ms, r.ease?.at);
 }
@@ -310,6 +365,7 @@ function speedOf(r: Run, now: number): number {
   if (start === null) return r.spring?.v0 ?? 0;
   const elapsed = now - (typeof start === 'number' ? start : r.t0);
   if (elapsed >= r.ms) return 0;
+  if (r.path) return onPath(r.path.vs, elapsed);
   if (r.spring) return springAt(r.from, r.spring.v0, r.spring.w, Math.max(0, elapsed) / 1000).v;
   // The dock's curve, by its slope over two milliseconds.
   return (glideLeft(r.from, elapsed + 1, r.ms, r.ease?.at) - glideLeft(r.from, Math.max(0, elapsed - 1), r.ms, r.ease?.at)) / (elapsed >= 1 ? 2 : 1) * 1000;
@@ -473,8 +529,16 @@ export function followStart(from: number, v0: number, w: number, limit: FollowLi
   if (over > 0) v = Math.min(v, -w * over);
   // Never faster than reaches home without passing it (a critically damped spring overshoots when v0 < -w x).
   if (x > 0) v = Math.max(v, -w * x);
+  // Cut to the room, the conversation already moves by the cut in this frame: it leaves no faster than
+  // keeps the frame within the follow's bound (`FOLLOW_VMAX` over a frame of 60 Hz). Hurried as well, a
+  // block taller than the room (a code block opening, 80 px against 70) moved 20 to 26 px in one frame.
+  const cut = from - x;
+  if (cut > 0) v = Math.max(v, Math.min(0, cut * FRAME_HZ - FOLLOW_VMAX));
   return { from: x, v0: v };
 }
+
+/** Frames a second the follow's bound is reckoned in (a 60 Hz screen). */
+const FRAME_HZ = 60;
 
 /**
  * Draws `el` `d` px lower than its place (negative: higher) and lets it follow home on a critically
@@ -508,7 +572,8 @@ export function followY(el: Element | null | undefined, d: number, now = frameTi
   }
   if (Math.abs(from) < 0.5 && Math.abs(v0) < SPRING_REST_V) return null;
   const w = stiffAt(from);
-  const path = springPath(from, v0, w);
+  // Never faster than `FOLLOW_VMAX`: a block that opened at once comes in over its next frames.
+  const path = followPath(from, v0, w);
   const anim = play(el, path.frames, { duration: path.ms, easing: 'linear' });
   if (!anim) return null;
   // Started on this frame's clock, not pending: a pending animation holds its first keyframe until the
@@ -540,8 +605,29 @@ export function followY(el: Element | null | undefined, d: number, now = frameTi
       beside.push(h);
     }
   }
-  runs.set(el, { from, t0: now, ms: path.ms, anim, held: false, beside, spring: { w, v0 } });
+  runs.set(el, { from, t0: now, ms: path.ms, anim, held: false, beside, spring: { w, v0 }, path: { xs: path.xs, vs: path.vs } });
+  lastFollow = { el, room: limit ? limit.max : Infinity };
   return anim;
+}
+
+/** The conversation that followed last, and the room it had under its newest words (`FollowLimit.max`; none: no bound). */
+let lastFollow: { el: Element; room: number } | null = null;
+
+/**
+ * How far the conversation that followed last is still drawn below its place (px), and the room it
+ * had between its newest words and the dock's top edge; null when no follow is under way on it (it
+ * arrived, a glide of the dock took its place, the view is gone). The reveal reads it before it opens
+ * the next block of a streamed text (smooth.ts): a block of 60 to 78 px that opened while the follow
+ * still owed some way did not fit the room, and the follow took the excess in one frame (20 px and
+ * more, about three times per fast answer). One conversation at a time follows a stream; in a race
+ * the other one's reveal may wait a moment for this one, never longer than its bound.
+ */
+export function followOwed(now = frameTime()): { owed: number; room: number } | null {
+  const f = lastFollow;
+  if (!f || !f.el.isConnected) return null;
+  const r = runs.get(f.el);
+  if (!alive(r) || !r.path) return null;
+  return { owed: leftOf(r, now), room: f.room };
 }
 
 /** The holds a follow put on a row it keeps in place (`followY`, `data-riding`). */

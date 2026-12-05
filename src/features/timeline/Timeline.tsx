@@ -17,12 +17,16 @@ import { StandInCards } from './StandIn';
 import { standInRising, standInRose, useStandIns } from './stand-in';
 import { keptAt } from './build-window';
 import { DOCK_GLIDE_EASE, takeCardLeft, takeTrayMoved } from '@/features/session/dock-glide';
-import { drawnY, followY, frameTime, glideMs, glideY, RISE, riseMs, type FollowLimit } from '@/features/composer/stack-glide';
+import { drawnY, followOwed, followY, frameTime, glideMs, glideY, RISE, riseMs, type FollowLimit } from '@/features/composer/stack-glide';
 import { END_EASY, endFollow, endSnap, endStiffness, glideFrame, sendFollower, tailGlide, tailPlace } from './follow';
+import { waitForRoom } from './smooth';
 import { useStaged } from '@/features/session/staged';
 import { useTellVoid } from '@/features/session/void';
 import { waitingIn } from '@/art/veil';
 import './timeline.css';
+
+// A streamed text opens its next line or block once it fits the room under the newest words (smooth.ts).
+waitForRoom(followOwed);
 
 /** Within this distance of the end, new content keeps the view pinned to it. */
 const STICK = 48;
