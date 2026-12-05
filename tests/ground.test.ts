@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { ditherLayout, Field, fieldLayout, GROUND_IMAGE_LEVELS, GROUND_LEVELS, groundLight, IMAGE_LEVELS, overLayout, type Look } from '../src/art/field';
 import { backdropCell, DEFAULT_BACKDROP } from '../shared/backdrop';
 import { bloomOf, BLOOM_DEPTH, BLOOM_DEPTH_WORKING, sayVoid, VOID_MIN, voidNow, voidOf } from '../src/features/session/void';
-import { GROUND_AIR, GROUND_BAND, GROUND_COLUMN, GROUND_COLUMN_IMAGE, GROUND_COLUMN_IMAGE_NARROW, GROUND_FEATHER, GROUND_IMAGE_CELL, GROUND_NARROW, GROUND_WAITING, groundAmount, groundColumn, groundNarrow, groundReach, READING_COLUMN } from '../src/art/ground';
+import { GROUND_AIR, GROUND_BAND, GROUND_COLUMN, GROUND_COLUMN_IMAGE, GROUND_COLUMN_IMAGE_NARROW, GROUND_FEATHER, GROUND_IMAGE_CELL, GROUND_IMAGE_GAIN, GROUND_NARROW, GROUND_WAITING, groundAmount, groundColumn, groundImageGain, groundNarrow, groundReach, READING_COLUMN } from '../src/art/ground';
 
 // The chat's ground: the person's backdrop across the whole stage of a chat, with no light behind the
 // reading column (Look.column), so the conversation stands on ink whatever the backdrop is.
@@ -93,6 +93,27 @@ describe('the ground’s reach', () => {
     expect(groundReach(100)).toBe(100);
     expect(groundReach(0)).toBe(88);
   });
+
+  it('is the person’s own for a picture: the same picture as on home, dark where home has it dark', () => {
+    for (const r of [0, 40, 70, 100]) expect(groundReach(r, true)).toBe(r);
+  });
+});
+
+describe('a picture tinted in a chosen colour', () => {
+  it('gets home’s light and no more: only a picture in its own colours is lifted beside the column', () => {
+    expect(groundImageGain(true)).toBe(GROUND_IMAGE_GAIN);
+    expect(groundImageGain(false)).toBe(1);
+    const src = readFileSync(new URL('../src/art/Backdrop.tsx', import.meta.url), 'utf8');
+    expect(src).toContain("groundImageGain(cfg.colour === 'image')");
+    expect(src).toContain('groundReach(cfg.reach, wantsImage)');
+    // The same picture as on home: home's palette, not the band's (Demo's band glows mint, its home is forest).
+    expect(src).toContain('ground && !wantsImage ? SESSION_PALETTE[agent] : HOME_PALETTE[agent]');
+  });
+
+  it('is held down at its brightest as a pattern is; a picture in its own colours keeps its range', () => {
+    const src = readFileSync(new URL('../src/art/field.ts', import.meta.url), 'utf8');
+    expect(src).toContain('else if (colK >= 0 && !this.imgColour && v > GROUND_CAP) v = GROUND_CAP + (v - GROUND_CAP) * 0.4;');
+  });
 });
 
 describe('waiting on the person', () => {
@@ -102,7 +123,7 @@ describe('waiting on the person', () => {
     const src = readFileSync(new URL('../src/art/Backdrop.tsx', import.meta.url), 'utf8');
     // A pattern lights fewer cells at their full warmth; only a picture is dimmed as a whole.
     expect(src).toContain('waiting ? gain * GROUND_WAITING : gain}');
-    expect(src).toContain('gain={wantsImage ? gain * GROUND_IMAGE_GAIN : waiting');
+    expect(src).toContain("gain={wantsImage ? gain * groundImageGain(cfg.colour === 'image') : waiting");
     expect(src).toContain('opacity={waiting && wantsImage ? opacity * GROUND_WAITING : opacity}');
     expect(src).toContain('speed={moving && !waiting ?');
     expect(src).toContain("palette={waiting && !wantsImage ? 'amber' : palette}");

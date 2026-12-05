@@ -1569,7 +1569,9 @@ export class Field {
       }
       if (v < 0) v = 0;
       // Beside a reading column no part of a pattern is a hot spot: the top of its light is held down.
-      else if (colK >= 0 && !img && v > GROUND_CAP) v = GROUND_CAP + (v - GROUND_CAP) * 0.4;
+      // A tinted picture is light in the palette's ramp as a pattern is, and is held the same way; only
+      // a picture in its own colours keeps its whole range (its colours carry their own darkness).
+      else if (colK >= 0 && !this.imgColour && v > GROUND_CAP) v = GROUND_CAP + (v - GROUND_CAP) * 0.4;
       // The pointer's light: a broad, faint lift that trails the pointer.
       if (this.lI > 0) {
         const ex2 = px - this.lx;

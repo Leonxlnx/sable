@@ -102,8 +102,15 @@ export const MINI_FEATHER = 0.11;
 export const GROUND_PACE = 0.6;
 export const GROUND_PACE_WORKING = 1.45;
 
-/** A picture beside the column against home's at the same Amount: a little more of it, since most of the stage is the column's. */
+/**
+ * A picture in its own colours beside the column against home's at the same Amount: a little more of it,
+ * since most of the stage is the column's. A picture tinted in a chosen colour gets none: a tint has no
+ * dark colours of its own, so more light in is a luminous wall beside the text (see `groundImageGain`).
+ */
 export const GROUND_IMAGE_GAIN = 1.3;
+
+/** The gain of a picture's ground against home's: `GROUND_IMAGE_GAIN` in its own colours, home's when tinted. */
+export const groundImageGain = (ownColours: boolean) => (ownColours ? GROUND_IMAGE_GAIN : 1);
 
 /** How far the ground opens the person's Reach toward the whole stage. */
 export const GROUND_OPEN = 0.88;
@@ -111,10 +118,12 @@ export const GROUND_OPEN = 0.88;
 /**
  * The ground's reach (0..100): home keeps its light off the middle with a short reach, which the
  * reading column does here by itself, so the light may stand further round the stage. The focus stays
- * the person's: the light still gathers where it does on home.
+ * the person's: the light still gathers where it does on home. A picture keeps the person's Reach as
+ * it is: it is the same picture as on home, dark where home has it dark, and no margin is brighter
+ * than the same place there.
  */
-export function groundReach(reach: number): number {
-  return reach + (100 - reach) * GROUND_OPEN;
+export function groundReach(reach: number, picture = false): number {
+  return picture ? reach : reach + (100 - reach) * GROUND_OPEN;
 }
 
 /**

@@ -4,7 +4,7 @@ import { backdropCell, DIRECTIONAL } from '@shared/backdrop';
 import { backdropImageBlob, selectBackdrop } from '@/state/actions';
 import { useStore } from '@/state/store';
 import { DitherField, type DitherPalette } from './DitherField';
-import { GROUND_BAND, GROUND_CELLS, GROUND_IMAGE_CELLS, GROUND_IMAGE_DEPTH, GROUND_IMAGE_GAIN, GROUND_PACE, GROUND_PACE_WORKING, GROUND_WAITING, groundAmount, groundColumn, groundReach, HOME_IMAGE_TOP, READING_COLUMN } from './ground';
+import { GROUND_BAND, GROUND_CELLS, GROUND_IMAGE_CELLS, GROUND_IMAGE_DEPTH, groundImageGain, GROUND_PACE, GROUND_PACE_WORKING, GROUND_WAITING, groundAmount, groundColumn, groundReach, HOME_IMAGE_TOP, READING_COLUMN } from './ground';
 
 /**
  * The backdrop as configured in Settings (`AppSettings.backdropConfig`, see `shared/backdrop.ts`),
@@ -201,7 +201,8 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
   }
 
   const palette: DitherPalette =
-    cfg.colour === 'mono' ? 'mono' : custom ? 'custom' : surface === 'onboarding' && cfg.colour === 'agent' ? 'mono' : ground ? SESSION_PALETTE[agent] : HOME_PALETTE[agent];
+    // A picture tinted in the agent's hue is the same picture in a chat as on home: home's palette (the session's is the band's, made to glow).
+    cfg.colour === 'mono' ? 'mono' : custom ? 'custom' : surface === 'onboarding' && cfg.colour === 'agent' ? 'mono' : ground && !wantsImage ? SESSION_PALETTE[agent] : HOME_PALETTE[agent];
   const { gain, opacity } = wantsImage ? imageStrength(amount) : strength(amount);
   const live = surface === 'home' || surface === 'onboarding';
   // An image is still unless an effect plays over it: drawn once, then the field rests until the
@@ -210,8 +211,8 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
   const variant = wantsImage ? (effect ?? cfg.pattern) : cfg.pattern;
   const moving = !wantsImage || effect != null;
   if (ground) {
-    // The person's backdrop as on home (its pattern or image, its focus and reach), at the Sessions
-    // amount, slower, and with no light behind the reading column. It follows no pointer and never
+    // The person's backdrop as on home (its pattern or image, its focus and reach), at home's Amount
+    // (`groundAmount`; the Sessions amount is the band's and only takes the ground down), slower, and with no light behind the reading column. It follows no pointer and never
     // holds the field awake: beside a turn that runs for an hour it rests like everything else.
     // While the chat waits on the person it steps back, stills and cools to the waiting tone with the band.
     const waiting = status === 'awaiting';
@@ -238,11 +239,11 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
         under={wantsImage || column ? undefined : GROUND_BAND}
         // Waiting, a pattern keeps its cells' full warmth and lights fewer of them (less light in, the same out):
         // dimmed as a whole the amber went khaki. A picture, which keeps its colours, steps back as a whole.
-        gain={wantsImage ? gain * GROUND_IMAGE_GAIN : waiting ? gain * GROUND_WAITING : gain}
+        gain={wantsImage ? gain * groundImageGain(cfg.colour === 'image') : waiting ? gain * GROUND_WAITING : gain}
         opacity={waiting && wantsImage ? opacity * GROUND_WAITING : opacity}
         reactGain={Math.min(2.4, Math.max(1, 0.62 / opacity))}
         speed={moving && !waiting ? (cfg.speed / 50) * (status === 'running' || status === 'starting' ? GROUND_PACE_WORKING : GROUND_PACE) : 0}
-        spot={[cfg.focus.x, cfg.focus.y, groundReach(cfg.reach) / 100]}
+        spot={[cfg.focus.x, cfg.focus.y, groundReach(cfg.reach, wantsImage) / 100]}
         angle={DIRECTIONAL.includes(variant) ? cfg.angle : undefined}
         image={wantsImage ? bitmap : null}
         imageColour={wantsImage && cfg.colour === 'image'}
