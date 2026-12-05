@@ -258,7 +258,7 @@ export function Pair({
       {/* 2.37: its hottest part lies below the screen's edge, so the keys stand on the warm field, never on its core;
           on a wide screen it reaches less far up (its distances follow the screen's shape), so the words stand on ink. */}
       {/* r05: calmer (1.7 was loud for a calm welcome), its hottest light low at the right edge, off the keys */}
-      <Field palette="ember" amount={1.15} focusX={0.94} focusY={1.34} spread={WIDE_PAIR() ? 1.3 : 1.95} steady={0.3} glow={0.8} fine active={busy} />
+      <Field palette="ember" amount={1.15} focusX={0.94} focusY={1.34} spread={WIDE_PAIR() ? 1.3 : 1.55} steady={0.3} glow={0.8} fine active={busy} />
       <div className="pair-main">
         <motion.div ref={mark} className="pair-mark" data-busy={busy || undefined} initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={SNAP}>
           <LogoMark size={76} cells />
