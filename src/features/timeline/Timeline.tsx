@@ -477,10 +477,10 @@ export function Timeline({ sessionId }: { sessionId: string }) {
         // The live line keeps its place on screen while what grew above it rises (r02: the conversation
         // stepped up by the new lines in one frame, or the line was carried down 23 px and rose again).
         // It is held by the follow's own path the other way, on its row's ink (timeline.css
-        // `[data-riding]`), so what rises comes out from under it. Where the change is taller than the row,
-        // only the row's height is taken back: whatever rises stays covered by the row all the way, and
-        // the line comes down by the rest and rises with it.
-        const hold = stands ? { el: stands, share: Math.min(1, stands.offsetHeight / Math.abs(d)) } : undefined;
+        // `[data-riding]`), so what rises comes out from under it, also where the change is taller than the
+        // row: held by only its row's height, the line came down by the rest and rose with it, and under
+        // files handed over mid-turn (236 px) it sank behind the composer for a third of a second (r06m, M10).
+        const hold = stands ? { el: stands, share: 1 } : undefined;
         // At a take the card's own glide holds the eye where it stood and the reply under it has only just
         // come: the follow is not cut to the room and leaves from rest, from the frame that first shows it,
         // as the card's glide does (one clock for both). Cut (r03), the conversation above stepped by the
