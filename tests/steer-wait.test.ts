@@ -374,7 +374,7 @@ describe('the phone', () => {
     const drawn = Number(/\n\.steer-now \{[^}]*?height: (\d+)px/.exec(chat)?.[1]);
     const reach = Number(/\n\.steer-now,\s*\.queue-resume \{\s*--hit: -(\d+)px 0;/.exec(base)?.[1]);
     expect(drawn + 2 * reach).toBe(48);
-    expect(base).toMatch(/\.steer-now::after,\s*\.queue-resume::after\s*\{\s*content: '';/);
+    expect(base).toMatch(/\.steer-now::after,\s*\.queue-resume::after(,\s*[.\w-]+::after)*\s*\{\s*content: '';/);
     // The paused queue's Resume (2.23) is drawn as tall and reaches as far.
     expect(Number(/\n\.queue-resume \{[^}]*?height: (\d+)px/.exec(chat)?.[1]) + 2 * reach).toBe(48);
     // The row's gap under the bubble plus the line's own margin: as far up as the target reaches.
