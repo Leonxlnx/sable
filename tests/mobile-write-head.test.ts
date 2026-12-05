@@ -51,3 +51,12 @@ describe('the write head', () => {
     expect(tl).toContain('head.current = writeHead(el);');
   });
 });
+
+describe('the live line while the agent writes', () => {
+  it('is out of sight whatever animates its opacity', () => {
+    const css = readFileSync(path.join(__dirname, '..', 'mobile', 'src', 'styles/chat.css'), 'utf8').replace(/\r\n/g, '\n');
+    const rule = /\.work\[data-quiet\] \{[^}]*\}/.exec(css)![0];
+    expect(rule).toContain('opacity: 0;');
+    expect(rule).toContain('visibility: hidden;');
+  });
+});

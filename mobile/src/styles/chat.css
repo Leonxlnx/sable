@@ -639,6 +639,9 @@ button.chat-work:active .chat-work-text {
 /* the agent is writing in view: the words are the signal, the line steps back until they end */
 .work[data-quiet] {
   opacity: 0;
+  /* (and out of sight whatever animates its opacity: a line that mounts under words already being written
+     played its 200 ms entrance first, a "Thinking" under the answer's first words that then went, 2.34) */
+  visibility: hidden;
   pointer-events: none;
 }
 
