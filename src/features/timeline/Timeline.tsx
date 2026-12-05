@@ -16,7 +16,7 @@ import { TurnList } from './TurnView';
 import { StandInCards } from './StandIn';
 import { standInRising, standInRose, useStandIns } from './stand-in';
 import { keptAt } from './build-window';
-import { DOCK_GLIDE_EASE, takeCardLeft } from '@/features/session/dock-glide';
+import { DOCK_GLIDE_EASE, takeCardLeft, takeTrayMoved } from '@/features/session/dock-glide';
 import { drawnY, followY, frameTime, glideMs, glideY, RISE, riseMs, type FollowLimit } from '@/features/composer/stack-glide';
 import { END_EASY, endFollow, endSnap, endStiffness, glideFrame, sendFollower, tailGlide, tailPlace } from './follow';
 import { useStaged } from '@/features/session/staged';
@@ -510,6 +510,9 @@ export function Timeline({ sessionId }: { sessionId: string }) {
       const fell = lastTop.current - el.scrollTop;
       // The dock's own glide took this change (below): the end is not followed again for it.
       let docked = false;
+      // The queue tray is what changed the dock (QueueTray `cueTrayMoved`): the conversation's end takes the
+      // tray's curve and clock, the rise's, and waits with a row that came as the tray does.
+      const byTray = pad >= 0 && Math.abs(less) > 0.5 && takeTrayMoved();
       if (pad >= 0 && less > 24) {
         // A prompt card left (cued by the prompts): the page is busy for some 100 ms right now (the
         // card's copy is drawn, the bridge's answer brings the working line and the step), and a glide
@@ -530,15 +533,16 @@ export function Timeline({ sessionId }: { sessionId: string }) {
           // The dock's clock for the way the conversation comes down (a short one that does not fill the view
           // comes less than the dock lost, on its own short clock); where it fills the view that is the dock's
           // change, so the queue tray's copy folding by the same keeps the same time (QueueTray `foldTray`).
-          const ms = glideMs(d);
+          const ms = byTray ? riseMs(d) : glideMs(d);
           docked = true;
           glideY(inner, -d, undefined, {
             hold: byCard,
             ms,
+            ease: byTray ? RISE : undefined,
             beside: () => {
               if (!head || !fresh || headTop - d >= held - 0.5) return [];
               const reach = Math.min(1, Math.max(0, 1 - (headTop - held) / d));
-              const hold = play(head, [{ translate: `0 ${held - headTop + d}px`, offset: 0 }, { translate: '0 0', offset: reach }, { translate: '0 0', offset: 1 }], { duration: ms, easing: DOCK_GLIDE_EASE });
+              const hold = play(head, [{ translate: `0 ${held - headTop + d}px`, offset: 0 }, { translate: '0 0', offset: reach }, { translate: '0 0', offset: 1 }], { duration: ms, easing: byTray ? RISE.css : DOCK_GLIDE_EASE });
               // Held by a transform, not by the layout: it keeps the ground it has while stuck, so the
               // lines coming down pass under it.
               if (hold) {
@@ -583,7 +587,7 @@ export function Timeline({ sessionId }: { sessionId: string }) {
           const moved = el.scrollTop - top;
           // From where the conversation is drawn: a glide that still waits or runs (the card before was
           // just answered) is taken into this one, never played over it.
-          if (moved > 0.5) glideY(inner, moved, undefined, { ms: glideMs(moved) });
+          if (moved > 0.5) glideY(inner, moved, undefined, byTray ? { ms: riseMs(moved), ease: RISE, hold: true } : { ms: glideMs(moved) });
         } else if (taller) follow();
         else if (standInRising(chat.current) && live.current && !glide.current.raf && !reducedMotion() && standInBelow(inner, prevWords)) {
           // A sent message's card was laid out at the end (stand-in.ts): the end is kept in this frame

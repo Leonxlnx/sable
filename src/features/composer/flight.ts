@@ -5,7 +5,7 @@ import { freezeSignal, pour, prewarmSignal, type Pour } from './signal';
 import { fieldBeatAt } from '@/art/events';
 import { quarterTiles } from '@/art/veil';
 import { addStandIn, dropStandIn, scopeStandIn, standInTaken } from '@/features/timeline/stand-in';
-import { drawnY, rideAgainst, riseReaches } from './stack-glide';
+import { drawnY, gliding, rideAgainst, riseReaches } from './stack-glide';
 import { BORN, COLLAPSE, collapseEase, linearEasing, planSignal, shiftAt, shiftEase, type Box, type SignalPlan, type SignalSpec } from './signal-shape';
 
 /**
@@ -662,7 +662,11 @@ export function launchFlight(source: Source, opts: { dest: FlightDest; submitId?
   // From here on, writes only.
   const plain: SignalSpec = { from, to: box, kind: bubble ? 'bubble' : 'row', ...(steer ? { tone: 0.6 } : {}) };
   // At the end of a conversation that fills the view the last lines rise out of the card's place first.
-  const wait = room > 0.5 && g.fromEnd <= 2 && room <= g.viewH ? riseWait(room, LANDING_GAP, planSignal(plain).land) : 0;
+  // A first queued message: the tray rises from behind the pane for it, held until frames flow and on the
+  // rise's clock (QueueTray), and its body is under the row's place some 200 ms after the press; the line
+  // that arrived after its usual 100 drew the row's outline on the bare field for two or three frames.
+  const firstRow = !bubble && !source.oneLine && !document.querySelector('.cq-clip [data-qrow]');
+  const wait = firstRow ? TRAY_WAIT : room > 0.5 && g.fromEnd <= 2 && room <= g.viewH ? riseWait(room, LANDING_GAP, planSignal(plain).land) : 0;
   const spec: SignalSpec = wait > 0.5 ? { ...plain, wait } : plain;
   // Under a first message the bar leaves while the line draws: room for that below.
   const signal = pour(spec, first ? 150 : 0);
@@ -1006,6 +1010,8 @@ const AHEAD_WAIT = 64;
 
 /** How long after the press the conversation's rise for a sent card has begun (ms): the stand-in's render and the frame that first draws the glide. */
 const RISE_BEGINS = 30;
+/** How much longer the line takes to a first queue row, whose tray is still rising (ms). */
+const TRAY_WAIT = 100;
 /** The longest the line is slowed for a rise (ms). */
 const RISE_WAIT_MAX = 110;
 
@@ -1256,8 +1262,10 @@ function still(f: Flight) {
     if (f.ending) return;
     const to = targetAt(f);
     if (!to) return abort(f);
-    // At rest: the swap moves the row by whatever is left between the words and it.
-    if ((last && Math.abs(to.left - last.left) < 0.3 && Math.abs(to.top - last.top) < 0.3) || ++tries > 45) return land(f);
+    // At rest: the swap moves the row by whatever is left between the words and it. A tray that still
+    // waits to set off (held for the page, QueueTray) stands still too, and is not at rest.
+    const waits = gliding(landingEl(f)) || gliding(f.target?.closest('.cq'));
+    if ((!waits && last && Math.abs(to.left - last.left) < 0.3 && Math.abs(to.top - last.top) < 0.3) || ++tries > 45) return land(f);
     last = to;
     requestAnimationFrame(tick);
   };
