@@ -234,6 +234,12 @@
   image-rendering: auto;
 }
 
+/* Over a picture (Backdrop.tsx usePictureMark) the glass's frost does not lift the colour behind it:
+   saturated half again, a tinted photo browned the composer into an olive slab. */
+:root[data-picture] {
+  --blur-pane: blur(22px) saturate(70%);
+}
+
 /* The screen: hairline gaps between cells make the pixels read as tiles. */
 .dither-grid::after {
   content: '';

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { ditherLayout, Field, fieldLayout, GROUND_IMAGE_LEVELS, GROUND_LEVELS, groundLight, IMAGE_LEVELS, overLayout, type Look } from '../src/art/field';
+import { ditherLayout, Field, fieldLayout, GROUND_IMAGE_LEVELS, GROUND_LEVELS, groundLight, IMAGE_LEVELS, IMAGE_SIDES, overLayout, sideGains, type Look } from '../src/art/field';
 import { backdropCell, DEFAULT_BACKDROP } from '../shared/backdrop';
 import { BLOOM_CLEAR, bloomOf, bloomReach, BLOOM_DEPTH, BLOOM_DEPTH_WORKING, sayVoid, VOID_MIN, voidNow, voidOf } from '../src/features/session/void';
 import { GROUND_AIR, GROUND_BAND, GROUND_COLUMN, GROUND_COLUMN_IMAGE, GROUND_COLUMN_IMAGE_NARROW, GROUND_FEATHER, GROUND_IMAGE_CELL, GROUND_IMAGE_GAIN, GROUND_NARROW, GROUND_WAITING, groundAmount, groundColumn, groundImageGain, groundNarrow, groundReach, READING_COLUMN } from '../src/art/ground';
@@ -374,6 +374,30 @@ describe('a composed field (round 4)', () => {
     expect(f.bandLevels(0.99, 4)).toBe(GROUND_LEVELS);
     // A field with no band keeps its own.
     expect(field(look(null, false)).bandLevels(0.5, 4)).toBe(4);
+  });
+
+  it('a picture in a chat: its sides evened out, its light behind the column, its foot the dock’s, no lifted colour under glass', () => {
+    // One side four times as bright as the other: the bright side comes down to IMAGE_SIDES times the dark one.
+    const w = 40;
+    const h = 10;
+    const lum = new Float32Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) lum[y * w + x] = x < w / 2 ? 0.1 : 0.4;
+    const [l, r] = sideGains({ w, h, lum });
+    expect(l).toBe(1);
+    expect((0.4 * r) / 0.1).toBeCloseTo(IMAGE_SIDES);
+    // Sides already close are left alone.
+    expect(sideGains({ w, h, lum: new Float32Array(w * h).fill(0.3) })).toEqual([1, 1]);
+    // The ground centres a picture's light behind the column and quiets its colour; the person's focus stays home's.
+    const backdrop = readFileSync(new URL('../src/art/Backdrop.tsx', import.meta.url), 'utf8');
+    expect(backdrop).toContain('spot={[wantsImage ? 0.5 : cfg.focus.x');
+    expect(backdrop).toContain('imageSides={wantsImage ? GROUND_IMAGE_CALM : 0}');
+    // A picture's foot no taller than the dock: lines read just above the composer stand on the column's ink.
+    expect(GROUND_COLUMN_IMAGE[3]).toBeLessThanOrEqual(200);
+    // The glass over a picture frosts without lifting its colour.
+    const art = readFileSync(new URL('../src/art/art.css', import.meta.url), 'utf8');
+    const rule = /:root\[data-picture\]\s*\{\s*--blur-pane:\s*blur\(22px\) saturate\((\d+)%\)/.exec(art);
+    expect(rule).not.toBeNull();
+    expect(Number(rule![1])).toBeLessThanOrEqual(100);
   });
 
   it('a picture has enough tones that the ordered pattern is no lattice', () => {

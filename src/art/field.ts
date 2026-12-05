@@ -83,6 +83,11 @@ export interface Look {
    * Absent: the picture is centred.
    */
   imageTop?: number;
+  /**
+   * A picture behind a chat's reading column (the ground): its two sides are evened out (`IMAGE_SIDES`),
+   * so its brightest part is never one strip at an edge, and its colour is this much quieter (0..1).
+   */
+  imageSides?: number;
 }
 
 /**
@@ -153,6 +158,31 @@ interface ImagePixels {
   aspect: number;
   lum: Float32Array;
   rgb: Float32Array;
+  /** The brightness blurred wide (made once, for a chat's reading column: Field.image). */
+  soft?: Float32Array;
+}
+
+/** A box blur of `lum` (w x h) with radius `r`, twice over: about a Gaussian, wide and soft. */
+function blurred(lum: Float32Array, w: number, h: number, r: number): Float32Array {
+  const a = lum.slice();
+  const b = new Float32Array(w * h);
+  const pass = (src: Float32Array, dst: Float32Array, n: number, m: number, step: number, line: number) => {
+    // n lines of m samples each; a sample's neighbours are `step` apart, lines `line` apart.
+    for (let i = 0; i < n; i++) {
+      const o = i * line;
+      let acc = 0;
+      for (let k = -r; k <= r; k++) acc += src[o + Math.min(m - 1, Math.max(0, k)) * step];
+      for (let j = 0; j < m; j++) {
+        dst[o + j * step] = acc / (2 * r + 1);
+        acc += src[o + Math.min(m - 1, j + r + 1) * step] - src[o + Math.max(0, j - r) * step];
+      }
+    }
+  };
+  for (let t = 0; t < 2; t++) {
+    pass(a, b, h, w, 1, w);
+    pass(b, a, w, h, w, 1);
+  }
+  return a;
 }
 
 /** A pattern's light beside a reading column bends over here (0..1): the brightest spot of a chat is never its corner. */
@@ -178,6 +208,34 @@ export function groundLight(x: number, y: number): number {
 
 /** How much of its saturation a picture gives up when it is drawn in its own colours. */
 export const IMAGE_CALM = 0.25;
+
+/**
+ * A picture's two sides in a chat (Look.imageSides): the brighter one is held to at most this many
+ * times the other's mean light, so the gutters show one picture, not a lit strip beside a dark one.
+ */
+export const IMAGE_SIDES = 1.45;
+
+/**
+ * The gain of each side of a picture in a chat (left, right) that keeps its brighter side within
+ * `IMAGE_SIDES` of the other: the darker side as it is, the brighter one brought down.
+ */
+export function sideGains(P: { w: number; h: number; lum: Float32Array }): [number, number] {
+  const band = Math.max(1, Math.round(P.w * 0.3));
+  let l = 0;
+  let r = 0;
+  for (let y = 0; y < P.h; y++) {
+    const row = y * P.w;
+    for (let x = 0; x < band; x++) {
+      l += P.lum[row + x];
+      r += P.lum[row + P.w - 1 - x];
+    }
+  }
+  const lo = Math.min(l, r);
+  const hi = Math.max(l, r);
+  if (!(hi > 0) || hi <= lo * IMAGE_SIDES) return [1, 1];
+  const k = Math.max(0.35, (lo * IMAGE_SIDES) / hi);
+  return l > r ? [k, 1] : [1, k];
+}
 
 /** Rows an image is sampled at; finer than any texture's rows, so cells never see its pixels. */
 const IMAGE_ROWS = 240;
@@ -554,6 +612,11 @@ export class Field {
   private colRowFoot = 0;
   /** Look.imageTop, or 0. */
   private imgTop = 0;
+  /** Look.imageSides: whether the sides are evened out, their gains (left, right), and how much colour goes. */
+  private sides = 0;
+  private sideL = 1;
+  private sideR = 1;
+  private sidesOf: ImagePixels | null = null;
   private hollowS = 1;
   /** The bloom as eased (Look.bloom): centre from the top, vertical radius, strength, centre right of the middle, horizontal radius. */
   private readonly bloomNow = [0.5, 0.2, 0, 0, 0.4];
@@ -775,6 +838,13 @@ export class Field {
     this.overlay = s.overlay && s.overlay > 0 ? Math.min(1, s.overlay) : 0;
     this.ogFrame = (this.ogFrame + 1) >>> 0 || 1;
     if (this.imageSrc && (!this.px || Math.abs(this.px.aspect - aspect) > 0.01)) this.px = rasterize(this.imageSrc, aspect);
+    this.sides = this.imageSrc && s.imageSides && s.imageSides > 0 ? Math.min(1, s.imageSides) : 0;
+    if (this.sides && this.px && this.sidesOf !== this.px) {
+      this.sidesOf = this.px;
+      [this.sideL, this.sideR] = sideGains(this.px);
+      this.px.soft ??= blurred(this.px.lum, this.px.w, this.px.h, Math.max(2, Math.round(this.px.h / 14)));
+    }
+    if (!this.sides) this.sideL = this.sideR = 1;
 
     const lut = this.lut;
     for (let i = 0; i < 256; i++) {
@@ -787,6 +857,12 @@ export class Field {
         v += (colors[2][j] - v) * b;
         v += (colors[3][j] - v) * c;
         lut[i * 3 + j] = v / 255;
+      }
+      // A picture in a chat is a little quieter in colour than on home (its ground, lut[0], stays the sheet's).
+      if (this.sides && i > 0) {
+        const o = i * 3;
+        const l = lut[o] * 0.2126 + lut[o + 1] * 0.7152 + lut[o + 2] * 0.0722;
+        for (let j = 0; j < 3; j++) lut[o + j] += (l - lut[o + j]) * this.sides;
       }
     }
 
@@ -845,7 +921,7 @@ export class Field {
     // Nothing but the bloom moved since a frame in which nothing else moved either: its rows alone
     // differ from that frame (where it stood then, and where it stands now).
     const calm = moved - bloomMoved < 2e-4 && this.fn === 0;
-    const only = JSON.stringify([s.variant, s.full, s.column ?? 0, s.angle ?? 0, s.seed, s.imageColour ?? 0, s.imageTop ?? 0, s.overlay ?? 0, s.react ?? 1, aspect, this.restK, this.lite, this.flat, this.px ? 1 : 0]);
+    const only = JSON.stringify([s.variant, s.full, s.column ?? 0, s.angle ?? 0, s.seed, s.imageColour ?? 0, s.imageTop ?? 0, s.imageSides ?? 0, s.overlay ?? 0, s.react ?? 1, aspect, this.restK, this.lite, this.flat, this.px ? 1 : 0]);
     this.bloomSpan = !fresh && calm && this.calm && only === this.only ? (bloomChanged ? [Math.min(b0 - r0, bl[0] - this.blReach), Math.max(b0 + r0, bl[0] + this.blReach)] : [1, 0]) : null;
     this.calm = calm;
     this.only = only;
@@ -1257,7 +1333,17 @@ export class Field {
     const d = y1 * P.w + x1;
     const L = P.lum;
     const top = L[a] + (L[b] - L[a]) * tx;
-    const lum = top + (L[c] + (L[d] - L[c]) * tx - top) * ty;
+    let lum = top + (L[c] + (L[d] - L[c]) * tx - top) * ty;
+    // Behind a chat's reading column the picture is its own light blurred wide: what is left of it
+    // under text is a glow with no edge in it (a ridge's line ran under body text).
+    const S = this.sides && this.colD > 0 ? P.soft : undefined;
+    if (S) {
+      const k = 1 - this.columnAt(px);
+      if (k > 0) {
+        const st = S[a] + (S[b] - S[a]) * tx;
+        lum += (st + (S[c] + (S[d] - S[c]) * tx - st) * ty - lum) * k;
+      }
+    }
     if (this.imgColour) {
       const R = P.rgb;
       const mix = (j: number) => {
@@ -1271,7 +1357,13 @@ export class Field {
     this.ilum = lum;
     const t = this.t;
     const n = sample(this.A, px * 0.32 + t * 0.012 + this.sd, py * 0.32 - t * 0.009);
-    return lum * (0.84 + 0.32 * n);
+    // Its sides evened out in a chat: each side's gain eases in from the middle.
+    let g = 1;
+    if (this.sides) {
+      const x = px / this.aspect;
+      g = x < 0.5 ? 1 + (this.sideL - 1) * sstep(0.5, 0.82, 1 - x) : 1 + (this.sideR - 1) * sstep(0.5, 0.82, x);
+    }
+    return lum * g * (0.84 + 0.32 * n);
   }
 
   private streaks(px: number, py: number): number {
@@ -1668,11 +1760,20 @@ export class Field {
     // the floor, so the quantization thins it out cell by cell: an edge that dissolves, never a line.
     if (colK >= 0) v *= colK;
     if (this.px && this.imgColour) {
-      // The image's own colour at this point, scaled by what happened to its brightness.
+      // The image's own colour at this point, scaled by what happened to its brightness (in a chat a little quieter).
       const k = v <= 0 ? 0 : Math.min(1.6, v / (this.ilum > 0.03 ? this.ilum : 0.03));
-      out[0] = lut[0] + (this.ir - lut[0]) * k;
-      out[1] = lut[1] + (this.ig - lut[1]) * k;
-      out[2] = lut[2] + (this.ib - lut[2]) * k;
+      let ir = this.ir;
+      let ig = this.ig;
+      let ib = this.ib;
+      if (this.sides) {
+        const l = ir * 0.2126 + ig * 0.7152 + ib * 0.0722;
+        ir += (l - ir) * this.sides;
+        ig += (l - ig) * this.sides;
+        ib += (l - ib) * this.sides;
+      }
+      out[0] = lut[0] + (ir - lut[0]) * k;
+      out[1] = lut[1] + (ig - lut[1]) * k;
+      out[2] = lut[2] + (ib - lut[2]) * k;
       out[3] = v;
       return;
     }

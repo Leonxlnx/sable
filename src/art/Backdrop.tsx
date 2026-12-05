@@ -4,7 +4,7 @@ import { backdropCell, DIRECTIONAL } from '@shared/backdrop';
 import { backdropImageBlob, selectBackdrop } from '@/state/actions';
 import { useStore } from '@/state/store';
 import { DitherField, type DitherPalette } from './DitherField';
-import { GROUND_BAND, GROUND_CELLS, GROUND_IMAGE_CELLS, GROUND_IMAGE_DEPTH, groundImageGain, GROUND_PACE, GROUND_PACE_WORKING, GROUND_WAITING, groundAmount, groundColumn, groundReach, HOME_IMAGE_TOP, READING_COLUMN } from './ground';
+import { GROUND_BAND, GROUND_CELLS, GROUND_IMAGE_CALM, GROUND_IMAGE_CELLS, GROUND_IMAGE_DEPTH, groundImageGain, GROUND_PACE, GROUND_PACE_WORKING, GROUND_WAITING, groundAmount, groundColumn, groundReach, HOME_IMAGE_TOP, READING_COLUMN } from './ground';
 
 /**
  * The backdrop as configured in Settings (`AppSettings.backdropConfig`, see `shared/backdrop.ts`),
@@ -99,6 +99,22 @@ function useLinger(on: boolean, ms: number) {
   return on || held;
 }
 
+/**
+ * While a picture is the ground of the page (home, onboarding, a chat), the page says so
+ * (`data-picture` on the root): the glass over it frosts without lifting its colour (art.css), so a
+ * pane over a tinted photo is ink, not an olive cast. Counted, as two views may stand at once.
+ */
+let pictures = 0;
+function usePictureMark(on: boolean) {
+  useEffect(() => {
+    if (!on || typeof document === 'undefined') return;
+    if (pictures++ === 0) document.documentElement.setAttribute('data-picture', '');
+    return () => {
+      if (--pictures === 0) document.documentElement.removeAttribute('data-picture');
+    };
+  }, [on]);
+}
+
 // ── component ──
 
 interface Props {
@@ -139,6 +155,7 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
   const amount = ground ? groundAmount(cfg) : session ? cfg.sessionAmount : surface === 'swatch' ? Math.min(100, Math.max(cfg.amount * 1.5, cfg.amount + 12)) : cfg.amount;
   const wantsImage = cfg.source === 'image' && !session;
   const bitmap = useBackdropBitmap(wantsImage ? cfg.image : null);
+  usePictureMark(!!bitmap && amount > 0 && (surface === 'home' || surface === 'onboarding' || surface === 'ground'));
   if (cfg.source === 'off' || amount <= 0) return null;
   // An image source draws nothing until its picture is decoded (a session's band stays a pattern).
   if (wantsImage && !bitmap) return null;
@@ -243,7 +260,11 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
         opacity={waiting && wantsImage ? opacity * GROUND_WAITING : opacity}
         reactGain={Math.min(2.4, Math.max(1, 0.62 / opacity))}
         speed={moving && !waiting ? (cfg.speed / 50) * (status === 'running' || status === 'starting' ? GROUND_PACE_WORKING : GROUND_PACE) : 0}
-        spot={[cfg.focus.x, cfg.focus.y, groundReach(cfg.reach, wantsImage) / 100]}
+        // A picture's light gathers behind the column in a chat (its height stays the person's): at the
+        // person's focus beside it, the picture's brightest part was one lit strip at the stage's edge.
+        spot={[wantsImage ? 0.5 : cfg.focus.x, cfg.focus.y, groundReach(cfg.reach, wantsImage) / 100]}
+        // Its two sides evened out and its colour a fifth quieter than on home (field.ts IMAGE_SIDES).
+        imageSides={wantsImage ? GROUND_IMAGE_CALM : 0}
         angle={DIRECTIONAL.includes(variant) ? cfg.angle : undefined}
         image={wantsImage ? bitmap : null}
         imageColour={wantsImage && cfg.colour === 'image'}

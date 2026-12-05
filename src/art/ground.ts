@@ -39,9 +39,16 @@ export const GROUND_COLUMN: readonly [number, number, number, number, number] = 
  * pattern's, at about a sixth of what it has beside it (the brightest part of a picture lifts the ink
  * under text by a few levels of 255), and the composer stands in its light.
  */
-export const GROUND_IMAGE_DEPTH = 0.84;
+export const GROUND_IMAGE_DEPTH = 0.86;
 export const GROUND_IMAGE_FEATHER = 190;
-export const GROUND_COLUMN_IMAGE: readonly [number, number, number, number, number] = [READING_COLUMN + 2 * GROUND_AIR, GROUND_IMAGE_FEATHER, GROUND_IMAGE_DEPTH, GROUND_FOOT, 0.45];
+/**
+ * A picture's foot is the dock's, no taller: lines read just above the composer stood over a quarter
+ * of the picture (a ridge ran under body text), and under the glass a picture's colour is a cast.
+ */
+export const GROUND_IMAGE_FOOT = 190;
+export const GROUND_COLUMN_IMAGE: readonly [number, number, number, number, number] = [READING_COLUMN + 2 * GROUND_AIR, GROUND_IMAGE_FEATHER, GROUND_IMAGE_DEPTH, GROUND_IMAGE_FOOT, 0.6];
+/** How much quieter a picture's colour is in a chat than on home (Look.imageSides). */
+export const GROUND_IMAGE_CALM = 0.2;
 /** A picture on a stage with no room beside the column (see GROUND_COLUMN_NARROW). */
 export const GROUND_COLUMN_IMAGE_NARROW: readonly [number, number, number, number, number] = [READING_COLUMN + 2 * GROUND_AIR, GROUND_IMAGE_FEATHER, 0.78, 420, 0.3];
 
