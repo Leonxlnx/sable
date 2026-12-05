@@ -373,85 +373,82 @@ html[data-reach='lost'] .offline {
 }
 
 /* ── touch: the composer's last line and the acts under an answer, for a finger ──
-   The chips and the attach disc are 36 px (the desktop's 28): 2 px from the pane's edges, so the disc
-   nests in its corner of 20 as the desktop's does in it at 6 (18 = 20 - 2), and on the key's centre
-   line (20 up). The line takes the 4 px from the pane's padding, not from the field above it. The acts
-   under an answer answer a finger over 40 px each, the glyphs at their size. */
+   The chips and the attach disc are 32 px (the desktop's 28) and keep the desktop's 6 px from the
+   pane's edges all round: the line grows with its controls and the pane with it (2 px taller), so the
+   disc stands in its corner of 20 as on the desktop (6 along both edges, a little more on the
+   diagonal) and its centre is 22 up, within 2 px of the key's (20), the chips inside the key's own
+   height. (At 36 px on the key's centre line the disc stood 2 px from the rim, 1 px on the image.)
+   What answers a finger is the 44 px round each control (`::after` above), not its paint. */
 html[data-web][data-touch] .cmp-bar {
-  height: 36px;
-  margin: 10px -4px -4px;
+  height: 32px;
+  margin-top: 12px;
 }
 html[data-web][data-touch] .cmp-side {
-  height: 36px;
+  height: 32px;
 }
 html[data-web][data-touch] :is(.tb-chip, .chip-skel) {
-  height: 36px;
+  height: 32px;
 }
 html[data-web][data-touch] .tb-chip:not(.ux) {
-  padding: 0 13px;
+  padding: 0 12px;
 }
 /* The mode chip keeps its icon side 2 px shorter, as on the desktop. */
 html[data-web][data-touch] .tb-chip.cm-mode {
-  padding: 0 13px 0 11px;
+  padding: 0 12px 0 10px;
 }
-/* Ultracode: off, a disc of 36 with its mark in the middle (18); on, the mark 11 in from the chip's
-   near end, so its centre stays at 18 and it rides that end as the chip opens. The narrow pane's
-   discs (ultracode on, the mode as its icon) are 36 as well. */
+/* Ultracode: off, a disc of 32 with its mark in the middle (16); on, the mark 9 in from the chip's
+   near end, so its centre stays at 16 and it rides that end as the chip opens. The narrow pane's
+   discs (ultracode on, the mode as its icon) are 32 as well. */
 html[data-web][data-touch] .ux {
-  width: 36px;
+  width: 32px;
 }
 html[data-web][data-touch] .ux[data-on] {
   width: auto;
-  padding: 0 13px 0 11px;
+  padding: 0 12px 0 9px;
 }
 @container cmp (max-width: 520px) {
   html[data-web][data-touch] .ux[data-on] {
-    width: 36px;
+    width: 32px;
     padding: 0;
   }
 }
 @container cmp (max-width: 330px) {
   html[data-web][data-touch] .tb-chip.cm-mode {
-    width: 36px;
+    width: 32px;
     padding: 0;
   }
 }
 html[data-web][data-touch] .cmp-attach {
-  width: 36px;
-  height: 36px;
+  width: 32px;
+  height: 32px;
 }
+/* The acts under an answer keep the desktop's rhythm (glyphs 28 apart, the first on the column's
+   edge); each answers a finger over 40 px round its glyph, laid over its neighbour's air, not
+   spread apart. The row is as tall as that reach. */
 html[data-web][data-touch] .turn-line {
   min-height: 40px;
 }
-html[data-web][data-touch] :is(.turn-copy, .turn-fork) {
-  --ib: 40px;
-}
-/* The first glyph on the column's edge (timeline.css `.turn-acts`, sized for 26 px buttons): 7 px more
-   of the wider button lies before it. */
-html[data-web][data-touch] .turn-acts {
-  margin-left: -14px;
-}
-html[data-web][data-touch] .turn-line > * + .turn-acts {
-  margin-left: -13px;
-}
-html[data-web][data-touch] .preview-btn {
+html[data-web][data-touch] :is(.turn-copy, .turn-fork)::after {
+  width: 40px;
   height: 40px;
-  padding: 0 12px 0 11px;
 }
 
-/* The chat's title stands on the reading column's left edge, as the conversation's words do: the
-   title line takes the room before it (the bar's 8, the toggle's 28 and the gap, the agent's mark and
-   its gap: 59 px past the line's own start, 6 of them the line's own padding), and with the sidebar
-   away the mark's slot (32) as well. A margin, not padding: the dead copy a change of chat rolls away
-   lies over the line's own box (`.title-ghost`, inset 0) and so stands where the title stood. The 32
-   px go on the slot's clock (app.css `.topbar-home`), so the slot opening and the margin giving way
-   are one motion and the title stays where it is. */
+/* The chat's title stands 12 px after the toggle (or the mark's slot), and on the reading column's
+   left edge only when that edge is within about 24 px of there: farther out it left a hole of 88 and
+   195 px after the toggle and the title floated in the bar. `--tt-col` is the margin that puts the
+   title on the column's edge (the bar's 8, the toggle's 28 and the gap, the agent's mark and its gap:
+   59 px past the line's own start, 6 of them the line's own padding; with the sidebar away the
+   slot's 32 as well); past 26 px the steep term takes the margin back to 2 (12 after the toggle) in
+   a fraction of a pixel, so the value stays continuous and glides on the slot's clock (app.css
+   `.topbar-home`) like the slot itself. A margin, not padding: the dead copy a change of chat rolls
+   away lies over the line's own box (`.title-ghost`, inset 0) and so stands where the title stood. */
 html[data-web][data-touch] .topbar-title {
-  margin-left: max(0px, calc(50% - var(--column) / 2 - 65px));
+  --tt-col: calc(50% - var(--column) / 2 - 65px);
+  margin-left: max(2px, calc(var(--tt-col) - 1000 * max(0px, var(--tt-col) - 26px)));
   transition: margin-left calc(var(--d-3) * 1.3) var(--ease-out);
 }
 html[data-web][data-touch] .app[data-sidebar='false'] .topbar-title {
-  margin-left: max(0px, calc(50% - var(--column) / 2 - 97px));
+  --tt-col: calc(50% - var(--column) / 2 - 97px);
 }
 html[data-web][data-touch] .app[data-snap] .topbar-title {
   transition: none;

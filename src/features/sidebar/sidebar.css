@@ -493,12 +493,19 @@
     scale var(--d-spring-soft) var(--spring-soft);
 }
 
-.sgroup-tool:hover,
 .sgroup-tool[data-state='open'],
-.srow-act:hover,
 .srow-act[data-state='open'] {
   background-color: var(--ctl-hover);
   color: var(--text);
+}
+
+/* A finger's tap leaves the hover behind (ui.css `.icon-btn`): only a pointer that hovers lights them. */
+@media (hover: hover) {
+  .sgroup-tool:hover,
+  .srow-act:hover {
+    background-color: var(--ctl-hover);
+    color: var(--text);
+  }
 }
 
 .sgroup-tool:active,
