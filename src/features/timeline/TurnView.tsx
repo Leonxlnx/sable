@@ -546,7 +546,7 @@ const TurnView = memo(function TurnView({ turn }: { turn: TurnGroup }) {
     ran.current = running;
     const el = box.current;
     if (!el || !was || running || !live.current || !stuck.current) return;
-    return startGather(el);
+    return startGather(el, stuck);
   }, [running, live, stuck]);
   return (
     <section ref={box} className="tg" data-state={turn.state} data-turn={turn.key} data-open={open || undefined} style={standIn ? { containIntrinsicSize: `auto ${standIn}px` } : undefined}>
