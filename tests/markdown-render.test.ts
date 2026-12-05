@@ -22,6 +22,16 @@ describe('Markdown', () => {
     expect(html('> [!TIP]\n> one')).toContain('data-kind="tip"');
   });
 
+  it('lets a chip hug a bracket or closing punctuation beside it, and nothing else', () => {
+    // A file in brackets: the chip hugs both brackets (its padding beside them read as typed spaces).
+    expect(linked('See the store (`src/app.ts`) for it.')).toMatch(/<a class="md-fileref" data-hug="both"/);
+    expect(html('Call (`run()`) now.')).toContain('<code class="md-code" data-short="" data-hug="both">run()</code>');
+    expect(html('Then `run()`, and stop.')).toContain('data-hug="end">run()</code>');
+    expect(html('Use [`x`](y) here')).not.toContain('data-hug');
+    // Between words it keeps its padding on both sides.
+    expect(html('Then `run()` and stop.')).toContain('<code class="md-code" data-short="">run()</code>');
+  });
+
   it('keeps a plain quote a quote', () => {
     const out = html('> Every request costs one lookup.');
     expect(out).toContain('<blockquote>');
@@ -33,7 +43,8 @@ describe('Markdown', () => {
     expect(out).toContain('class="md-fileref"');
     expect(out).toContain('<span class="md-fileref-dir">src/</span><span class="md-fileref-name">app.ts</span>');
     expect(out).toContain('title="/work/src/app.ts"');
-    expect(out).toContain('<code class="md-code" data-short="">npm test</code>');
+    // Before the full stop it hugs it.
+    expect(out).toContain('<code class="md-code" data-short="" data-hug="end">npm test</code>');
   });
 
   it('keeps streamed text plain: no chips while it is written', () => {

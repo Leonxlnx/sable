@@ -127,6 +127,16 @@
   overflow-wrap: anywhere;
 }
 
+/* Right after an opening bracket or before closing punctuation the chip hugs that side: its padding
+   beside the bracket's own bearing read as a typed space, "( src/server/session.ts )". */
+:is(.md-code, .md-fileref):is([data-hug='start'], [data-hug='both']) {
+  margin-left: -0.16em;
+}
+
+:is(.md-code, .md-fileref):is([data-hug='end'], [data-hug='both']) {
+  margin-right: -0.16em;
+}
+
 /* A short one keeps its line (Markdown.tsx SHORT_CODE). */
 .md-code[data-short] {
   white-space: nowrap;

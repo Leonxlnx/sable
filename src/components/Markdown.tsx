@@ -55,12 +55,22 @@ const short = (text: string) => (text.length <= SHORT_CODE ? '' : undefined);
  * chip in the interface face, its kind, the folder dim and the name regular, that opens on click
  * as any file link does (lib/file-links.tsx); anything else stays code.
  */
-function CodeWord({ word }: { word: string }) {
+/**
+ * A chip right after an opening bracket or right before closing punctuation ("(`src/a.ts`)"): its own
+ * padding read as a typed space there, so it hugs that side (markdown.css `[data-hug]`).
+ */
+export function hugOf(before?: string, after?: string): 'start' | 'end' | 'both' | undefined {
+  const start = !!before && /[([{“‘"']$/.test(before);
+  const end = !!after && /^[)\]}”’"',.;:!?]/.test(after);
+  return start && end ? 'both' : start ? 'start' : end ? 'end' : undefined;
+}
+
+function CodeWord({ word, hug }: { word: string; hug?: ReturnType<typeof hugOf> }) {
   const links = useFileLinks();
   const file = links?.files[word];
   if (!file || !links)
     return (
-      <code className="md-code" data-short={short(word)}>
+      <code className="md-code" data-short={short(word)} data-hug={hug}>
         {word}
       </code>
     );
@@ -68,7 +78,7 @@ function CodeWord({ word }: { word: string }) {
   const cut = norm.lastIndexOf('/');
   const name = norm.slice(cut + 1) || norm;
   return (
-    <a className="md-fileref" href={`file:///${file.replace(/\\/g, '/')}`} title={file} onClick={(e) => openFileLink(e, file, links.cwd)} onAuxClick={(e) => e.preventDefault()}>
+    <a className="md-fileref" data-hug={hug} href={`file:///${file.replace(/\\/g, '/')}`} title={file} onClick={(e) => openFileLink(e, file, links.cwd)} onAuxClick={(e) => e.preventDefault()}>
       <Icon name={fileIcon(name.replace(/:\d+(?::\d+)?$/, ''))} size={12} className="md-fileref-icon" />
       {cut > 0 && <span className="md-fileref-dir">{norm.slice(0, cut + 1)}</span>}
       <span className="md-fileref-name">{name}</span>
@@ -127,12 +137,13 @@ function inline(tokens: Token[] | undefined, live: boolean, path: string): React
         return <del key={key}>{inline((t as Tokens.Del).tokens, live, `${key}.`)}</del>;
       case 'codespan': {
         const text = decode((t as Tokens.Codespan).text);
+        const hug = hugOf(tokens[i - 1]?.raw, tokens[i + 1]?.raw);
         return live ? (
-          <code key={key} className="md-code" data-short={short(text)}>
+          <code key={key} className="md-code" data-short={short(text)} data-hug={hug}>
             {text}
           </code>
         ) : (
-          <CodeWord key={key} word={text} />
+          <CodeWord key={key} word={text} hug={hug} />
         );
       }
       case 'br':

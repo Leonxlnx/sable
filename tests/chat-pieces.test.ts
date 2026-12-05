@@ -215,6 +215,24 @@ describe('touch', () => {
     expect(web).toMatch(/@container cmp \(max-width: 330px\) \{\s*html\[data-web\]\[data-touch\] \.tb-chip\.cm-mode \{\s*width: 32px;\s*padding: 0;/);
   });
 
+  it('ultracode off stands 8 px before the phrase’s words, on the desktop and on touch', () => {
+    const composer = read('src/features/composer/composer.css');
+    const web = read('src/web/web.css');
+    const MARK = 14;
+    const gap = px(rule(composer, '.cmp-agent'), 'gap');
+    const ph = Number(/padding: 0 (\d+)px;/.exec(rule(composer, '.ph'))?.[1]);
+    const disc = px(rule(composer, '.ux'), 'width');
+    const pull = -px(rule(composer, '.ux:not([data-on])'), 'margin-right');
+    expect((disc - MARK) / 2 + gap + ph - pull).toBe(8);
+    // Touch: a disc of 32 and the chips' 12 of padding.
+    const tdisc = px(rule(web, 'html[data-web][data-touch] .ux'), 'width');
+    const tph = Number(/padding: 0 (\d+)px;/.exec(rule(web, 'html[data-web][data-touch] .tb-chip:not(.ux)'))?.[1]);
+    const tpull = -px(rule(web, 'html[data-web][data-touch] .ux:not([data-on])'), 'margin-right');
+    expect((tdisc - MARK) / 2 + gap + tph - tpull).toBe(8);
+    // On, the chip keeps its place beside the phrase.
+    expect(rule(composer, '.ux[data-on]')).not.toContain('margin');
+  });
+
   it('the acts under an answer keep the desktop’s 28 px rhythm, each glyph reached over 40 px', () => {
     const web = read('src/web/web.css');
     const tl = read('src/features/timeline/timeline.css');
