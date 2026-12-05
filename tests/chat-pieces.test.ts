@@ -133,3 +133,14 @@ describe('the tablet’s drawer', () => {
     expect(drawer).not.toMatch(/clip-path|contain:/);
   });
 });
+
+describe('the side panel’s diff', () => {
+  it('one line number in the narrow panel, a fade before the edge, quiet skipped ranges', () => {
+    const rail = read('src/features/rail/rail.css');
+    expect(rail).toContain(".ch-diff .dv:not([data-status='added'], [data-status='deleted']) .dv-row:not([data-t='-']) .dv-n:first-child");
+    expect(rule(rail, '.ch-diff .dv[data-cut]::after')).toContain('width: 56px');
+    const sep = rule(rail, '.ch-diff .dv-sep');
+    expect(sep).toContain('background-color: transparent');
+    expect(sep).toContain('border-block: 0');
+  });
+});
