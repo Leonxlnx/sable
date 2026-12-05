@@ -368,3 +368,13 @@ html[data-web][data-touch] .preview-btn {
   height: 40px;
   padding: 0 12px 0 11px;
 }
+
+/* The chat's title stands on the reading column's left edge, as the conversation's words do: the
+   title line takes the room before it (the bar's 8, the toggle's 28 and the gap, the agent's mark and
+   its gap: 59 px past the line's own start), and with the sidebar away the mark's slot (32) as well. */
+html[data-web][data-touch] .topbar-title {
+  padding-left: max(6px, calc(50% - var(--column) / 2 - 59px));
+}
+html[data-web][data-touch] .app[data-sidebar='false'] .topbar-title {
+  padding-left: max(6px, calc(50% - var(--column) / 2 - 91px));
+}
