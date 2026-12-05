@@ -34,6 +34,10 @@ export function groundAmount(cfg: Pick<BackdropConfig, 'amount' | 'sessionAmount
 /** What is left of the ground's opacity while the chat waits on the person (the band turns amber then). */
 export const GROUND_WAITING = 0.45;
 
+/** The Settings miniature: its reading column and the feather beyond it, as shares of its stage's width. */
+export const MINI_COLUMN = 0.64;
+export const MINI_FEATHER = 0.11;
+
 /** A ground at rest drifts slower than home: it stands beside text. */
 export const GROUND_PACE = 0.6;
 

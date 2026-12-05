@@ -110,9 +110,11 @@ interface Props {
   /** Session: whose light, and what the agent is doing. */
   provider?: ProviderId;
   status?: SessionStatus;
+  /** Ground: the reading column to keep clear (width, feather, depth) instead of the app's own: the Settings miniature's. */
+  column?: readonly [number, number, number];
 }
 
-export function Backdrop({ surface, view = 'home', config, provider, status = 'idle' }: Props) {
+export function Backdrop({ surface, view = 'home', config, provider, status = 'idle', column }: Props) {
   const stored = useStore(selectBackdrop);
   const homeProvider = useStore((s) => s.ui.homeProvider);
   // Any turn running anywhere: the home field drifts a little quicker and does not rest meanwhile.
@@ -217,7 +219,7 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
         image={wantsImage ? bitmap : null}
         imageColour={wantsImage && cfg.colour === 'image'}
         overlay={effect ? cfg.effectAmount / 100 : 0}
-        column={GROUND_COLUMN}
+        column={column ?? GROUND_COLUMN}
       />
     );
   }
