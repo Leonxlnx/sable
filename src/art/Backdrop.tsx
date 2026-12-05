@@ -4,7 +4,7 @@ import { backdropCell, DIRECTIONAL } from '@shared/backdrop';
 import { backdropImageBlob, selectBackdrop } from '@/state/actions';
 import { useStore } from '@/state/store';
 import { DitherField, type DitherPalette } from './DitherField';
-import { GROUND_BAND, GROUND_CELLS, GROUND_IMAGE_CALM, GROUND_IMAGE_CELLS, GROUND_IMAGE_DEPTH, groundImageGain, GROUND_PACE, GROUND_PACE_WORKING, GROUND_WAITING, groundAmount, groundColumn, groundReach, HOME_IMAGE_TOP, READING_COLUMN } from './ground';
+import { GROUND_BAND, GROUND_CELLS, GROUND_IMAGE_CALM, GROUND_IMAGE_CELLS, GROUND_IMAGE_DEPTH, groundImageGain, GROUND_PACE, GROUND_PACE_WORKING, GROUND_WAITING, GROUND_WAITING_LIGHT, groundAmount, groundColumn, groundReach, HOME_IMAGE_TOP, READING_COLUMN } from './ground';
 import { bandHidden, fieldHue2, fieldPalette, fieldStrength, SESSION_PALETTE, SESSION_REFERENCE } from './backdrop-look';
 
 /**
@@ -239,7 +239,7 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
         // Waiting, a pattern keeps its cells' full warmth and lights fewer of them (less light in, the same out):
         // dimmed as a whole the amber went khaki. A picture, which keeps its colours, steps back as a whole.
         gain={wantsImage ? gain * groundImageGain(cfg.colour === 'image') : waiting ? gain * GROUND_WAITING : gain}
-        opacity={waiting && wantsImage ? opacity * GROUND_WAITING : opacity}
+        opacity={waiting ? (wantsImage ? opacity * GROUND_WAITING : Math.min(1, opacity * GROUND_WAITING_LIGHT)) : opacity}
         reactGain={Math.min(2.4, Math.max(1, 0.62 / opacity))}
         speed={moving && !waiting ? (cfg.speed / 50) * (status === 'running' || status === 'starting' ? GROUND_PACE_WORKING : GROUND_PACE) : 0}
         // A picture's light gathers behind the column in a chat (its height stays the person's): at the

@@ -246,8 +246,8 @@
   position: absolute;
   inset: 0;
   background-image:
-    linear-gradient(to right, rgb(6 6 7 / 0.42) 1px, transparent 1px),
-    linear-gradient(to bottom, rgb(6 6 7 / 0.42) 1px, transparent 1px);
+    linear-gradient(to right, rgb(6 6 7 / 0.21) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(6 6 7 / 0.21) 1px, transparent 1px);
   background-size: var(--cell) var(--cell);
   /* A canvas that starts its rows above its box (DitherField `under`) takes the screen with it. */
   background-position: 0 var(--cell-top, 0px);

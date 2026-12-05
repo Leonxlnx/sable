@@ -118,6 +118,12 @@ export function groundAmount(cfg: Pick<BackdropConfig, 'amount' | 'sessionAmount
 
 /** What is left of the ground's opacity while the chat waits on the person (the band turns amber then). */
 export const GROUND_WAITING = 0.6;
+/**
+ * A waiting pattern's cells against a working one's (its opacity): fewer cells are lit (`GROUND_WAITING`
+ * on the gain) and each is clearer, so the band reads as `--amber` at a calm strength. At the pattern's
+ * own opacity its peak was rgb(53,41,22): amber's hue at a fifth of its light, an olive brown.
+ */
+export const GROUND_WAITING_LIGHT = 1.5;
 
 /** The Settings miniature: its reading column and the feather beyond it, as shares of its stage's width. */
 export const MINI_COLUMN = 0.64;
