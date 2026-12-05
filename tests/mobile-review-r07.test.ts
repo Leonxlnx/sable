@@ -119,9 +119,8 @@ describe('the conversation\'s last line at rest', () => {
   const bottomPad = (sel: string) => {
     const rule = new RegExp(`\\n${sel.replace('.', '\\.')} \\{([^}]*)\\}`).exec(css)![1];
     const pad = /\n\s*padding: ([^;]+);/.exec(rule)![1].trim();
-    // `padding: a b c` or `a b c d`: the third value is the bottom (a calc counts as one value)
-    const parts = pad.match(/calc\([^)]*\)\)?|[^\s]+/g)!;
-    return parseFloat(parts[2] ?? parts[0]);
+    // both rules say `padding: top sides bottom`: the bottom is the last value
+    return parseFloat(pad.split(/\s+/).at(-1)!);
   };
 
   it('stands wholly above the band\'s ink: the room under the last turn reaches past the rise', () => {
@@ -282,9 +281,12 @@ describe.skipIf(!EDGE)('laid out with the phone\'s own stylesheets', () => {
       const range = document.createRange();
       range.selectNodeContents(last);
       const words = range.getBoundingClientRect();
+      // (the words are cut with an ellipsis: what shows ends at the line's own content edge)
+      const box = last.getBoundingClientRect();
+      const shown = Math.min(words.right, box.right - parseFloat(getComputedStyle(last).paddingRight));
       const time = document.getElementById('c-time')!.getBoundingClientRect();
       const lastHits = new Set<string>();
-      for (let y = Math.ceil(words.top) + 1; y < words.bottom - 1; y++) for (let x = Math.ceil(words.left) + 1; x < words.right - 1; x += 3) lastHits.add(hit(x, y));
+      for (let y = Math.ceil(words.top) + 1; y < words.bottom - 1; y++) for (let x = Math.ceil(words.left) + 1; x < shown - 1; x += 3) lastHits.add(hit(x, y));
       return {
         answer: [reach('a-answer'), reach('b-answer')],
         stop: [reach('a-stop'), reach('b-stop'), reach('c-stop')],
