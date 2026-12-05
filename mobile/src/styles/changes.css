@@ -320,7 +320,8 @@ button.chg-row:active {
   flex: 1;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: calc(var(--sat) + var(--bar-h) + 6px) 0 calc(var(--foot-h, 0px) + 20px);
+  /* review r08 #1: the last line scrolls clear of the foot's ink fade (sab + 44 px, solid from sab + 8): 8 px over it */
+  padding: calc(var(--sat) + var(--bar-h) + 6px) 0 max(calc(var(--foot-h, 0px) + 20px), calc(var(--sab) + 52px));
 }
 
 .dl {

@@ -883,6 +883,14 @@
   display: none;
 }
 
+/* review r08 #10: a floating dialog at any height: no phone sheet's shade, light or ground round it (base.css hides
+   them only from 600 px tall, so a short wide window showed a black shade and a coloured strip over the dialog) */
+:root[data-split] .sheet-shade,
+:root[data-split] .sheet-light,
+:root[data-split] .sheet-ground {
+  display: none;
+}
+
 :root[data-split] .sheet-grip {
   height: 16px;
 }

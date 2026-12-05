@@ -955,7 +955,9 @@ html[data-saver] .shimmer {
 .now-stop,
 .now-answer,
 .pair-go,
-.pair-scan-link {
+.pair-scan-link,
+.ask-split[data-stack] > .btn,
+.q-other-go {
   position: relative;
 }
 
@@ -983,7 +985,9 @@ html[data-saver] .shimmer {
 .now-stop::after,
 .now-answer::after,
 .pair-go::after,
-.pair-scan-link::after {
+.pair-scan-link::after,
+.ask-split[data-stack] > .btn::after,
+.q-other-go::after {
   content: '';
   position: absolute;
   inset: var(--hit, -4px 0);
@@ -1186,6 +1190,12 @@ html[data-saver] .shimmer {
     margin-bottom: var(--pane-foot);
   }
 
+  /* review r08 #5: riding the keyboard (its own field focused) it stands 8 px clear of the keyboard's top, as in r07:
+     the bar's foot can be the inset or less, which set the card flush on the keyboard or under it */
+  :root:not([data-split]) .sheet:has(.ask, .deck):focus-within {
+    margin-bottom: max(var(--pane-foot), calc(var(--sab) + 8px));
+  }
+
   /* r08: a question's card is as wide as the bar it covers, as a permission's (at 520 the composer showed at both
      its sides: a layer peeking round another) */
 
@@ -1207,6 +1217,19 @@ html[data-saver] .shimmer {
     width: auto;
     flex: none;
     padding-inline: 22px;
+  }
+
+  /* review r08 #6: a key wider than the row (a long rule's grant) is cut at its own end, with an ellipsis, never at
+     the card's edge (under row-reverse it went out at the left, "Always allow" with it) */
+  :root .ask-actions:not(.q-actions):not(:has(> .ask-note)) > .btn-block,
+  :root .ask-actions:not(.q-actions) > .ask-split > .btn {
+    display: block;
+    max-width: 100%;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    line-height: 48px;
+    text-align: center;
   }
 
   :root .ask-actions:not(.q-actions) > .ask-split {

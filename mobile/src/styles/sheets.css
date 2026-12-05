@@ -1195,7 +1195,7 @@
 }
 
 /* r08: stacked under the ivory key, the quieter answers are 44 px (three equal 48 px pills were 160 px of keys with
-   Deny as heavy as a grant); their reach stays 48 */
+   Deny as heavy as a grant); their reach stays 48 (base.css's touch lists read the --hit) */
 .ask-split[data-stack] > .btn {
   height: 44px;
   --hit: -2px 0;
@@ -1441,11 +1441,11 @@
   /* r07: a field, as every field in the app: a darker well with an even hairline, 12 px in on both sides and 12 over
      and under its 40 px key (so the key is concentric with the well's round end); 16 px over it */
   /* its edges on the column's text edge (the answers' pills reach 8 past it), so it never runs past the sheet */
-  /* r08: 48 px as every key and field of a sheet (at 64 it was the tallest control of the app), its ivory key 6 px
-     in from its end, the prompt bar's own inset */
+  /* r08: 48 px as every key and field of a sheet (at 64 it was the tallest control of the app), its ivory key the
+     prompt bar's 40 px, 4 px in from its end (concentric with the round end) */
   width: auto;
   margin: 16px 8px 0;
-  padding: 6px 6px 6px 14px !important;
+  padding: 4px 4px 4px 14px !important;
   min-height: 48px;
   border-radius: var(--r-pill) !important;
   background: rgb(0 0 0 / 0.34);
@@ -1496,11 +1496,12 @@
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  /* r06: the one ivory key has one size: the prompt bar's 40 px */
-  width: 36px;
-  height: 36px;
+  /* r06: the one ivory key has one size: the prompt bar's 40 px (review r08 #4: it was 36, and its reach, read by
+     nothing, 36 too: a tap beside it focused the field); 4 px in from the well's round end, 48 px to the finger */
+  width: 40px;
+  height: 40px;
   margin: 0;
-  --hit: -6px;
+  --hit: -4px;
   border-radius: var(--r-pill);
   background-color: var(--text);
   box-shadow: var(--key-up);
