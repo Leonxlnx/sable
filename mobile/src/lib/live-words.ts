@@ -55,6 +55,14 @@ export function clockOf(ms: number): string {
   return h ? `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}` : `${m}:${String(sec).padStart(2, '0')}`;
 }
 
+/** A wait's clock shows from its third second (r05: "0:00" beside a fresh ask read as a clock that was stuck). */
+export const WAIT_SHOWN_MS = 3000;
+
+/** The pairing wait's words: nothing for its first seconds, then its clock ("0:03"). */
+export function waitClock(ms: number): string {
+  return ms < WAIT_SHOWN_MS ? '' : clockOf(ms);
+}
+
 /** One clock a second while `on` and the screen is in view (lib/screen.ts: the page may be held visible off screen). */
 export function useSecond(on: boolean): number {
   const [t, setT] = useState(() => Date.now());

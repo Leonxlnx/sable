@@ -13,7 +13,7 @@ import { setState, useStore } from '@m/lib/store';
 import { AutoHeight } from '@m/ui/AutoHeight';
 import { worksNow } from '@m/lib/chat-rules';
 import { Icon } from '@m/ui/icons';
-import { LogoMark, ProviderMark, Ring } from '@m/ui/marks';
+import { ProviderMark, Ring } from '@m/ui/marks';
 import { SNAP } from '@m/ui/motion';
 import { Sheet } from '@m/ui/Sheet';
 import { mayCall, WEB } from '../web/allow';
@@ -161,21 +161,6 @@ export function Settings() {
         </>
         )}
 
-        <div className="group-card set-group">
-          <div className="set-row">
-            <LogoMark size={20} className="set-mark" />
-            <span className="set-label">Sable on {name}</span>
-            <span className="set-val num">{version ?? <span className="skel set-skel" />}</span>
-          </div>
-          {mine && (
-            <div className="set-row">
-              <Icon name="phone" size={20} />
-              <span className="set-label">This app</span>
-              <span className="set-val num">{mine}</span>
-            </div>
-          )}
-        </div>
-
         {/* The one row that takes something away: a plain row at the page's foot with air above it, in the red
             that means it, and it asks first (2.37: no card of its own; a card made it a peer of the others). */}
         <div className="set-danger">
@@ -184,6 +169,11 @@ export function Settings() {
             <span className="set-label">Forget this computer</span>
           </button>
         </div>
+        {/* r05: the versions as one quiet line at the foot (a thin card of their own stood alone between the list and Forget) */}
+        <p className="set-about num">
+          Sable {version ?? <span className="skel set-skel" />} on {name}
+          {mine ? ` · this app ${mine}` : ''}
+        </p>
       </div>
 
       <Sheet open={confirm} onClose={() => setConfirm(false)} label="Forget this computer">

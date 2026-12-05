@@ -29,7 +29,7 @@
   /* 2.35: a card as every card (no field of its own: the screen's light is the head's band); the state
      in its top row, the name, how it is reached, and what it does now along its foot */
   padding: 62px 20px 0;
-  border-radius: var(--r-xl);
+  border-radius: var(--r-lg);
   overflow: hidden;
   isolation: isolate;
   background: var(--ink-2);
@@ -73,7 +73,10 @@
   color: var(--text-3);
 }
 
-.computer-stat[data-tone='wait'] .computer-word {
+/* what waits on you: the figure and its word in one tone, the amber that means it (r05: an amber word under
+   a white figure read as two things) */
+.computer-stat[data-tone='wait'] .computer-word,
+.computer-stat[data-tone='wait'] .computer-fig {
   color: var(--amber);
 }
 
@@ -195,7 +198,8 @@
 
 .group-card {
   position: relative;
-  border-radius: var(--r-xl);
+  /* r05: the phone's card corner (home's Now card, 20): 24 read as too round for a list */
+  border-radius: var(--r-lg);
   background: var(--ink-2);
   box-shadow: var(--edge);
   overflow: hidden;
@@ -208,7 +212,24 @@
 }
 
 .set-danger .set-row {
-  border-radius: var(--r-xl);
+  border-radius: var(--r-lg);
+}
+
+/* what runs where (r05): one quiet line at the page's foot, no thin card of its own */
+.set-about {
+  margin: 28px 0 0;
+  /* on the rows' icon edge */
+  padding: 0 18px;
+  font-size: var(--t-caption);
+  line-height: 18px;
+  color: var(--text-3);
+}
+
+.set-about .set-skel {
+  display: inline-block;
+  width: 44px;
+  height: 10px;
+  vertical-align: -1px;
 }
 
 /* the cards stand one rhythm apart */
@@ -453,10 +474,29 @@ button.set-row:active {
   animation-delay: calc(120ms + var(--d) * 22ms);
 }
 
-/* while the desktop is reached or asked, the mark glints cell by cell (the working loop) */
+/* while the desktop is reached or asked, the mark stands whole and a glint runs through it in dither order:
+   one or two cells dip at a time and come back (r05: half the cells grey at any moment read as a broken mark) */
 .pair-mark[data-busy] rect {
-  animation: glint 1.6s steps(1, end) infinite;
-  animation-delay: calc(var(--d) * 100ms);
+  animation: pair-glint 1.8s var(--ease-out) infinite;
+  animation-delay: calc(var(--d) * 110ms);
+}
+
+@keyframes pair-glint {
+  0%,
+  16%,
+  100% {
+    opacity: 1;
+  }
+  5% {
+    opacity: 0.42;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pair-mark[data-busy] rect {
+    animation: none;
+    opacity: 0.7;
+  }
 }
 
 .pair-title {
