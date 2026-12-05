@@ -32,6 +32,8 @@
 .session-ground {
   position: absolute;
   inset: 0;
+  /* Its fades stay in this layer, under the band. */
+  isolation: isolate;
   pointer-events: none;
 }
 
@@ -57,6 +59,20 @@
   top: calc(var(--topbar-h) * -1);
   height: calc(var(--topbar-h) + 72px);
   background: linear-gradient(to bottom, var(--sheet) var(--topbar-h), transparent);
+}
+
+/* The stage's foot is the horizon's: the ground sinks into ink before it reaches the band under the
+   composer, so two fields never draw their cells over each other (their grids need not agree). The
+   same static fade as at the top, from the lower edge. */
+.session-ground::before {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 190px;
+  background: linear-gradient(to top, var(--sheet) 34px, transparent);
 }
 
 /* The cells' hairline screen only where the light is (static, so a mask is allowed): over the bare

@@ -100,6 +100,14 @@ describe('one set of numbers', () => {
     expect(css).toContain(`#000 calc(50% - ${far}px), transparent calc(50% - ${half}px), transparent calc(50% + ${half}px), #000 calc(50% + ${far}px)`);
   });
 
+  it('the ground sinks into ink above the band, in a layer of its own under it', () => {
+    const ground = /.session-ground {([^}]*)}/.exec(css)?.[1] ?? '';
+    expect(ground).toContain('isolation: isolate');
+    const foot = /.session-ground::before {([^}]*)}/.exec(css)?.[1] ?? '';
+    expect(foot).toContain('bottom: 0');
+    expect(foot).toContain('linear-gradient(to top, var(--sheet)');
+  });
+
   it('the ground’s canvas is as large as the window, never the stage', () => {
     const rule = /\.session-ground > \.dither \{([^}]*)\}/.exec(css)?.[1] ?? '';
     expect(rule).toContain('width: calc(100vw / var(--ui-zoom, 1))');
