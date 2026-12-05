@@ -132,8 +132,9 @@ describe('where a follow starts (stack-glide.ts followStart)', () => {
     expect(followStart(28, 0, 10, limit)).toEqual({ from: 28, v0: 0 });
   });
 
-  it('two blocks a few frames apart (95 px, r02) start at the room, hurried as a start beyond the easy way is', () => {
-    // Cut to the room, hurried as any start beyond the easy way is (as before round 5's speed bound).
+  it('two blocks a few frames apart (95 px, r02) start at the room, hurried as a start beyond the easy way is (cook r07)', () => {
+    // Cut to the room; its speed stays the hurried one (the first frame's displacement is bounded by the
+    // path, `followPath`'s `firstV`, follow-bound.test.ts), never zeroed: from rest it sat on the edge longer.
     const s = followStart(95, -40, 25, limit);
     expect(s.from).toBe(70);
     expect(s.v0).toBe(-25 * (70 - 32));
