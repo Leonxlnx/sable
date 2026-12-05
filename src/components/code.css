@@ -5,14 +5,17 @@
  */
 
 :root {
-  /* Monochrome by intent: structure comes from brightness; hue is a faint tint at most. */
-  --syn-fg: color-mix(in oklab, var(--text) 82%, var(--text-3));
-  --syn-fn: var(--text);
+  /* Monochrome by intent: structure comes from brightness; hue is a faint tint at most. The range is
+     narrow: names one step over the rest, punctuation one step under. Full white beside the dimmest
+     ink made names look bold and blotchy, and a dim "(" or "," read as a gap before it (a mono
+     glyph stands in the middle of its cell; nothing in the tokens or the spacing adds room). */
+  --syn-fg: color-mix(in oklab, var(--text) 80%, var(--text-2));
+  --syn-fn: color-mix(in oklab, var(--text) 92%, var(--text-2));
   /* A comment is read: a step under the dimmest ink it was hard to make out on a well. */
   --syn-comment: color-mix(in oklab, var(--text-3) 72%, var(--text-4));
-  --syn-punct: var(--text-3);
+  --syn-punct: color-mix(in oklab, var(--text-2) 72%, var(--text-3));
   --syn-keyword: color-mix(in oklab, var(--text-2) 82%, var(--blue));
-  --syn-type: color-mix(in oklab, var(--text) 88%, var(--blue));
+  --syn-type: color-mix(in oklab, var(--text) 84%, var(--blue));
   --syn-string: color-mix(in oklab, var(--text-2) 80%, var(--amber));
   --syn-const: color-mix(in oklab, var(--text) 80%, var(--violet));
 
@@ -53,12 +56,14 @@
 
 /* A recessed well with a quiet head: the language (or a path) in small type and, on hover, wrap
    and copy. No band and no rule under the head: the code begins just below its name. */
+/* No clip of its own: the code scrolls sideways inside it, and a scroller held by a rounded clip
+   sends every wheel step over it to the main thread first. What reaches its lower corners rounds
+   itself (the "Show more" bar, a preview). */
 .cb {
   position: relative;
   border-radius: var(--r-lg);
   border: 1px solid var(--line);
   background-color: rgb(0 0 0 / 0.28);
-  overflow: hidden;
   min-width: 0;
 }
 
@@ -145,6 +150,13 @@
   transition: max-height var(--d-3) var(--ease-out);
 }
 
+/* The body is a scroller (sideways, and a long block's clipped height): a layer of its own, so the
+   compositor scrolls the page over it by itself. A scroller it does not own sent every wheel step
+   over the code to the main thread first. (On a block that holds no overflow it does nothing.) */
+.cb-body {
+  will-change: scroll-position;
+}
+
 .cb[data-clipped] .cb-body {
   position: relative;
   overflow: hidden;
@@ -160,12 +172,14 @@
   pointer-events: none;
 }
 
+/* Code is never bold, and light on ink reads heavier than it is: a hair under regular. */
 .cb-pre {
   margin: 0;
   padding: 1px 15px 13px;
   width: max-content;
   min-width: 100%;
   font-family: var(--font-mono);
+  font-weight: 370;
   font-size: var(--code-size);
   line-height: var(--code-lh);
   color: var(--syn-fg);
@@ -235,6 +249,7 @@
   font-weight: var(--w-medium);
   color: var(--text-3);
   border-top: 1px solid var(--line);
+  border-radius: 0 0 calc(var(--r-lg) - 1px) calc(var(--r-lg) - 1px);
   background: rgb(255 255 255 / 0.015);
   transition:
     color var(--d-1) var(--ease),

@@ -60,16 +60,18 @@
 }
 
 /* The ground's edges, static fades in the sheet's own colour (nothing of the canvas is masked): the
-   top bar keeps its ink and the light comes up a little under it, and no cell stands against the
-   stage's left or right edge. */
+   top bar keeps its ink and the light comes up a little under it, and the ground falls off over the
+   stage's outer 36 px at its sides and foot, so nothing lights the stage's rim (a picture's bright
+   side, ending 2 px from the edge, drew the rim as a lit line). */
 .session-ground::after {
   content: '';
   position: absolute;
   inset: 0;
   background:
     linear-gradient(to bottom, var(--sheet), transparent 72px),
-    linear-gradient(to right, var(--sheet) 2px, transparent 44px),
-    linear-gradient(to left, var(--sheet) 2px, transparent 44px);
+    linear-gradient(to right, var(--sheet) 4px, color-mix(in srgb, var(--sheet) 55%, transparent) 14px, transparent 36px),
+    linear-gradient(to left, var(--sheet) 4px, color-mix(in srgb, var(--sheet) 55%, transparent) 14px, transparent 36px),
+    linear-gradient(to top, var(--sheet) 2px, transparent 24px);
 }
 
 /* The cells' hairline screen only where the light is (static, so a mask is allowed): over the bare
@@ -81,6 +83,15 @@
   --edge: calc(var(--column) / 2 + 12px);
   --far: calc(var(--column) / 2 + 12px + 110px);
   mask-image: linear-gradient(to right, #000 calc(50% - var(--far)), transparent calc(50% - var(--edge)), transparent calc(50% + var(--edge)), #000 calc(50% + var(--far)));
+}
+
+/* The low light under a short conversation (session/void.ts) is the field's own cells: the screen
+   shows over it too, falling off with it (its centre and radii from SessionView, static between
+   changes of the void), so its cells are tiles as beside the column. */
+.session-ground[data-bloom] > .dither-grid::after {
+  mask-image:
+    linear-gradient(to right, #000 calc(50% - var(--far)), transparent calc(50% - var(--edge)), transparent calc(50% + var(--edge)), #000 calc(50% + var(--far))),
+    radial-gradient(var(--bloom-rx) var(--bloom-ry) at calc(50% + var(--bloom-x)) calc(100% - var(--bloom-y)), #000 0%, rgb(0 0 0 / 0.55) 40%, transparent 78%);
 }
 
 /* Its layer in the stage (App.tsx): a stage view under the conversation, kept across switches. */

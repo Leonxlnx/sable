@@ -4,7 +4,7 @@ import { backdropCell, DIRECTIONAL } from '@shared/backdrop';
 import { backdropImageBlob, selectBackdrop } from '@/state/actions';
 import { useStore } from '@/state/store';
 import { DitherField, type DitherPalette } from './DitherField';
-import { GROUND_BAND, GROUND_CELLS, GROUND_IMAGE_CELLS, GROUND_IMAGE_DEPTH, groundImageGain, GROUND_PACE, GROUND_PACE_WORKING, GROUND_WAITING, groundAmount, groundColumn, groundReach, HOME_IMAGE_TOP, READING_COLUMN } from './ground';
+import { GROUND_BAND, GROUND_CELLS, GROUND_IMAGE_CALM, GROUND_IMAGE_CELLS, GROUND_IMAGE_DEPTH, groundImageGain, GROUND_PACE, GROUND_PACE_WORKING, GROUND_WAITING, groundAmount, groundColumn, groundReach, HOME_IMAGE_TOP, READING_COLUMN } from './ground';
 
 /**
  * The backdrop as configured in Settings (`AppSettings.backdropConfig`, see `shared/backdrop.ts`),
@@ -99,6 +99,22 @@ function useLinger(on: boolean, ms: number) {
   return on || held;
 }
 
+/**
+ * While a picture is the ground of the page (home, onboarding, a chat), the page says so
+ * (`data-picture` on the root): the glass over it frosts without lifting its colour (art.css), so a
+ * pane over a tinted photo is ink, not an olive cast. Counted, as two views may stand at once.
+ */
+let pictures = 0;
+function usePictureMark(on: boolean) {
+  useEffect(() => {
+    if (!on || typeof document === 'undefined') return;
+    if (pictures++ === 0) document.documentElement.setAttribute('data-picture', '');
+    return () => {
+      if (--pictures === 0) document.documentElement.removeAttribute('data-picture');
+    };
+  }, [on]);
+}
+
 // ── component ──
 
 interface Props {
@@ -114,8 +130,8 @@ interface Props {
   column?: readonly [number, number, number, number?, number?];
   /** Ground: the stage has no room beside the column, so the column itself lets more through (art/ground.ts). */
   narrow?: boolean;
-  /** Ground: a soft bloom in the column's empty part (centre above the stage's lower edge, radius, strength; session/void.ts). */
-  bloom?: readonly [number, number, number] | null;
+  /** Ground: a low light in the column's empty part (centre above the stage's lower edge, vertical radius, strength, shift right, horizontal radius, tilt; session/void.ts). */
+  bloom?: readonly [number, number, number, number, number, number] | null;
   /** Ground: the reading column's width as the stage has it (the `--column` token; a tablet's is narrower). */
   reading?: number;
 }
@@ -139,6 +155,7 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
   const amount = ground ? groundAmount(cfg) : session ? cfg.sessionAmount : surface === 'swatch' ? Math.min(100, Math.max(cfg.amount * 1.5, cfg.amount + 12)) : cfg.amount;
   const wantsImage = cfg.source === 'image' && !session;
   const bitmap = useBackdropBitmap(wantsImage ? cfg.image : null);
+  usePictureMark(!!bitmap && amount > 0 && (surface === 'home' || surface === 'onboarding' || surface === 'ground'));
   if (cfg.source === 'off' || amount <= 0) return null;
   // An image source draws nothing until its picture is decoded (a session's band stays a pattern).
   if (wantsImage && !bitmap) return null;
@@ -243,14 +260,18 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
         opacity={waiting && wantsImage ? opacity * GROUND_WAITING : opacity}
         reactGain={Math.min(2.4, Math.max(1, 0.62 / opacity))}
         speed={moving && !waiting ? (cfg.speed / 50) * (status === 'running' || status === 'starting' ? GROUND_PACE_WORKING : GROUND_PACE) : 0}
-        spot={[cfg.focus.x, cfg.focus.y, groundReach(cfg.reach, wantsImage) / 100]}
+        // A picture's light gathers behind the column in a chat (its height stays the person's): at the
+        // person's focus beside it, the picture's brightest part was one lit strip at the stage's edge.
+        spot={[wantsImage ? 0.5 : cfg.focus.x, cfg.focus.y, groundReach(cfg.reach, wantsImage) / 100]}
+        // Its two sides evened out and its colour a fifth quieter than on home (field.ts IMAGE_SIDES).
+        imageSides={wantsImage ? GROUND_IMAGE_CALM : 0}
         angle={DIRECTIONAL.includes(variant) ? cfg.angle : undefined}
         image={wantsImage ? bitmap : null}
         imageColour={wantsImage && cfg.colour === 'image'}
         overlay={effect ? cfg.effectAmount / 100 : 0}
         column={mini ?? groundColumn(reading, wantsImage, narrow)}
         // A picture let through at half that: it is brighter than a pattern's tone.
-        bloom={waiting || !bloom ? null : wantsImage ? [bloom[0], bloom[1], bloom[2] * 0.5] : bloom}
+        bloom={waiting || !bloom ? null : wantsImage ? [bloom[0], bloom[1], bloom[2] * 0.5, bloom[3], bloom[4], bloom[5]] : bloom}
       />
     );
   }
@@ -265,6 +286,9 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
       {...common}
       {...(homePicture ? { imageTop: HOME_IMAGE_TOP } : null)}
       {...(homePicture && cfg.style === 'dither' ? { grid: false, cells: GROUND_IMAGE_CELLS } : null)}
+      // A pattern on home reaches up the stage at a low strength (field.ts Look.rise): the upper stage
+      // was flat black over the light low on it. A picture has its own light there.
+      rise={stage && !wantsImage ? HOME_RISE : 0}
       // A still picture follows no pointer: every move drew its whole stage of fine cells again.
       pointer={common.pointer && moving}
       still={swatch || (cfg.speed === 0 && !wantsImage)}
@@ -285,6 +309,9 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
     />
   );
 }
+
+/** The share of home's light that reaches higher up the stage (Look.rise). */
+export const HOME_RISE = 0.6;
 
 /** An image's strength: it shows from the first step (a picture at a few percent is just a stain), up to as it is at 100. */
 function imageStrength(a: number) {

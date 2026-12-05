@@ -15,7 +15,6 @@ import { takesStandIn } from './stand-in';
 import { FileShare } from './FileCard';
 import { Notice } from './Notice';
 import { steadyTail, useSmoothLength } from './smooth';
-import { Stamp } from './Stamp';
 import { SyntheticLine } from './Synthetic';
 import { Thinking } from './Thinking';
 import { ToolView } from './Tool';
@@ -210,12 +209,8 @@ export const ItemRow = memo(function ItemRow({ id, nested = false, answer = fals
       break;
     case 'text':
       if (!item.text && !item.streaming) return null;
-      body = (
-        <>
-          <LiveText id={item.id} text={item.text} streaming={!!item.streaming} />
-          {!nested && <Stamp ts={item.ts} />}
-        </>
-      );
+      // No time of its own: the turn's foot gives it with its facts (Turn.tsx).
+      body = <LiveText id={item.id} text={item.text} streaming={!!item.streaming} />;
       break;
     case 'thinking':
       body = <Thinking item={item} />;

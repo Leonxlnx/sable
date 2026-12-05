@@ -908,6 +908,44 @@ textarea.field.ch-commit-field {
   border-radius: max(4px, calc(var(--r-md) - 7px));
 }
 
+/* The panel is narrow: one line number, not two (the new file's, a removed line's old one), so the
+   two gutters do not take a sixth of it; a review's card keeps its indent to the code. */
+.ch-diff .dv:not([data-status='added'], [data-status='deleted']) .dv-lines {
+  --rv-cols: 1;
+}
+
+.ch-diff .dv:not([data-status='added'], [data-status='deleted']) .dv-row:not([data-t='-']) .dv-n:first-child,
+.ch-diff .dv:not([data-status='added'], [data-status='deleted']) .dv-row[data-t='-'] .dv-n:last-child {
+  display: none;
+}
+
+/* A line cut at the panel's edge goes out in the well's ink before its last glyphs (the conversation's
+   36 px left a token cut at nearly full ink there). */
+.ch-diff .dv[data-cut]::after {
+  width: 56px;
+  background: linear-gradient(to right, transparent, color-mix(in srgb, var(--well-solid) 82%, transparent) 55%, var(--well-solid));
+}
+
+.ch-diff .dv[data-cut] .dv-lines {
+  padding-right: 56px;
+}
+
+/* A skipped range is a quiet inset row, not a band across the well: its words on the code's edge, no fill, no rules. */
+.ch-diff .dv-sep {
+  height: 24px;
+  margin: 2px 0;
+  padding: 0 12px 0 calc(10px + var(--dv-digits, 2) * 1ch + 10px + 4px + 22px);
+  border-block: 0;
+  background-color: transparent;
+  color: var(--text-4);
+}
+
+/* A diff that opens on a skipped range keeps its pull-up (diff.css `.dv-sep:first-child`): the rule
+   above ties with that one, and this file loads later. */
+.ch-diff .dv-sep:first-child {
+  margin-top: -5px;
+}
+
 .ch-note {
   display: flex;
   align-items: center;

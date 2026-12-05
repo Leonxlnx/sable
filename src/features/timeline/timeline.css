@@ -2430,8 +2430,19 @@ button:hover > .row-caret {
   transition: none;
 }
 
+/* What it does now leads: its words in full ink (history keeps its tones), its time and steps a step
+   back. No sweep over words already at full ink: the tiles say it works. */
+.work-live .work-live-title,
+.work-live .work-title-old {
+  color: var(--text);
+}
+
+.work-live :is(.work-live-title, .work-title-old) > .shim {
+  display: none;
+}
+
 .work-live .work-time {
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 /* A command past its own time limit: the one word that asks the reader to look (and stop it). */
@@ -2557,7 +2568,8 @@ button:hover > .row-caret {
 
 /* ── time on hover ── */
 
-/* Out in the right margin, level with the first line; it appears in the frame the pointer arrives. */
+/* A message's time (User.tsx: beside it, among its actions, below). A text has none of its own: the
+   turn's time stands in its foot (Turn.tsx). */
 .stamp {
   position: absolute;
   top: 11px;
@@ -2575,12 +2587,6 @@ button:hover > .row-caret {
 
 .stamp-day {
   color: var(--text-4);
-}
-
-.tl-item:hover > .stamp,
-.tl-item:focus-within > .stamp {
-  opacity: 1;
-  transition: none;
 }
 
 /* Beside the message, among its actions. */
@@ -2613,16 +2619,8 @@ button:hover > .row-caret {
   margin-right: 3px;
 }
 
-/* A narrow conversation (the side panel open) has no margin to spare, and a time laid over the end
-   of a line hides words: the texts carry none, and the turn's foot gives the time with its facts. */
-@container tl (max-width: 880px) {
-  .tl-item > .stamp:not(.user-stamp) {
-    display: none;
-  }
-
-  .turn-when {
-    display: inline;
-  }
+.turn-when {
+  display: inline;
 }
 
 /* ── under the answer ── */
@@ -3008,12 +3006,51 @@ button:hover > .row-caret {
   transition: color var(--d-1) var(--ease);
 }
 
-.tl-jump:hover {
+/* The button over the pill: the same box, nothing drawn (its words hold its size); it answers the
+   pointer and the keys, and the pill under it shows the state. */
+.tl-jump-hit {
+  z-index: 3;
+  border-radius: 0;
+  color: transparent;
+  background: none;
+}
+
+.tl-jump-hit > * {
+  visibility: hidden;
+}
+
+/* The arrow's room in the button (the glass draws the arrow). */
+.tl-jump-room {
+  flex: none;
+  width: 13px;
+  height: 13px;
+}
+
+/* The button and the glass in one box for the icon's scope; no box of its own in the layout. */
+.tl-jump-pair {
+  display: contents;
+}
+
+.tl-jump-glass {
+  pointer-events: none;
+}
+
+.tl-jump-hit:hover + .tl-jump-glass {
   color: var(--text);
 }
 
-.tl-jump:focus-visible {
-  border-radius: var(--r-pill);
+.tl-jump-hit:active + .tl-jump-glass {
+  scale: 0.97;
+}
+
+/* The ring is the pill's: the button stays a plain rectangle (no rounded box over the scroller). */
+.tl-jump-hit:focus-visible {
+  outline: none;
+}
+
+.tl-jump-hit:focus-visible + .tl-jump-glass {
+  outline: 1.5px solid var(--focus);
+  outline-offset: 2px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -3044,25 +3081,45 @@ button:hover > .row-caret {
   color: var(--text-3);
 }
 
-/* Under "Jump to latest": the conversation sinks into the sheet's ink before the dock, so the pill
-   never lies on a line of text and no line stands cut at the composer's top. Two static layers in the
-   surface colour over the column (the margins keep the ground's light), never a mask: a fade over the
-   last 40px above the pane, and a darker zone round the pill alone (it shows only with the pill), so
-   what lies under the pill is ink while a line 40px above the pane is still read. */
-.tl-jump-shade {
+/* Away from the end ("Jump to latest" shows): the conversation sinks into the sheet's ink above the
+   dock, so no line stands cut at full ink at the composer's top and the pill never lies on text. One
+   static layer of the timeline's own (a pseudo-element, no animation: an animated element there made
+   every wheel step over it wait for the main thread), never a mask: over the whole reading column the
+   same 28 px fade, solid at the pane's top edge, falling off beyond the column's sides; round the pill
+   a step darker. It lies over the column only (the margins keep the ground's light) and is never
+   wider than the stage: on a narrow stage (the side panel open) the stage cut its fall-offs away and
+   the column-wide solid foot darkened the gutters' light edge to edge. At the end the last line rests
+   well above the pane and nothing is laid over it. It comes and goes by a short fade of its opacity,
+   a transition on the compositor that runs only while it changes; hidden once it has gone. */
+.tl::after {
+  content: '';
   position: absolute;
   left: 50%;
-  /* The pane's top is 32px under the dock's height (the pill's foot stands 14px above it). */
+  /* The pane's top (32 px under the dock's height, the pill's foot 14 px above it). */
   bottom: calc(var(--dock-h, 150px) - 34px);
-  translate: -50% 0;
   z-index: 1;
-  /* Wider than the column and falling off to both sides: a band of ink had edges over the ground's tone. */
-  width: min(calc(var(--column) + 200px), 100%);
-  height: 76px;
+  width: min(calc(var(--column) + 240px), 100%);
+  height: 60px;
+  translate: -50% 0;
   background:
     radial-gradient(ellipse 150px 40px at 50% calc(100% - 31px), var(--sheet) 52%, color-mix(in srgb, var(--sheet) 70%, transparent) 76%, transparent),
-    radial-gradient(ellipse 58% 48px at 50% 100%, var(--sheet) 12%, color-mix(in srgb, var(--sheet) 55%, transparent) 52%, transparent);
+    radial-gradient(ellipse 100% 28px at 100% 100%, var(--sheet) 18%, color-mix(in srgb, var(--sheet) 55%, transparent) 50%, transparent) 0 100% / 120px 28px no-repeat,
+    linear-gradient(to top, var(--sheet) 6px, color-mix(in srgb, var(--sheet) 62%, transparent) 15px, transparent 28px) 50% 100% / min(var(--column), calc(100% - 240px)) 28px no-repeat,
+    radial-gradient(ellipse 100% 28px at 0% 100%, var(--sheet) 18%, color-mix(in srgb, var(--sheet) 55%, transparent) 50%, transparent) 100% 100% / 120px 28px no-repeat;
   pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 140ms var(--ease),
+    visibility 0s linear 140ms;
+}
+
+.tl[data-away]::after {
+  opacity: 1;
+  visibility: visible;
+  transition:
+    opacity 140ms var(--ease),
+    visibility 0s;
 }
 
 /* A well in the conversation is ink: over a picture a translucent shade took the picture's colour
@@ -3080,6 +3137,6 @@ button:hover > .row-caret {
   background-color: color-mix(in srgb, #000 30%, var(--sheet));
 }
 
-.tl-content .md-table {
+.tl-content .md-tablewrap {
   background-color: color-mix(in srgb, #000 20%, var(--sheet));
 }

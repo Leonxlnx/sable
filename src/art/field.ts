@@ -70,17 +70,30 @@ export interface Look {
    */
   column?: [number, number, number, number?, number?] | null;
   /**
-   * A soft bloom inside the reading column, where a short conversation leaves the stage empty: its
-   * centre (canvas heights up from the canvas's lower edge), its radius (canvas heights) and how much
-   * of the column's depth it opens there (0..1). Eased in the field; absent or 0: none.
+   * A low light inside the reading column, where a short conversation leaves the stage empty: its
+   * centre (canvas heights up from the canvas's lower edge), its vertical radius (canvas heights), how
+   * much of the column's depth it opens there (0..1), and optionally its centre right of the canvas's
+   * middle and its horizontal radius (canvas heights) and its tilt (degrees, the left end higher).
+   * Its cells are the field's own (`Field.bloomLevels`), never tone. Eased in the field; absent or 0: none.
    */
-  bloom?: [number, number, number] | null;
+  bloom?: [number, number, number, number?, number?, number?] | null;
   /**
    * A picture stood on its top edge: the share of its height (and, about its middle, of its width) that
    * shows, so what lies in its lower middle, where a horizon usually is, stands lower on the stage.
    * Absent: the picture is centred.
    */
   imageTop?: number;
+  /**
+   * A picture behind a chat's reading column (the ground): its two sides are evened out (`IMAGE_SIDES`),
+   * so its brightest part is never one strip at an edge, and its colour is this much quieter (0..1).
+   */
+  imageSides?: number;
+  /**
+   * Home's light reaches higher at a low strength (0..1): a second, taller falloff from the focus
+   * given this share, so the upper stage holds a few quiet cells instead of flat black. The hollow
+   * behind the centre still keeps the headline on ink.
+   */
+  rise?: number;
 }
 
 /**
@@ -151,7 +164,35 @@ interface ImagePixels {
   aspect: number;
   lum: Float32Array;
   rgb: Float32Array;
+  /** The brightness blurred wide (made once, for a chat's reading column: Field.image). */
+  soft?: Float32Array;
 }
+
+/** A box blur of `lum` (w x h) with radius `r`, twice over: about a Gaussian, wide and soft. */
+function blurred(lum: Float32Array, w: number, h: number, r: number): Float32Array {
+  const a = lum.slice();
+  const b = new Float32Array(w * h);
+  const pass = (src: Float32Array, dst: Float32Array, n: number, m: number, step: number, line: number) => {
+    // n lines of m samples each; a sample's neighbours are `step` apart, lines `line` apart.
+    for (let i = 0; i < n; i++) {
+      const o = i * line;
+      let acc = 0;
+      for (let k = -r; k <= r; k++) acc += src[o + Math.min(m - 1, Math.max(0, k)) * step];
+      for (let j = 0; j < m; j++) {
+        dst[o + j * step] = acc / (2 * r + 1);
+        acc += src[o + Math.min(m - 1, j + r + 1) * step] - src[o + Math.max(0, j - r) * step];
+      }
+    }
+  };
+  for (let t = 0; t < 2; t++) {
+    pass(a, b, h, w, 1, w);
+    pass(b, a, w, h, w, 1);
+  }
+  return a;
+}
+
+/** How much further home's light reaches at its low strength (Look.rise). */
+export const RISE_REACH = 1.7;
 
 /** A pattern's light beside a reading column bends over here (0..1): the brightest spot of a chat is never its corner. */
 export const GROUND_CAP = 0.5;
@@ -176,6 +217,34 @@ export function groundLight(x: number, y: number): number {
 
 /** How much of its saturation a picture gives up when it is drawn in its own colours. */
 export const IMAGE_CALM = 0.25;
+
+/**
+ * A picture's two sides in a chat (Look.imageSides): the brighter one is held to at most this many
+ * times the other's mean light, so the gutters show one picture, not a lit strip beside a dark one.
+ */
+export const IMAGE_SIDES = 1.45;
+
+/**
+ * The gain of each side of a picture in a chat (left, right) that keeps its brighter side within
+ * `IMAGE_SIDES` of the other: the darker side as it is, the brighter one brought down.
+ */
+export function sideGains(P: { w: number; h: number; lum: Float32Array }): [number, number] {
+  const band = Math.max(1, Math.round(P.w * 0.3));
+  let l = 0;
+  let r = 0;
+  for (let y = 0; y < P.h; y++) {
+    const row = y * P.w;
+    for (let x = 0; x < band; x++) {
+      l += P.lum[row + x];
+      r += P.lum[row + P.w - 1 - x];
+    }
+  }
+  const lo = Math.min(l, r);
+  const hi = Math.max(l, r);
+  if (!(hi > 0) || hi <= lo * IMAGE_SIDES) return [1, 1];
+  const k = Math.max(0.35, (lo * IMAGE_SIDES) / hi);
+  return l > r ? [k, 1] : [1, k];
+}
 
 /** Rows an image is sampled at; finer than any texture's rows, so cells never see its pixels. */
 const IMAGE_ROWS = 240;
@@ -536,6 +605,8 @@ export class Field {
   private spR = 1;
   private spIn = 0;
   private spEven = 0;
+  /** Look.rise, or 0. */
+  private rise = 0;
   // The reading column (Look.column): half width, feather and depth, and whether it takes all the light.
   private colH = 0;
   private colF = 1;
@@ -552,9 +623,18 @@ export class Field {
   private colRowFoot = 0;
   /** Look.imageTop, or 0. */
   private imgTop = 0;
+  /** Look.imageSides: whether the sides are evened out, their gains (left, right), and how much colour goes. */
+  private sides = 0;
+  private sideL = 1;
+  private sideR = 1;
+  private sidesOf: ImagePixels | null = null;
   private hollowS = 1;
-  /** The bloom as eased (Look.bloom): centre from the top, radius, strength. */
-  private readonly bloomNow = [0.5, 0.2, 0];
+  /** The bloom as eased (Look.bloom): centre from the top, vertical radius, strength, centre right of the middle, horizontal radius. */
+  private readonly bloomNow = [0.5, 0.2, 0, 0, 0.4];
+  /** The bloom's tilt (cos, sin) and the reach of its tilted ellipse above and below its centre. */
+  private blC = 1;
+  private blS = 0;
+  private blReach = 0.2;
   /** Streak direction (cos, sin). */
   private sc = STREAKS_COS;
   private ss = STREAKS_SIN;
@@ -716,6 +796,7 @@ export class Field {
     this.spR = 0.1 + 1.8 * reach ** 1.3;
     this.spIn = 0;
     this.spEven = sstep(0.86, 1, reach);
+    this.rise = s.rise && s.rise > 0 && !s.column ? Math.min(1, s.rise) : 0;
     const col = s.full ? (s.column ?? null) : null;
     this.colH = col ? col[0] : 0;
     this.colF = col ? Math.max(0.001, col[1]) : 1;
@@ -735,20 +816,32 @@ export class Field {
     const b0 = bl[0];
     const b1 = bl[1];
     const b2 = bl[2];
+    const b3 = bl[3];
+    const b4 = bl[4];
+    const r0 = this.blReach;
     const before = moved;
     if (bloom) {
       const at = bl[2] < 0.004 ? 1 : kq;
+      // Absent, the shift is none and the horizontal radius the column's own reach (the first bloom's shape).
+      const bx = bloom[3] ?? 0;
+      const brx = bloom[4] ?? (this.colH + this.colF) * 1.3;
       bl[0] += (1 - bloom[0] - bl[0]) * at;
       bl[1] += (Math.max(0.01, bloom[1]) - bl[1]) * at;
-      moved += (Math.abs(1 - bloom[0] - bl[0]) + Math.abs(bloom[1] - bl[1])) * 4;
+      bl[3] += (bx - bl[3]) * at;
+      bl[4] += (Math.max(0.01, brx) - bl[4]) * at;
+      moved += (Math.abs(1 - bloom[0] - bl[0]) + Math.abs(bloom[1] - bl[1]) + Math.abs(bx - bl[3]) + Math.abs(brx - bl[4])) * 4;
+      const tilt = ((bloom[5] ?? 0) * Math.PI) / 180;
+      this.blC = Math.cos(tilt);
+      this.blS = Math.sin(tilt);
     }
+    this.blReach = Math.sqrt(bl[1] * bl[1] * this.blC * this.blC + bl[4] * bl[4] * this.blS * this.blS);
     if (Math.abs(to - bl[2]) < 0.004) bl[2] = to;
     else {
       bl[2] += (to - bl[2]) * kq;
       moved += Math.abs(to - bl[2]) * 4;
     }
     const bloomMoved = moved - before;
-    const bloomChanged = b0 !== bl[0] || b1 !== bl[1] || b2 !== bl[2];
+    const bloomChanged = b0 !== bl[0] || b1 !== bl[1] || b2 !== bl[2] || b3 !== bl[3] || b4 !== bl[4];
     const ang = s.angle == null ? null : (s.angle * Math.PI) / 180;
     this.sc = ang == null ? STREAKS_COS : Math.cos(ang);
     this.ss = ang == null ? STREAKS_SIN : Math.sin(ang);
@@ -757,6 +850,13 @@ export class Field {
     this.overlay = s.overlay && s.overlay > 0 ? Math.min(1, s.overlay) : 0;
     this.ogFrame = (this.ogFrame + 1) >>> 0 || 1;
     if (this.imageSrc && (!this.px || Math.abs(this.px.aspect - aspect) > 0.01)) this.px = rasterize(this.imageSrc, aspect);
+    this.sides = this.imageSrc && s.imageSides && s.imageSides > 0 ? Math.min(1, s.imageSides) : 0;
+    if (this.sides && this.px && this.sidesOf !== this.px) {
+      this.sidesOf = this.px;
+      [this.sideL, this.sideR] = sideGains(this.px);
+      this.px.soft ??= blurred(this.px.lum, this.px.w, this.px.h, Math.max(2, Math.round(this.px.h / 14)));
+    }
+    if (!this.sides) this.sideL = this.sideR = 1;
 
     const lut = this.lut;
     for (let i = 0; i < 256; i++) {
@@ -769,6 +869,12 @@ export class Field {
         v += (colors[2][j] - v) * b;
         v += (colors[3][j] - v) * c;
         lut[i * 3 + j] = v / 255;
+      }
+      // A picture in a chat is a little quieter in colour than on home (its ground, lut[0], stays the sheet's).
+      if (this.sides && i > 0) {
+        const o = i * 3;
+        const l = lut[o] * 0.2126 + lut[o + 1] * 0.7152 + lut[o + 2] * 0.0722;
+        for (let j = 0; j < 3; j++) lut[o + j] += (l - lut[o + j]) * this.sides;
       }
     }
 
@@ -827,8 +933,8 @@ export class Field {
     // Nothing but the bloom moved since a frame in which nothing else moved either: its rows alone
     // differ from that frame (where it stood then, and where it stands now).
     const calm = moved - bloomMoved < 2e-4 && this.fn === 0;
-    const only = JSON.stringify([s.variant, s.full, s.column ?? 0, s.angle ?? 0, s.seed, s.imageColour ?? 0, s.imageTop ?? 0, s.overlay ?? 0, s.react ?? 1, aspect, this.restK, this.lite, this.flat, this.px ? 1 : 0]);
-    this.bloomSpan = !fresh && calm && this.calm && only === this.only ? (bloomChanged ? [Math.min(b0 - b1, bl[0] - bl[1]), Math.max(b0 + b1, bl[0] + bl[1])] : [1, 0]) : null;
+    const only = JSON.stringify([s.variant, s.full, s.column ?? 0, s.angle ?? 0, s.seed, s.imageColour ?? 0, s.imageTop ?? 0, s.imageSides ?? 0, s.rise ?? 0, s.overlay ?? 0, s.react ?? 1, aspect, this.restK, this.lite, this.flat, this.px ? 1 : 0]);
+    this.bloomSpan = !fresh && calm && this.calm && only === this.only ? (bloomChanged ? [Math.min(b0 - r0, bl[0] - this.blReach), Math.max(b0 + r0, bl[0] + this.blReach)] : [1, 0]) : null;
     this.calm = calm;
     this.only = only;
   }
@@ -1090,6 +1196,39 @@ export class Field {
   }
 
   /**
+   * The bloom's shape at (px, py): 1 at its centre, 0 at its edge and outside (Look.bloom). A tilted
+   * ellipse, wide and low, whose right end lies lower: light from the top left, where it falls.
+   */
+  bloomShape(px: number, py: number): number {
+    const bl = this.bloomNow;
+    if (!(bl[2] > 0)) return 0;
+    const dy = py - bl[0];
+    if (dy > this.blReach || dy < -this.blReach) return 0;
+    const dx = px - this.aspect * 0.5 - bl[3];
+    const ex = (dx * this.blC + dy * this.blS) / bl[4];
+    const ey = (dy * this.blC - dx * this.blS) / bl[1];
+    const q = 1 - ex * ex - ey * ey;
+    return q > 0 ? q : 0;
+  }
+
+  /**
+   * Tone levels inside the bloom: the field's own few (`base`), so the light there is cells as beside
+   * the column, crisp at the field's cell size; tone (`tone`, the column's) only at its very edge.
+   */
+  bloomLevels(px: number, py: number, tone: number, base: number): number {
+    const q = this.bloomShape(px, py);
+    if (q <= 0) return tone;
+    const k = q >= 0.3 ? 1 : q / 0.3;
+    return tone + (base - tone) * k;
+  }
+
+  /** The rows (0..1 from the top) the bloom can reach, or null without one. */
+  bloomRows(): [number, number] | null {
+    const bl = this.bloomNow;
+    return bl[2] > 0 ? [bl[0] - this.blReach, bl[0] + this.blReach] : null;
+  }
+
+  /**
    * Tone levels of the session's band on row `py`: tone above its crest, where the composer's top edge
    * is (at a few levels the glow there was loose cells on and over the pane's rim), easing just under
    * the crest to the weave the ground has beside the column, so the stage has one scale of cells.
@@ -1116,7 +1255,15 @@ export class Field {
     // A glow: brightest at the centre and thinning out all the way to the edge (no flat top, no rim).
     const u = d <= this.spIn ? 0 : d >= this.spR ? 1 : (d - this.spIn) / (this.spR - this.spIn);
     const q = 1 - u * u;
-    const f = q * q;
+    let f = q * q;
+    if (this.rise > 0) {
+      // The same falloff RISE_REACH times as far: what it adds is given a low share (Look.rise).
+      const r = this.spR * RISE_REACH;
+      const ut = d >= r ? 1 : d / r;
+      const qt = 1 - ut * ut;
+      const ft = qt * qt;
+      if (ft > f) f += (ft - f) * this.rise;
+    }
     return f + (1 - f) * this.spEven;
   }
 
@@ -1206,7 +1353,17 @@ export class Field {
     const d = y1 * P.w + x1;
     const L = P.lum;
     const top = L[a] + (L[b] - L[a]) * tx;
-    const lum = top + (L[c] + (L[d] - L[c]) * tx - top) * ty;
+    let lum = top + (L[c] + (L[d] - L[c]) * tx - top) * ty;
+    // Behind a chat's reading column the picture is its own light blurred wide: what is left of it
+    // under text is a glow with no edge in it (a ridge's line ran under body text).
+    const S = this.sides && this.colD > 0 ? P.soft : undefined;
+    if (S) {
+      const k = 1 - this.columnAt(px);
+      if (k > 0) {
+        const st = S[a] + (S[b] - S[a]) * tx;
+        lum += (st + (S[c] + (S[d] - S[c]) * tx - st) * ty - lum) * k;
+      }
+    }
     if (this.imgColour) {
       const R = P.rgb;
       const mix = (j: number) => {
@@ -1220,7 +1377,13 @@ export class Field {
     this.ilum = lum;
     const t = this.t;
     const n = sample(this.A, px * 0.32 + t * 0.012 + this.sd, py * 0.32 - t * 0.009);
-    return lum * (0.84 + 0.32 * n);
+    // Its sides evened out in a chat: each side's gain eases in from the middle.
+    let g = 1;
+    if (this.sides) {
+      const x = px / this.aspect;
+      g = x < 0.5 ? 1 + (this.sideL - 1) * sstep(0.5, 0.82, 1 - x) : 1 + (this.sideR - 1) * sstep(0.5, 0.82, x);
+    }
+    return lum * g * (0.84 + 0.32 * n);
   }
 
   private streaks(px: number, py: number): number {
@@ -1540,11 +1703,8 @@ export class Field {
         let open = 0;
         const bl = this.bloomNow;
         if (bl[2] > 0) {
-          // The bloom: the column lets more through in a soft ellipse where nothing is read.
-          const ey = (py - bl[0]) / bl[1];
-          // Wider than the column, so it runs out into the light beside it and no dark seam stands between.
-          const ex = (px - this.aspect * 0.5) / ((this.colH + this.colF) * 1.3);
-          const q = 1 - ey * ey - ex * ex;
+          // The bloom: the column lets more through in a low, tilted ellipse where nothing is read.
+          const q = this.bloomShape(px, py);
           if (q > 0) open = bl[2] * q * q;
         }
         const out = this.columnAt(px);
@@ -1620,11 +1780,20 @@ export class Field {
     // the floor, so the quantization thins it out cell by cell: an edge that dissolves, never a line.
     if (colK >= 0) v *= colK;
     if (this.px && this.imgColour) {
-      // The image's own colour at this point, scaled by what happened to its brightness.
+      // The image's own colour at this point, scaled by what happened to its brightness (in a chat a little quieter).
       const k = v <= 0 ? 0 : Math.min(1.6, v / (this.ilum > 0.03 ? this.ilum : 0.03));
-      out[0] = lut[0] + (this.ir - lut[0]) * k;
-      out[1] = lut[1] + (this.ig - lut[1]) * k;
-      out[2] = lut[2] + (this.ib - lut[2]) * k;
+      let ir = this.ir;
+      let ig = this.ig;
+      let ib = this.ib;
+      if (this.sides) {
+        const l = ir * 0.2126 + ig * 0.7152 + ib * 0.0722;
+        ir += (l - ir) * this.sides;
+        ig += (l - ig) * this.sides;
+        ib += (l - ib) * this.sides;
+      }
+      out[0] = lut[0] + (ir - lut[0]) * k;
+      out[1] = lut[1] + (ig - lut[1]) * k;
+      out[2] = lut[2] + (ib - lut[2]) * k;
       out[3] = v;
       return;
     }
@@ -1899,6 +2068,8 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
       }
       // A still picture whose bloom alone moved: the rows the bloom touches, the rest stands as drawn.
       const span = !smooth && whole && field.hasImage ? field.bloomSpan : null;
+      // The bloom under a short conversation is the field's own cells, not the column's tone.
+      const bloomRows = byX ? field.bloomRows() : null;
       const ya = span ? Math.max(0, Math.floor(span[0] * h) - 1) : 0;
       const yb = span ? Math.min(h - 1, Math.ceil(span[1] * h) + 1) : h - 1;
       let o = ya * w * 4;
@@ -1910,6 +2081,7 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
         const row0 = (y >> 1) * coarseW * 3;
         const row1 = row0 + coarseW * 3;
         const fy = (y & 1) * 0.5;
+        const bloomRow = bloomRows !== null && py >= bloomRows[0] && py <= bloomRows[1];
         for (let x = 0; x < w; x++, o += 4) {
           if (x < xa || x > xb) {
             data[o] = R0;
@@ -1967,7 +2139,7 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
             continue;
           }
           // Light above the ground is never negative, so truncation is the floor.
-          const lv = byX ? tones[x] : rowLv;
+          const lv = bloomRow ? field.bloomLevels(((x + 0.5) / w) * aspect, py, tones[x], levels) : byX ? tones[x] : rowLv;
           const q = (((m * lv + BAYER[brow + (x & 7)] + 0.5) | 0) / lv / m) * 255;
           data[o] = R0 + lr * q;
           data[o + 1] = G0 + lg * q;

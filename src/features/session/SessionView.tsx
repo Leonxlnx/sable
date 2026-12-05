@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { Backdrop } from '@/art/Backdrop';
 import { groundNarrow, READING_COLUMN } from '@/art/ground';
 import { Composer } from '@/features/composer/Composer';
@@ -97,15 +97,19 @@ export function SessionLight({ sessionId }: { sessionId: string }) {
     };
   }, [there]);
 
-  // A short conversation leaves the stage empty under it: the ground blooms softly there.
+  // A short conversation leaves the stage empty under it: a low light of the ground's own cells there.
   const empty = useVoid(sessionId);
-  const bloom = bloomOf(empty, status === 'running' || status === 'starting');
+  // Not while the chat waits on the person: the field drops its bloom then (Backdrop), and the screen's
+  // mask over it alone drew the hairlines with no cells under them.
+  const bloom = status === 'awaiting' ? null : bloomOf(empty, status === 'running' || status === 'starting', reading);
 
   if (!provider || !status) return null;
   return (
     <>
       <div className="session-light" data-status={status}>{light && <Backdrop surface="session" provider={provider} status={status} />}</div>
-      <div className="session-ground" ref={ground}>{light && <Backdrop surface="ground" provider={provider} status={status} narrow={narrow} bloom={bloom} reading={reading} />}</div>
+      <div className="session-ground" ref={ground} data-bloom={bloom ? '' : undefined} style={bloom ? ({ '--bloom-y': `${bloom[0]}px`, '--bloom-ry': `${bloom[1]}px`, '--bloom-x': `${bloom[3]}px`, '--bloom-rx': `${bloom[4]}px` } as CSSProperties) : undefined}>
+        {light && <Backdrop surface="ground" provider={provider} status={status} narrow={narrow} bloom={bloom} reading={reading} />}
+      </div>
     </>
   );
 }

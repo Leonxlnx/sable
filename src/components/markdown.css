@@ -112,16 +112,25 @@
 /* A chip that breaks across lines is cut at the break (slice), not closed on each line: the line
    breaker does not reserve a cloned end padding, so a closed piece at a line's end reached past
    the column's edge. */
+/* Code in a line weighs what the line does: regular in every context (a bold lead-in made its chips
+   bold), in the prose's own ink, on a quiet chip one step under the hover fill. Mono at the body's
+   weight and in full white read heavier than the words round it. */
 .md-code {
   font-family: var(--font-mono);
   font-size: 0.857em;
+  font-weight: var(--w-regular);
   font-variant-ligatures: none;
   padding: 0.12em 0.38em;
   border-radius: var(--r-xs);
-  color: var(--text);
-  /* One fill step above a hover: on the sheet's ink the chip under it was hard to tell from the line. */
-  background-color: var(--fill-3);
+  color: var(--md-fg, var(--text));
+  background-color: var(--fill-2);
   overflow-wrap: anywhere;
+}
+
+/* A short one keeps its line (Markdown.tsx SHORT_CODE). */
+.md-code[data-short] {
+  white-space: nowrap;
+  overflow-wrap: normal;
 }
 
 .md :is(h1, h2, h3, h4) .md-code {
@@ -439,11 +448,27 @@ a.md-file:focus-visible,
 }
 
 /* Tables scroll sideways inside a soft well instead of squeezing the column. A long one also
-   scrolls down inside the well, under a header that stays. */
+   scrolls down inside the well, under a header that stays. The well (its fill, its corners, its
+   hairline) is the wrapper's: the scroller inside is a plain rectangle, since a scroller clipped
+   with a rounded corner sends every wheel step over it to the main thread first. Its corners'
+   cells round themselves instead. */
 .md-tablewrap {
   position: relative;
   min-width: 0;
+  border-radius: var(--r-lg);
+  background-color: rgb(0 0 0 / 0.2);
   timeline-scope: --md-table-x;
+}
+
+/* The well's hairline over what scrolls (the header's fill would cover a hairline under it). */
+.md-tablewrap::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--line);
+  pointer-events: none;
 }
 
 /* A table wider than the column fades at its right edge until it is scrolled to the end, so the
@@ -478,10 +503,20 @@ a.md-file:focus-visible,
   }
 }
 
-.md-table {
-  border-radius: var(--r-lg);
-  background-color: rgb(0 0 0 / 0.2);
-  box-shadow: inset 0 0 0 1px var(--line);
+.md-table thead th:first-child {
+  border-top-left-radius: var(--r-lg);
+}
+
+.md-table thead th:last-child {
+  border-top-right-radius: var(--r-lg);
+}
+
+.md-table tbody tr:last-child > :first-child {
+  border-bottom-left-radius: var(--r-lg);
+}
+
+.md-table tbody tr:last-child > :last-child {
+  border-bottom-right-radius: var(--r-lg);
 }
 
 .md-table[data-tall] {
@@ -490,11 +525,22 @@ a.md-file:focus-visible,
   overscroll-behavior-y: auto;
 }
 
-.md-table thead th {
+/* A long table's header stays while its rows pass beneath it: opaque, the well's tone over the
+   sheet. Only there: a sticky header is a layer of its own, and over a table that does not scroll
+   down it sent every wheel step over the header to the main thread for nothing.
+   Opaque and square, it must keep clear of the well's round top corners (a wide table puts a middle
+   cell there, or the first once scrolled): the scroller begins 10 px under the well's top, the
+   header's own top padding, where the corner's curve is a sixth of a pixel in, under the hairline. */
+.md-tablewrap[data-tall] {
+  padding-top: 10px;
+}
+
+.md-table[data-tall] thead th {
   position: sticky;
   top: 0;
   z-index: 1;
-  /* Opaque: rows pass beneath it. The well's tone over the sheet. */
+  padding-top: 0;
+  border-radius: 0;
   background-color: #0b0b0d;
 }
 

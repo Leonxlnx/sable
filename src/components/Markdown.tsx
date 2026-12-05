@@ -44,6 +44,13 @@ function decode(text: string): string {
 }
 
 /**
+ * Inline code this short stays whole on its line (`data-short`, markdown.css): a chip of a few
+ * characters broken across two lines read as two chips. A longer one may still break.
+ */
+export const SHORT_CODE = 28;
+const short = (text: string) => (text.length <= SHORT_CODE ? '' : undefined);
+
+/**
  * Inline code in a settled answer. A real file it names (`src/server/session.ts`) becomes a quiet
  * chip in the interface face, its kind, the folder dim and the name regular, that opens on click
  * as any file link does (lib/file-links.tsx); anything else stays code.
@@ -51,7 +58,12 @@ function decode(text: string): string {
 function CodeWord({ word }: { word: string }) {
   const links = useFileLinks();
   const file = links?.files[word];
-  if (!file || !links) return <code className="md-code">{word}</code>;
+  if (!file || !links)
+    return (
+      <code className="md-code" data-short={short(word)}>
+        {word}
+      </code>
+    );
   const norm = word.replace(/\\/g, '/').replace(/\/+$/, '');
   const cut = norm.lastIndexOf('/');
   const name = norm.slice(cut + 1) || norm;
@@ -116,7 +128,7 @@ function inline(tokens: Token[] | undefined, live: boolean, path: string): React
       case 'codespan': {
         const text = decode((t as Tokens.Codespan).text);
         return live ? (
-          <code key={key} className="md-code">
+          <code key={key} className="md-code" data-short={short(text)}>
             {text}
           </code>
         ) : (
@@ -303,7 +315,7 @@ function block(t: Token, live: boolean, key: string, tail = false): ReactNode {
       const align: Tokens.Table['align'] = tb.header.map((_, i) => columnAlign(tb.align[i], figures[i]));
       const tall = tb.rows.length > 12;
       return (
-        <div className="md-tablewrap" key={key}>
+        <div className="md-tablewrap" key={key} data-tall={tall || undefined}>
           <div className="md-table hscroll" data-tall={tall || undefined}>
             <table>
               <thead>

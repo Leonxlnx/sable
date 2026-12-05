@@ -137,7 +137,8 @@ export const TurnFoot = memo(function TurnFoot({ turn }: { turn: TurnGroup }) {
   // booked only a cost) shows no figures either: "$0.10" alone under a message reads as a fault.
   const shown = hasAnswer || turnShows(turn);
   if (!previews.length && !retryShown && !errorShownHere && (!shown || !parts.length) && !hasAnswer && turn.state !== 'interrupted') return null;
-  // When the turn ended: shown with the facts where the conversation is too narrow for the times in its margin (timeline.css).
+  // When the turn ended: with its facts in its foot, inside the column, at every width. A text carries
+  // no time of its own (out in the margin it hung outside the column's edge); a running turn has none yet.
   const when = end?.type === 'turn' && end.ts ? endedParts(end.ts) : null;
 
   return (
@@ -186,7 +187,8 @@ export const TurnFoot = memo(function TurnFoot({ turn }: { turn: TurnGroup }) {
         <BeforeAfter sessionId={sessionId} turnId={turn.key} />
         {hasAnswer && canCheck && checker && (
           <button type="button" className="preview-btn turn-check" disabled={checking} onClick={check}>
-            <ProviderMark provider={checker} size={12} />
+            {/* At the row's glyph size (Preview's 14): at 12 the mark's cells stood under the words' x-height. */}
+            <ProviderMark provider={checker} size={14} />
             <span className="preview-name">Check with {PROVIDER_NAME[checker]}</span>
           </button>
         )}

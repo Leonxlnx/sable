@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { ditherLayout, Field, fieldLayout, GROUND_IMAGE_LEVELS, GROUND_LEVELS, groundLight, IMAGE_LEVELS, overLayout, type Look } from '../src/art/field';
+import { ditherLayout, Field, fieldLayout, GROUND_IMAGE_LEVELS, GROUND_LEVELS, groundLight, IMAGE_LEVELS, IMAGE_SIDES, overLayout, sideGains, type Look } from '../src/art/field';
 import { backdropCell, DEFAULT_BACKDROP } from '../shared/backdrop';
-import { bloomOf, BLOOM_DEPTH, BLOOM_DEPTH_WORKING, sayVoid, VOID_MIN, voidNow, voidOf } from '../src/features/session/void';
+import { BLOOM_CLEAR, bloomOf, bloomReach, BLOOM_DEPTH, BLOOM_DEPTH_WORKING, sayVoid, VOID_MIN, voidNow, voidOf } from '../src/features/session/void';
 import { GROUND_AIR, GROUND_BAND, GROUND_COLUMN, GROUND_COLUMN_IMAGE, GROUND_COLUMN_IMAGE_NARROW, GROUND_FEATHER, GROUND_IMAGE_CELL, GROUND_IMAGE_GAIN, GROUND_NARROW, GROUND_WAITING, groundAmount, groundColumn, groundImageGain, groundNarrow, groundReach, READING_COLUMN } from '../src/art/ground';
 
 // The chat's ground: the person's backdrop across the whole stage of a chat, with no light behind the
@@ -347,6 +347,25 @@ describe('a composed field (round 4)', () => {
     for (const y of [0.1, 0.2, 0.25]) expect(at(bloomed, y)).toBe(at(plain, y));
   });
 
+  it('the low light is the field’s own cells, off the middle and tilted, and tone only past it', () => {
+    // Centre 0.3 up, radius 0.12 tall, shifted right 0.2, 0.5 wide, tilted 9 degrees.
+    const l: Look = { ...look(chat), bloom: [0.3, 0.12, 0.6, 0.2, 0.5, 9] };
+    const f = new Field(l);
+    f.step(l, 0, ASPECT);
+    const cx = ASPECT / 2 + 0.2;
+    // At its centre the levels are the field's own few (cells); above it the column's tone.
+    expect(f.bloomLevels(cx, 0.7, GROUND_IMAGE_LEVELS, GROUND_LEVELS)).toBe(GROUND_LEVELS);
+    expect(f.bloomLevels(cx, 0.4, GROUND_IMAGE_LEVELS, GROUND_LEVELS)).toBe(GROUND_IMAGE_LEVELS);
+    // Off the middle: the stage's own middle at the same height takes less of it than the light's centre.
+    expect(f.bloomShape(ASPECT / 2 - 0.25, 0.7)).toBeLessThan(f.bloomShape(cx, 0.7));
+    // Tilted: its left end lies higher than its right.
+    expect(f.bloomShape(cx - 0.4, 0.66)).toBeGreaterThan(f.bloomShape(cx - 0.4, 0.74));
+    expect(f.bloomShape(cx + 0.4, 0.74)).toBeGreaterThan(f.bloomShape(cx + 0.4, 0.66));
+    const rows = f.bloomRows()!;
+    expect(rows[0]).toBeLessThan(0.7 - 0.12);
+    expect(rows[1]).toBeGreaterThan(0.7 + 0.12);
+  });
+
   it('the band is tone above its crest and the weave of the ground under it', () => {
     const l: Look = { ...look(null, false), variant: 'streak', band: [0.8, 0.3, 0.3] };
     const f = field(l);
@@ -355,6 +374,30 @@ describe('a composed field (round 4)', () => {
     expect(f.bandLevels(0.99, 4)).toBe(GROUND_LEVELS);
     // A field with no band keeps its own.
     expect(field(look(null, false)).bandLevels(0.5, 4)).toBe(4);
+  });
+
+  it('a picture in a chat: its sides evened out, its light behind the column, its foot the dock’s, no lifted colour under glass', () => {
+    // One side four times as bright as the other: the bright side comes down to IMAGE_SIDES times the dark one.
+    const w = 40;
+    const h = 10;
+    const lum = new Float32Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) lum[y * w + x] = x < w / 2 ? 0.1 : 0.4;
+    const [l, r] = sideGains({ w, h, lum });
+    expect(l).toBe(1);
+    expect((0.4 * r) / 0.1).toBeCloseTo(IMAGE_SIDES);
+    // Sides already close are left alone.
+    expect(sideGains({ w, h, lum: new Float32Array(w * h).fill(0.3) })).toEqual([1, 1]);
+    // The ground centres a picture's light behind the column and quiets its colour; the person's focus stays home's.
+    const backdrop = readFileSync(new URL('../src/art/Backdrop.tsx', import.meta.url), 'utf8');
+    expect(backdrop).toContain('spot={[wantsImage ? 0.5 : cfg.focus.x');
+    expect(backdrop).toContain('imageSides={wantsImage ? GROUND_IMAGE_CALM : 0}');
+    // A picture's foot no taller than the dock: lines read just above the composer stand on the column's ink.
+    expect(GROUND_COLUMN_IMAGE[3]).toBeLessThanOrEqual(200);
+    // The glass over a picture frosts without lifting its colour.
+    const art = readFileSync(new URL('../src/art/art.css', import.meta.url), 'utf8');
+    const rule = /:root\[data-picture\]\s*\{\s*--blur-pane:\s*blur\(22px\) saturate\((\d+)%\)/.exec(art);
+    expect(rule).not.toBeNull();
+    expect(Number(rule![1])).toBeLessThanOrEqual(100);
   });
 
   it('a picture has enough tones that the ordered pattern is no lattice', () => {
@@ -369,8 +412,16 @@ describe('a composed field (round 4)', () => {
     const work = bloomOf(voidOf(300, 760, 880), true)!;
     expect(rest[2]).toBeCloseTo(BLOOM_DEPTH);
     expect(work[2]).toBeCloseTo(BLOOM_DEPTH_WORKING);
-    // Never over the last line: the radius ends about where the void does.
-    expect(rest[1]).toBeLessThanOrEqual(456 / 2 + 10);
+    // Never under text: the tilted ellipse's top stays BLOOM_CLEAR under the last line (the void's top, 880 - 300 above the lower edge).
+    const [y, ry, , shift, rx, tilt] = rest;
+    expect(y + bloomReach(rx, ry, tilt)).toBeLessThanOrEqual(880 - 300 - BLOOM_CLEAR + 1);
+    // A low light, not a centred blob: below the void's middle, right of the column's, wider than tall, tilted.
+    expect(y).toBeLessThan(880 - 760 + 228);
+    expect(shift).toBeGreaterThan(0);
+    expect(rx).toBeGreaterThan(1.5 * ry);
+    expect(tilt).toBeGreaterThan(0);
+    // A tablet's narrower column: a narrower light.
+    expect(bloomOf(voidOf(300, 760, 880), false, 600)![4]).toBeLessThan(rx);
     expect(bloomOf(null, true)).toBeNull();
   });
 
@@ -467,5 +518,41 @@ describe('the review of round 4', () => {
     f.beat('send', 0.5, 0.5, 1, t);
     step({ ...moved, gain: 1.2, bloom: [0.5, 0.2, 0.4] });
     expect(f.bloomSpan).toBeNull();
+  });
+});
+
+describe('home', () => {
+  it('its light reaches higher at a low strength, and a chat ground keeps its own', () => {
+    const top = (l: Look) => {
+      const f = field(l);
+      const out = new Float32Array(4);
+      let sum = 0;
+      for (let x = 0.05; x < ASPECT; x += 0.05) for (const y of [0.05, 0.15, 0.25]) (f.shade(x, y, out), (sum += out[3]));
+      return sum;
+    };
+    const home: Look = { ...look(null), spot: [0.62, 1, 0.72] };
+    expect(top({ ...home, rise: 0.6 })).toBeGreaterThan(top(home) * 1.2);
+    // Near the focus nothing changes: it adds only where the light was falling off.
+    const at = (l: Look) => {
+      const f = field(l);
+      const out = new Float32Array(4);
+      f.shade(ASPECT * 0.62, 0.98, out);
+      return out[3];
+    };
+    expect(at({ ...home, rise: 0.6 })).toBeCloseTo(at(home), 2);
+    // A chat's ground (a column) has no rise.
+    const ground: Look = { ...look(chat), spot: [0.62, 1, 0.72] };
+    expect(top({ ...ground, rise: 0.6 })).toBe(top(ground));
+    const backdrop = readFileSync(new URL('../src/art/Backdrop.tsx', import.meta.url), 'utf8');
+    expect(backdrop).toContain('rise={stage && !wantsImage ? HOME_RISE : 0}');
+  });
+
+  it('the sign-in line is one bare chip with no box', () => {
+    const css = readFileSync(new URL('../src/features/connect/connect.css', import.meta.url), 'utf8');
+    const banner = /\n\.connect-banner \{([^}]*)\}/.exec(css)![1];
+    expect(banner).not.toMatch(/border|background/);
+    const tsx = readFileSync(new URL('../src/features/connect/Connect.tsx', import.meta.url), 'utf8');
+    expect(tsx).toContain('className="chip cbn-chip"');
+    expect(tsx).toContain('Sign in to {PROVIDER_NAME[agent]}');
   });
 });

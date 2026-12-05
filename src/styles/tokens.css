@@ -80,11 +80,13 @@
   /* The 1px rule at a changed row's edge: one low strength for added and removed. */
   --add-edge: oklch(0.8 0.15 150 / 0.55);
   --del-edge: oklch(0.71 0.175 24 / 0.5);
-  --add-bg: oklch(0.8 0.15 150 / 0.1);
+  /* A changed row's fill is a whisper of its mark's colour, cool enough not to go muddy on ink: green
+     at a tenth over near-black read olive, red at a fifteenth brown. The marks and the edge keep theirs. */
+  --add-bg: oklch(0.78 0.13 162 / 0.065);
   --add-bg-strong: oklch(0.8 0.15 150 / 0.2);
   --del: var(--red);
   /* Red reads louder than green at the same share: a removed row is held to an added row's weight. */
-  --del-bg: oklch(0.71 0.175 24 / 0.065);
+  --del-bg: oklch(0.66 0.16 12 / 0.05);
   --del-bg-strong: oklch(0.71 0.175 24 / 0.2);
 
   /* Accent is neutral: the interface never takes the agent's colour (its mark keeps its own). */
