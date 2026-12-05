@@ -53,6 +53,17 @@ export function homeSpot(cfg: Pick<BackdropConfig, 'focus' | 'reach'>): [number,
   return homeDefault(cfg) ? [HOME_FOCUS[0], HOME_FOCUS[1], HOME_FOCUS[2]] : [cfg.focus.x, cfg.focus.y, cfg.reach / 100];
 }
 
+/**
+ * The focus and reach Settings shows (the Home preview's handle, the Reach slider) and writes from: home's
+ * light where home draws `homeSpot` (a pattern at the untouched default), else the config's own. A change
+ * writes all three from here, so the first nudge moves the light on from where it stands, never 15% of the
+ * stage over at a larger reach; from then on they are the person's and stored as such.
+ */
+export function settingsSpot(cfg: Pick<BackdropConfig, 'focus' | 'reach' | 'source'>): Pick<BackdropConfig, 'focus' | 'reach'> {
+  if (cfg.source === 'image' || !homeDefault(cfg)) return { focus: cfg.focus, reach: cfg.reach };
+  return { focus: { x: HOME_FOCUS[0], y: HOME_FOCUS[1] }, reach: Math.round(HOME_FOCUS[2] * 100) };
+}
+
 /** How much of the field takes the second hue of its palette's ramp (field.ts Look.hue2). */
 export const FIELD_HUE2 = 0.8;
 
