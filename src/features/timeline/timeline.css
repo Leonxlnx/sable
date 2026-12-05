@@ -1869,6 +1869,13 @@ button:hover > .row-caret {
   color: var(--text);
 }
 
+.plan-about {
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: var(--t-ui);
+  color: var(--text-3);
+}
+
 .plan-body {
   padding: 4px 18px 16px 18px;
 }
@@ -2220,7 +2227,8 @@ button:hover > .row-caret {
   top: 0;
   bottom: 0;
   width: 1px;
-  background-color: var(--line);
+  /* The stronger hairline: at the faintest it read as a seam in the sheet, not as a guide. */
+  background-color: var(--line-2);
   pointer-events: none;
 }
 
@@ -3040,6 +3048,7 @@ button:hover > .row-caret {
   width: min(calc(var(--column) + 24px), 100%);
   /* 30px of it stand above the dock: a short fade, never a band that hides two lines. */
   height: 60px;
-  background: linear-gradient(to top, var(--sheet), color-mix(in srgb, var(--sheet) 72%, transparent) 30px, transparent);
+  /* Round the pill, falling off to every side: a band of the sheet's ink had edges over the ground's tone. */
+  background: radial-gradient(ellipse 46% 100% at 50% 100%, var(--sheet), color-mix(in srgb, var(--sheet) 80%, transparent) 46%, transparent);
   pointer-events: none;
 }

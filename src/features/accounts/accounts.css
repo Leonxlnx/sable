@@ -90,8 +90,10 @@
   flex-shrink: 0;
 }
 
+/* Long and tall enough to be a meter: at 22 by 3 its filled part was a dash before the figure, a minus sign. */
 .acs-foot-used .acs-meter {
-  width: 22px;
+  width: 30px;
+  height: 4px;
 }
 
 .acs-foot-used .acs-pct {
