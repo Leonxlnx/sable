@@ -1376,6 +1376,8 @@ export class Field {
     const dx = px - this.fx;
     const dy = py - this.fy;
     const dist = full ? 0 : Math.sqrt(dx * dx + dy * dy);
+    // The reading column's share of the light here (Look.column), or -1 without one.
+    let colK = -1;
     if (full) {
       // Even light edge to edge. A long, slow sweep crosses the stage (tubes carry their own wave),
       // and a soft, wide hollow behind the centre column keeps the headline and composer on calm ground.
@@ -1390,9 +1392,11 @@ export class Field {
         this.hq = ey * ey;
       }
       // The session's ground: the light thins out toward the reading column instead of home's hollow.
-      const colK = this.colD > 0 ? 1 - this.colD * (1 - this.columnAt(px)) : -1;
+      // A pattern thins out before the knee; an image keeps its light until the end (below), or its
+      // brightest parts would stand whole a few pixels from the column and read as an edge.
+      colK = this.colD > 0 ? 1 - this.colD * (1 - this.columnAt(px)) : -1;
       if (colK >= 0) {
-        v *= colK * (img ? this.gainNow * 1.15 : this.fullK);
+        v *= img ? this.gainNow * 1.15 : colK * this.fullK;
       } else {
         const ex = (px - this.aspect * 0.5) / HOLLOW_RX;
         const q = ex * ex + this.hq;
@@ -1450,6 +1454,8 @@ export class Field {
     v *= spot;
     // A floor, so the dark side is clean ground rather than a scatter of stray cells.
     v = v < 0.09 ? 0 : (v - 0.09) * 1.099;
+    // An image beside the reading column: what is left of it falls off evenly across the feather.
+    if (img && colK >= 0) v *= colK;
     if (this.px && this.imgColour) {
       // The image's own colour at this point, scaled by what happened to its brightness.
       const k = v <= 0 ? 0 : Math.min(1.6, v / (this.ilum > 0.03 ? this.ilum : 0.03));
