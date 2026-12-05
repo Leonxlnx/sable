@@ -74,10 +74,16 @@ function newestWords(inner: HTMLElement): Mark[] {
 /**
  * Something at the end stays in view and would be carried off by the conversation's glide: the live
  * line while it shows (not while the agent writes, when it is a quiet slot), or the conversation's
- * last line. Reads only.
+ * last line. A last line that has only just come is not drawn yet (its rise waits 120 ms, timeline.css
+ * `.tail[data-enter]`): it stands for nothing. At a turn's end the line came for the frame between
+ * the turn settling and the chat's status, and kept the end there, so the answer stepped up 35 to 42 px
+ * in that frame. Reads only.
  */
 function standsAtEnd(inner: HTMLElement): boolean {
-  return !!inner.querySelector('.tl-work[data-live] > .work-head:not([data-quiet]), :scope > .tail:not([data-quiet])');
+  if (inner.querySelector('.tl-work[data-live] > .work-head:not([data-quiet])')) return true;
+  const tail = inner.querySelector<HTMLElement>(':scope > .tail:not([data-quiet])');
+  if (!tail) return false;
+  return !tail.hasAttribute('data-enter') || !tail.getAnimations().some((a) => a.playState === 'running' && (Number(a.currentTime) || 0) < 120);
 }
 
 /**
