@@ -128,6 +128,16 @@ function followRoom(scroller: HTMLElement, inner: HTMLElement, words: HTMLElemen
   return { max: Math.max(0, edge - rest - 2), easy: END_EASY };
 }
 
+/**
+ * Whether the conversation grew below its newest words of the last change and holds a sent message's
+ * stand-in (StandIn.tsx renders only this chat's): the growth is that card at the end. Reads only.
+ */
+function standInBelow(inner: HTMLElement, prevWords: Mark[]): boolean {
+  if (!inner.querySelector(':scope > .tg[data-standin]')) return false;
+  const mark = prevWords.find((m) => m.el.isConnected);
+  return !!mark && Math.abs(layoutTop(mark.el, inner) - mark.at) <= 2;
+}
+
 /** The live line stands held at the top of the view (sticky): a transform on the content would carry it off. Reads only. */
 function heldLive(inner: HTMLElement, el: HTMLElement): boolean {
   const head = inner.querySelector<HTMLElement>('.tl-work[data-live]');
@@ -190,6 +200,9 @@ export function Timeline({ sessionId }: { sessionId: string }) {
 
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
+  /** The chat on screen, for the size observer (made once per view). */
+  const chat = useRef(sessionId);
+  chat.current = sessionId;
   const stuck = useRef(true);
   const lastTop = useRef(0);
   /** How far the view is from the end, as last measured (by a scroll or a resize): read by input handlers instead of the layout. */
@@ -536,12 +549,15 @@ export function Timeline({ sessionId }: { sessionId: string }) {
           // just answered) is taken into this one, never played over it.
           if (moved > 0.5) glideY(inner, moved, undefined, { ms: glideMs(moved) });
         } else if (taller) follow();
-        else if (standInRising() && live.current && !glide.current.raf && !reducedMotion()) {
+        else if (standInRising(chat.current) && live.current && !glide.current.raf && !reducedMotion() && standInBelow(inner, prevWords)) {
           // A sent message's card was laid out at the end (stand-in.ts): the end is kept in this frame
           // and the conversation is drawn where it stood, gliding up on the dock's clock, so the last
           // lines make room at the key instead of stepping up by the card and its line in one frame.
           // The card's own arrival is the send's (composer/flight.ts lands where the row will rest:
-          // `targetAt` takes the glide still to come off).
+          // `targetAt` takes the glide still to come off). Only this chat's card, in this conversation,
+          // and only growth below the words that were newest: turns built above at their real height
+          // in the same moment (a send right after a long chat opened) keep the end as before, never
+          // a drop by the difference and a glide back.
           const top = el.scrollTop;
           pin();
           const moved = el.scrollTop - top;
