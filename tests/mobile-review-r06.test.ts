@@ -91,6 +91,7 @@ class NoObserver {
 }
 vi.stubGlobal('ResizeObserver', NoObserver);
 vi.stubGlobal('MutationObserver', NoObserver);
+vi.stubGlobal('Element', class {});
 
 /** Runs the frames asked for, a vsync (16 ms) apart, until none is asked or `max` ran; how many ran. */
 function drain(max = 400): number {
@@ -290,6 +291,43 @@ describe('#3 a foot under a list on the ink lights no cell above its rows', () =
     mount(Field, canvas)({ ...foot, clear: '.diff-scroll' });
     drain();
     expect(litRowsOf(ctx).rows).toEqual([]);
+  });
+});
+
+describe('#13 the Field\'s own drawing: no cell over the words above the prompt bar, a beat included', () => {
+  it('draws cells only from the bar\'s top edge down, at rest and through a send beat', async () => {
+    const { canvas, ctx } = fakeCanvas();
+    const host = canvas.parentElement as unknown as { querySelector: (s: string) => unknown };
+    const bar = { offsetTop: 120, offsetLeft: 10, offsetWidth: 100, offsetParent: host };
+    host.querySelector = (sel: string) => (sel === '.composer' ? bar : null);
+    const render = mount(Field, canvas);
+    render({ palette: 'mint', amount: 0.82, focusX: 0.5, spread: 0.8, under: '.composer', band: BAND, glow: 0.9, steady: 0.5 });
+    drain();
+    const img = ctx.createImageData.mock.results[0].value as { data: Uint8ClampedArray; width: number; height: number };
+    // the bar's top edge is 120 px down: row 60 of 2 px cells. A cell is one of the palette's three steps exactly
+    // (the band's ink is opaque too, but a dark mix of the page's ink and the tint)
+    const MINT = [[11, 100, 68], [69, 220, 152], [228, 255, 236]];
+    const isCell = (i: number) => img.data[i * 4 + 3] === 255 && MINT.some((c) => c[0] === img.data[i * 4] && c[1] === img.data[i * 4 + 1] && c[2] === img.data[i * 4 + 2]);
+    const cellAbove = () => {
+      for (let y = 0; y < 60; y++) for (let x = 0; x < img.width; x++) if (isCell(y * img.width + x)) return y;
+      return -1;
+    };
+    let below = 0;
+    for (let y = 60; y < img.height; y++) for (let x = 0; x < img.width; x++) if (isCell(y * img.width + x)) below++;
+    expect(cellAbove()).toBe(-1);
+    expect(below).toBeGreaterThan(0);
+    const { fieldBeat } = (await import(/* @vite-ignore */ FIELD)) as { fieldBeat: (k: string, at?: { x: number; y: number }) => void };
+    fieldBeat('send', { x: 60, y: 180 });
+    let ran = 0;
+    for (; ran < 120 && frames.size; ran++) {
+      clock += 16;
+      const due = [...frames.values()];
+      frames.clear();
+      for (const f of due) f(clock);
+      expect(cellAbove()).toBe(-1);
+    }
+    expect(ran).toBeGreaterThan(20);
+    expect(frames.size).toBe(0);
   });
 });
 
