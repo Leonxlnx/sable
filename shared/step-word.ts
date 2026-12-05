@@ -1,4 +1,7 @@
-import type { TimelineItem } from '@shared/protocol';
+import type { TimelineItem } from './protocol';
+
+// Pure helpers the desktop's turn view and the phone's both read, so a turn counts and times its work in
+// the same words on both (CLAUDE.md: the phone's turn model mirrors the desktop's).
 
 /**
  * The word a work line counts its steps in. A line counts tool calls only (thoughts, notices and
@@ -40,4 +43,9 @@ export function thoughtFor(items: Readonly<Record<string, TimelineItem | undefin
     if (it?.type === 'thinking' && it.endedAt && it.ts && it.endedAt > it.ts) sum += it.endedAt - it.ts;
   }
   return sum > 0 ? Math.max(1000, sum) : 0;
+}
+
+/** A count in its step word: "1 command", "2 edits", "3 steps". */
+export function stepCount(count: number, noun: StepNoun): string {
+  return `${count} ${noun}${count === 1 ? '' : 's'}`;
 }

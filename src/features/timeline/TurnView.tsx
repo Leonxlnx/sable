@@ -25,7 +25,7 @@ import { leadTitle } from './lead-in';
 import { groupHeight } from './nav-model';
 import { forgetLists, holdList, keptAt, listFor, rememberTurnSize, tailStart, TAIL, turnSizes, VIEWS } from './build-window';
 import { stallAt } from './stall';
-import { stepNoun, thoughtFor } from './step-word';
+import { stepNoun, thoughtFor } from '@shared/step-word';
 import { ROOM_GLIDE_EASE, ROOM_GLIDE_MS, ROOM_WAIT_MAX_MS, SWAP_CROSS_MS, crossFrom, roomWait, swapsAtOnce } from './live-title';
 import { easeOf, standsAt } from '../composer/glide-from';
 import { shortDuration, thinkingHeadline, useHeld, useTick } from './util';
