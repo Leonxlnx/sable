@@ -27,6 +27,7 @@ import { ModeChip, ModeSheet, ModelPhrase, ModelSheet, type SetupState } from '.
 import { mayCall, WEB } from '../web/allow';
 import { knownMode } from '../web/modes';
 import { queueHead, resumable, twoStates } from '@m/lib/queue-rules';
+import { passState, settledRows } from '@m/lib/queue-pass';
 
 /** Words taken back from the queue: kept on the phone before the desktop lets the message go (lib/take.ts). */
 const takes: TakeDeps = {
@@ -391,7 +392,19 @@ export function Composer({ sid }: { sid: string }) {
  * ("Paused: the last turn failed") with one Resume for the whole tray (`queue.resume`, the desktop's call).
  * An older desktop has neither: its rows stand as they always did.
  */
-function QueueTray({ sid, queue, running, steerable }: { sid: string; queue: QueuedMessage[]; running: boolean; steerable: boolean }) {
+function QueueTray({ sid, queue: all, running, steerable }: { sid: string; queue: QueuedMessage[]; running: boolean; steerable: boolean }) {
+  const pausedNow = useStore((st) => !!st.sessions[sid]?.queuePaused);
+  // A message only passing through the desktop's queue on its way to the agent is no row (lib/queue-pass.ts).
+  const pass = useRef(passState());
+  const [, look] = useState(0);
+  const settled = settledRows(pass.current, { queue: all, busy: running, held: pausedNow, waits: keptByHand }, Date.now());
+  const queue = settled.rows;
+  const again = settled.again;
+  useEffect(() => {
+    if (again === null) return;
+    const t = window.setTimeout(() => look((n) => n + 1), again + 8);
+    return () => window.clearTimeout(t);
+  }, [again, all]);
   // A long queue comes as its first page: the rest is counted, and stays on the desktop in order.
   const total = useStore((st) => sessionData(st, sid).queueTotal ?? 0);
   const two = useStore((st) => twoStates(st.version));
@@ -432,7 +445,7 @@ function QueueTray({ sid, queue, running, steerable }: { sid: string; queue: Que
           <QueueRow key={q.id} sid={sid} q={q} two={two} running={running} steerable={steerable} push={push} />
         ))}
       </AnimatePresence>
-      {total > queue.length && <p className="queue-more num">{total - queue.length} more queued on the desktop</p>}
+      {total > all.length && <p className="queue-more num">{total - all.length} more queued on the desktop</p>}
     </div>
   );
 }

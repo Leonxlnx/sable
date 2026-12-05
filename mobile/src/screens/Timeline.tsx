@@ -16,7 +16,8 @@ import { cancelDownload, downloadKey, installable, openDownload, startDownload, 
 import { PLAIN_OFF } from '@m/lib/download-core';
 import { canonicalName, isPackageName } from '@shared/file-name';
 import { conn } from '@m/lib/conn';
-import { diffLines, renderMarkdown, settledCut } from '@m/lib/md';
+import { closeOpenMarks, diffLines, renderMarkdown, settledCut } from '@m/lib/md';
+import { steadyTail, useSmoothLength } from '@desk/features/timeline/smooth';
 import { haptic, openExternal, shareText } from '@m/lib/native';
 import { turnFiles, turnSummary } from '@m/lib/turn-summary';
 import { nav } from '@m/lib/nav';
@@ -1712,18 +1713,30 @@ function useStreamed(box: React.RefObject<HTMLDivElement | null>, text: string, 
       st.prefix = text.slice(0, cut);
       st.nodes = el.childNodes.length;
     }
-    put(text.slice(cut));
+    put(closeOpenMarks(text.slice(cut)));
   }, [box, text, on]);
 }
+
+/** The reveal always paces: a reader scrolled away sees the same words a moment later, at no cost. */
+const FOLLOWS = { current: true };
 
 const Answer = memo(function Answer({ sid, id, tone = 'answer' }: { sid: string; id: string; tone?: 'answer' | 'mid' }) {
   const got = useItem<TimelineItem>(sid, id);
   // Only the agent's words are an answer (anything else that reaches here shows nothing).
   const it = got?.type === 'text' ? (got as TextItem) : undefined;
-  const streaming = !!it?.streaming;
-  const html = useMemo(() => (it && !it.streaming ? renderMarkdown(it.text) : ''), [it]);
+  // Words arrive from the desktop in bursts: they are shown at the even pace they arrive at on average
+  // (the desktop's smooth.ts), and what is left when the stream ends runs out in a moment instead of
+  // snapping in. Until then the answer keeps its streaming element, so the end changes nothing in place.
+  // Only a text seen streaming is paced: one that grows at rest ("Show all") is simply there.
+  const whole = it?.text ?? '';
+  const paced = useRef(false);
+  if (it?.streaming) paced.current = true;
+  const pace = useSmoothLength(whole, !!it?.streaming, FOLLOWS, id);
+  const shown = paced.current ? pace : whole.length;
+  const streaming = !!it && (!!it.streaming || shown < whole.length);
+  const html = useMemo(() => (it && !streaming ? renderMarkdown(it.text) : ''), [it, streaming]);
   const box = useRef<HTMLDivElement>(null);
-  useStreamed(box, it?.text ?? '', streaming);
+  useStreamed(box, streaming ? steadyTail(whole.slice(0, shown)) : whole, streaming);
   const [busy, setBusy] = useState(false);
   if (got?.type === 'user') return <UserBubble sid={sid} id={id} />;
   if (!it || !it.text.trim()) return null;
@@ -1736,7 +1749,7 @@ const Answer = memo(function Answer({ sid, id, tone = 'answer' }: { sid: string;
         className="md"
         data-id={id}
         data-tone={tone}
-        data-streaming={it.streaming || undefined}
+        data-streaming={streaming || undefined}
         data-cut={cut || undefined}
         onClick={copyCode}
         onContextMenu={(e) => holdMessage(e, e.currentTarget, () => (cut ? fetchItem(sid, id).then((r) => (r.item as TextItem).text) : it.text), 'md')}

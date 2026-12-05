@@ -239,6 +239,10 @@ button.chat-work:active .chat-work-text {
   -webkit-overflow-scrolling: touch;
   user-select: text;
   -webkit-user-select: text;
+  /* The conversation scrolls on under the glass of the prompt bar and ends inside it: no line of it shows
+     in the strip between the bar and the screen's edge, where it stood cut off beside the gesture pill
+     (2.34; a rectangle, so the scroll stays on the compositor). The field keeps that strip. */
+  clip-path: inset(0 0 calc(var(--pane-foot) + var(--pane-lift) + 14px) 0);
 }
 
 .thread-content {
@@ -1525,6 +1529,9 @@ button.bg-line:active .bg-line-text {
   line-height: 1.26;
   letter-spacing: -0.018em;
   color: var(--text);
+  /* a heading of two lines breaks into lines of a like length, never a last word alone or a name cut at its hyphen */
+  text-wrap: balance;
+  overflow-wrap: break-word;
 }
 
 .md h1 {
@@ -1633,6 +1640,9 @@ button.bg-line:active .bg-line-text {
   border-radius: 6px;
   background: var(--fill-2);
   color: var(--text);
+  /* a chip that wraps is two whole chips, each with its own ends (it stood cut open at the line's edge) */
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 
 /* a file named in the text: its name in a chip; a tap copies the path */

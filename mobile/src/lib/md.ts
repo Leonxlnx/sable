@@ -127,3 +127,32 @@ export function renderMarkdown(text: string, streaming = false): string {
   }
   return html;
 }
+
+/**
+ * The newest block of a streaming answer with its open marks closed for the moment (2.34): words written
+ * at an even pace stand for a few frames between "**opaque" and its closing marks, and the raw asterisks
+ * showed. An odd count of `**`, of a single `*` at a word, or of a backtick on the last line gets its
+ * closer, so the words are bold, italic or code from their first letter. Inside a code fence, and for
+ * a line that is itself code, nothing is touched. Only what is shown changes, never the text.
+ */
+export function closeOpenMarks(tail: string): string {
+  let fence = false;
+  const lines = tail.split('\n');
+  for (const line of lines) if (/^ {0,3}(`{3,}|~{3,})/.test(line)) fence = !fence;
+  if (fence) return tail;
+  const last = lines[lines.length - 1];
+  if (!last.trim() || /^( {4}|\t)/.test(last)) return tail;
+  // Outside code spans: a mark inside `code` is a letter.
+  const ticks = (last.match(/`/g) ?? []).length;
+  if (ticks % 2) return tail + '`';
+  const plain = last.replace(/`[^`]*`/g, '');
+  let out = tail;
+  const strong = (plain.match(/\*\*/g) ?? []).length;
+  const em = (plain.replace(/\*\*/g, '').match(/\*(?=\S)|(?<=\S)\*/g) ?? []).length;
+  // A closer needs a letter before it: "**" alone, just written, waits unseen for its first word; a
+  // closer half written is completed. (A list's own marker, "* item", touches no letter: not counted.)
+  if (strong % 2) out = /\*\*\s*$/.test(out) ? out.replace(/\*\*\s*$/, '') : /[^*\s]\*$/.test(out) ? out + '*' : out.replace(/\s+$/, '') + '**';
+  else if (em % 2) out = out.replace(/\s+$/, '') + '*';
+  else if (/\S\s+\*$/.test(out)) out = out.slice(0, -1);
+  return out;
+}

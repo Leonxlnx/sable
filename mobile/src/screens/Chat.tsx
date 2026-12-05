@@ -13,7 +13,7 @@ import { applyFull, applyOlder, closeGap, fetchItem, fetchNewer, fetchOlder, get
 import { around, growDown, growUp, MOUNT_MAX, rangeOf, SpacerSums, trimTop, type Win } from '@m/lib/window';
 import { matchRanges, searchWords } from '@m/lib/find';
 import { canStop, followSent, limitWaitWords, limitWaits, newestSent, waitsOnYou, wholeForFind, worksNow } from '@m/lib/chat-rules';
-import { takeSentHere } from '@m/lib/follow';
+import { FOLLOW_JUMP, followStep, takeSentHere } from '@m/lib/follow';
 import { groupTurns, stabilize, startingTurn } from '@m/lib/turns';
 import { onOutgoing, outgoing } from '@m/lib/phone-send';
 import { rowCame, standingEntry } from '@m/lib/stand-in';
@@ -25,7 +25,7 @@ import { veilFirst } from '@m/ui/screen-veil';
 import { Field, paletteFor } from '@m/ui/Field';
 import { Icon } from '@m/ui/icons';
 import { PROVIDER_NAME, ProviderMark, RaceGlyph, Ring, StatusMark, Tiles } from '@m/ui/marks';
-import { IME_EASE, SNAP } from '@m/ui/motion';
+import { IME_EASE, reduced, SNAP } from '@m/ui/motion';
 import { Sheet } from '@m/ui/Sheet';
 import { footRoom } from '@m/lib/foot-room';
 import { clockOf, liveWords, useSecond } from '@m/lib/live-words';
@@ -412,6 +412,42 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
     el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
   }, []);
 
+  // While a turn writes, the view travels to the newest line instead of being put there a line at a time
+  // (lib/follow.ts `followStep`): the scroll is written once a frame until it is at the end; a touch, a
+  // reader who scrolled away, or growth too large to travel ends it. At rest the view is simply at the end.
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
+  const travel = useRef({ raf: 0, last: 0 });
+  const followEnd = useCallback(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const left = el.scrollHeight - el.clientHeight - el.scrollTop;
+    if (left <= 0.5) return;
+    if (!busyRef.current || left > FOLLOW_JUMP || reduced()) {
+      cancelAnimationFrame(travel.current.raf);
+      travel.current.raf = 0;
+      el.scrollTop = el.scrollHeight;
+      return;
+    }
+    if (travel.current.raf) return;
+    travel.current.last = performance.now();
+    const tick = (t: number) => {
+      travel.current.raf = 0;
+      const sc = scroller.current;
+      if (!sc || !atBottom.current || touch.current.down) return;
+      const end = sc.scrollHeight - sc.clientHeight;
+      const rest = end - sc.scrollTop;
+      if (rest <= 0.5) return;
+      const dt = Math.min(48, Math.max(1, t - travel.current.last));
+      travel.current.last = t;
+      const step = followStep(rest, dt);
+      sc.scrollTop = step >= rest ? end : sc.scrollTop + step;
+      if (step < rest) travel.current.raf = requestAnimationFrame(tick);
+    };
+    travel.current.raf = requestAnimationFrame(tick);
+  }, []);
+  useEffect(() => () => cancelAnimationFrame(travel.current.raf), []);
+
   // Stays at the newest line while it grows, unless you scrolled up to read.
   useLayoutEffect(() => {
     const el = content.current;
@@ -424,7 +460,7 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
         anchor.current = null;
         return;
       }
-      if (atBottom.current) toBottom();
+      if (atBottom.current) followEnd();
       // A short page that does not fill the screen: the one before it (or after it, opened far back) comes at once.
       const sc = scroller.current;
       if (sc && sc.scrollHeight < sc.clientHeight + 400) {
@@ -434,7 +470,7 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, [toBottom]);
+  }, [toBottom, followEnd]);
 
   // The keyboard: the room it takes is added under the newest line, and (when reading the newest)
   // the conversation glides up with it on its curve instead of jumping.

@@ -32,3 +32,22 @@ export function takeSentHere(sid: string, now = Date.now()): boolean {
 }
 
 onForget(() => marks.clear());
+
+/**
+ * Following the newest line while it is written (2.34). The conversation used to be put at its end the
+ * moment a line wrapped: 26 to 32 px in one frame, some ten times a second while an answer streamed.
+ * Now the view travels there: each frame it covers a share of what is left (a time constant of
+ * `FOLLOW_TAU_MS`), never slower than `FOLLOW_MIN` px per ms, so a steady stream reads as one slow,
+ * even scroll and a single new line settles in about a fifth of a second. Growth past `FOLLOW_JUMP`
+ * (a block landed, the chat opened, a message was sent) is no travel: the view is simply at the end.
+ */
+export const FOLLOW_TAU_MS = 85;
+export const FOLLOW_MIN = 0.04;
+export const FOLLOW_JUMP = 150;
+
+/** How far the view moves this frame: `left` px to the end, `dt` ms since the last frame. Never past the end. */
+export function followStep(left: number, dt: number): number {
+  if (left <= 0) return 0;
+  const step = Math.max(FOLLOW_MIN * dt, left * (1 - Math.exp(-dt / FOLLOW_TAU_MS)));
+  return left - step < 0.5 ? left : step;
+}

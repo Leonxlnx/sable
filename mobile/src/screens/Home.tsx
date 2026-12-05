@@ -612,13 +612,15 @@ const LiveRow = memo(function LiveRow({ id, done, now }: { id: string; done: boo
         }}
       >
         {/* 2.21: the working mark itself leads the row (the mark's cells building and letting go), the agent's mark beside the title */}
-        <span className="row-mark live-mark">{done ? limited ? <StatusMark tone="awaiting" size={12} /> : failed ? <StatusMark tone="error" size={12} /> : <Icon name="check" size={15} weight="bold" className="live-check" /> : <Tiles size={16} />}</span>
+        {/* 2.34: a live row is a row of the list: the agent's mark at the gutter and the title on the list's one
+            column; what lives is its line, led by the working mark (as under a chat's title). */}
+        <span className="row-mark">
+          <ProviderMark provider={s.provider} size={15} />
+        </span>
         <span className="row-main">
-          <span className="row-title live-title">
-            <ProviderMark provider={s.provider} size={13} />
-            <span>{s.title}</span>
-          </span>
+          <span className="row-title live-title">{s.title}</span>
           <span className="row-sub live-line">
+            <span className="live-state">{done ? limited ? <StatusMark tone="awaiting" size={12} /> : failed ? <StatusMark tone="error" size={12} /> : <Icon name="check" size={13} weight="bold" className="live-check" /> : <Tiles size={12} />}</span>
             {/* The words change in place: the new line rises in (CSS, once per line). */}
             <span key={line} className="live-text">
               {line}
