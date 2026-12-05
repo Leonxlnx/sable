@@ -91,3 +91,14 @@ export const hunkIndex = (rows: readonly DiffRowLike[], numbered: boolean) => (n
 
 /** The number a row shows in the phone's one gutter: the line after the change, or before it for a removed line. */
 export const rowNumber = (r: LineRow) => (r.t === '-' ? r.old : r.neu);
+
+/** How far a wrapped line's continuation hangs, in ch: its leading spaces (a tab as two) and two more. */
+export function hangOf(text: string | undefined): number {
+  let n = 0;
+  for (const ch of text ?? '') {
+    if (ch === ' ') n += 1;
+    else if (ch === '\t') n += 2;
+    else break;
+  }
+  return n + 2;
+}

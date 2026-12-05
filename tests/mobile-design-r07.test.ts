@@ -5,7 +5,11 @@
  * beside it, stay thin under the home indicator and end over the keyboard; the ink over the bar leaves a cut glyph
  * at a twentieth; a permission's quieter keys share a row only when their words fit equal parts.
  */
-import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('@desk/features/review/model', async () => await import('../src/features/review/model'));
+vi.mock('@desk/lib/word-diff', async () => await import('../src/lib/word-diff'));
 
 // By paths the root type check does not follow (the phone's modules resolve `@m` through their own config).
 const RIDGE = '../mobile/src/lib/ridge';
@@ -36,6 +40,9 @@ const band = (await import(/* @vite-ignore */ BAND)) as {
   paneCells: (px: number, py: number, pane: Pane | null, width: number, height: number, keyboard?: boolean) => number;
 };
 const asks = (await import(/* @vite-ignore */ ASKS)) as { keysInRow: (labels: string[]) => boolean };
+const ROWS = '../mobile/src/lib/diff-rows';
+const rows = (await import(/* @vite-ignore */ ROWS)) as { hangOf: (text: string | undefined) => number };
+const src = (rel: string) => readFileSync(new URL(`../mobile/src/${rel}`, import.meta.url), 'utf8');
 
 const CELL = 2;
 const SCREENS = ['settings', 'limits', 'accounts', 'now', 'changes', 'diff'];
@@ -223,5 +230,25 @@ describe('a permission\'s quieter keys', () => {
     expect(asks.keysInRow(['Allow all edits this session', 'Deny'])).toBe(false);
     expect(asks.keysInRow(['Allow once', 'Allow always', 'Deny'])).toBe(true);
     expect(asks.keysInRow(['a', 'b', 'c', 'd'])).toBe(false);
+  });
+});
+
+describe('a diff on the phone', () => {
+  it('hangs a wrapped line 2 ch in from its own indent', () => {
+    expect(rows.hangOf('foo();')).toBe(2);
+    expect(rows.hangOf('    return DEFAULT_TTL_MS;')).toBe(6);
+    expect(rows.hangOf('\t\tx')).toBe(6);
+    expect(rows.hangOf('')).toBe(2);
+    expect(rows.hangOf(undefined)).toBe(2);
+    const css = src('styles/changes.css');
+    expect(css).toContain('padding-left: calc(var(--hang, 2) * 1ch);');
+    expect(css).toContain('text-indent: calc(var(--hang, 2) * -1ch);');
+  });
+
+  it('says "Tap a line to comment" as a caption that scrolls with the lines, never as a pane over them', () => {
+    const tsx = src('screens/Changes.tsx');
+    expect(tsx).toMatch(/className="diff-scroll"[^>]*>\s*\{\/\*[\s\S]*?\*\/\}\s*\{mode === 'hint' && \(\s*<p className="dl-caption">/);
+    expect(tsx).toContain("{mode && mode !== 'hint' && (");
+    expect(tsx).not.toContain('className="rp-hint"');
   });
 });
