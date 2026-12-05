@@ -81,3 +81,15 @@ describe('edges', () => {
     expect(read('src/features/session/work-mark.css')).toMatch(/\.tb-agent \{\s*margin-right: 5px;/);
   });
 });
+
+describe('the tablet’s drawer', () => {
+  it('rounds its corners without clipping the sidebar’s scroller', () => {
+    const web = read('src/web/web.css');
+    const drawer = rule(web, 'html[data-web][data-drawer] .app-side');
+    expect(drawer).toContain('border-radius: var(--r-float)');
+    // The column clips in the window (app.css); with rounded corners that is a rounded clip round a scroller.
+    expect(rule(read('src/app/app.css'), '.app-side')).toContain('overflow: hidden');
+    expect(drawer).toContain('overflow: visible');
+    expect(drawer).not.toMatch(/clip-path|contain:/);
+  });
+});
