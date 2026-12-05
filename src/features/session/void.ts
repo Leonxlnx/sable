@@ -10,22 +10,26 @@ import { useEffect, useSyncExternalStore, type RefObject } from 'react';
 export const VOID_MIN = 220;
 export const VOID_FULL = 420;
 /**
- * The bloom is a low light, not a blob: a wide ellipse low in the void and right of the column's
+ * The bloom is a low light, not a blob: a wide, flat ellipse low in the void, resting on the dock (round 8:
+ * at 62% of the room, up to 260 px tall, it stood as a round spotlight in the middle of the empty stage), right of the column's
  * middle, tilted so its left end rises toward the app's one light (top left), where the light falls.
  * Its top edge stays `BLOOM_CLEAR` under the last line, so nothing of it lies under text.
  */
 export const BLOOM_CLEAR = 56;
 /** Its vertical radius: this share of the room between that clear line and the composer, at most `BLOOM_RY`. */
-export const BLOOM_LOW = 0.62;
-export const BLOOM_RY = 260;
+export const BLOOM_LOW = 0.4;
+export const BLOOM_RY = 150;
 /** Its centre right of the column's middle and its horizontal radius, as shares of the column's width. */
 export const BLOOM_SHIFT = 0.17;
-export const BLOOM_WIDE = 0.6;
-/** Its tilt in degrees: the left end higher. */
-export const BLOOM_TILT = 9;
+export const BLOOM_WIDE = 0.74;
+/** Where its centre stands over the void's lower edge (the dock's top), in its own vertical radii. */
+export const BLOOM_SEAT = 0.5;
+/** Its tilt in degrees: the left end higher, along the band's low arm (field.ts `ARM_*`, about 25° on a desk), so the
+ * void's light reads as that arm let through the column, never as a round spotlight. */
+export const BLOOM_TILT = 18;
 /** How much of the light beside the column the bloom lets through at its centre, at rest and while the chat's turn runs. */
-export const BLOOM_DEPTH = 0.6;
-export const BLOOM_DEPTH_WORKING = 0.72;
+export const BLOOM_DEPTH = 0.54;
+export const BLOOM_DEPTH_WORKING = 0.64;
 /** The void is read in steps: a line streamed in moves the bloom at most every few lines. */
 export const VOID_STEP = 24;
 
@@ -66,8 +70,9 @@ export function bloomOf(v: Void | null, working: boolean, column = 760): readonl
   const room = v.h - BLOOM_CLEAR;
   const ry = Math.min(BLOOM_RY, room * BLOOM_LOW);
   const rx = Math.max(ry * 1.6, column * BLOOM_WIDE);
-  // The centre as low as the tilted ellipse's top edge allows.
-  const y = Math.round(top - bloomReach(rx, ry));
+  // The centre seated on the dock (BLOOM_SEAT of its height over the void's lower edge), and never so high
+  // that the tilted ellipse's top edge comes nearer the last line than the clear line.
+  const y = Math.round(Math.min(top - bloomReach(rx, ry), v.y - v.h / 2 + ry * BLOOM_SEAT));
   return [y, Math.round(ry), k, Math.round(column * BLOOM_SHIFT), Math.round(rx), BLOOM_TILT];
 }
 

@@ -61,16 +61,17 @@
 
 /* The ground's edges, static fades in the sheet's own colour (nothing of the canvas is masked): the
    top bar keeps its ink and the light comes up a little under it, and the ground falls off over the
-   stage's outer 36 px at its sides and foot, so nothing lights the stage's rim (a picture's bright
-   side, ending 2 px from the edge, drew the rim as a lit line). */
+   stage's outer 104 px at its sides (by value: most of it in the first 40) and 24 at its foot, so
+   nothing lights the stage's rim and no light stands against its sides (round 8: lit whole past the
+   feather, a 1440 stage's narrow flanks were two pillars on the sheet's edges, a U round the dock). */
 .session-ground::after {
   content: '';
   position: absolute;
   inset: 0;
   background:
     linear-gradient(to bottom, var(--sheet), transparent 72px),
-    linear-gradient(to right, var(--sheet) 4px, color-mix(in srgb, var(--sheet) 55%, transparent) 14px, transparent 36px),
-    linear-gradient(to left, var(--sheet) 4px, color-mix(in srgb, var(--sheet) 55%, transparent) 14px, transparent 36px),
+    linear-gradient(to right, var(--sheet) 4px, color-mix(in srgb, var(--sheet) 70%, transparent) 16px, color-mix(in srgb, var(--sheet) 40%, transparent) 40px, color-mix(in srgb, var(--sheet) 14%, transparent) 72px, transparent 104px),
+    linear-gradient(to left, var(--sheet) 4px, color-mix(in srgb, var(--sheet) 70%, transparent) 16px, color-mix(in srgb, var(--sheet) 40%, transparent) 40px, color-mix(in srgb, var(--sheet) 14%, transparent) 72px, transparent 104px),
     linear-gradient(to top, var(--sheet) 2px, transparent 24px);
 }
 
