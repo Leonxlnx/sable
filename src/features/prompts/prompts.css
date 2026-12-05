@@ -578,9 +578,9 @@ button.qc-opt:active {
 
 .ts {
   position: relative;
-  isolation: isolate;
   padding-bottom: 20px;
   border-radius: var(--r-pane) var(--r-pane) 0 0;
+  isolation: isolate;
 }
 
 /* The pane's own glass (its fill and its frost), flush with the pane: in the 20 px it is tucked behind
@@ -597,10 +597,12 @@ button.qc-opt:active {
   background-color: var(--glass-pane);
   -webkit-backdrop-filter: var(--blur-pane);
   backdrop-filter: var(--blur-pane);
+  /* The rectangle reaches 1 px into the band, under the pane's own rim: layers that only touch show a
+     seam at 125% and 150% (the composer's frost overlaps its own, composer.css). */
   --ts-cut:
-    linear-gradient(#000 0 0) 0 0 / 100% calc(100% - 20px) no-repeat,
-    radial-gradient(circle at 100% 100%, transparent 20px, #000 20.5px) 0 100% / 20px 20px no-repeat,
-    radial-gradient(circle at 0 100%, transparent 20px, #000 20.5px) 100% 100% / 20px 20px no-repeat;
+    linear-gradient(#000 0 0) 0 0 / 100% calc(100% - var(--r-pane) + 1px) no-repeat,
+    radial-gradient(circle at 100% 100%, transparent var(--r-pane), #000 calc(var(--r-pane) + 0.5px)) 0 100% / var(--r-pane) var(--r-pane) no-repeat,
+    radial-gradient(circle at 0 100%, transparent var(--r-pane), #000 calc(var(--r-pane) + 0.5px)) 100% 100% / var(--r-pane) var(--r-pane) no-repeat;
   -webkit-mask: var(--ts-cut);
   mask: var(--ts-cut);
   pointer-events: none;
