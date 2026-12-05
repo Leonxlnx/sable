@@ -650,6 +650,8 @@ button.chat-work:active .chat-work-text {
   display: flex;
   flex-direction: column;
   gap: 14px;
+  /* the live line's own place (.work-pin) is a timeline its ink reads (review r06 #4) */
+  timeline-scope: --work-pin;
 }
 
 /* ── checkpoints (TurnView): each piece of a turn in a box of its own, so it can fold, nest and glide ── */
@@ -863,23 +865,36 @@ button.bg-line:active .bg-line-text {
   inset: -14px -20px 0;
   background: var(--bg);
   pointer-events: none;
-  /* r06: only while the line is held under the head (Timeline.tsx useStuck); at its own place it stands on
-     the ground, where a running turn's haze shows (the ink was a dark band behind the newest line) */
+  /* r06: only while the line is held under the head; at its own place it stands on the ground, where a running
+     turn's haze shows (the ink was a dark band behind the newest line). Review r06 #4: no observer, no attribute:
+     the line's own place (.work-pin) is a view timeline, and the ink's opacity runs on it, so it is there in the
+     frame the line is held (a fling, a rotation: the head's inset is CSS, read again by itself). Without scroll
+     timelines the animation ends at once on its last frame: the ink always, as before r06; a line with no pin
+     (the stand-in's) has no timeline and keeps the plain opacity 0. */
   opacity: 0;
+  animation: work-held linear both;
+  animation-timeline: --work-pin;
+  animation-range: exit 0% exit 100%;
 }
 
-.work[data-live][data-stuck]::before {
-  opacity: 1;
+@keyframes work-held {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
-/* the line's own place in the flow (the sticky line itself never leaves the view): what useStuck watches */
+/* the line's own place in the flow: out of it (no gap in the column), at the start of its .seg-work, where the
+   line stands until it is held. It leaves the scroller's top less the head exactly when the line sticks. */
 .work-pin {
   position: absolute;
-  top: 0;
-  left: 0;
   width: 1px;
   height: 1px;
   pointer-events: none;
+  view-timeline: --work-pin block;
+  view-timeline-inset: calc(var(--sat) + var(--bar-h) + 2px) 0px;
 }
 
 /* live: the same words as settled, a tone brighter; the line spans the column so a new title of another
