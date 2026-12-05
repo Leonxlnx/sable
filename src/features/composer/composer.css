@@ -1267,12 +1267,9 @@
 }
 
 /* Off, a control of its own: the bar's gap between its disc and the phrase's box, as between any two
-   chips (pulled in to 8 px from the phrase's words it read as the model's icon), and pointed at, the
-   disc's edge with its fill, so the disc is seen before it is pressed. No box of the phrase lies under
-   the disc. */
-.ux:not([data-on]):hover {
-  --chip-ring: var(--press-up);
-}
+   chips (pulled in to 8 px from the phrase's words it read as the model's icon). Pointed at, the
+   hover fill alone, as every bare chip: an edge comes only when it is held, open or on (a hover edge
+   stuck after a tap on a touch screen and outranked the held hairline). */
 
 /* On, quieter than the mode chip, the bar's one filled control: no fill at rest, the lit hairline and
    the word at the phrase's weight in full ink. */
