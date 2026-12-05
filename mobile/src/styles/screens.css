@@ -628,6 +628,42 @@ button.set-row:active {
   padding-bottom: 12px;
 }
 
+/* a short screen with the keyboard up (a phone on its side: some 160 px stay above the keyboard): the field
+   and its key keep their place over the keyboard, so the mark, the title and the keys under the field step
+   aside while the link is written, and what is said of the pairing stands right over the field (review
+   r04 #7: the mark and the title could not shrink, and pushed the field under the keyboard) */
+@media (max-height: 560px) {
+  :root[data-kb] .pair {
+    padding-top: calc(var(--sat) + 8px);
+  }
+
+  :root[data-kb] .pair-mark,
+  :root[data-kb] .pair-title,
+  :root[data-kb] .pair-actions:has(.pair-paste) .pair-buttons {
+    display: none;
+  }
+
+  :root[data-kb] .pair-main {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow: hidden;
+    justify-content: flex-end;
+    padding-bottom: 4px;
+  }
+
+  :root[data-kb] .pair-status {
+    height: auto;
+  }
+
+  :root[data-kb] .pair-status-in {
+    position: relative;
+  }
+
+  :root[data-kb] .pair-actions {
+    min-height: 0;
+  }
+}
+
 /* pairing again from an older pairing: leaving keeps that one */
 .pair-later {
   align-self: center;
