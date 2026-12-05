@@ -42,12 +42,13 @@ const FIRST_RATE = 0.12;
 /** A word is shown whole if it ends within this many characters; longer runs grow in place. */
 const WORD_AHEAD = 24;
 /**
- * The longest the reveal waits at a line break for the follow to make room (ms). A wait that makes the
- * text stand still for more than 100 ms is a pause the reader sees: round 5 waited up to 160 ms and
- * doubled them (8 to 16 per answer) to save a step of about 20 px.
+ * The longest the text stands still, counted from its last visible change, before a wait for the follow
+ * gives way (ms). A text that stands still for more than 100 ms is a pause the reader sees: round 5
+ * waited up to 160 ms from the start of each wait and doubled them (8 to 16 per answer), and a wait
+ * counted from its own start still added to the stillness before it (12 to 15).
  */
-const HOLD_MAX_MS = 100;
-/** It waits at all only when the follow's own path says the line fits within this (ms); else it opens now and the follow's bounded cut carries it. */
+const STILL_MAX_MS = 90;
+/** It waits at all only when the follow's own path says the line fits within this (ms); else it opens now. */
 const WAIT_FIT_MS = 80;
 /** At most one wait begins within this long (ms): the waits never add up to a slow stretch. */
 const HOLD_GAP_MS = 600;
@@ -110,6 +111,9 @@ export function useSmoothLength(text: string, streaming: boolean, follow: { curr
   // Since when the reveal waits at a line break for the follow to make room (0: it does not), and when the last wait began.
   const holdFrom = useRef(0);
   const lastHold = useRef(-Infinity);
+  // Whether the wait under way began at a word (it lasts one frame), and when the text last changed on screen.
+  const wordHold = useRef(false);
+  const lastShown = useRef(0);
   // Arrival statistics: the average rate (chars/ms) and interval (ms) of the chunks.
   const arrival = useRef(carried?.arrival ?? { at: 0, size: fresh ? 0 : text.length, rate: 0, interval: 120, pause: 0 });
 
@@ -147,6 +151,8 @@ export function useSmoothLength(text: string, streaming: boolean, follow: { curr
     }
     if (raf.current || pos.current >= text.length) return;
     last.current = now;
+    // The text as it stands now is its last visible change, for the stillness bound (a first wait counts from here).
+    if (!lastShown.current) lastShown.current = now;
     const tick = (t: number) => {
       raf.current = 0;
       const txt = target.current;
@@ -196,28 +202,49 @@ export function useSmoothLength(text: string, streaming: boolean, follow: { curr
       // still rises after the last one (stack-glide.ts `followOwed`), a block of 60 to 78 px that
       // opened at once did not fit the room above the dock, and the follow took the excess in one
       // frame. The reveal waits at the line break, but only where the follow's own path says the line
-      // fits within `WAIT_FIT_MS` (else the follow's bounded cut carries it now), at most `HOLD_MAX_MS`,
+      // fits within `WAIT_FIT_MS`, never once the text has stood still `STILL_MAX_MS`,
       // at most one wait per `HOLD_GAP_MS`, and never once the stream has ended (the rest drains, as
       // designed). A word that may wrap onto a new line (no break crossed) waits one frame at most.
+      // Whitespace alone shows nothing (a blank line before a block, a code line's indent): it waits for the
+      // words after it, so it neither starts a wait nor ends one, and the break before those words is still
+      // seen as one. Shown at once, the blank line spent the wait's budget and the block opened unwaited.
+      if (n > shown.current && pos.current < full && !txt.slice(shown.current, n).trim()) {
+        // On to the end of the word after it when that word is here (the break before it decides as any
+        // would); else nothing new this frame. Never a frame of whitespace alone, never a frame that stalls on it.
+        let s0 = n;
+        while (s0 < full && txt.charCodeAt(s0) <= 32) s0++;
+        let w = s0;
+        while (w < full && w - s0 < WORD_AHEAD && txt.charCodeAt(w) > 32) w++;
+        n = w > s0 ? w : shown.current;
+      }
+      if (!lastShown.current) lastShown.current = t;
       const roomOf = n > shown.current && live.current ? rooms.get(follow) : undefined;
       const f = roomOf ? roomOf() : null;
       let released = false;
-      if (!f) {
+      if (n > shown.current && !f) {
         released = holdFrom.current > 0;
         holdFrom.current = 0;
-      } else {
+      } else if (f) {
         const nl = opensLine(txt, shown.current, n);
         const need = nl >= 0 ? lineGrowth(txt, nl) : LINE_PX;
-        // What the follow may still owe when the line opens (a block taller than the room: once it has arrived, near enough).
-        const owe = Math.max(0, f.room + CUT_OK - need) + 2;
-        const fits = f.owed <= owe;
+        // What the follow may still owe when the line opens (a block taller than the room: once it has arrived).
+        const owe = Math.max(0, f.room + CUT_OK - need);
+        const fits = f.owed <= owe + 0.5;
+        // Never still for longer than `STILL_MAX_MS` since the text last changed, whatever made it still.
+        const still = t - lastShown.current < STILL_MAX_MS;
         let wait = false;
-        if (!fits) {
-          if (holdFrom.current) wait = t - holdFrom.current < (nl >= 0 ? HOLD_MAX_MS : 1);
-          else wait = t - lastHold.current >= HOLD_GAP_MS && (f.until ? f.until(owe) : Infinity) <= WAIT_FIT_MS;
+        if (!fits && still) {
+          // A wait keeps the kind it began as: a word's lasts one frame, a break's while it may.
+          if (holdFrom.current) wait = !wordHold.current || t - holdFrom.current < 1;
+          else wait = (nl < 0 || t - lastHold.current >= HOLD_GAP_MS) && (f.until ? f.until(owe + 0.5) : Infinity) <= WAIT_FIT_MS;
         }
         if (wait) {
-          if (!holdFrom.current) holdFrom.current = lastHold.current = t;
+          if (!holdFrom.current) {
+            holdFrom.current = t;
+            wordHold.current = nl < 0;
+            // Only a break's wait spends the budget: a word's one frame never keeps the next block from its own.
+            if (nl >= 0) lastHold.current = t;
+          }
           n = nl >= 0 ? nl : shown.current;
           pos.current = Math.min(pos.current, Math.max(n, shown.current));
         } else {
@@ -228,7 +255,10 @@ export function useSmoothLength(text: string, streaming: boolean, follow: { curr
       // Let go after a wait, the position ran on meanwhile: one line opens in this frame, never several.
       if (released) {
         const b1 = opensLine(txt, shown.current, n);
-        const b2 = b1 >= 0 ? opensLine(txt, b1 + 1, n) : -1;
+        // The next break after the words the first one opens (a blank line's own break opens nothing).
+        let s1 = b1 + 1;
+        while (b1 >= 0 && s1 < n && txt.charCodeAt(s1) <= 32) s1++;
+        const b2 = b1 >= 0 ? opensLine(txt, s1, n) : -1;
         if (b2 >= 0) {
           n = b2;
           pos.current = Math.min(pos.current, n);
@@ -236,6 +266,7 @@ export function useSmoothLength(text: string, streaming: boolean, follow: { curr
       }
       if (n > shown.current) {
         shown.current = n;
+        lastShown.current = t;
         setLen(n);
       }
       // Dev builds expose the pacing so the lag behind the stream can be measured (scripts, console).

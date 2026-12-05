@@ -132,15 +132,15 @@ describe('where a follow starts (stack-glide.ts followStart)', () => {
     expect(followStart(28, 0, 10, limit)).toEqual({ from: 28, v0: 0 });
   });
 
-  it('two blocks a few frames apart (95 px, r02) start at the room, and the frame that takes the cut moves no further (cook r06)', () => {
-    // The cut (25 px) already moves the conversation by more than a frame's bound: it leaves from rest.
+  it('two blocks a few frames apart (95 px, r02) start at the room, hurried as a start beyond the easy way is (cook r07)', () => {
+    // Cut to the room; its speed stays the hurried one (the first frame's displacement is bounded by the
+    // path, `followPath`'s `firstV`, follow-bound.test.ts), never zeroed: from rest it sat on the edge longer.
     const s = followStart(95, -40, 25, limit);
     expect(s.from).toBe(70);
-    expect(s.v0).toBe(0);
-    // A small cut (5 px) leaves the rest of the frame's 12 px to the follow: 720 - 5 x 60 px/s at most.
+    expect(s.v0).toBe(-25 * (70 - 32));
     const t = followStart(75, -900, 25, limit);
     expect(t.from).toBe(70);
-    expect(t.v0).toBe(-420);
+    expect(t.v0).toBe(-25 * (70 - 32));
   });
 
   it('a block within the room leaves at once and never passes its place', () => {

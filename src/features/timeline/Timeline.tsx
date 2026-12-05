@@ -141,7 +141,11 @@ function followRoom(scroller: HTMLElement, inner: HTMLElement, words: HTMLElemen
   // drawn off, and a turn's gather (gather.ts: its own transform, the newest words held against it).
   const top = inner.getBoundingClientRect().top / z - drawnOff(inner, frameTime());
   const rest = top + layoutTop(words, inner) + words.offsetHeight;
-  const edge = body.getBoundingClientRect().bottom / z - cut;
+  // The dock's top as the eye sees it: the composer's own edge where it stands below the dock's box (its
+  // stack's top, which the cut names, lay a few px under the pane's edge, and a block opened into that
+  // stood behind the pane's top for a frame or two).
+  const card = body.querySelector<HTMLElement>('.cmp-card');
+  const edge = Math.min(body.getBoundingClientRect().bottom / z - cut, card ? card.getBoundingClientRect().top / z : Infinity);
   return { max: Math.max(0, edge - rest - 2), easy: END_EASY };
 }
 

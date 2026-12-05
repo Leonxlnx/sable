@@ -136,7 +136,7 @@ describe('the reveal waits at a block that does not fit yet (smooth.ts, followOw
     m.show({ text: TEXT });
     F.owed = soon(40, 70);
     const seen: number[] = [];
-    for (let i = 0; i < 6; i++) seen.push(frame(m));
+    for (let i = 0; i < 4; i++) seen.push(frame(m));
     // Never past the break while it does not fit (a bare line break may show: it opens nothing).
     for (const n of seen) expect(TEXT.slice(0, n).trimEnd()).toBe(TEXT.slice(0, nl));
     // The follow has made room: the block opens.
@@ -260,12 +260,106 @@ describe('the waits stay few and short (the pause budget)', () => {
     m.show();
     m.show({ text: code });
     F.owed = soon(60, 70, 60);
-    for (let i = 0; i < 3; i++) expect(frame(m, 30)).toBe(first);
+    for (let i = 0; i < 2; i++) expect(frame(m, 30)).toBe(first);
     F.owed = soon(0, 70);
     const n = frame(m, 48);
     expect(n).toBeGreaterThan(first);
     // The fence's first line at most: the position ran on meanwhile, but no second line opens in this frame.
     const opened = code.slice(first, n).split('\n').filter((l) => l.trim()).length;
     expect(opened).toBeLessThanOrEqual(1);
+  });
+});
+
+/** A follow that owes `owed0` px from now and comes home at the bound (0.72 px/ms): its owed way and its own path, read at the test's clock. */
+function lag(owed0: number, room: number) {
+  const t0 = now;
+  const owed = () => Math.max(0, owed0 - 0.72 * (now - t0));
+  return {
+    get owed() {
+      return owed();
+    },
+    room,
+    until: (x: number) => Math.max(0, (owed() - x) / 0.72),
+  };
+}
+
+describe('whitespace, words and the stillness bound (review of round 6, findings 3 and 4)', () => {
+  it('the blank line before a heading neither waits nor spends the wait: the heading waits for its room', () => {
+    const text = 'Intro line here.\n\n## Heading that opens at once';
+    const nl = text.indexOf('\n');
+    const head = text.indexOf('##');
+    const m = mount(text.slice(0, nl));
+    m.show();
+    m.show({ text });
+    const t0 = now;
+    F.owed = lag(60, 70);
+    const seen: { n: number; t: number }[] = [];
+    for (let i = 0; i < 40; i++) seen.push({ n: frame(m), t: now - t0 });
+    // The blank line never stands alone on screen, and the heading opens only once the follow made room for it.
+    expect(seen.some((s) => s.n > nl && s.n <= head)).toBe(false);
+    const opened = seen.find((s) => s.n > head)!;
+    expect(opened.t).toBeGreaterThanOrEqual(((60 - (70 + 12 - 64)) / 0.72) - 17);
+    expect(opened.t).toBeLessThanOrEqual(90 + 17);
+  });
+
+  it("a code line's indent does not end the wait for its line", () => {
+    const text = 'const a = 1;\n        const b = 2;';
+    const nl = text.indexOf('\n');
+    const m = mount(text.slice(0, nl));
+    m.show();
+    m.show({ text });
+    const t0 = now;
+    F.owed = lag(80, 70);
+    let at = -1;
+    for (let i = 0; i < 30 && at < 0; i++) if (frame(m) > nl + 9) at = now - t0;
+    // Its line takes 30 px: it opens once the follow owes no more than 52 px, about 38 ms in, not at the indent.
+    expect(at).toBeGreaterThanOrEqual(38 - 17);
+  });
+
+  it("a word's one-frame wait never spends a break's budget", () => {
+    const text = 'Words that run on and on here.\n\n## A heading right after';
+    const brk = text.indexOf('\n');
+    const head = text.indexOf('##');
+    const m = mount(text.slice(0, 5));
+    m.show();
+    m.show({ text });
+    F.owed = lag(75, 70);
+    let rearmed = false;
+    const seen: number[] = [];
+    for (let i = 0; i < 60; i++) {
+      const n = frame(m);
+      seen.push(n);
+      // The follow owes a block's worth again as the reveal reaches the break (a paragraph that wrapped).
+      if (!rearmed && n >= brk - 3) {
+        rearmed = true;
+        F.owed = lag(60, 70);
+      }
+    }
+    // The break waited (the text stood on it for frames), though a word's wait came less than 600 ms before.
+    expect(seen.filter((n) => n === brk).length).toBeGreaterThan(1);
+    expect(seen.at(-1)).toBe(text.length);
+    expect(seen.some((n) => n > head)).toBe(true);
+  });
+
+  it('never still for more than about 90 ms since the text last changed, whatever the follow says', () => {
+    const text = 'First paragraph done.\n\n## Heading that never fits';
+    const nl = text.indexOf('\n');
+    const m = mount(text.slice(0, nl));
+    m.show();
+    m.show({ text });
+    F.owed = { owed: 60, room: 70, until: () => 40 };
+    let last = now;
+    let still = 0;
+    let n0 = nl;
+    for (let i = 0; i < 40; i++) {
+      const n = frame(m);
+      if (n !== n0) {
+        still = Math.max(still, now - last);
+        last = now;
+        n0 = n;
+      }
+    }
+    expect(n0).toBe(text.length);
+    expect(still).toBeLessThanOrEqual(90 + 17);
   });
 });

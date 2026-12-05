@@ -288,9 +288,7 @@ export const FOLLOW_VMAX = RISE_SPEED * 1000;
  */
 export function followPath(x0: number, v0: number, w: number, vmax = FOLLOW_VMAX, firstV = vmax): { frames: Keyframe[]; ms: number; xs: number[]; vs: number[] } {
   let x = x0;
-  // `firstV`: the bound over its first frame (two samples, as the compositor reads between them), when a cut already moved the conversation in it.
-  let cap = Math.min(vmax, firstV);
-  let v = Math.max(-cap, Math.min(cap, v0));
+  let v = Math.max(-vmax, Math.min(vmax, v0));
   const xs = [x];
   const vs = [v];
   let ms = 0;
@@ -298,16 +296,21 @@ export function followPath(x0: number, v0: number, w: number, vmax = FOLLOW_VMAX
   // 2.1 s), and a path cut there took the rest in its last frame (348 px).
   const until = SPRING_MAX_MS + (Math.abs(x0) / vmax) * 1000;
   while (ms < until) {
-    if (ms >= FIRST_FRAME_MS) cap = vmax;
+    // `firstV`: over its first frame (two samples, as the compositor reads between them) only its displacement
+    // is bounded, when a cut already moved the conversation in that frame; its speed stays the hurried one, so
+    // it leaves at once after (stood still and left from rest, the newest line sat on the dock's edge longer).
+    const capX = (ms < FIRST_FRAME_MS ? Math.min(vmax, firstV) : vmax) / 1000;
     for (let k = 0; k < SPRING_STEP_MS; k++) {
       // Held at the bound while the spring would go faster still, else its own exact step (never more than the bound in it).
       const a = -w * w * x - 2 * w * v;
-      if (Math.abs(v) >= cap && Math.sign(a) === Math.sign(v)) x += v / 1000;
+      let dx: number;
+      if (Math.abs(v) >= vmax && Math.sign(a) === Math.sign(v)) dx = v / 1000;
       else {
         const s = springAt(x, v, w, 0.001);
-        x += Math.max(-cap / 1000, Math.min(cap / 1000, s.x - x));
-        v = Math.max(-cap, Math.min(cap, s.v));
+        dx = s.x - x;
+        v = Math.max(-vmax, Math.min(vmax, s.v));
       }
+      x += Math.max(-capX, Math.min(capX, dx));
     }
     ms += SPRING_STEP_MS;
     xs.push(x);
@@ -563,11 +566,8 @@ export function followStart(from: number, v0: number, w: number, limit: FollowLi
   if (over > 0) v = Math.min(v, -w * over);
   // Never faster than reaches home without passing it (a critically damped spring overshoots when v0 < -w x).
   if (x > 0) v = Math.max(v, -w * x);
-  // Cut to the room, the conversation already moves by the cut in this frame: it leaves no faster than
-  // keeps the frame within the follow's bound (`FOLLOW_VMAX` over a frame of 60 Hz). Hurried as well, a
-  // block taller than the room (a code block opening, 80 px against 70) moved 20 to 26 px in one frame.
-  const cut = from - x;
-  if (cut > 0) v = Math.max(v, Math.min(0, cut * FRAME_HZ - FOLLOW_VMAX));
+  // Cut to the room, the conversation already moves by the cut in this frame: the follow's first frame is
+  // bounded by what is left of the frame's 12 px (`followPath`'s `firstV`), its hurried speed kept after it.
   return { from: x, v0: v };
 }
 
@@ -613,7 +613,10 @@ export function followY(el: Element | null | undefined, d: number, now = frameTi
   const w = stiffAt(from);
   // Never faster than `FOLLOW_VMAX`: a block that opened at once comes in over its next frames. Its first
   // frame has already moved by the cut: it moves no more than the rest of a frame's bound in it.
-  const path = followPath(from, v0, w, FOLLOW_VMAX, cut > 0 ? Math.max(0, FOLLOW_VMAX - cut * FRAME_HZ) : FOLLOW_VMAX);
+  // A cut of 12 px or more is over the bound whatever the follow does: it leaves at once (stood still for
+  // its first frame, it left from rest and the newest line sat on the dock's edge some frames longer).
+  const firstV = cut > 0 && cut * FRAME_HZ < FOLLOW_VMAX ? FOLLOW_VMAX - cut * FRAME_HZ : FOLLOW_VMAX;
+  const path = followPath(from, v0, w, FOLLOW_VMAX, firstV);
   const anim = play(el, path.frames, { duration: path.ms, easing: 'linear' });
   if (!anim) return null;
   // Started on this frame's clock, not pending: a pending animation holds its first keyframe until the

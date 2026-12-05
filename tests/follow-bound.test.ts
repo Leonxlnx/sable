@@ -149,4 +149,16 @@ describe("the follow's first frame and its whole way (review of round 5, finding
     glideY(conv.el, 40, 200, { ms: 300 });
     expect(ys(live.made[2].frames)[0]).toBeCloseTo(holdAt200, 1);
   });
+
+  it('a start cut by 12 px or more leaves at once after its first frame, with the hurried speed', () => {
+    const f = fakeEl();
+    f.at(0);
+    // A way of 120 px against a room of 70: cut 50 in this frame, then it must not stand still.
+    followY(f.el, 120, 0, endStiffness, { max: 70, easy: 32 });
+    const { frames, opts } = f.made[0];
+    const ms = Number(opts.duration);
+    expect(ys(frames)[0]).toBeCloseTo(70, 1);
+    expect(at(frames, ms, 50)).toBeLessThan(70 - 18);
+    expect(at(frames, ms, 100)).toBeLessThan(70 - 40);
+  });
 });
