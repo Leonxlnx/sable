@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { drawnY, followY, glideY } from '../src/features/composer/stack-glide';
+import { drawnY, followY, glideLeft, glideY } from '../src/features/composer/stack-glide';
 import { endStiffness } from '../src/features/timeline/follow';
 
 /** An element whose animations are recorded; each runs on the given start time. */
@@ -48,10 +48,9 @@ describe("the live line's hold when a dock glide takes the follow's place (stack
     live.at(50);
     glideY(conv.el, 120, 50, { ms: 300 });
     const first = live.made[1];
-    const run = conv.made[1];
-    // Where the line's hold stands at 200 ms: its own start, on the glide's clock and curve.
-    const from = ys(run.frames)[0];
-    const holdAt200 = ys(first.frames)[0] * (drawnY(conv.el, 200) / from);
+    // Where the line's hold stands at 200 ms, read from its own animation: its first keyframe, 150 ms into
+    // its 300 ms on the dock's curve (`glideLeft`, the curve every dock glide is played on).
+    const holdAt200 = glideLeft(ys(first.frames)[0], 200 - 50, Number(first.opts.duration));
     conv.at(200);
     live.at(200);
     glideY(conv.el, 40, 200, { ms: 300 });

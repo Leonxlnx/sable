@@ -1,5 +1,5 @@
 import { play, reducedMotion, uiZoom } from '@/lib/motion';
-import { drawnY, glideLeft, glideY, RISE, RISE_MIN_MS, RISE_SPEED, riseMs } from '@/features/composer/stack-glide';
+import { drawnY, glideLeft, RISE, RISE_MIN_MS, RISE_SPEED } from '@/features/composer/stack-glide';
 
 /**
  * A turn's end while the view keeps its end: its pieces gather into one line (TurnView). Laid out
@@ -16,9 +16,9 @@ import { drawnY, glideLeft, glideY, RISE, RISE_MIN_MS, RISE_SPEED, riseMs } from
  * `translate` (stack-glide.ts): the two add up. As one run, the follow that took over when the acts
  * row came under the answer carried the gather's whole way at its stiffest and was home in a tenth of
  * a second, while the answer's hold still ran the rise's clock: the answer sank behind the composer
- * for three frames and rose again. The transform is the gather's alone: a send that wants it (the
- * flight's room-making, composer/flight.ts `scrollAhead`) first hands what is left of the gather to
- * the dock's glide (`handGather`).
+ * for three frames and rose again. The transform is the gather's alone: a send's room-making lift
+ * (composer/flight.ts `scrollAhead`) waits while a gather runs, and a turn does not gather while a send
+ * is in the air to its conversation (`sendTo`).
  */
 
 /** How long the words of the pieces that gather take to go, before the layout closes (ms). */
@@ -86,7 +86,7 @@ interface Glide {
   /** Each held row and the hold it started with (a hold keeps the conversation's proportion of its way). */
   rows: Map<Element, number>;
   holds: Animation[];
-  /** Handed to the dock's glide by a send (`handGather`): how long its rides still run (ms). */
+  /** Taken over by a second gather: how long that one's clock still holds its rows (ms). */
   handed?: number;
 }
 const gathers = new WeakMap<Element, Glide>();
@@ -200,7 +200,7 @@ function close(tg: HTMLElement, g: Gathering, end: () => void, kept: { current: 
   // A send's lift already moves the conversation (a send in the first moments after the turn's end): the
   // property is the send's, and the pieces close on their own transitions. Given up after the layout had
   // closed, everything above the anchor dropped by the fold in one frame.
-  if (liftedBySend(inner)) return end();
+  if (liftedBySend(inner) || sending(inner)) return end();
   const at0 = layoutTop(stay.words, inner) - layoutTop(tg, inner);
   const pad0 = parseFloat(getComputedStyle(inner).paddingBottom) || 0;
   tg.setAttribute('data-gathered', '');
@@ -223,7 +223,9 @@ function close(tg: HTMLElement, g: Gathering, end: () => void, kept: { current: 
     // it has left: drawn with the conversation they stood its remainder above their place, over the answer.
     if (typeof MutationObserver === 'function') {
       const mo = new MutationObserver((recs) => {
-        for (const r of recs) for (const n of r.addedNodes) if (n instanceof HTMLElement) holdWithGather(inner, n);
+        // Only what comes after the anchor stands with it; a node above it (a turn built behind the spacer, a
+        // piece of the turn mounted again) is drawn with the conversation like its neighbours.
+        for (const r of recs) for (const n of r.addedNodes) if (n.nodeType === 1 && now.words.compareDocumentPosition(n) & 4) holdWithGather(inner, n as Element);
       });
       mo.observe(inner, { childList: true });
       mo.observe(tg, { childList: true });
@@ -233,7 +235,7 @@ function close(tg: HTMLElement, g: Gathering, end: () => void, kept: { current: 
     const off = () => {
       const mine = g.glide;
       if (!mine || mine.anim !== glide || g.done) return;
-      // Handed to the dock's glide: the rows ride on for its clock, still painted past the turn's box.
+      // Taken over by a second gather: its rows are held on that one's clock, still painted past the turn's box.
       if (mine.handed) g.timers.push(window.setTimeout(end, mine.handed + GLIDE_SAFETY_MS));
       else end();
     };
@@ -296,37 +298,45 @@ export function glideGather(inner: Element, rows: Element[], glide: number, hold
   return anim;
 }
 
+/** Sends in the air to a conversation (composer/flight.ts, from the press to the landing). */
+const sends = new WeakMap<Element, number>();
+
 /**
- * A send takes the conversation's motion over (composer/flight.ts: its room-making `transform`, the
- * stand-in's rise): what is left of a gather under way goes on as the dock's glide (`translate`, which
- * every later glide carries on from where it stands, together with a follow or glide already under
- * way) and each row it held keeps its own remainder of the hold on that glide's clock, so nothing jumps
- * and the gather's `transform` is free. Two animations of one property on one element: the later one
- * replaced the gather at once, the conversation above the answer jumped by what the gather had left and
- * the answer dropped by its hold, then jumped back when the send's lift ended.
+ * A send's flight to the conversation `inner` begins (composer/flight.ts); returns its end. While one is
+ * in the air a turn that ends does not gather (`close`): the card is aimed at its row from the
+ * conversation's drawn place, and a row the gather holds does not carry the gather's part of it, so a
+ * queued message the bridge sent at the turn's end landed below its row by what the gather still had to go.
  */
-export function handGather(inner: Element | null | undefined, now = performance.now()): void {
+export function sendTo(inner: Element | null | undefined): () => void {
+  if (!inner) return () => {};
+  sends.set(inner, (sends.get(inner) ?? 0) + 1);
+  let done = false;
+  return () => {
+    if (done) return;
+    done = true;
+    const n = (sends.get(inner) ?? 1) - 1;
+    if (n > 0) sends.set(inner, n);
+    else sends.delete(inner);
+  };
+}
+
+/** Whether a send is in the air to the conversation, or its stand-in already stands in it. */
+function sending(inner: Element): boolean {
+  return (sends.get(inner) ?? 0) > 0 || !!inner.querySelector?.(':scope > [data-standin]');
+}
+
+/**
+ * How far the gather's hold draws the row holding `el` from where the conversation draws it (px; 0: no
+ * row of a gather under way holds it): what a reader adds to `drawnOff` for a held row (a send's card
+ * landing on a row that mounted while the gather glides, composer/flight.ts `targetAt`).
+ */
+export function heldOff(el: Element | null | undefined, now = performance.now()): number {
+  const inner = el?.closest?.('.tl-content');
   const g = inner ? gathers.get(inner) : undefined;
-  if (!inner || !g) return;
-  const left = gatherDrawn(inner, now);
-  const share = Math.abs(g.from) > 0.5 ? left / g.from : 0;
-  const ms = riseMs(left);
-  if (Math.abs(left) >= 0.5) g.handed = ms;
-  g.anim.cancel();
-  for (const a of g.holds) a.cancel();
-  gathers.delete(inner);
-  if (Math.abs(left) < 0.5) return;
-  // Carried on with whatever already moves the conversation (the acts row's follow lives some 0.7 s after a
-  // turn's end, the whole of a usual gather): `glideY` takes a run under way on from where it stands.
-  // Waiting for none, the hand-over dropped the gather in the frame of the press (73 px).
-  if (!glideY(inner, left, now, { ms, ease: RISE })) return;
-  // Each held row by the gather's own part only, on the new run's clock: ridden against the whole run, it
-  // would also take back the follow's part and jump by it.
-  for (const [row, h] of g.rows) {
-    if (!(row as { isConnected?: boolean }).isConnected) continue;
-    const rest = h * share;
-    if (Math.abs(rest) >= 0.5) play(row, [{ translate: `0 ${rest.toFixed(2)}px` }, { translate: '0 0' }], { duration: ms, easing: RISE.css });
-  }
+  if (!el || !g || g.anim.playState !== 'running' || Math.abs(g.from) < 0.5) return 0;
+  const share = gatherDrawn(inner, now) / g.from;
+  for (const [row, h] of g.rows) if (row === el || row.contains(el)) return h * share;
+  return 0;
 }
 
 /**

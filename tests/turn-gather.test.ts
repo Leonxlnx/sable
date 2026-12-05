@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { drawnY, followY, RISE } from '../src/features/composer/stack-glide';
+import { followY, RISE } from '../src/features/composer/stack-glide';
 import { endStiffness } from '../src/features/timeline/follow';
-import { anchorAt, drawnOff, GATHER_MAX_MS, GATHER_OUT_MS, gatherDrawn, gatherMs, gatherPlan, gathering, glideGather, handGather, holdWithGather, startGather } from '../src/features/timeline/gather';
+import { anchorAt, drawnOff, GATHER_MAX_MS, GATHER_OUT_MS, gatherDrawn, gatherMs, gatherPlan, glideGather, heldOff, holdWithGather, sendTo, startGather } from '../src/features/timeline/gather';
 
 /** An element whose animations are recorded; each runs on the given start time and can be read back. */
 function fakeEl() {
@@ -134,54 +134,7 @@ describe("a turn's gather (timeline/gather.ts)", () => {
   });
 });
 
-describe('a send right after a turn ends (gather.ts handGather)', () => {
-  it("with the acts row's follow still under way beside the gather (the usual case): nothing above the answer jumps, the answer keeps its place", () => {
-    const inner = fakeEl();
-    const answer = fakeEl();
-    // The acts row came under the answer as the turn settled: a follow of 32 px from 0 ms.
-    followY(inner.el, 32, 0, endStiffness);
-    inner.at(127);
-    answer.at(127);
-    glideGather(inner.el, [answer.el], -200, 200, 127);
-    const t = 330;
-    const hold0 = 200 * (1 - RISE.at((t - 127) / gatherMs(200)));
-    const above0 = drawnOff(inner.el, t);
-    const answer0 = above0 + hold0;
-    expect(drawnY(inner.el, t)).toBeGreaterThan(1);
-    inner.at(t);
-    answer.at(t);
-    handGather(inner.el, t);
-    expect(gathering(inner.el)).toBe(false);
-    expect(inner.made.filter((m) => m.anim.playState === 'running' && 'transform' in m.frames[0])).toHaveLength(0);
-    // One run now carries the follow and the gather's remainder; the answer is held by the gather's part only.
-    const above1 = drawnOff(inner.el, t);
-    const answer1 = above1 + ys(answer.made.at(-1)!.frames)[0];
-    expect(above1).toBeCloseTo(above0, 1);
-    expect(answer1).toBeCloseTo(answer0, 1);
-    expect(answer.made.at(-1)!.opts.duration).toBe(inner.made.at(-1)!.opts.duration);
-  });
-
-  it('with nothing else under way it goes on as the dock\'s glide alone', () => {
-    const inner = fakeEl();
-    const answer = fakeEl();
-    glideGather(inner.el, [answer.el], -180, 180, 0);
-    const t = 200;
-    const left = gatherDrawn(inner.el, t);
-    inner.at(t);
-    answer.at(t);
-    handGather(inner.el, t);
-    expect(drawnOff(inner.el, t)).toBeCloseTo(left, 5);
-    expect(ys(answer.made.at(-1)!.frames)[0]).toBeCloseTo(-left, 1);
-  });
-
-  it('with no gather under way it does nothing', () => {
-    const inner = fakeEl();
-    handGather(inner.el, 0);
-    expect(inner.made).toHaveLength(0);
-  });
-});
-
-describe('a row that mounts while the gather glides (gather.ts holdWithGather)', () => {
+describe('a row that mounts while the gather glides (gather.ts holdWithGather, heldOff)', () => {
   it('is held by what the gather has left, on its clock and start: it stands at its place', () => {
     const inner = fakeEl();
     const late = fakeEl();
@@ -191,22 +144,25 @@ describe('a row that mounts while the gather glides (gather.ts holdWithGather)',
     const m = late.made[0];
     expect(m.anim.startTime).toBe(0);
     expect(m.opts).toMatchObject({ duration: gatherMs(200), easing: RISE.css });
-    for (const t of [140, 300, 500]) {
-      const hold = ys(m.frames)[0] * (1 - RISE.at(Math.min(1, t / gatherMs(200))));
-      expect(gatherDrawn(inner.el, t) + hold).toBeCloseTo(0, 5);
-    }
+    // Its hold read from its own keyframes and timing, against the conversation's transform read from its own.
+    const own = (frames: Keyframe[], t: number) => parseFloat(String(frames[0].translate ?? frames[0].transform).replace(/[^-\d.]+/g, ' ').trim().split(' ').pop()!) * (1 - RISE.at(Math.min(1, t / gatherMs(200))));
+    for (const t of [140, 300, 500]) expect(own(inner.made[0].frames, t) + own(m.frames, t)).toBeCloseTo(0, 5);
   });
 
-  it('handed over to a send later, it keeps its own remainder like the rest', () => {
+  it("a send's card aimed at a held row counts the hold: the conversation's offset and the row's hold add up to where the row is drawn", () => {
     const inner = fakeEl();
-    const late = fakeEl();
-    glideGather(inner.el, [], -200, 200, 0);
-    holdWithGather(inner.el, late.el);
-    inner.at(250);
-    late.at(250);
-    const left = gatherDrawn(inner.el, 250);
-    handGather(inner.el, 250);
-    expect(ys(late.made.at(-1)!.frames)[0]).toBeCloseTo(-left, 1);
+    const row = fakeEl();
+    Object.assign(row.el, { closest: () => inner.el, contains: (x: unknown) => x === row.el });
+    glideGather(inner.el, [row.el], -200, 200, 0);
+    for (const t of [0, 150, 300]) {
+      const p = 1 - RISE.at(Math.min(1, t / gatherMs(200)));
+      // Drawn: the conversation 200 p higher, the row held 200 p lower: at its place.
+      expect(drawnOff(inner.el, t) + heldOff(row.el, t)).toBeCloseTo(-200 * p + 200 * p, 5);
+    }
+    // A row the gather does not hold is drawn with the conversation.
+    const other = fakeEl();
+    Object.assign(other.el, { closest: () => inner.el });
+    expect(heldOff(other.el, 150)).toBe(0);
   });
 });
 
@@ -216,7 +172,7 @@ function fakeTurn(kids: { fold: boolean; open: boolean; top: number; h: number }
   const anims: Element[] = [];
   const scroller = { getBoundingClientRect: () => ({ top: -view.scrollTop }) };
   const inner = { ...fakeEl(), parentElement: scroller } as unknown as ReturnType<typeof fakeEl> & { parentElement: unknown };
-  const innerEl = Object.assign(inner.el, { offsetTop: 0, offsetParent: null, parentElement: scroller });
+  const innerEl = Object.assign(inner.el, { offsetTop: 0, offsetParent: null, parentElement: scroller, standIn: false, querySelector: () => (innerEl.standIn ? {} : null) });
   const tg = {
     isConnected: true,
     offsetTop: 0,
@@ -229,10 +185,19 @@ function fakeTurn(kids: { fold: boolean; open: boolean; top: number; h: number }
     hasAttribute: (a: string) => attrs.has(a),
     closest: () => innerEl,
   };
-  tg.children = kids.map((k) => {
+  tg.children = kids.map((k, i) => {
     const f = fakeEl();
     anims.push(f.el);
     return Object.assign(f.el, {
+      nodeType: 1,
+      order: i * 10,
+      compareDocumentPosition(this: { order: number }, o: { order: number }) {
+        return o.order > this.order ? 4 : 2;
+      },
+      closest: () => innerEl,
+      contains(this: unknown, x: unknown) {
+        return x === this;
+      },
       offsetTop: k.top,
       offsetParent: innerEl,
       parentElement: tg,
@@ -242,14 +207,33 @@ function fakeTurn(kids: { fold: boolean; open: boolean; top: number; h: number }
       made: f.made,
     });
   });
-  return { tg: tg as unknown as HTMLElement, attrs, inner, kids, view };
+  // A node that mounts later, at `order` in document order (the turn's pieces stand at 0, 10, 20, ...).
+  const mount = (order: number) => {
+    const f = fakeEl();
+    return { f, node: Object.assign(f.el, { nodeType: 1, order, closest: () => innerEl }) };
+  };
+  return { tg: tg as unknown as HTMLElement, attrs, inner, innerEl, kids, view, mount };
 }
 
 describe('a gather on a turn as it ends (gather.ts startGather)', () => {
   let observed: (() => void)[] = [];
+  let mutated: ((recs: { addedNodes: unknown[] }[]) => void)[] = [];
   beforeEach(() => {
     vi.useFakeTimers();
     observed = [];
+    mutated = [];
+    vi.stubGlobal(
+      'MutationObserver',
+      class {
+        constructor(private f: (recs: { addedNodes: unknown[] }[]) => void) {}
+        observe() {
+          if (!mutated.includes(this.f)) mutated.push(this.f);
+        }
+        disconnect() {
+          mutated = mutated.filter((g) => g !== this.f);
+        }
+      },
+    );
     vi.stubGlobal('window', { setTimeout: (f: () => void, ms: number) => setTimeout(f, ms), clearTimeout: (t: number) => clearTimeout(t) });
     vi.stubGlobal('document', { documentElement: { style: { zoom: '' } } });
     vi.stubGlobal('getComputedStyle', () => ({ paddingBottom: '200px' }));
@@ -360,6 +344,60 @@ describe('a gather on a turn as it ends (gather.ts startGather)', () => {
     t.inner.made.at(-1)!.anim.finish();
     await Promise.resolve();
     await Promise.resolve();
+    expect(t.attrs.size).toBe(0);
+  });
+
+  it('a node that mounts after the anchor while it glides is held; one that mounts above it is not', async () => {
+    const t = fakeTurn([
+      { fold: false, open: false, top: 0, h: 60 },
+      { fold: true, open: false, top: 60, h: 120 },
+      { fold: true, open: true, top: 180, h: 60 },
+    ]);
+    startGather(t.tg, { current: true });
+    await Promise.resolve();
+    vi.advanceTimersByTime(GATHER_OUT_MS);
+    (t.tg.children[2] as unknown as { offsetTop: number }).offsetTop = 60;
+    observed.shift()!();
+    expect(mutated).toHaveLength(1);
+    const after = t.mount(30);
+    const above = t.mount(5);
+    mutated[0]([{ addedNodes: [after.node, above.node] }]);
+    // Held by the whole of the gather's way (120 px here), from the gather's start.
+    expect(after.f.made).toHaveLength(1);
+    expect(after.f.made[0].frames[0]).toEqual({ translate: '0 120.00px' });
+    expect(above.f.made).toHaveLength(0);
+  });
+
+  it("a queued message's flight at the turn's end: no gather while it is in the air, so its row is never a held one and the card lands on it", async () => {
+    const t = fakeTurn([
+      { fold: false, open: false, top: 0, h: 60 },
+      { fold: true, open: false, top: 60, h: 120 },
+      { fold: true, open: true, top: 180, h: 60 },
+    ]);
+    startGather(t.tg, { current: true });
+    await Promise.resolve();
+    // The bridge sent the queued message as the turn ended: its flight is in the air to this conversation.
+    const landed = sendTo(t.innerEl);
+    vi.advanceTimersByTime(GATHER_OUT_MS);
+    expect(t.attrs.size).toBe(0);
+    expect(observed).toHaveLength(0);
+    // Its row, wherever it mounts, is drawn with the conversation: nothing to take back.
+    const row = t.mount(40);
+    expect(heldOff(row.node, 200)).toBe(0);
+    expect(drawnOff(t.innerEl, 200)).toBe(0);
+    landed();
+  });
+
+  it("a send's stand-in already standing in the conversation: no gather either", async () => {
+    const t = fakeTurn([
+      { fold: false, open: false, top: 0, h: 60 },
+      { fold: true, open: false, top: 60, h: 120 },
+      { fold: true, open: true, top: 180, h: 60 },
+    ]);
+    startGather(t.tg, { current: true });
+    await Promise.resolve();
+    t.innerEl.standIn = true;
+    vi.advanceTimersByTime(GATHER_OUT_MS);
     expect(t.attrs.size).toBe(0);
   });
 
