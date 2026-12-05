@@ -51,13 +51,17 @@ const WORD_AHEAD = 24;
  * drains quickly rather than snapping in; when the reader has scrolled away (`follow.current`
  * false) it catches up at once. Returns how many characters of `text` to show.
  */
-export function useSmoothLength(text: string, streaming: boolean, follow: { current: boolean }, id?: string): number {
+export function useSmoothLength(text: string, streaming: boolean, follow: { current: boolean }, id?: string, arriving = true): number {
   // Mounting mid-stream (opening a running session) shows what is there; only new text is paced.
   // A text that moves to another place in the turn while it is still being revealed (a step arrived
   // and it became part of the story) carries its reveal over instead of completing at once.
   const [carried] = useState(() => (id ? takeCarry(id, text.length) : undefined));
-  const [fresh] = useState(() => !carried && streaming && text.length > 0 && text.length <= FIRST_CHUNK && follow.current && !reducedMotion());
-  const start = carried?.shown ?? (fresh ? 0 : text.length);
+  // An answer's first chunk, in a conversation that was already on screen (`arriving`: the timeline's own
+  // `live`, false for a view just built, so a chat switched back to mid-answer is not typed again). It
+  // starts with its first whole word in the frame it mounts: the live line goes in that commit, and from
+  // nothing the first word came only with the next animation frame, several under load.
+  const [fresh] = useState(() => !carried && arriving && streaming && text.length > 0 && text.length <= FIRST_CHUNK && follow.current && !reducedMotion());
+  const start = carried?.shown ?? (fresh ? firstWord(text) : text.length);
   const [len, setLen] = useState(start);
   const target = useRef(text);
   target.current = text;
@@ -68,6 +72,8 @@ export function useSmoothLength(text: string, streaming: boolean, follow: { curr
   const v = useRef(carried?.v ?? 0);
   const raf = useRef(0);
   const last = useRef(0);
+  // A first chunk's reveal leaves at its pace in its first frame (`fresh`).
+  const kick = useRef(fresh);
   // Arrival statistics: the average rate (chars/ms) and interval (ms) of the chunks.
   const arrival = useRef(carried?.arrival ?? { at: 0, size: fresh ? 0 : text.length, rate: 0, interval: 120, pause: 0 });
 
@@ -136,9 +142,11 @@ export function useSmoothLength(text: string, streaming: boolean, follow: { curr
         const buffer = rate * Math.min(MAX_BUFFER_MS, Math.max(MIN_BUFFER_MS, s.interval * BUFFER_INTERVALS, s.pause * PAUSE_SHARE));
         want = Math.max(rate * FLOOR_SHARE, rate + (backlog - buffer) / CORRECT_MS);
       } else want = Math.max(rate, backlog / END_LAG_MS);
-      // Nothing shown yet: the flow begins at its pace (eased in from rest, the first words came late).
-      if (shown.current === 0 && v.current === 0) v.current = want;
+      // Nothing shown yet, or a first chunk's first frame: the flow begins at its pace (eased in from rest,
+      // the next words came late).
+      if ((kick.current || shown.current === 0) && v.current === 0) v.current = want;
       else v.current += (want - v.current) * (1 - Math.exp(-dt / ACCEL_MS));
+      kick.current = false;
       pos.current = Math.min(full, pos.current + Math.max(v.current, MIN_RATE) * dt);
       // Show whole words: run on to the end of the word the position landed in. The position itself
       // keeps its own pace (it is not moved to the word's end): moved there, every word cost the reveal
@@ -175,6 +183,18 @@ export function useSmoothLength(text: string, streaming: boolean, follow: { curr
   );
 
   return Math.min(len, text.length);
+}
+
+/**
+ * Where a first chunk's reveal starts (pure): after its leading blanks and its first word, as the reveal
+ * shows words (a word longer than `WORD_AHEAD` shows that much of itself and grows in place).
+ */
+export function firstWord(text: string): number {
+  let i = 0;
+  while (i < text.length && text.charCodeAt(i) <= 32) i++;
+  let e = i;
+  while (e < text.length && e - i < WORD_AHEAD && text.charCodeAt(e) > 32) e++;
+  return e;
 }
 
 interface Carry {
