@@ -5,6 +5,7 @@ import { freezeSignal, pour, prewarmSignal, type Pour } from './signal';
 import { fieldBeatAt } from '@/art/events';
 import { quarterTiles } from '@/art/veil';
 import { addStandIn, dropStandIn, scopeStandIn, standInTaken } from '@/features/timeline/stand-in';
+import { drawnY, rideAgainst, riseReaches } from './stack-glide';
 import { BORN, COLLAPSE, collapseEase, linearEasing, planSignal, shiftAt, shiftEase, type Box, type SignalPlan, type SignalSpec } from './signal-shape';
 
 /**
@@ -659,7 +660,10 @@ export function launchFlight(source: Source, opts: { dest: FlightDest; submitId?
   } else box = rowBoxOf(g, from, first ? 0 : shrink);
 
   // From here on, writes only.
-  const spec: SignalSpec = { from, to: box, kind: bubble ? 'bubble' : 'row', ...(steer ? { tone: 0.6 } : {}) };
+  const plain: SignalSpec = { from, to: box, kind: bubble ? 'bubble' : 'row', ...(steer ? { tone: 0.6 } : {}) };
+  // At the end of a conversation that fills the view the last lines rise out of the card's place first.
+  const wait = room > 0.5 && g.fromEnd <= 2 && room <= g.viewH ? riseWait(room, LANDING_GAP, planSignal(plain).land) : 0;
+  const spec: SignalSpec = wait > 0.5 ? { ...plain, wait } : plain;
   // Under a first message the bar leaves while the line draws: room for that below.
   const signal = pour(spec, first ? 150 : 0);
   const f: Flight = {
@@ -1000,6 +1004,24 @@ const followAt = (ms: number) => {
 const AHEAD_MS = 300;
 const AHEAD_WAIT = 64;
 
+/** How long after the press the conversation's rise for a sent card has begun (ms): the stand-in's render and the frame that first draws the glide. */
+const RISE_BEGINS = 30;
+/** The longest the line is slowed for a rise (ms). */
+const RISE_WAIT_MAX = 110;
+
+/**
+ * How much longer the line takes to reach the card of a message sent at the end of a conversation
+ * that fills the view (pure). The conversation rises `room` px for the card and its line (Timeline.tsx,
+ * on stack-glide.ts `RISE`), and its last lines stand in the card's place until they have risen `room`
+ * less the `gap` kept above the card. On the dock's sudden curve that took 65 ms; on the rise's even
+ * one about 160, and a line that arrived after its usual 100 opened the card's well over the last
+ * lines for some frames. So it arrives when they are out: `land` is when it would without waiting.
+ */
+export function riseWait(room: number, gap: number, land: number): number {
+  const clear = RISE_BEGINS + riseReaches(room, room - gap);
+  return Math.round(Math.min(RISE_WAIT_MAX, Math.max(0, clear - land)));
+}
+
 /** The content's own vertical offset as drawn now (CSS px). */
 const liftOf = (el: HTMLElement) => new DOMMatrixReadOnly(getComputedStyle(el).transform).m42 || 0;
 
@@ -1271,7 +1293,13 @@ function land(f: Flight) {
         item.style.contentVisibility = 'visible';
         window.setTimeout(() => (item.style.contentVisibility = ''), 260);
       }
-      play(shown, [{ translate: `${dx.toFixed(2)}px ${dy.toFixed(2)}px` }, { translate: '0px 0px' }], { duration: 200, easing: EASE_OUT });
+      // The conversation still rises under it (its room is made by a glide, Timeline.tsx) and the copy
+      // stood where the row rests: the row keeps that place on the conversation's own clock. Brought
+      // home by a glide of its own, against a conversation still moving, it dipped and came back.
+      const content = shown.closest<HTMLElement>('.tl-content');
+      const rising = f.dest === 'timeline' && content ? drawnY(content) : 0;
+      const rides = Math.abs(dx) <= 0.6 && Math.abs(rising) > 0.5 && Math.abs(dy + rising) <= 1 ? rideAgainst(content, shown) : null;
+      if (!rides) play(shown, [{ translate: `${dx.toFixed(2)}px ${dy.toFixed(2)}px` }, { translate: '0px 0px' }], { duration: 200, easing: EASE_OUT });
     }
   }
   f.el.remove();

@@ -16,8 +16,8 @@ import { TurnList } from './TurnView';
 import { StandInCards } from './StandIn';
 import { standInRising, standInRose, useStandIns } from './stand-in';
 import { keptAt } from './build-window';
-import { DOCK_GLIDE_EASE, DOCK_GLIDE_MS, takeCardLeft } from '@/features/session/dock-glide';
-import { drawnY, followY, frameTime, glideMs, glideY, type FollowLimit } from '@/features/composer/stack-glide';
+import { DOCK_GLIDE_EASE, takeCardLeft } from '@/features/session/dock-glide';
+import { drawnY, followY, frameTime, glideMs, glideY, RISE, riseMs, type FollowLimit } from '@/features/composer/stack-glide';
 import { END_EASY, endFollow, endSnap, endStiffness, glideFrame, sendFollower, tailGlide, tailPlace } from './follow';
 import { useStaged } from '@/features/session/staged';
 import { useTellVoid } from '@/features/session/void';
@@ -30,8 +30,6 @@ const STICK = 48;
 const AWAY = 160;
 /** The follower's natural frequency (rad/s): critically damped, so it never overshoots the end. */
 const FOLLOW_W = 24;
-/** Up to this way (px) a sent message's card makes its room on the dock's short clock (a card of some ten lines and its line). */
-const RISE_NEAR = 320;
 /** Dev only: `?nonav` leaves the conversation's map out, to measure what it costs (scripts/perf-headless.mjs with SABLE_URL). */
 const NO_NAV = import.meta.env.DEV && typeof location !== 'undefined' && new URLSearchParams(location.search).has('nonav');
 
@@ -314,7 +312,7 @@ export function Timeline({ sessionId }: { sessionId: string }) {
    * `targetAt`: the scroller's extra length is the glide still to come). Further than the follower
    * travels (1.5 views), or under reduced motion: false, as before.
    */
-  const travelFromAway = useCallback(() => {
+  const travelFromAway = useCallback((atEnd = false) => {
     const el = scroller.current;
     const inner = content.current;
     if (!el || !inner || reducedMotion() || glide.current.raf) return false;
@@ -323,7 +321,7 @@ export function Timeline({ sessionId }: { sessionId: string }) {
     const top = el.scrollTop;
     pin();
     const moved = el.scrollTop - top;
-    if (moved > 0.5) glideY(inner, moved, undefined, { ms: glideMs(moved) });
+    if (moved > 0.5) glideY(inner, moved, undefined, atEnd ? { ms: riseMs(moved), ease: RISE } : { ms: glideMs(moved) });
     return true;
   }, [pin, endOf]);
 
@@ -601,10 +599,11 @@ export function Timeline({ sessionId }: { sessionId: string }) {
           const moved = el.scrollTop - top;
           if (moved > 0.5) {
             standInRose();
-            // On the dock's own short clock up to a card of a few lines: the send's line reaches the card's
-            // place about 150 ms after the press, and the last lines must be out of it by then (on the
-            // longer clock of a long way the card's outline was drawn over them for two frames).
-            if (moved <= el.clientHeight) glideY(inner, moved, undefined, { ms: moved <= RISE_NEAR ? DOCK_GLIDE_MS : glideMs(moved) });
+            // On the rise's own curve and clock (stack-glide.ts `RISE`, `riseMs`): no frame moves the
+            // conversation by more than about 12 px, where the dock's curve took the 121 px of a one-line
+            // message at 26 to 66 px between two presented frames. The send's line waits for it: it
+            // reaches the card's place once the last lines are out of it (composer/flight.ts `riseWait`).
+            if (moved <= el.clientHeight) glideY(inner, moved, undefined, { ms: riseMs(moved), ease: RISE });
           }
         } else if (docked) {
           // The conversation comes down with the dock (held with it when a card or a queue row left by
@@ -740,7 +739,11 @@ export function Timeline({ sessionId }: { sessionId: string }) {
       const away = !stuck.current;
       stuck.current = true;
       setAway(false);
-      if (!away || !travelFromAway()) follow();
+      // From the end too (a steer into a running turn: its card is laid out at the end, the view kept
+      // there): the scroll is at the end in this frame and the conversation rises by translate on the
+      // rise's curve, as for a message sent at rest. The follower wrote those 83 px as scroll on the main
+      // thread, in whole pixels, and was still at it when the card's copy handed over to its row.
+      if (!travelFromAway(!away)) follow();
     }
   }, [lastId, sessionId, follow, travelFromAway, followsSend]);
 
