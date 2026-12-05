@@ -43,6 +43,8 @@ interface Flight {
   ticked: boolean;
   handed: boolean;
   pour: HTMLElement[];
+  /** The turn whose live line waits for the landing (`holdLine`). */
+  held: HTMLElement | null;
   restore: (() => void) | null;
   calm: boolean;
   fade: number;
@@ -103,6 +105,7 @@ export function launchFlight(text: string, field: HTMLTextAreaElement, bar: HTML
     ticked: false,
     handed: false,
     pour: [],
+    held: null,
     restore: null,
     calm,
     fade: 0,
@@ -243,7 +246,34 @@ export function claimFlight(text: string, el: HTMLElement, dest: Dest = 'bubble'
   f.lag = Math.max(0, t - plan.snap);
   f.real = plan;
   hide(f, el);
+  holdLine(f, el);
   return true;
+}
+
+/**
+ * The agent's line waits for the person's message (2.34). A turn that begins with this message shows its
+ * live line ("Starting", then "Thinking") from the press; while the words were still in the air that line
+ * stood under an empty place for a third of a second, an answer before its question. It is held unseen
+ * (its place kept, nothing moves) until the bubble takes over, then fades in. Only the turn the message
+ * opens: a message steered into a running turn leaves that turn's line alone.
+ */
+function holdLine(f: Flight, el: HTMLElement) {
+  if (f.dest !== 'bubble') return;
+  const turn = el.closest<HTMLElement>('.turn');
+  if (!turn || turn === f.held) return;
+  const lead = el.closest('.tp');
+  if (!lead || lead !== turn.querySelector('.tp') || turn.querySelectorAll('.tp').length > 2) return;
+  f.held?.removeAttribute('data-landing');
+  f.held = turn;
+  turn.setAttribute('data-landing', '');
+}
+
+function releaseLine(f: Flight) {
+  const turn = f.held;
+  f.held = null;
+  if (!turn) return;
+  turn.removeAttribute('data-landing');
+  turn.querySelector<HTMLElement>('.work[data-live]')?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: 'ease-out' });
 }
 
 /** The calm send (reduced motion, a browser): the message fades in over this long. */
@@ -293,6 +323,7 @@ function handOver(f: Flight, el: HTMLElement): boolean {
   f.target = el;
   if (f.dest === 'bubble') f.row = el.parentElement;
   hide(f, el);
+  holdLine(f, el);
   return true;
 }
 
@@ -366,6 +397,7 @@ function frame(f: Flight) {
     const el = f.target;
     f.restore?.();
     f.restore = null;
+    releaseLine(f);
     if (el && f.dest === 'row') el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: HAND, easing: 'ease-out' });
   }
   if (f.dest === 'bubble' && f.handed) return end(f);
@@ -391,6 +423,7 @@ function end(f: Flight | null, fade = false) {
   cancelAnimationFrame(f.raf);
   f.restore?.();
   f.restore = null;
+  releaseLine(f);
   f.pour.forEach((el) => el.remove());
   f.pour = [];
   const c = f.canvas;

@@ -695,6 +695,12 @@ button.bg-line:active .bg-line-text {
   min-width: 0;
 }
 
+/* the agent's line waits unseen, in its place, for the person's message to land (lib/flight.ts `holdLine`) */
+.turn[data-landing] .work[data-live] {
+  /* (not opacity: the line's own entrance animates that and would show it) */
+  visibility: hidden;
+}
+
 .work-line {
   display: inline-flex;
   align-items: center;

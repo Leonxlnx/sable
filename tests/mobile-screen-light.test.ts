@@ -92,3 +92,17 @@ describe('the field', () => {
     expect(/\.q-steps \{[^}]*\}/.exec(src('styles/sheets.css'))![0]).toContain('padding: 0 20px 2px 36px;');
   });
 });
+
+describe('a send', () => {
+  const flight = src('lib/flight.ts');
+  it('the agent\'s line waits unseen for the message to land, only in the turn the message opens', () => {
+    expect(flight).toContain("if (!lead || lead !== turn.querySelector('.tp') || turn.querySelectorAll('.tp').length > 2) return;");
+    expect(flight).toContain("turn.setAttribute('data-landing', '');");
+    // Both landings hold it (the stand-in from the press, the real row that takes its place); the hand and every end let go.
+    expect(flight.match(/holdLine\(f, el\);/g)?.length).toBe(2);
+    expect(flight.match(/releaseLine\(f\);/g)?.length).toBe(2);
+  });
+  it('it is hidden by visibility: the line\'s own entrance animates opacity', () => {
+    expect(src('styles/chat.css')).toMatch(/\.turn\[data-landing\] \.work\[data-live\] \{[^}]*visibility: hidden;\n\}/);
+  });
+});
