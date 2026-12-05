@@ -132,7 +132,9 @@ describe('one set of numbers', () => {
     expect(tablet[0]).toBe(600 + 2 * GROUND_AIR);
     expect(tablet.slice(1)).toEqual(GROUND_COLUMN.slice(1));
     expect(groundColumn(600, true, false).slice(1)).toEqual(GROUND_COLUMN_IMAGE.slice(1));
-    expect(groundNarrow(600)).toBe(GROUND_NARROW - 160);
+    // A narrower column does not make a stage roomy: a tablet held level keeps the glow under the composer.
+    expect(groundNarrow(600)).toBe(GROUND_NARROW);
+    expect(groundNarrow(900)).toBe(GROUND_NARROW + 140);
     // The token a tablet sets, and the stage reading it where it is measured.
     expect(readFileSync(new URL('../src/web/web.css', import.meta.url), 'utf8')).toMatch(/html\[data-web\]\[data-touch\] \{\s*--column: 600px;/);
     const view = readFileSync(new URL('../src/features/session/SessionView.tsx', import.meta.url), 'utf8');

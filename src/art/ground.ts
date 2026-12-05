@@ -54,8 +54,12 @@ export function groundColumn(column: number, picture: boolean, narrow: boolean):
   return column === READING_COLUMN ? base : [column + 2 * GROUND_AIR, base[1], base[2], base[3], base[4]];
 }
 
-/** The stage width under which a column of this width has no room beside it (`GROUND_NARROW` for the default column). */
-export const groundNarrow = (column: number) => column + 2 * GROUND_AIR + 2 * 88;
+/**
+ * The stage width under which the ground has no room beside the column. A narrower column (a tablet's)
+ * does not lower it: the feather needs its room too, and a tablet held level, 885 px of stage, had
+ * two thin dim strips beside a dark column in place of the glow under the composer.
+ */
+export const groundNarrow = (column: number) => Math.max(column, READING_COLUMN) + 2 * GROUND_AIR + 2 * 88;
 
 /**
  * A picture's cells, in CSS pixels, at the default Detail (`backdropCell` of `DEFAULT_BACKDROP.detail`):
