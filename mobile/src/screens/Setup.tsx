@@ -260,7 +260,9 @@ export function ModelSheet({ open, onClose, s }: { open: boolean; onClose: () =>
         <div className="mp-models" role="radiogroup" aria-label="Model">
           {s.models.length ? (
             s.models.map((m) => (
-              <PanelRow key={m.id} mark={s.agent} on={m.id === s.model} onPick={() => s.onModel(m.id)}>
+              // 2.37: the chat's own models need no mark (four like marks read as a list of agents); the row
+              // in use is a flat pill with its check.
+              <PanelRow key={m.id} on={m.id === s.model} onPick={() => s.onModel(m.id)}>
                 {m.id === s.model ? (name ?? m.name) : m.name}
               </PanelRow>
             ))
@@ -268,7 +270,6 @@ export function ModelSheet({ open, onClose, s }: { open: boolean; onClose: () =>
             <div className="mp-skel" aria-hidden>
               {[46, 38, 52].map((w) => (
                 <span key={w} className="mp-row">
-                  <span className="skel" style={{ width: 18, height: 18, borderRadius: 5 }} />
                   <span className="skel" style={{ width: `${w}%` }} />
                 </span>
               ))}
@@ -276,7 +277,11 @@ export function ModelSheet({ open, onClose, s }: { open: boolean; onClose: () =>
           )}
           {s.others?.map((o) => (
             <div key={o.provider} className="mp-away">
-              <h4 className="mp-away-head">{PROVIDER_NAME[o.provider]}</h4>
+              {/* Another agent's models: its mark once, beside its name over them. */}
+              <h4 className="mp-away-head">
+                <ProviderMark provider={o.provider} size={15} />
+                {PROVIDER_NAME[o.provider]}
+              </h4>
               {o.models ? (
                 o.models.map((m) => (
                   <button
@@ -291,14 +296,12 @@ export function ModelSheet({ open, onClose, s }: { open: boolean; onClose: () =>
                       s.onOther?.(o.provider, m.id);
                     }}
                   >
-                    <ProviderMark provider={o.provider} size={18} />
                     <span className="mp-name">{m.name}</span>
                     {s.otherDue === `${o.provider}:${m.id}` && <span className="mp-due">After this turn</span>}
                   </button>
                 ))
               ) : (
                 <span className="mp-row" aria-hidden>
-                  <span className="skel" style={{ width: 18, height: 18, borderRadius: 5 }} />
                   <span className="skel" style={{ width: '40%' }} />
                 </span>
               )}

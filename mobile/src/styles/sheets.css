@@ -445,6 +445,9 @@
 }
 
 .mp-row[data-on] {
+  /* 2.37: the row in use is a flat pill (one fill step and its hairline), as a chosen answer */
+  background-color: var(--fill-2);
+  box-shadow: var(--press-up);
   color: var(--text);
 }
 
@@ -501,6 +504,7 @@
 .mp-away-head {
   display: flex;
   align-items: flex-end;
+  gap: 8px;
   height: 34px;
   margin: 4px 12px 4px;
   font-size: var(--t-small);
@@ -509,12 +513,23 @@
 }
 
 .mp-foot {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin: 10px 0 0;
+  gap: 4px;
+  margin: 8px 0 0;
   padding: 14px 0 0;
-  box-shadow: inset 0 1px 0 var(--line);
+}
+
+/* the hairline over the foot runs on the sheet's gutter, as its rows' words and the speeds do (2.37) */
+.mp-foot::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 12px;
+  right: 12px;
+  height: 1px;
+  background: var(--line);
 }
 
 /* the speeds: one row of choices, a darker track and a flat pill (the sheet's corner less their insets) */
@@ -546,9 +561,10 @@
   position: relative;
   display: flex;
   align-items: flex-end;
-  height: 70px;
-  /* the thumb's edge at rest on the sheet's gutter (12 + 13 inside the body's 8) */
-  padding: 0 25px 18px;
+  height: 62px;
+  /* the thumb's edge at rest on the sheet's gutter (12 + 13 inside the body's 8); 2.37: 10 under it, the
+     sheet's own foot does the rest */
+  padding: 0 25px 10px;
   outline: none;
   touch-action: none;
   transition: --u 140ms var(--ease-out);
@@ -918,10 +934,30 @@
   user-select: text;
 }
 
-/* the first lines only: nothing scrolls, a long line runs out at the card's edge */
+/* the first lines only: nothing scrolls; a long line wraps inside the card's padding, its next lines on
+   the code's own edge after the sign (2.37: it ran out past the card's rim) */
 .ask-patch[data-peek] {
   overflow: hidden;
   padding-bottom: 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ask-patch[data-peek] .pl-rows {
+  display: block;
+}
+
+.ask-patch[data-peek] .pl {
+  padding-left: 32px;
+  text-indent: -32px;
+}
+
+.ask-patch[data-peek] .pl-s {
+  text-indent: 0;
+}
+
+.ask-patch[data-peek] .pl-hunk {
+  text-indent: 0;
 }
 
 /* the desktop's diff language: a row per line, tinted, a 1 px rule at its left edge, the sign in the figure's colour */
@@ -1155,32 +1191,57 @@
 /* ── questions: a step per question, one at a time ── */
 .q-steps {
   display: flex;
+  align-items: center;
   gap: 6px;
-  margin: 0 -20px 2px;
-  /* 2.34: the steps start on the question's text edge (the title and the marks of its choices), 16 in */
-  padding: 0 20px 0 36px;
-  margin-top: -10px;
-  margin-bottom: -8px;
+  min-width: 0;
+  /* 2.37: on the sheet's gutter, where the permission's and the model sheet's words start */
   overflow-x: auto;
   scrollbar-width: none;
+}
+
+/* the head of a question: where it stands, and its one quiet action at the far end */
+.q-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin-top: -10px;
+  margin-bottom: -6px;
+}
+
+.q-skip {
+  flex-shrink: 0;
+  height: 44px;
+  margin: 0 -12px 0 auto;
+  padding: 0 12px;
+  border-radius: var(--r-pill);
+  font-size: var(--t-small);
+  font-weight: var(--w-medium);
+  color: var(--text-2);
+  transition: background-color 100ms, color 100ms;
+}
+
+.q-skip:active {
+  background: var(--fill-2);
+  color: var(--text);
 }
 
 .q-steps::-webkit-scrollbar {
   display: none;
 }
 
-/* a hairline per question, lit up to the one on show; each is a 44 px target */
+/* a bar per question, lit up to the one on show; each is a 44 px target (2.37: a step larger, 3 px) */
 .q-step {
   display: grid;
   align-items: center;
-  flex: 0 0 34px;
+  flex: 0 0 40px;
   height: 44px;
 }
 
 .q-step i {
   display: block;
-  height: 2px;
-  border-radius: 1px;
+  height: 3px;
+  border-radius: 1.5px;
   background: var(--fill-4);
   transition: background-color 160ms;
 }
@@ -1197,7 +1258,8 @@
   align-self: center;
   margin-left: 6px;
   font-size: var(--t-small);
-  color: var(--text-3);
+  font-weight: var(--w-medium);
+  color: var(--text-2);
 }
 
 .q-pane {
@@ -1213,7 +1275,7 @@
 }
 
 .q-title {
-  padding: 0 16px;
+  padding: 0;
 }
 
 /* the answers as plain rows (2.18, the desktop's card that asks): nothing at rest, no well around them,
@@ -1227,7 +1289,13 @@
   overflow: visible;
 }
 
+/* the rows' pills reach 12 past the text edge each side; their marks stand on it */
+.q-choices {
+  margin-inline: -12px;
+}
+
 .q-choices .choice {
+  padding-inline: 12px;
   border-radius: calc(var(--r-sheet) - 12px);
 }
 
@@ -1272,11 +1340,44 @@
 }
 
 .q-other-input::placeholder {
-  color: var(--text-4);
+  color: var(--text-3);
+}
+
+/* written: the answer goes from its own row (the ivory key at its end), as from the prompt bar */
+.q-other-go {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  margin: 4px -4px 4px 0;
+  border-radius: var(--r-pill);
+  background-color: var(--text);
+  box-shadow: var(--key-up);
+  color: var(--ink);
+  animation: q-go-in 160ms var(--ease-out) both;
+  transition: scale 100ms var(--ease-out);
+}
+
+.q-other-go:active {
+  box-shadow: var(--key-down);
+  scale: 0.94;
+}
+
+@keyframes q-go-in {
+  from {
+    opacity: 0;
+    scale: 0.6;
+  }
 }
 
 .q-actions {
   margin-top: 6px;
+}
+
+/* nothing to send yet: no foot at all (2.37: its gap stood under the last answer as an empty band) */
+.q-actions:empty {
+  display: none;
 }
 
 .q-go {

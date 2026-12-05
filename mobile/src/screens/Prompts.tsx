@@ -371,7 +371,10 @@ export function QuestionBody({ sid, req, onLater, deck = false }: { sid: string;
   useEffect(() => () => clearTimeout(hop.current), []);
   // The key shows once there is something to send or to go on with: an answer here (several may be picked, or
   // words written), or the last question with every one answered.
-  const keyShown = last ? ready || done(at) : done(at) && (q.multiSelect || !!(other[key] ?? '').trim());
+  // While "Something else" is being written its own key at the row's end sends it (2.37): the foot's key
+  // waits, so one key stands for one act.
+  const [writing, setWriting] = useState(false);
+  const keyShown = !writing && (last ? ready || done(at) : done(at) && (q.multiSelect || !!(other[key] ?? '').trim()));
 
   const go = (i: number) => {
     if (i === at || i < 0 || i >= n) return;
@@ -405,20 +408,26 @@ export function QuestionBody({ sid, req, onLater, deck = false }: { sid: string;
 
   return (
     <div className="ask ask-q">
-      {/* 2.36: where it stands, said once: a hairline per question (lit up to this one; a tap goes there) and
-          "1 of 2". No numbered tabs. */}
-      {n > 1 && (
-        <div className="q-steps no-drag" role="tablist" aria-label="Questions">
-          {req.questions.map((qq, i) => (
-            <button key={i} type="button" role="tab" aria-selected={i === at} aria-label={tabName(qq, i)} className="q-step" data-on={i === at || undefined} data-done={done(i) || undefined} onClick={() => go(i)}>
-              <i />
-            </button>
-          ))}
-          <span className="q-count num">
-            {at + 1} of {n}
-          </span>
-        </div>
-      )}
+      {/* 2.36: where it stands, said once: a bar per question (lit up to this one; a tap goes there) and
+          "1 of 2". No numbered tabs. 2.37: its one quiet action at the head's far end (Skip; in the deck,
+          Later), so nothing stands alone over an empty foot. */}
+      <div className="q-head">
+        {n > 1 && (
+          <div className="q-steps no-drag" role="tablist" aria-label="Questions">
+            {req.questions.map((qq, i) => (
+              <button key={i} type="button" role="tab" aria-selected={i === at} aria-label={tabName(qq, i)} className="q-step" data-on={i === at || undefined} data-done={done(i) || undefined} onClick={() => go(i)}>
+                <i />
+              </button>
+            ))}
+            <span className="q-count num">
+              {at + 1} of {n}
+            </span>
+          </div>
+        )}
+        <button type="button" className="q-skip" disabled={busy} onClick={() => (deck ? (haptic('tap'), onLater()) : void submit(true))}>
+          {deck ? 'Later' : 'Skip'}
+        </button>
+      </div>
       <AutoHeight className="q-pane">
         <AnimatePresence mode={import.meta.env.SABLE_WEB ? "sync" : "popLayout"} initial={false} custom={dir}>
           <motion.div
@@ -472,6 +481,8 @@ export function QuestionBody({ sid, req, onLater, deck = false }: { sid: string;
                 <OtherRow
                   value={other[key] ?? ''}
                   on={!!(other[key] ?? '').trim()}
+                  onGo={() => !busy && next()}
+                  onWriting={setWriting}
                   onChange={(v) => {
                     setOther((x) => ({ ...x, [key]: v }));
                     if (!q.multiSelect && v) setPicked((p) => ({ ...p, [key]: [] }));
@@ -496,18 +507,17 @@ export function QuestionBody({ sid, req, onLater, deck = false }: { sid: string;
             )}
           </AnimatePresence>
         )}
-        {/* One quiet action: Skip here (the sheet itself is put aside by its grip or the ground behind it);
-            in the deck, Later goes on to the next card. */}
-        <button type="button" className="btn ask-btn btn-ghost btn-block ask-later" disabled={busy} onClick={() => (deck ? (haptic('tap'), onLater()) : void submit(true))}>
-          {deck ? 'Later' : 'Skip'}
-        </button>
       </div>
     </div>
   );
 }
 
-/** The last row of the answers: write something else (it counts as the answer once it has words). */
-function OtherRow({ value, on, onChange }: { value: string; on: boolean; onChange: (v: string) => void }) {
+/**
+ * The last row of the answers: write something else (it counts as the answer once it has words). Written,
+ * it has its own ivory key at its end (2.37: there was no visible way to send it from the row), and Enter
+ * goes on as that key does.
+ */
+function OtherRow({ value, on, onChange, onGo, onWriting }: { value: string; on: boolean; onChange: (v: string) => void; onGo: () => void; onWriting: (on: boolean) => void }) {
   const ref = useRef<HTMLInputElement>(null);
   return (
     <label className="choice choice-mark q-other" data-selected={on || undefined}>
@@ -520,10 +530,32 @@ function OtherRow({ value, on, onChange }: { value: string; on: boolean; onChang
         placeholder="Something else"
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        enterKeyHint="done"
-        onKeyDown={(e) => e.key === 'Enter' && ref.current?.blur()}
+        onFocus={() => onWriting(true)}
+        onBlur={() => onWriting(false)}
+        enterKeyHint="go"
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter') return;
+          e.preventDefault();
+          ref.current?.blur();
+          if (on) onGo();
+        }}
         aria-label="Another answer"
       />
+      {on && (
+        <button
+          type="button"
+          className="q-other-go"
+          aria-label="Answer with this"
+          onClick={(e) => {
+            e.preventDefault();
+            haptic('tap');
+            ref.current?.blur();
+            onGo();
+          }}
+        >
+          <Icon name="up" size={17} weight="bold" />
+        </button>
+      )}
     </label>
   );
 }
