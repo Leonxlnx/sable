@@ -5,7 +5,7 @@ import { backdropImageBlob, selectBackdrop } from '@/state/actions';
 import { useStore } from '@/state/store';
 import { DitherField, type DitherPalette } from './DitherField';
 import { GROUND_BAND, GROUND_CELLS, GROUND_IMAGE_CALM, GROUND_IMAGE_CELLS, GROUND_IMAGE_DEPTH, groundImageGain, GROUND_PACE, GROUND_PACE_WORKING, GROUND_WAITING, GROUND_WAITING_LIGHT, groundAmount, groundColumn, groundReach, HOME_IMAGE_TOP, READING_COLUMN } from './ground';
-import { bandHidden, fieldHue2, fieldPalette, fieldStrength, SESSION_PALETTE, SESSION_REFERENCE } from './backdrop-look';
+import { bandHidden, homeDefault, HOME_RISE_DEFAULT, homeSpot, fieldHue2, fieldPalette, fieldStrength, SESSION_PALETTE, SESSION_REFERENCE } from './backdrop-look';
 
 /**
  * The backdrop as configured in Settings (`AppSettings.backdropConfig`, see `shared/backdrop.ts`),
@@ -272,7 +272,7 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
       {...(homePicture && cfg.style === 'dither' ? { grid: false, cells: GROUND_IMAGE_CELLS } : null)}
       // A pattern on home reaches up the stage at a low strength (field.ts Look.rise): the upper stage
       // was flat black over the light low on it. A picture has its own light there.
-      rise={stage && !wantsImage ? HOME_RISE : 0}
+      rise={stage && !wantsImage ? (homeDefault(cfg) ? HOME_RISE_DEFAULT : HOME_RISE) : 0}
       hue2={fieldHue2(palette, wantsImage)}
       // A still picture follows no pointer: every move drew its whole stage of fine cells again.
       pointer={common.pointer && moving}
@@ -286,7 +286,7 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
       reactGain={Math.min(2.4, Math.max(1, 0.62 / opacity))}
       awake={live && anyWorking}
       speed={moving ? (cfg.speed / 50) * (live && anyWorking ? 1.45 : 1) : 0}
-      spot={[cfg.focus.x, cfg.focus.y, cfg.reach / 100]}
+      spot={stage && !wantsImage ? homeSpot(cfg) : [cfg.focus.x, cfg.focus.y, cfg.reach / 100]}
       angle={DIRECTIONAL.includes(variant) ? cfg.angle : undefined}
       image={wantsImage ? bitmap : null}
       imageColour={wantsImage && cfg.colour === 'image'}

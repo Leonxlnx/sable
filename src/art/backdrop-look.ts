@@ -1,4 +1,4 @@
-import type { BackdropConfig, ProviderId } from '@shared/protocol';
+import { DEFAULT_BACKDROP, type BackdropConfig, type ProviderId } from '@shared/protocol';
 import type { DitherPalette } from './field';
 import { groundAmount } from './ground';
 
@@ -35,6 +35,22 @@ const LOW_OPACITY = 0.3;
 export function fieldStrength(a: number) {
   const k = a / REFERENCE_AMOUNT;
   return { gain: a <= REFERENCE_AMOUNT ? LOW_GAIN + (1 - LOW_GAIN) * k : 1 + ((a - REFERENCE_AMOUNT) / 40) * 0.6, opacity: Math.min(1, LOW_OPACITY + (1 - LOW_OPACITY) * k) };
+}
+
+/**
+ * Home's light for a pattern at the default's focus and reach (round 7): under the composer, a little
+ * left of the middle, and shorter, so the far corners fall toward ink. The default itself (the stage's
+ * lower edge right of the middle, reach 72) put the brightest cells in the lower right corner, 600 px
+ * from the mark and the heading. Only the untouched default is drawn so: a focus or a reach the person
+ * set is theirs. In the rendering, not in the stored config: no migration, and a chat's ground, the
+ * presets and Settings' sliders read the config as it is.
+ */
+export const HOME_FOCUS: readonly [number, number, number] = [0.47, 0.84, 0.46];
+/** The default's rise on home (Look.rise): less than a chosen focus gets (`HOME_RISE`), so the far corners fall toward ink. */
+export const HOME_RISE_DEFAULT = 0.65;
+export const homeDefault = (cfg: Pick<BackdropConfig, 'focus' | 'reach'>) => cfg.focus.x === DEFAULT_BACKDROP.focus.x && cfg.focus.y === DEFAULT_BACKDROP.focus.y && cfg.reach === DEFAULT_BACKDROP.reach;
+export function homeSpot(cfg: Pick<BackdropConfig, 'focus' | 'reach'>): [number, number, number] {
+  return homeDefault(cfg) ? [HOME_FOCUS[0], HOME_FOCUS[1], HOME_FOCUS[2]] : [cfg.focus.x, cfg.focus.y, cfg.reach / 100];
 }
 
 /** How much of the field takes the second hue of its palette's ramp (field.ts Look.hue2). */

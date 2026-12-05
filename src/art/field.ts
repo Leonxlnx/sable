@@ -221,8 +221,24 @@ export const GROUND_CAP = 0.5;
  */
 export const BAND_RISE = 0.5;
 /** On a tall stage the band is no taller than this share of the stage's width. */
-export const BAND_RISE_WIDE = 0.42;
-export const BAND_LEAN = 0.34;
+export const BAND_RISE_WIDE = 0.6;
+export const BAND_LEAN = 0.3;
+/**
+ * The band is the richest thing on a chat's stage: where it is at its fullest, outside the text (beside
+ * the column and in its foot), its cells are this much clearer, so its peak is the stage's peak
+ * (about rgb(26,66,50) at the default; flat, the band was a dim strip).
+ */
+export const BAND_LIFT = 0.9;
+/** Where the lifted band's light bends over (0..1). */
+export const BAND_TOP = 0.56;
+/**
+ * The column's edge inside the band wanders: the column is up to this many canvas heights wider, row by
+ * row on a slow noise, so no straight line of cells stands beside the text (at 1920 the dark column
+ * was a soft rectangle between the gutters' light and the void's).
+ */
+export const BAND_WANDER = 0.08;
+/** The third tone: how far up its ramp a cell at the band's peak takes its colour, where the second hue's pools lie highest. */
+export const HUE3_TOP = 204;
 export const BAND_SHIFT = -0.07;
 export const BAND_SIDE = 0.5;
 
@@ -647,6 +663,10 @@ export class Field {
   private colRowD = 0;
   /** How far down the foot the row just shaded is (0 above it, 1 at the bottom). */
   private colRowFoot = 0;
+  /** How much wider the column is on this row (BAND_WANDER; a pattern only). */
+  private colWob = 0;
+  /** The chat's band at the cell being shaded (0 without one): the third tone lies at its peak. */
+  private bandK = 0;
   /** Look.imageTop, or 0. */
   private imgTop = 0;
   /** Look.imageSides: whether the sides are evened out, their gains (left, right), and how much colour goes. */
@@ -1165,6 +1185,7 @@ export class Field {
     const mode = this.mode;
     this.hue = 0;
     this.pool = -1;
+    this.bandK = 0;
     if (this.fn !== 0) {
       // A passing crest bends the pattern: it is read from a little closer to the beat's origin,
       // so the streaks and tiles visibly ripple outward with the light.
@@ -1280,9 +1301,9 @@ export class Field {
   }
 
   /** How far (px) stands outside the reading column: 0 inside it, 1 past its feather, eased between. */
-  private columnAt(px: number): number {
+  private columnAt(px: number, wider = 0): number {
     const d = px - this.aspect * 0.5;
-    const u = ((d < 0 ? -d : d) - this.colH) / this.colF;
+    const u = ((d < 0 ? -d : d) - this.colH - wider) / this.colF;
     return u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u);
   }
 
@@ -1748,6 +1769,8 @@ export class Field {
           const u = py <= this.colFootY ? 0 : (py - this.colFootY) / this.colFootH;
           this.colRowFoot = u >= 1 ? 1 : u * u * (3 - 2 * u);
           this.colRowD = this.colD + (this.colFootD - this.colD) * this.colRowFoot;
+          // Two slow waves of noise down the stage, outward only: the text's air is never less.
+          this.colWob = img ? 0 : BAND_WANDER * (0.65 * sample(this.A, py * 2.3 + this.sd, 0.37) + 0.35 * sample(B, py * 7.1, this.sd + 0.11));
         }
         const depth = this.colRowD;
         let open = 0;
@@ -1757,10 +1780,18 @@ export class Field {
           const q = this.bloomShape(px, py);
           if (q > 0) open = bl[2] * q * q;
         }
-        const out = this.columnAt(px);
+        const out = this.columnAt(px, this.colWob);
         colK = 1 - depth * (1 - out);
         // A pattern is one band low on the stage (`groundBand`); a picture has its own light.
-        if (!img) colK *= groundBand(px / this.aspect, py, this.aspect);
+        if (!img) {
+          const band = groundBand(px / this.aspect, py, this.aspect);
+          // Clearer only where nothing is read: beside the column, and deep in its foot (the foot's upper
+          // part still holds the last lines above the composer, tests/ground-contrast.test.ts).
+          const deep = this.colRowFoot * this.colRowFoot * this.colRowFoot;
+          const clear = out > deep ? out : deep;
+          this.bandK = band * clear;
+          colK *= band * (1 + BAND_LIFT * band * clear);
+        }
         if (open > 0) colK += (1 - colK) * open;
       }
       if (colK >= 0) {
@@ -1828,7 +1859,11 @@ export class Field {
     v = v < 0.09 ? 0 : (v - 0.09) * 1.099;
     // Beside the reading column what is left of the light falls off evenly across the feather, after
     // the floor, so the quantization thins it out cell by cell: an edge that dissolves, never a line.
-    if (colK >= 0) v *= colK;
+    if (colK >= 0) {
+      v *= colK;
+      // The lifted band bends over too: its peak is the stage's richest light, never a hot spot.
+      if (this.bandK > 0 && v > BAND_TOP) v = BAND_TOP + (v - BAND_TOP) * 0.3;
+    }
     if (this.px && this.imgColour) {
       // The image's own colour at this point, scaled by what happened to its brightness (in a chat a little quieter).
       const k = v <= 0 ? 0 : Math.min(1.6, v / (this.ilum > 0.03 ? this.ilum : 0.03));
@@ -1861,7 +1896,11 @@ export class Field {
       const p = n <= 0.36 ? 0 : (n >= 0.7 ? 1 : sstep(0.36, 0.7, n)) * this.hue2;
       const i0 = vi / 3;
       if (p > 0.01 && i0 < HUE2_TOP) {
-        const vj = (i0 + HUE2_STEP > HUE2_TOP ? HUE2_TOP : i0 + HUE2_STEP) * 3;
+        // The third tone: at the band's peak, in the highest pools, the colour comes from further up the ramp.
+        const k3 = this.bandK > 0.45 && n > 0.58 ? (this.bandK >= 0.8 ? 1 : (this.bandK - 0.45) / 0.35) * (n >= 0.72 ? 1 : (n - 0.58) / 0.14) : 0;
+        const top = HUE2_TOP + (HUE3_TOP - HUE2_TOP) * k3;
+        const step = HUE2_STEP * (1 + 0.6 * k3);
+        const vj = ((i0 + step > top ? top : i0 + step) | 0) * 3;
         const l0 = lut[0] * 0.2126 + lut[1] * 0.7152 + lut[2] * 0.0722;
         const l1 = r * 0.2126 + g * 0.7152 + b * 0.0722 - l0;
         const l2 = lut[vj] * 0.2126 + lut[vj + 1] * 0.7152 + lut[vj + 2] * 0.0722 - l0;

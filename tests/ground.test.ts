@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { ditherLayout, Field, fieldLayout, GROUND_IMAGE_LEVELS, GROUND_LEVELS, groundBand, IMAGE_LEVELS, IMAGE_SIDES, overLayout, sideGains, type Look } from '../src/art/field';
+import { ditherLayout, Field, fieldLayout, GROUND_IMAGE_LEVELS, GROUND_LEVELS, BAND_WANDER, groundBand, IMAGE_LEVELS, IMAGE_SIDES, overLayout, sideGains, type Look } from '../src/art/field';
 import { backdropCell, DEFAULT_BACKDROP } from '../shared/backdrop';
 import { BLOOM_CLEAR, bloomOf, bloomReach, BLOOM_DEPTH, BLOOM_DEPTH_WORKING, sayVoid, VOID_MIN, voidNow, voidOf } from '../src/features/session/void';
 import { GROUND_AIR, GROUND_BAND, GROUND_COLUMN, GROUND_COLUMN_IMAGE, GROUND_COLUMN_IMAGE_NARROW, GROUND_FEATHER, GROUND_IMAGE_AIR, GROUND_IMAGE_CALM, GROUND_IMAGE_CELL, GROUND_IMAGE_FEATHER, GROUND_IMAGE_FOOT, GROUND_IMAGE_GAIN, GROUND_NARROW, GROUND_WAITING, groundAmount, groundColumn, groundImageGain, groundNarrow, groundReach, READING_COLUMN } from '../src/art/ground';
@@ -268,17 +268,18 @@ describe('one set of numbers', () => {
 describe('the edge beside the column', () => {
   it('dissolves: the light rises step by step across the feather, never whole a few pixels in', () => {
     const f = field(look(column));
-    const past = lightAt(f, column[0] + column[1] + 0.02);
+    // The column's edge wanders outward row by row (BAND_WANDER), so the feather begins a little further
+    // out on most rows: past the widest wander the light is whole, and up to there it only rises.
+    const past = lightAt(f, column[0] + column[1] + BAND_WANDER + 0.02);
     let last = 0;
-    for (const k of [0.1, 0.25, 0.4, 0.55, 0.7, 0.85]) {
+    for (const k of [0.4, 0.55, 0.7, 0.85]) {
       const v = lightAt(f, column[0] + column[1] * k);
       expect(v).toBeGreaterThan(last);
-      // After the floor the falloff is the feather's own curve: at most a little over its share.
-      const u = k * k * (3 - 2 * k);
-      expect(v).toBeLessThan(past * (u + 0.2));
+      expect(v).toBeLessThan(past);
       last = v;
     }
-    expect(lightAt(f, column[0] + column[1] * 0.1)).toBeGreaterThan(0);
+    // A few pixels in there is next to nothing: the edge dissolves.
+    expect(lightAt(f, column[0] + column[1] * 0.1)).toBeLessThan(past * 0.1);
   });
 
   it('behind the text a tone is left, far less than beside it, and it is tone: many levels', () => {
@@ -359,7 +360,7 @@ describe('a composed field (round 4)', () => {
     expect(groundBand(0.98, 0.5, A)).toBe(0);
     expect(groundBand(0.05, 0.9, A)).toBeGreaterThan(groundBand(0.95, 0.9, A) * 1.5);
     // A tall stage (a tablet upright): the band is no taller than a share of its width.
-    expect(groundBand(0.45, 0.6, 0.7)).toBe(0);
+    expect(groundBand(0.45, 0.5, 0.7)).toBe(0);
     expect(groundBand(0.45, 0.9, 0.7)).toBeGreaterThan(0.3);
   });
 
@@ -683,7 +684,7 @@ describe('home', () => {
     const ground: Look = { ...look(chat), spot: [0.62, 1, 0.72] };
     expect(top({ ...ground, rise: 0.6 })).toBe(top(ground));
     const backdrop = readFileSync(new URL('../src/art/Backdrop.tsx', import.meta.url), 'utf8');
-    expect(backdrop).toContain('rise={stage && !wantsImage ? HOME_RISE : 0}');
+    expect(backdrop).toContain('rise={stage && !wantsImage ? (homeDefault(cfg) ? HOME_RISE_DEFAULT : HOME_RISE) : 0}');
   });
 
   it('the sign-in line is one bare chip with no box', () => {
@@ -693,5 +694,38 @@ describe('home', () => {
     const tsx = readFileSync(new URL('../src/features/connect/Connect.tsx', import.meta.url), 'utf8');
     expect(tsx).toContain('className="chip cbn-chip"');
     expect(tsx).toContain('Sign in to {PROVIDER_NAME[agent]}');
+  });
+});
+
+describe('the band, lifted and without a straight edge (round 7, second pass)', () => {
+  it('home draws the untouched default under the composer and leaves a focus the person set alone', async () => {
+    const { homeSpot, HOME_FOCUS } = await import('../src/art/backdrop-look');
+    expect(homeSpot(DEFAULT_BACKDROP)).toEqual([...HOME_FOCUS]);
+    expect(HOME_FOCUS[0]).toBeLessThan(0.5);
+    expect(HOME_FOCUS[1]).toBeGreaterThan(0.7);
+    expect(HOME_FOCUS[2]).toBeLessThan(DEFAULT_BACKDROP.reach / 100);
+    expect(homeSpot({ ...DEFAULT_BACKDROP, focus: { x: 0.2, y: 0.3 } })).toEqual([0.2, 0.3, DEFAULT_BACKDROP.reach / 100]);
+    expect(homeSpot({ ...DEFAULT_BACKDROP, reach: 40 })).toEqual([DEFAULT_BACKDROP.focus.x, DEFAULT_BACKDROP.focus.y, 0.4]);
+  });
+
+  it('the column’s edge wanders inside the band: where the light begins beside the text differs from row to row, never inside the text’s air', () => {
+    const f = field(look(chat));
+    const out = new Float32Array(4);
+    const edge = chat[0];
+    const starts: number[] = [];
+    for (let y = 0.62; y < 0.8; y += 0.01) {
+      // Nothing in the text's own air.
+      f.shade(ASPECT / 2 - edge + 0.004, y, out);
+      const inside = out[3];
+      f.shade(ASPECT / 2 - edge - chat[1] - 0.12, y, out);
+      expect(out[3]).toBeGreaterThanOrEqual(inside);
+      let x = edge;
+      for (; x < edge + chat[1] + 0.12; x += 0.004) {
+        f.shade(ASPECT / 2 - x, y, out);
+        if (out[3] > inside + 0.03) break;
+      }
+      starts.push(x);
+    }
+    expect(Math.max(...starts) - Math.min(...starts)).toBeGreaterThan(0.02);
   });
 });
