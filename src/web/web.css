@@ -390,6 +390,14 @@ html[data-web][data-touch] .turn-line {
 html[data-web][data-touch] :is(.turn-copy, .turn-fork) {
   --ib: 40px;
 }
+/* The first glyph on the column's edge (timeline.css `.turn-acts`, sized for 26 px buttons): 7 px more
+   of the wider button lies before it. */
+html[data-web][data-touch] .turn-acts {
+  margin-left: -14px;
+}
+html[data-web][data-touch] .turn-line > * + .turn-acts {
+  margin-left: -13px;
+}
 html[data-web][data-touch] .preview-btn {
   height: 40px;
   padding: 0 12px 0 11px;
