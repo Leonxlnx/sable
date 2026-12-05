@@ -199,10 +199,11 @@ button.chat-work:active .chat-work-text {
   animation: work-text-in 160ms var(--ease-out) both;
 }
 
-/* its steps and its clock, a step quieter, each after a dot */
+/* its steps and its clock, a step quieter, each after a dot; it comes in with the word, on the word's clock */
 .chat-work-meta {
   flex-shrink: 0;
   color: var(--text-3);
+  animation: work-text-in 160ms var(--ease-out) both;
 }
 
 .chat-work-meta::before {

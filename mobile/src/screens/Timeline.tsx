@@ -642,9 +642,9 @@ function RunLine({ sid, run, from, until, cap, open, onToggle, landed }: { sid: 
     const items = sessionData(getState(), sid).items;
     return { span: runSpan(items, run, from ?? run.ids[0], until, cap), thought: !run.count && run.ids.some((id) => items[id]?.type === 'thinking') };
   }, [sid, run, from, until, cap]);
-  // r08: a known stretch always says its time, a short one as 1s (as the live line counts): "Worked · 3 steps"
-  // beside "Worked 5s · 3 steps" read as a line that lost its figure. A stretch not known stays without one.
-  const took = span && span > 0 ? shortDuration(Math.max(1000, span)) : '';
+  // The desktop's rule (TurnView.tsx): a stretch of a second or more says its time; under a second, or not known, none
+  // (review r08 #8: "Worked 1s" for 200 ms was the phone's alone).
+  const took = span && span >= 1000 ? shortDuration(span) : '';
   return (
     <div className="work" data-landed={landed || undefined} data-open={open || undefined}>
       <button type="button" className="work-line" aria-expanded={open} onClick={onToggle}>
@@ -674,9 +674,9 @@ function TotalLine({ sid, turn, open, onToggle, landed }: { sid: string; turn: T
     return { span: turnSpan(items, turn), add: c.add, del: c.del, thought: !n && thinking, edits: c.edits, files: c.files, steps: n };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sid, turn, children, fileSteps]);
-  // r08: a known stretch always says its time, a short one as 1s (as the live line counts): "Worked · 3 steps"
-  // beside "Worked 5s · 3 steps" read as a line that lost its figure. A stretch not known stays without one.
-  const took = span && span > 0 ? shortDuration(Math.max(1000, span)) : '';
+  // The desktop's rule (TurnView.tsx): a stretch of a second or more says its time; under a second, or not known, none
+  // (review r08 #8: "Worked 1s" for 200 ms was the phone's alone).
+  const took = span && span >= 1000 ? shortDuration(span) : '';
   const lead = turn.segments[0]?.lead;
   return (
     <div className="work" data-total data-landed={landed || undefined} data-open={open || undefined}>
