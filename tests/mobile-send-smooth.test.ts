@@ -7,7 +7,11 @@
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+// The phone's own alias, which this suite's config does not know.
+vi.mock('@m/ui/icon-data', async () => await import('../mobile/src/ui/icon-data'));
+
 import { FOLLOW_JUMP, FOLLOW_MIN, FOLLOW_TAU_MS, followStep } from '../mobile/src/lib/follow';
 import { closeOpenMarks, renderMarkdown } from '../mobile/src/lib/md';
 import { PASS_MS, passState, settledRows } from '../mobile/src/lib/queue-pass';
