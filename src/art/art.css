@@ -234,10 +234,11 @@
   image-rendering: auto;
 }
 
-/* A picture in the Dither style is tone in fine cells with no screen (Backdrop.tsx `grid: false`, its only
-   user): scaled up smoothly it reads as the picture. Scaled up hard, its 4 px cells were stair-stepped
-   blocks along every ridge, and a soft gradient beside the column was a row of 4 px columns (round 8). */
-.dither[data-texture='dither']:not(.dither-grid) canvas {
+/* A still picture in the Dither style is tone in fine cells with no screen (Backdrop.tsx `.dither-fine`): scaled
+   up smoothly it reads as the picture. Scaled up hard, its 4 px cells were stair-stepped blocks along every
+   ridge, and a soft gradient beside the column was a row of 4 px columns (round 8). With a moving effect over
+   it the cells are the pattern's (7 to 10 px) and stay crisp: smoothed they were a soft smear. */
+.dither[data-texture='dither'].dither-fine canvas {
   image-rendering: auto;
 }
 

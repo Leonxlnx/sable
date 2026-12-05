@@ -226,7 +226,10 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
     return (
       <DitherField
         {...common}
+        // No screen over a picture's tone; fine cells (no effect) are scaled up smoothly (art.css `.dither-fine`),
+        // a moving effect's cells at the pattern's cap stay crisp.
         {...(tonal ? { grid: false } : null)}
+        {...(fine ? { className: 'dither-fine' } : null)}
         still={cfg.speed === 0 && !wantsImage}
         pointer={false}
         variant={variant}
@@ -243,8 +246,9 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
         // ... and those lit where nothing is read are clearer, so the band reads as amber, never khaki;
         // the canvas keeps its opacity, which would reach the cells behind the text too.
         clear={waiting && !wantsImage ? GROUND_WAITING_CLEAR : 0}
-        // The rest of the stage carries a faint field outside the column (a pattern; the miniature keeps its own).
-        upper={wantsImage || column ? 0 : waiting ? GROUND_UPPER_WAITING : GROUND_UPPER}
+        // The rest of the stage carries a faint field outside the column (a pattern), the Settings miniature too:
+        // it shows the chat's ground as a chat has it. Glyph styles keep it beside the column (field.ts Field.glyphs).
+        upper={wantsImage ? 0 : waiting ? GROUND_UPPER_WAITING : GROUND_UPPER}
         reactGain={Math.min(2.4, Math.max(1, 0.62 / opacity))}
         speed={moving && !waiting ? (cfg.speed / 50) * (status === 'running' || status === 'starting' ? GROUND_PACE_WORKING : GROUND_PACE) : 0}
         // A picture's light gathers behind the column in a chat (its height stays the person's): at the
@@ -275,7 +279,7 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
     <DitherField
       {...common}
       {...(homePicture ? { imageTop: HOME_IMAGE_TOP } : null)}
-      {...(homePicture && cfg.style === 'dither' ? { grid: false, cells: GROUND_IMAGE_CELLS } : null)}
+      {...(homePicture && cfg.style === 'dither' ? { grid: false, cells: GROUND_IMAGE_CELLS, className: 'dither-fine' } : null)}
       // A pattern on home reaches up the stage at a low strength (field.ts Look.rise): the upper stage
       // was flat black over the light low on it. A picture has its own light there.
       rise={stage && !wantsImage ? (homeDefault(cfg) ? HOME_RISE_DEFAULT : HOME_RISE) : 0}
