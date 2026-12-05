@@ -808,6 +808,11 @@ button.set-row:active {
     opacity: 0.5;
   }
 
+  /* it rides on the keyboard's own clock both ways (review r07 #10: it leapt up in one frame while the keys slid) */
+  :root .pair > .field {
+    transition: translate var(--kb-ms) var(--ease-ime), opacity 360ms var(--ease-out);
+  }
+
   /* r06: with the mark, the name and the welcome gone, one line still says what the field is for (r07: short
      enough to stand whole over the field) */
   :root[data-kb] .pair-paste::before {
@@ -1687,8 +1692,14 @@ button.set-row:active {
   padding-right: 96px;
 }
 
-.now-open {
-  padding-right: 144px;
+/* review r07 #3: the step line under them keeps Stop's column clear too, since Stop's reach runs down over its end
+   (a tap on the step's last words stopped the turn) */
+.now-last {
+  padding-right: 64px;
+}
+
+.now-card[data-ask] .now-last {
+  padding-right: 96px;
 }
 
 .now-open {
@@ -1696,6 +1707,9 @@ button.set-row:active {
   flex-direction: column;
   gap: 8px;
   width: 100%;
+  /* 86 at least: a card of two lines holds Answer's and Stop's 48 px reaches with 4 and 6 px of the 10 px gap
+     between cards (review r07 #3) */
+  min-height: 86px;
   padding: 16px 18px 16px;
   text-align: left;
   border-radius: inherit;
@@ -1820,6 +1834,15 @@ button.set-row:active {
 }
 
 .now-side > * {
+  pointer-events: auto;
+}
+
+/* the clock is no target: a tap on it opens the chat, as on the rest of the card (review r07 #3) */
+.now-side > .now-side-top {
+  pointer-events: none;
+}
+
+.now-side-top > .now-answer {
   pointer-events: auto;
 }
 

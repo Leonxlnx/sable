@@ -84,7 +84,7 @@ function NowCard({ id, now }: { id: string; now: number }) {
   const time = !waiting && (own || w.since) ? clockOf(now - (w.since ?? first)) : null;
   return (
     <li className="now-card" data-waiting={waiting || undefined} data-ask={ask || undefined}>
-      <button type="button" className="now-open" onClick={() => (haptic('tap'), veilFirst(() => nav.chat(id)))} aria-label={`${s.title}, ${PROVIDER_NAME[s.provider]}. ${waiting ? 'Waiting for you' : w.line}`}>
+      <button type="button" className="now-open" onClick={() => (haptic('tap'), veilFirst(() => nav.chat(id)))} aria-label={`${s.title}, ${PROVIDER_NAME[s.provider]}. ${waiting ? 'Waiting for you' : w.line}${time ? `, ${time}` : ''}`}>
         <span className="now-head">
           <ProviderMark provider={s.provider} size={14} />
           <span className="now-title">{s.title}</span>
@@ -115,7 +115,10 @@ function NowCard({ id, now }: { id: string; now: number }) {
               Answer
             </button>
           ) : time ? (
-            <span className="now-time num">{time}</span>
+            // (said by the card's own name: outside the button it read as loose text, review r07)
+            <span className="now-time num" aria-hidden>
+              {time}
+            </span>
           ) : null}
         </span>
         {canStop(s.status) && (

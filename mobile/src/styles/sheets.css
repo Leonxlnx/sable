@@ -1175,7 +1175,21 @@
 
 /* a key that is answering stays at full strength while the others step back */
 .ask-btn[data-busy] {
+  position: relative;
   opacity: 1;
+}
+
+/* it keeps its width: the word stays, unseen, and the dots stand over its middle (review r07: on a tablet's row of
+   keys as wide as their words, a key that shrank to its dots shifted every key beside it) */
+.ask-busy-word {
+  visibility: hidden;
+}
+
+.ask-btn[data-busy] > .ask-busy-word + .dots {
+  position: absolute;
+  top: calc(50% - 3px);
+  left: calc(50% - 3px);
+  margin: 0;
 }
 
 /* the waiting line above the composer counts what else waits */

@@ -314,7 +314,16 @@ export function PermissionBody({ sid, req, more, onLater, laterLabel = 'Later' }
               {(() => {
                 const key = (o: (typeof grants)[number], cls: string) => (
                   <button key={o.id} type="button" className={`btn ask-btn ${cls}`} disabled={!!busy && busy !== o.id} data-busy={busy === o.id || undefined} onClick={() => choose(o)}>
-                    {busy === o.id ? <span className="dots" /> : o.label}
+                    {/* the word stays, unseen, under the dots: a key as wide as its words (a tablet's row) keeps its
+                        width while it answers, so the keys beside it do not shift (review r07) */}
+                    {busy === o.id ? (
+                      <>
+                        <span className="ask-busy-word">{o.label}</span>
+                        <span className="dots" />
+                      </>
+                    ) : (
+                      o.label
+                    )}
                   </button>
                 );
                 // One ivory key; every other answer in one compact row under it (2.35), stacked only when their words do not fit a row.
@@ -506,22 +515,22 @@ export function QuestionBody({ sid, req, onLater, deck = false }: { sid: string;
         {desktopOnly ? (
           <p className="ask-desk q-desk">Answer these on the desktop. The phone does not have all of them.</p>
         ) : (
-          <>
-            <AnimatePresence initial={false}>
-              {keyShown && (
-                <motion.div key="go" className="q-go" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={SNAP}>
-                  <button type="button" className="btn btn-primary btn-block ask-btn" disabled={busy} onClick={next}>
-                    {busy ? <span className="dots" /> : last && ready ? 'Answer' : 'Next'}
-                  </button>
-                </motion.div>
-              )}
-            </AnimatePresence>
-            {!deck && (
-              <button type="button" className="q-skip" disabled={busy} onClick={() => void submit(true)}>
-                Skip
-              </button>
+          <AnimatePresence initial={false}>
+            {keyShown && (
+              <motion.div key="go" className="q-go" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={SNAP}>
+                <button type="button" className="btn btn-primary btn-block ask-btn" disabled={busy} onClick={next}>
+                  {busy ? <span className="dots" /> : last && ready ? 'Answer' : 'Next'}
+                </button>
+              </motion.div>
             )}
-          </>
+          </AnimatePresence>
+        )}
+        {/* review r07 #6: Skip in the chat's own sheet whatever the phone can show: a question only the desktop can
+            answer is still dismissed from here (answered with none) */}
+        {!deck && (
+          <button type="button" className="q-skip" disabled={busy} onClick={() => void submit(true)}>
+            Skip
+          </button>
         )}
       </div>
     </div>
