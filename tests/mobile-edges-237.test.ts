@@ -120,10 +120,13 @@ describe('home, settings, limits, pairing', () => {
     expect(tsx).not.toContain('className="set-title"');
     expect(tsx).toContain('<div className="set-danger">');
   });
-  it('pairing: the wait counts its time, Cancel is the key Paste link was, at its width (r07)', () => {
+  it('pairing: the wait counts its time, Cancel is a compact key on an opaque face (r08)', () => {
     const tsx = src('screens/Pair.tsx');
     expect(tsx).toContain('<WaitClock />');
-    expect(rule(src('styles/screens.css'), '.pair-cancel')).not.toContain('align-self: center;');
+    // r08: as wide as its word again, centred; its outline holds over the field because the face no longer blurs it through
+    expect(rule(src('styles/screens.css'), '.pair-cancel')).toContain('align-self: center;');
+    expect(rule(src('styles/screens.css'), '.pair-alt')).toContain('background: var(--glass-solid);');
+    expect(rule(src('styles/screens.css'), '.pair-alt')).not.toContain('backdrop-filter');
   });
 });
 
