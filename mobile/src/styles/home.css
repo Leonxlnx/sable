@@ -348,7 +348,7 @@
 
 .hn-top > .row-title {
   flex: 1;
-  font-weight: var(--w-strong);
+  font-weight: var(--w-medium);
 }
 
 .hn-card > .row-sub {
@@ -446,8 +446,9 @@
   gap: var(--s-2);
   padding: 0 var(--gutter) var(--s-1);
   font-size: var(--t-small);
-  font-weight: var(--w-medium);
-  color: var(--text-3);
+  /* r05: a section's name a step above the rows' quiet lines (it named the list as dimly as a row's time) */
+  font-weight: var(--w-strong);
+  color: var(--text-2);
   letter-spacing: -0.003em;
 }
 
@@ -545,7 +546,8 @@
 .row-title {
   min-width: 0;
   font-size: var(--t-body);
-  font-weight: var(--w-medium);
+  /* r05: one clear step from the screen's title and a section's name: a row reads regular (unread: strong) */
+  font-weight: 400;
   letter-spacing: -0.006em;
   color: var(--text);
   white-space: nowrap;
@@ -1309,6 +1311,8 @@
   gap: 0;
   height: 3px;
   margin-top: 11px;
+  /* r05: the meter belongs to its row: it starts on the row's words, not under the gutter's mark */
+  margin-left: 25px;
   border-radius: 1.5px;
   background-color: var(--fill-2);
   overflow: hidden;
