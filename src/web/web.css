@@ -66,25 +66,46 @@ html[data-web] .app {
 /* ── the drawer (below 900 px) ── */
 
 html[data-web][data-drawer] .app-side {
+  /* A floating layer over the stage, as a menu or a dialog is (ui.css, "material: glass"): it stands
+     clear of the screen's edges on every side, has the even rim and the depth of what floats, and
+     the stage behind it steps back under a scrim, so no word of the chat is read cut at its edge.
+     The scrim is the layer's own shadow spread over the page: it takes no press (the stage under it
+     still does, which closes the drawer, web/drawer.ts) and fades with the layer. */
+  --sidebar-w: min(300px, calc(100vw - 4 * var(--gap) - 44px));
   position: absolute;
   z-index: 30;
-  top: 0;
-  bottom: 0;
-  left: 0;
+  top: max(var(--gap), env(safe-area-inset-top, 0px));
+  bottom: calc(var(--gap) + var(--web-sab, 0px));
+  left: max(var(--gap), env(safe-area-inset-left, 0px));
   margin-right: 0;
-  padding: inherit;
-  padding-right: var(--gap);
-  width: calc(var(--sidebar-w) + 2 * var(--gap));
+  width: var(--sidebar-w);
+  border-radius: var(--r-float);
   background-color: var(--shell);
-  /* Over the stage: one hairline at its edge and the depth of what floats. */
-  box-shadow: 1px 0 0 var(--line), var(--shadow-glass);
+  box-shadow: var(--rim-inner), var(--shadow-glass), 0 0 0 100vmax rgb(0 0 0 / 0.54);
   transition: translate calc(var(--d-3) * 1.3) var(--ease-out), opacity var(--d-2) var(--ease);
 }
+/* The rim: one hairline of one strength all the way round (the ring every pane has). */
+html[data-web][data-drawer] .app-side::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  padding: 1px;
+  border-radius: inherit;
+  background: var(--rim-light);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  pointer-events: none;
+}
 html[data-web][data-drawer] .app[data-sidebar='false'] .app-side {
-  width: calc(var(--sidebar-w) + 2 * var(--gap));
-  translate: -100% 0;
+  width: var(--sidebar-w);
+  translate: calc(-100% - 3 * var(--gap)) 0;
   opacity: 0;
-  box-shadow: none;
 }
 html[data-web][data-drawer] .app[data-sidebar='false'] .app-side > .side {
   translate: 0 0;
@@ -92,8 +113,27 @@ html[data-web][data-drawer] .app[data-sidebar='false'] .app-side > .side {
 
 /* ── touch: the desktop's look, a finger's targets ── */
 
+/* A tablet is held closer than a monitor stands: the reading column, and with it home's card and the
+   docked composer (one card, one width), is 600 px, about 80 characters a line. */
+html[data-web][data-touch] {
+  --column: 600px;
+}
+
+
 html[data-web][data-touch] :is(.srow, .srow-in) {
   /* (the row's inner line too: at its own 30 px the name stood 5 px above the taller row's middle) */
+  height: 44px;
+}
+/* The row answers a finger over its 44px; what is drawn (the selected pill, the touched fill) is a
+   little less tall, so two rows never read as one block and the pill is a pill. */
+html[data-web][data-touch] .srow::before,
+html[data-web][data-touch] .srow-pill {
+  inset: 3px 0;
+  border-radius: var(--r-sm);
+}
+/* The list's lower fade is a whole row tall (sidebar.css): with a finger's rows that is 44 px, or a row
+   stood whole against the footer and the footer read as one more chat. */
+html[data-web][data-touch] .side-list::after {
   height: 44px;
 }
 html[data-web][data-touch] :is(.menu-item, .cm-row, .mm-row) {
