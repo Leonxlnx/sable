@@ -65,20 +65,21 @@ export const END_W = 10;
 /** Up to this way (px) the follower keeps `END_W`: a line or two. */
 export const END_EASY = 32;
 /** The stiffest it gets (rad/s). */
-export const END_W_MAX = 30;
+export const END_W_MAX = 40;
 
 /**
  * How stiff the follow is for a way of `from` px (stack-glide.ts `followY`): `END_W` for a line or two,
- * stiffer with the square root of the way beyond. A spring lags a steady flow by `2 v / w`: at one
- * frequency the lag grew with the pace, and where the text came fast (a code block, a table, short
- * list items, 300 to 500 px/s) the newest line was drawn up to 145 px under its place, behind the
- * composer. With the root, the lag at 500 px/s stays under 70 px, inside the room between the newest
- * line and the pane, and a line of prose still rises at the soft pace.
+ * stiffer in proportion to the way beyond, up to `END_W_MAX`. A spring lags a steady flow by
+ * `2 v / w`: at one frequency the lag grew with the pace, and where the text came fast (a code block,
+ * a table, short list items, 300 to 500 px/s) the newest line was drawn up to 145 px under its place,
+ * behind the composer. In proportion, the lag at 500 px/s stays near 57 px, inside the room between
+ * the newest line and the pane (the write head under the pane's edge in 4 of about 1,000 frames of the
+ * showcase, 19 with a square root), and a line of prose still rises at the soft pace.
  */
 export function endStiffness(from: number): number {
   const a = Math.abs(from);
   if (!(a > END_EASY)) return END_W;
-  return Math.min(END_W_MAX, END_W * Math.sqrt(a / END_EASY));
+  return Math.min(END_W_MAX, END_W * (a / END_EASY));
 }
 
 /** How far (px) the newest words may have moved in the layout for a change still to read as one at the end. */

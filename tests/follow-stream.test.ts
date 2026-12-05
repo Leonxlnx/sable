@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { drawnY, followY, glideY, springAt, springPath } from '../src/features/composer/stack-glide';
-import { endFollow } from '../src/features/timeline/follow';
+import { END_W, END_W_MAX, endFollow, endStiffness } from '../src/features/timeline/follow';
 import { steadyTail } from '../src/features/timeline/smooth';
 
 /** An element whose animations are recorded; each runs on the given start time. */
@@ -69,6 +69,19 @@ describe('the conversation follows its growing end (stack-glide.ts followY)', ()
     const y = drawnY(f.el, 200);
     glideY(f.el, -40, 200, { ms: 260 });
     expect(f.made[2].frames[0]).toEqual({ translate: `0 ${(y - 40).toFixed(2)}px` });
+  });
+});
+
+describe('how stiff the follow is (follow.ts endStiffness)', () => {
+  it('soft for a line or two, stiffer in proportion beyond, never past its top', () => {
+    expect(endStiffness(23)).toBe(END_W);
+    expect(endStiffness(-28)).toBe(END_W);
+    expect(endStiffness(64)).toBeCloseTo(END_W * 2);
+    expect(endStiffness(2000)).toBe(END_W_MAX);
+    // A steady flow of 500 px/s lags by 2 v / w: the stiffness it settles at keeps that inside about 60 px.
+    let x = 40;
+    for (let i = 0; i < 50; i++) x = (2 * 500) / endStiffness(x);
+    expect(x).toBeLessThan(60);
   });
 });
 
