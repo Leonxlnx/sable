@@ -1002,38 +1002,39 @@ html[data-saver] .shimmer {
 
 /* ── a wide screen (2.35: a foldable opened, an Android tablet; the phone's own build, no split) ──
    Nothing stretches to the full width: lists, the conversation and the data screens keep a reading
-   measure in the middle, the prompt bars stand under it, and a sheet is a column over the middle. */
+   measure in the middle, the prompt bars stand under it, and a sheet is a column over the middle.
+   (`:root` before each: these come before the screens' own sheets and must win over them.) */
 @media (min-width: 700px) {
-  .pull-body,
-  .settings-scroll > * {
+  :root .pull-body,
+  :root .settings-scroll > * {
     max-width: 680px;
     margin-inline: auto;
   }
 
-  .thread-content {
+  :root .thread-content {
     padding-inline: max(20px, calc((100% - 680px) / 2));
   }
 
-  .chat-foot {
+  :root .chat-foot {
     padding-inline: max(10px, calc((100% - 700px) / 2));
   }
 
-  .home-dock {
+  :root .home-dock {
     left: max(10px, calc((100% - 700px) / 2));
     right: max(10px, calc((100% - 700px) / 2));
   }
 
-  .jump {
+  :root .jump {
     right: max(16px, calc((100% - 700px) / 2 + 6px));
   }
 
-  .sheet {
+  :root .sheet {
     width: min(560px, calc(100% - var(--sal) - var(--sar)));
     margin-inline: auto;
   }
 
-  .pair-main,
-  .pair-actions {
+  :root .pair-main,
+  :root .pair-actions {
     width: min(420px, 100%);
     margin-inline: auto;
   }

@@ -145,7 +145,7 @@ describe('home: a chat at work is a row of the list', () => {
   it('the agent\'s mark leads it and its title stands on the list\'s column; the working mark leads its line', () => {
     const home = src('mobile/src/screens/Home.tsx');
     const row = home.slice(home.indexOf('const LiveRow = memo('), home.indexOf('function Checkpoints('));
-    expect(row).toMatch(/<span className="row-mark">\s*<ProviderMark provider=\{s\.provider\} size=\{15\} \/>\s*<\/span>/);
+    expect(row).toMatch(/<span className="hn-top">\s*<ProviderMark provider=\{s\.provider\} size=\{15\} \/>/);
     expect(row).toMatch(/<span className="row-title live-title">\{s\.title\}<\/span>/);
     expect(row).toMatch(/<span className="live-state">[^\n]*<Tiles size=\{12\} \/>\}<\/span>/);
     const css = src('mobile/src/styles/home.css');

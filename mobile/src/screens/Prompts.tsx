@@ -3,6 +3,7 @@ import { Fragment, useEffect, useMemo, useRef, useState , createContext, useCont
 import type { PermissionOption, PhonePermission, Question, QuestionRequest } from '@shared/protocol';
 import { fit } from '@m/lib/fit';
 import { pushBack } from '@m/lib/back';
+import { fromRoot } from '@m/lib/from-root';
 import { conn } from '@m/lib/conn';
 import { diffLines, renderMarkdown } from '@m/lib/md';
 import { answerCall, fileLabel, optionKey, patchLines, permissionKeys, questionKey, questionsDesktopOnly, scopeOf } from '@m/lib/asks';
@@ -70,14 +71,6 @@ export function Prompts({ sid }: { sid: string }) {
 
 /** The chat's own folder, for a path's label: a path inside it is shown from there (2.35). */
 const Root = createContext('');
-
-/** `path` from `root` on when it lies inside it (the same separators and case rules as Windows paths: compared lowered), else whole. */
-export function fromRoot(path: string, root: string): string {
-  if (!root) return path;
-  const flat = (p: string) => p.replace(/\\/g, '/').toLowerCase();
-  const r = flat(root).replace(/\/+$/, '');
-  return r && flat(path).startsWith(r + '/') ? path.slice(r.length + 1) : path;
-}
 
 /**
  * A path as a label: the folder dim, the name at full strength. Inside the chat's folder it is said from
