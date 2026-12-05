@@ -18,7 +18,7 @@
   z-index: 1;
   flex: 1;
   overflow-y: auto;
-  padding: calc(var(--sat) + var(--bar-h) + var(--s-2)) var(--s-4) calc(var(--sab) + 36px);
+  padding: calc(var(--sat) + var(--bar-h) + var(--s-2)) var(--gutter) calc(var(--sab) + 36px);
 }
 
 /* the paired computer: a window onto its field */
@@ -570,6 +570,8 @@ button.set-row:active {
 .pair-cancel {
   align-self: center;
   height: 44px;
+  /* in the place of a 56 px key: nothing above it moves */
+  margin: 6px 0;
   padding: 0 24px;
   background: none;
   box-shadow: none;

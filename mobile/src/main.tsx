@@ -7,7 +7,7 @@ import { goBack } from './lib/back';
 import { conn } from './lib/conn';
 import { applyEvent, getState, setState } from './lib/store';
 import { nav } from './lib/nav';
-import { setFlightRate } from './lib/flight';
+import { setFlightLiquid, setFlightRate } from './lib/flight';
 import { setClock } from './lib/clock';
 import './styles/base.css';
 import './styles/home.css';
@@ -17,7 +17,7 @@ import './styles/screens.css';
 import './styles/changes.css';
 
 // For checks over DevTools (web builds made with VITE_SABLE_DEBUG=1 only).
-if (import.meta.env.VITE_SABLE_DEBUG) (window as unknown as { sable: unknown }).sable = { getState, setState, applyEvent, conn, nav, back: goBack, flightRate: setFlightRate, clock: setClock };
+if (import.meta.env.VITE_SABLE_DEBUG) (window as unknown as { sable: unknown }).sable = { getState, setState, applyEvent, conn, nav, back: goBack, flightRate: setFlightRate, flightLiquid: setFlightLiquid, clock: setClock };
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

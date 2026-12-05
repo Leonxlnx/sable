@@ -455,9 +455,12 @@ export function Home({ under }: { under: boolean }) {
                     </button>
                   </motion.div>
                 )}
-                {hasStrip && <WaitingStrip key="strip" ref={stripRef} onOpen={() => setDeck(true)} />}
               </AnimatePresence>
-              <LiveNow ids={now.order} done={now.done} />
+              {/* One panel: what waits on you, then what works, a hairline between two of them. */}
+              <div className="now-panel">
+                <AnimatePresence initial={false}>{hasStrip && <WaitingStrip key="strip" ref={stripRef} onOpen={() => setDeck(true)} />}</AnimatePresence>
+                <LiveNow ids={now.order} done={now.done} />
+              </div>
               <Filters value={filter} onChange={setFilter} />
               <HomeList filter={filter} skip={doneKey} quiet={now.order.length > 0} onMenu={(id, rect) => setPeek({ id, rect })} onClearFilter={() => setFilter('')} />
             </>
@@ -610,7 +613,7 @@ const LiveRow = memo(function LiveRow({ id, done, now }: { id: string; done: boo
     <motion.li layout="position" className="rrow" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0, transition: { duration: 0.22 } }} transition={SNAP}>
       <button
         type="button"
-        className="now-card live-row"
+        className="hn-card live-row"
         data-chat={id}
         data-live={id}
         data-radius="20"
@@ -624,7 +627,7 @@ const LiveRow = memo(function LiveRow({ id, done, now }: { id: string; done: boo
       >
         {/* 2.35: a card of Now. Its name and its clock, what it does this moment, and how far it has come
             as a hairline along its foot. */}
-        <span className="now-top">
+        <span className="hn-top">
           <ProviderMark provider={s.provider} size={15} />
           <span className="row-title live-title">{s.title}</span>
           <span className="live-time num">{clockOf((done ? end.current : now) - since)}</span>
@@ -694,8 +697,8 @@ const WaitingStrip = memo(function WaitingStrip({ onOpen, ref }: { onOpen: () =>
 function WaitCard({ sessionId, title, kind, onOpen }: { sessionId: string; title: string; kind: string; onOpen: () => void }) {
   const s = useStore((st) => st.sessions[sessionId]);
   return (
-    <button type="button" className="now-card wait-strip" aria-label={`${kind} waiting: ${title}`} onClick={() => (haptic('tap'), onOpen())}>
-      <span className="now-top">
+    <button type="button" className="hn-card wait-strip" aria-label={`${kind} waiting: ${title}`} onClick={() => (haptic('tap'), onOpen())}>
+      <span className="hn-top">
         <StatusMark tone="awaiting" size={12} />
         <span className="row-title wait-ask">{title}</span>
         <Icon name="next" size={14} className="wait-go" />

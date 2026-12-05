@@ -89,7 +89,7 @@ function PathLabel({ path: whole }: { path: string }) {
   const rel = fromRoot(whole, root);
   const inside = rel !== whole;
   // From the chat's folder on, a path is said with plain slashes.
-  const path = inside ? rel.replace(/\/g, '/') : whole;
+  const path = inside ? rel.replace(/\\/g, '/') : whole;
   const i = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
   return (
     <span className="ask-path" data-inside={inside || undefined}>

@@ -258,56 +258,95 @@
   color: var(--text);
 }
 
+/* one panel on the gutter, a step over the ink with one even hairline: its cards part by a hairline */
+.now-panel {
+  position: relative;
+  margin: 0 var(--gutter);
+  border-radius: var(--r-lg);
+  background-color: var(--ink-2);
+  overflow: hidden;
+}
+
+.now-panel:empty {
+  display: none;
+}
+
+/* its rim lies over the cards (a held card lights to the panel's edge under it) */
+.now-panel::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: var(--edge);
+  pointer-events: none;
+}
+
 .wait-strip-wrap,
 .rows.live-rows {
   display: flex;
   flex-direction: column;
-  gap: var(--s-2);
-  padding: 0 var(--gutter) var(--s-2);
   overflow: hidden;
 }
 
-/* one card: a panel a step over the ink, one even hairline; the name's line, then what it says now */
-.now-card {
+/* one card: the name's line, then what it says now */
+.hn-card {
   position: relative;
   display: flex;
   flex-direction: column;
   gap: 3px;
   width: 100%;
   padding: 14px var(--s-4) 15px;
-  border-radius: var(--r-lg);
-  background-color: var(--ink-2);
-  box-shadow: var(--edge);
   text-align: left;
-  transition: background-color 100ms, scale 140ms var(--ease-out);
+  transition: background-color 100ms;
 }
 
-.now-card:active {
-  background-color: var(--ink-3);
-  scale: 0.985;
-  transition-duration: 0ms, 70ms;
+.hn-card:active {
+  background-color: var(--fill-2);
+  transition-duration: 0ms;
+}
+
+/* the hairline between two cards, from the words' edge */
+.now-panel .hn-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: calc(var(--s-4) + 25px);
+  right: 0;
+  height: 1px;
+  background: var(--line);
+}
+
+.now-panel > .wait-strip-wrap:first-child > .hn-card:first-child::before,
+.now-panel > .live:first-child li:first-child .hn-card::before {
+  content: none;
+}
+
+.now-panel .more-row {
+  width: 100%;
+  margin: 0;
+  box-shadow: inset 0 1px 0 var(--line);
 }
 
 /* the mark's column (15) and the words' edge are the same in both lines of every card */
-.now-top {
+.hn-top {
   display: flex;
   align-items: center;
   gap: 10px;
   min-width: 0;
 }
 
-.now-top > .pmark,
-.now-top > .smark {
+.hn-top > .pmark,
+.hn-top > .smark {
   flex-shrink: 0;
   width: 15px;
 }
 
-.now-top > .row-title {
+.hn-top > .row-title {
   flex: 1;
   font-weight: var(--w-strong);
 }
 
-.now-card > .row-sub {
+.hn-card > .row-sub {
   align-items: center;
   gap: 10px;
   min-height: 20px;
@@ -1183,6 +1222,11 @@
 /* at work: a card of Now (the list's hairline has no place between cards) */
 .group.live {
   padding: 0;
+}
+
+/* the room after Now is the panel's own, whichever card is its last */
+.now-panel {
+  margin-bottom: var(--s-1);
 }
 
 .live-rows > li + li::before {

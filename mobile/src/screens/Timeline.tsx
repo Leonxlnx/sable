@@ -175,6 +175,10 @@ export const TurnView = memo(function TurnView({ sid, turn, newest, reveal }: { 
     setOpen((v) => !v);
   }, []);
   const shownOpen = !laidLive && open;
+  // A turn that offered Share keeps it while this view lives (2.35): it went in the frame of the next
+  // send, and everything under it stepped up.
+  const acted = useRef(false);
+  if (newest && turn.state === 'done') acted.current = true;
   return (
     <section ref={box} className="turn" data-live={running || undefined} data-turn={turn.key}>
       {pieces.map((p) => {
@@ -204,9 +208,9 @@ export const TurnView = memo(function TurnView({ sid, turn, newest, reveal }: { 
       {turn.checks?.map((id) => (
         <CheckBlock key={id} sid={sid} id={id} />
       ))}
-      {newest && turn.state === 'done' && (
+      {(newest || acted.current) && turn.state === 'done' && (
         <div className="turn-acts">
-          <CheckOffer sid={sid} turn={turn} />
+          {newest && <CheckOffer sid={sid} turn={turn} />}
           <ShareTurn sid={sid} turn={turn} />
         </div>
       )}

@@ -1699,7 +1699,8 @@ button.bg-line:active .bg-line-text {
   /* on the text's own baseline and as tall as a code chip beside it (2.35) */
   height: 1.5em;
   line-height: 1;
-  vertical-align: baseline;
+  /* (its own baseline is its icon's foot: placed by hand, its lower edge where a code chip's is) */
+  vertical-align: -0.4em;
   margin: 0 1px;
   white-space: nowrap;
   color: var(--text);
@@ -2505,6 +2506,12 @@ button.queued-text[data-busy] {
   overflow: hidden;
   pointer-events: none;
   will-change: transform, opacity;
+}
+
+/* the words going where they stand (2.35): each copy is one half of the dither's checker */
+.send-dissolve {
+  -webkit-mask: var(--checker) 0 0 / 4px 4px;
+  mask: var(--checker) 0 0 / 4px 4px;
 }
 
 .send-pour > div {
