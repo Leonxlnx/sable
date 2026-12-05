@@ -73,7 +73,20 @@ function PathLabel({ path }: { path: string }) {
   const i = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
   return (
     <span className="ask-path">
-      {i >= 0 && <span className="ask-path-dir">{path.slice(0, i + 1)}</span>}
+      {/* a long path breaks after a folder, never inside a name while a folder's end is near (2.34) */}
+      {i >= 0 && (
+        <span className="ask-path-dir">
+          {path
+            .slice(0, i + 1)
+            .split(/(?<=[\/])/)
+            .map((part, n) => (
+              <Fragment key={n}>
+                {part}
+                <wbr />
+              </Fragment>
+            ))}
+        </span>
+      )}
       <span className="ask-path-name">{path.slice(i + 1)}</span>
     </span>
   );
@@ -118,6 +131,9 @@ export function PermissionBody({ sid, req, more, onLater, laterLabel = 'Later' }
   const path = scope.path;
   // What a write would put in a file, when no change shows it.
   const content = !req.diff?.length && typeof d.content === 'string' && d.content ? d.content : undefined;
+  // One changed file: its whole path is the change's own label (2.34: it stood twice, a well with the whole
+  // path over a card with the short one). Nothing of the path is left out: the label wraps.
+  const oneFile = !!path && !content && req.diff?.length === 1 && !(req.diff[0].oldPath && req.diff[0].oldPath !== req.diff[0].path);
   // Files a share would hand over, each by its whole path (one outside the chat's folder is allowed only by name here).
   const files = d.files?.length ? d.files : undefined;
   return (
@@ -145,7 +161,7 @@ export function PermissionBody({ sid, req, more, onLater, laterLabel = 'Later' }
           <PathLabel path={scope.cwd} />
         </div>
       )}
-      {path && !content && (
+      {path && !content && !oneFile && (
         <div className="ask-well">
           <Icon name="file" size={16} />
           <PathLabel path={path} />
@@ -179,9 +195,9 @@ export function PermissionBody({ sid, req, more, onLater, laterLabel = 'Later' }
       )}
       {req.diff && req.diff.length > 0 && (
         <div className="ask-diff-card">
-          <button type="button" className="ask-diff num" aria-expanded={showDiff} onClick={() => (haptic('select'), setShowDiff((v) => !v))}>
+          <button type="button" className="ask-diff num" data-whole={oneFile || undefined} aria-expanded={showDiff} onClick={() => (haptic('select'), setShowDiff((v) => !v))}>
             <Icon name="file" size={16} />
-            <span className="ask-diff-name">{req.diff.length === 1 ? <PathLabel path={req.diff[0].path} /> : `${req.diff.length} files`}</span>
+            <span className="ask-diff-name" data-whole={oneFile || undefined}>{oneFile ? <PathLabel path={path!} /> : req.diff.length === 1 ? <PathLabel path={req.diff[0].path} /> : `${req.diff.length} files`}</span>
             <span className="add">+{add}</span>
             <span className="del">−{del}</span>
             <Icon name="caretDown" size={14} weight="bold" className="ask-diff-caret" />

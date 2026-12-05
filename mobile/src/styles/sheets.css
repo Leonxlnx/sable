@@ -745,7 +745,8 @@
 
 .ask-path {
   min-width: 0;
-  word-break: break-all;
+  /* breaks after a folder (PathLabel), inside a name only when one name is longer than the line */
+  overflow-wrap: anywhere;
 }
 
 .ask-path-dir {
@@ -797,6 +798,42 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text);
+}
+
+/* the one changed file by its whole path: it wraps over the row's width, nothing of it is cut, and its
+   figures stand under it on the path's edge */
+.ask-diff[data-whole] {
+  flex-wrap: wrap;
+  row-gap: 4px;
+  padding: 13px 16px;
+}
+
+.ask-diff-name[data-whole] {
+  flex: 1;
+  min-width: calc(100% - 50px);
+  overflow: visible;
+  white-space: normal;
+  line-height: 1.4;
+}
+
+.ask-diff[data-whole] .ask-diff-caret {
+  order: 1;
+  align-self: flex-start;
+  margin-top: 3px;
+}
+
+.ask-diff[data-whole] > svg:first-child {
+  align-self: flex-start;
+  margin-top: 2px;
+}
+
+.ask-diff[data-whole] .add,
+.ask-diff[data-whole] .del {
+  order: 2;
+}
+
+.ask-diff[data-whole] .add {
+  margin-left: 26px;
 }
 
 .ask-diff-caret {

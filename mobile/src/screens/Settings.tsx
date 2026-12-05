@@ -1,3 +1,4 @@
+import { ScreenHeadLight } from '@m/ui/ScreenLight';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useMemo, useState } from 'react';
 import type { SessionMeta } from '@shared/protocol';
@@ -77,6 +78,7 @@ export function Settings() {
   return (
     <div className="screen settings">
       <header className="sub-head">
+        <ScreenHeadLight />
         <button type="button" className="icon-btn back-btn" aria-label="Back" onClick={() => (haptic('tap'), veilFirst(() => nav.pop()))}>
           <Icon name="back" size={22} />
         </button>

@@ -1,3 +1,4 @@
+import { ScreenHeadLight } from '@m/ui/ScreenLight';
 import { AnimatePresence, motion } from 'motion/react';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { PhoneChangedFile, PhoneChanges } from '@shared/protocol';
@@ -113,6 +114,7 @@ export function ChangesScreen({ id, items, lead }: { id: string; items?: string[
   return (
     <div className="screen changes">
       <header className="sub-head">
+        <ScreenHeadLight />
         <Back />
         <span className="sub-head-title">Changes</span>
         <span className="icon-btn-spacer" />
@@ -620,6 +622,7 @@ export function DiffScreen({ id, path, items }: { id: string; path: string; item
   return (
     <div className="screen diff" data-picking={picking || undefined}>
       <header className="sub-head dhead">
+        <ScreenHeadLight />
         <Back />
         <div className="dhead-titles">
           <div className="dhead-name">{base}</div>

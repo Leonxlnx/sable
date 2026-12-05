@@ -356,6 +356,14 @@ p {
   transition: opacity 360ms var(--ease-out);
 }
 
+/* a screen's light (ui/ScreenLight.tsx, 2.34). Over the head's ink, behind its keys, as tall as the head
+   and its fade. */
+.head-field {
+  inset: 0 0 auto;
+  height: calc(100% + 44px);
+  z-index: -1;
+}
+
 /* ── buttons ── */
 .btn {
   display: inline-flex;

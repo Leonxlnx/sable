@@ -37,6 +37,13 @@
   pointer-events: none;
 }
 
+/* the foot's light stays under the prompt bar when the keyboard lifts it (2.34: the bar stood on plain
+   ink while typing, the one time it is looked at) */
+.chat > .field {
+  translate: 0 calc(-1 * var(--pane-lift));
+  transition: translate var(--kb-ms) var(--ease-ime);
+}
+
 .chat-titles {
   flex: 1;
   min-width: 0;
@@ -1658,7 +1665,9 @@ button.bg-line:active .bg-line-text {
   font-size: 0.88em;
   font-weight: var(--w-medium);
   line-height: 1.62;
-  vertical-align: 0.5px;
+  /* on the line's middle, as the code chips beside it (it stood a few px high, against the bracket) */
+  vertical-align: middle;
+  margin: -2px 1px 0;
   white-space: nowrap;
   color: var(--text);
   cursor: pointer;
@@ -1695,6 +1704,25 @@ button.bg-line:active .bg-line-text {
   background: rgb(0 0 0 / 0.46);
   box-shadow: inset 0 0 0 1px var(--line);
   overflow: hidden;
+}
+
+/* code longer than the block runs out under a short fade at its right edge instead of being cut mid-letter
+   (2.34; an overlay in the block's own ink over its padding, never a mask on the scroller) */
+.md-code::after {
+  content: '';
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  bottom: 1px;
+  width: 20px;
+  border-radius: 0 var(--r-md) var(--r-md) 0;
+  background: linear-gradient(to right, rgb(4 4 5 / 0), rgb(4 4 5 / 0.94) 78%);
+  pointer-events: none;
+}
+
+.md-code-named::after {
+  top: 39px;
+  border-top-right-radius: 0;
 }
 
 .md-code-head {
@@ -1861,7 +1889,8 @@ button.bg-line:active .bg-line-text {
   place-items: center;
   width: 44px;
   height: 44px;
-  margin: -58px auto 14px;
+  /* at the right gutter, under the thumb and off the words being read (it stood on the column's middle) */
+  margin: -58px 20px 14px auto;
   border-radius: var(--r-pill);
   color: var(--text);
 }

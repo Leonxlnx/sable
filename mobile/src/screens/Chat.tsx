@@ -23,6 +23,7 @@ import { backgroundSince, runningMonitors } from '@m/lib/work-now';
 import { openWorkSheet, WorkSheet } from './WorkSheet';
 import { veilFirst } from '@m/ui/screen-veil';
 import { Field, paletteFor } from '@m/ui/Field';
+import { HeadLight } from '@m/ui/ScreenLight';
 import { Icon } from '@m/ui/icons';
 import { PROVIDER_NAME, ProviderMark, RaceGlyph, Ring, StatusMark, Tiles } from '@m/ui/marks';
 import { IME_EASE, reduced, SNAP } from '@m/ui/motion';
@@ -111,6 +112,7 @@ export function Chat({ id, at, seq, find }: { id: string; at?: string; seq?: num
         wait={connState === 'open' && limitWaits(s) ? limitWaitWords(s) : undefined}
         onWork={() => (haptic('tap'), openWorkSheet(id))}
         mark={<ProviderMark provider={s.provider} size={16} />}
+        field={<HeadLight provider={s.provider} active={live} waiting={waiting} />}
         onBack={() => veilFirst(() => nav.pop())}
         race={racing ? <RaceKey s={s} /> : undefined}
         right={
@@ -201,9 +203,10 @@ function WorkWords({ id }: { id: string }) {
   );
 }
 
-function ChatHead({ title, sub, status, work, wait, onWork, mark, onBack, race, right }: { title: string; sub?: string; status?: string; work?: React.ReactNode; wait?: string; onWork?: () => void; mark?: React.ReactNode; onBack: () => void; race?: React.ReactNode; right?: React.ReactNode }) {
+function ChatHead({ title, sub, status, work, wait, onWork, mark, field, onBack, race, right }: { title: string; sub?: string; status?: string; work?: React.ReactNode; wait?: string; onWork?: () => void; mark?: React.ReactNode; field?: React.ReactNode; onBack: () => void; race?: React.ReactNode; right?: React.ReactNode }) {
   return (
     <header className="chat-head">
+      {field}
       <button type="button" className="icon-btn back-btn" aria-label="Back" onClick={() => (haptic('tap'), onBack())}>
         <Icon name="back" size={22} />
       </button>
