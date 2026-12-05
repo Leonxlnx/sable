@@ -221,7 +221,8 @@ describe('touch', () => {
     const MARK = 14;
     const gap = px(rule(composer, '.cmp-agent'), 'gap');
     const ph = Number(/padding: 0 (\d+)px;/.exec(rule(composer, '.ph'))?.[1]);
-    const disc = px(rule(composer, '.ux'), 'width');
+    // The disc's own rule (the first `.ux {` is the overflow rule it shares with the phrase).
+    const disc = Number(/\n\.ux \{\s*flex: none;[^}]*?width: (\d+)px/.exec(composer)?.[1]);
     const pull = -px(rule(composer, '.ux:not([data-on])'), 'margin-right');
     expect((disc - MARK) / 2 + gap + ph - pull).toBe(8);
     // Touch: a disc of 32 and the chips' 12 of padding.

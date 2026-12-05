@@ -618,6 +618,8 @@ export class Field {
   private rise = 0;
   /** Look.hue2, or 0 (a picture never). */
   private hue2 = 0;
+  /** Where the second hue lies at the cell just shaded (streaks: its broad light's drift), or -1 to sample it. */
+  private pool = -1;
   // The reading column (Look.column): half width, feather and depth, and whether it takes all the light.
   private colH = 0;
   private colF = 1;
@@ -1149,6 +1151,7 @@ export class Field {
     // One small method per variant: each stays monomorphic and cheap for the JIT.
     const mode = this.mode;
     this.hue = 0;
+    this.pool = -1;
     if (this.fn !== 0) {
       // A passing crest bends the pattern: it is read from a little closer to the beat's origin,
       // so the streaks and tiles visibly ripple outward with the light.
@@ -1426,6 +1429,8 @@ export class Field {
     const corner = (px / this.aspect) * 0.55 + (1 - py) * 0.45;
     v = lit * (0.5 + 0.6 * sstep(0.25, 0.75, L)) * (0.38 + 0.95 * corner) * this.breath;
     this.hue = a * 0.12 + n1 * 0.6 + t * 0.006;
+    // The broad light's own drift is where the second hue lies (Look.hue2): where the light pools.
+    this.pool = L;
     return v;
   }
 
@@ -1823,7 +1828,9 @@ export class Field {
     if (this.hue2 > 0 && v > 0 && !img) {
       // The second hue (Look.hue2): a wide drift that moves at a tenth of the pattern's pace decides
       // where; the ramp's colour a step up, brought to this cell's brightness, decides what.
-      const n = sample(B, px * 0.16 + sd * 1.7 + t * 0.0016, py * 0.16 - t * 0.0011);
+      // Streaks have it already (their broad light's drift, so the clearer tone lies where the light
+      // pools, and no noise is read twice); other patterns read the same drift here.
+      const n = this.pool >= 0 ? this.pool : sample(B, px * 0.16 + sd * 1.7 + t * 0.0016, py * 0.16 - t * 0.0011);
       const p = n <= 0.36 ? 0 : (n >= 0.7 ? 1 : sstep(0.36, 0.7, n)) * this.hue2;
       if (p > 0.01) {
         const vj = (vi / 3 + HUE2_STEP > 255 ? 255 : vi / 3 + HUE2_STEP) * 3;
