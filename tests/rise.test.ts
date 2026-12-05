@@ -148,17 +148,23 @@ describe('a row that takes over from its flying copy while the conversation stil
     expect(row.made[0].playState).toBe('running');
   });
 
-  it("a follow's hold on the live line goes on under a glide that moves now, and stops with one that waits for the page", () => {
+  it("a follow's hold on the live line goes on under a glide that moves now (on that glide's clock, from what it had left), and stops with one that waits for the page", () => {
     const host = fake();
     const line = fake();
     const lineEl = Object.assign(line.el, { setAttribute() {}, removeAttribute() {}, getAnimations: () => [] });
     followY(host.el, 30, 0, 10, undefined, { el: lineEl, share: 1 });
     const hold = line.made[0] as unknown as { playState: string; finished?: Promise<void> };
     expect(hold).toBeDefined();
+    const left = drawnY(host.el, 50);
     glideY(host.el, 40, 50, { ms: riseMs(40), ease: RISE });
-    expect(hold.playState).toBe('running');
+    // Made again on the glide's own clock and curve: one clock for the conversation and the line it holds.
+    expect(hold.playState).toBe('idle');
+    const again = line.made[1] as unknown as { playState: string };
+    expect(again.playState).toBe('running');
+    expect(parseFloat(String(line.made[1].frames[0].translate).split(' ')[1])).toBeCloseTo(-left, 1);
+    expect(line.made[1].opts).toMatchObject({ duration: riseMs(40), easing: RISE.css });
     followY(host.el, 30, 100, 10, undefined, { el: lineEl, share: 1 });
-    const hold2 = line.made[1] as unknown as { playState: string };
+    const hold2 = line.made[2] as unknown as { playState: string };
     vi.stubGlobal('window', { setTimeout: () => 0, clearTimeout() {} });
     vi.stubGlobal('requestAnimationFrame', () => 0);
     try {

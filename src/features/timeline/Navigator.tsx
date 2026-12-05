@@ -8,7 +8,7 @@ import { Icon } from '@/icons';
 import { plural } from '@/lib/format';
 import { highlightRuns } from '@/lib/fuzzy';
 import { reducedMotion, uiZoom } from '@/lib/motion';
-import { drawnY } from '@/features/composer/stack-glide';
+import { drawnOff } from './gather';
 import { useStore } from '@/state/store';
 import { Kbd } from '@/ui';
 import { useTimeline } from './ctx';
@@ -88,7 +88,7 @@ const PIN_MS = 1500;
  * dock's) draws it up to some 40 px off its place, and runs out after the jump.
  */
 function landing(sc: HTMLElement, el: HTMLElement): number {
-  const y = (el.getBoundingClientRect().top - sc.getBoundingClientRect().top) / uiZoom() - drawnY(el.closest('.tl-content')) + sc.scrollTop;
+  const y = (el.getBoundingClientRect().top - sc.getBoundingClientRect().top) / uiZoom() - drawnOff(el.closest('.tl-content')) + sc.scrollTop;
   return Math.max(0, Math.min(sc.scrollHeight - sc.clientHeight, y - LAND));
 }
 

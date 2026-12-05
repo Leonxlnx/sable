@@ -28,6 +28,7 @@ import { stallAt } from './stall';
 import { ROOM_GLIDE_EASE, ROOM_GLIDE_MS, ROOM_WAIT_MAX_MS, SWAP_CROSS_MS, crossFrom, roomWait, swapsAtOnce } from './live-title';
 import { easeOf, standsAt } from '../composer/glide-from';
 import { shortDuration, thinkingHeadline, useHeld, useTick } from './util';
+import { startGather } from './gather';
 
 /** How many more groups each step up builds (what an open builds: `build-window.ts`). */
 const CHUNK = 8;
@@ -466,7 +467,7 @@ const SKELETON = (
  * when a checkpoint closes or the turn ends.
  */
 const TurnView = memo(function TurnView({ turn, ownRun }: { turn: TurnGroup; ownRun: boolean }) {
-  const { sessionId } = useTimeline();
+  const { sessionId, live, stuck } = useTimeline();
   const last = turn.segments.length - 1;
   const running = turn.state === 'running';
   const [wanted, setWanted] = useFold(foldKey(sessionId, turn.key), false);
@@ -538,6 +539,17 @@ const TurnView = memo(function TurnView({ turn, ownRun }: { turn: TurnGroup; own
     // Read as the view goes, while it is still in the page (its layout is settled by then).
     return () => rememberTurnSize(sizeKey, el?.offsetHeight ?? 0);
   }, [sizeKey]);
+  // The turn ends while the view keeps its end: its pieces gather with the layout final in one frame
+  // and the conversation above comes down by translate (gather.ts). In the commit that settles it, after
+  // the pieces' own effects told them to close, before the frame's style is worked out.
+  const ran = useRef(running);
+  useLayoutEffect(() => {
+    const was = ran.current;
+    ran.current = running;
+    const el = box.current;
+    if (!el || !was || running || !live.current || !stuck.current) return;
+    return startGather(el, stuck);
+  }, [running, live, stuck]);
   return (
     <section ref={box} className="tg" data-state={turn.state} data-turn={turn.key} data-open={open || undefined} style={standIn ? { containIntrinsicSize: `auto ${standIn}px` } : undefined}>
       {rows}

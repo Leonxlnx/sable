@@ -7,7 +7,7 @@ import { revealItem } from '@/features/timeline/reveal';
 import { Icon } from '@/icons';
 import { holderRef } from '@/lib/holder-mark';
 import { uiZoom } from '@/lib/motion';
-import { drawnY } from '@/features/composer/stack-glide';
+import { drawnOff } from '@/features/timeline/gather';
 import { useStore } from '@/state/store';
 import { IconButton } from '@/ui';
 import { findHits, jumpTarget, ordinal, startAt, step, totalOf, type Cursor, type FindSource } from './find';
@@ -154,7 +154,7 @@ export function ConversationFind({ sessionId }: { sessionId: string }) {
         const s = scroller.getBoundingClientRect();
         // Where the match rests, not where a glide on the conversation draws it now (its end followed
         // while text streams: up to some 40 px off), which runs out after the scroll.
-        const off = drawnY(row.closest('.tl-content')) * uiZoom();
+        const off = drawnOff(row.closest('.tl-content')) * uiZoom();
         const top = r.top - off;
         if (top >= s.top + 72 && r.bottom - off <= s.bottom - 180) return;
         // The reader moves the view here: the timeline must not pull it back to the end.

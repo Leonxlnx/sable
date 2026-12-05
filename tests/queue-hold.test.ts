@@ -132,10 +132,14 @@ describe('where a follow starts (stack-glide.ts followStart)', () => {
     expect(followStart(28, 0, 10, limit)).toEqual({ from: 28, v0: 0 });
   });
 
-  it('two blocks a few frames apart (95 px, r02) start at the room and hurry the excess home', () => {
+  it('two blocks a few frames apart (95 px, r02) start at the room, hurried as a start beyond the easy way is', () => {
+    // Cut to the room, hurried as any start beyond the easy way is (as before round 5's speed bound).
     const s = followStart(95, -40, 25, limit);
     expect(s.from).toBe(70);
-    expect(s.v0).toBeLessThanOrEqual(-25 * (70 - 32));
+    expect(s.v0).toBe(-25 * (70 - 32));
+    const t = followStart(75, -900, 25, limit);
+    expect(t.from).toBe(70);
+    expect(t.v0).toBe(-25 * (70 - 32));
   });
 
   it('a block within the room leaves at once and never passes its place', () => {

@@ -359,8 +359,10 @@ export function glideY(el: Element | null | undefined, d: number, now = performa
   // with this glide less what the old run had left. Cancelled, it jumped by that remainder (several px, up
   // to a line, on most steers while text streams). A held glide stands still, so its holds go with it.
   const kept: Animation[] = [];
+  let prevLeft = 0;
   if (alive(prev)) {
-    from += leftOf(prev, now);
+    prevLeft = leftOf(prev, now);
+    from += prevLeft;
     prev.anim.cancel();
     for (const a of prev.beside) {
       if (rides.has(a) || (!opts.hold && riding.has(a))) kept.push(a);
@@ -374,7 +376,29 @@ export function glideY(el: Element | null | undefined, d: number, now = performa
   if (!anim) return null;
   const run: Run = { from, t0: now, ms, anim, held: !!opts.hold, ease: opts.ease, beside: (opts.beside?.() ?? []).filter((a): a is Animation => !!a) };
   // A glide that holds the live line itself (the dock's, Timeline.tsx) takes over from the follow's hold.
-  if (run.beside.length) for (const a of kept) if (riding.has(a)) a.cancel();
+  // Any other takes the follow's hold onto its own clock and curve: what the hold had left (the follow's
+  // remainder, its share) goes home with this glide, so the live line moves by this glide's own way only.
+  // Left on the follow's path while the conversation went on the dock's front-loaded curve, the line was
+  // drawn the difference off its place (up to a large share of the remainder) when the dock grew mid-follow.
+  for (const a of kept) {
+    const h = riding.get(a);
+    if (!h) continue;
+    a.cancel();
+    if (run.beside.length) continue;
+    // Its own remainder: its scale of the run it rides, never a share of the host's remainder (a glide that replaced
+    // a glide held the line by a hold made from the follow alone, and the line jumped by the first glide's part).
+    const y = h.scale * prevLeft;
+    if (Math.abs(y) < 0.5) continue;
+    const b = play(h.el, [{ translate: `0 ${y.toFixed(2)}px` }, { translate: '0 0' }], { duration: ms, easing: opts.ease?.css ?? STACK_EASE });
+    if (!b) continue;
+    riding.set(b, { el: h.el, scale: y / from });
+    h.el.setAttribute('data-riding', '');
+    const off = () => {
+      if (!h.el.getAnimations().some((x) => x !== b && riding.has(x) && x.playState === 'running')) h.el.removeAttribute('data-riding');
+    };
+    b.finished?.then(off, off);
+    run.beside.push(b);
+  }
   runs.set(el, run);
   if (run.held) {
     // Paused at its first frame: the thing is drawn where it stood.
@@ -529,7 +553,7 @@ export function followY(el: Element | null | undefined, d: number, now = frameTi
     if (h) {
       if (onFrame) h.startTime = now;
       hold.el.setAttribute('data-riding', '');
-      riding.add(h);
+      riding.set(h, { el: hold.el, scale: -hold.share });
       // The mark stays only while another follow's hold rides the same row: never for another animation
       // that happens to be on it (the dock's glide puts the live line's own hold there, and the line kept
       // the riding row's opaque ink after both were over).
@@ -544,8 +568,8 @@ export function followY(el: Element | null | undefined, d: number, now = frameTi
   return anim;
 }
 
-/** The holds a follow put on a row it keeps in place (`followY`, `data-riding`). */
-const riding = new WeakSet<Animation>();
+/** The holds a follow put on a row it keeps in place (`followY`, `data-riding`): the row, and the hold as a scale of the run it rides (its value is that times the run's remainder). */
+const riding = new WeakMap<Animation, { el: Element; scale: number }>();
 
 /** Something inside a follow that keeps its place on screen (`followY`): `share` of the follow is taken back on it (1: all). */
 export interface FollowHold {
