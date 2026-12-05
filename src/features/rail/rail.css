@@ -940,6 +940,12 @@ textarea.field.ch-commit-field {
   color: var(--text-4);
 }
 
+/* A diff that opens on a skipped range keeps its pull-up (diff.css `.dv-sep:first-child`): the rule
+   above ties with that one, and this file loads later. */
+.ch-diff .dv-sep:first-child {
+  margin-top: -5px;
+}
+
 .ch-note {
   display: flex;
   align-items: center;

@@ -112,10 +112,12 @@
   min-width: 100%;
 }
 
+/* Code weighs what a code block's does (code.css `.cb-pre`): a fence and a diff of the same code read alike. */
 .dv-row {
   --row-bg: transparent;
   --row-edge: transparent;
   display: flex;
+  font-weight: 370;
   min-height: var(--code-lh);
   background: var(--row-bg);
 }
