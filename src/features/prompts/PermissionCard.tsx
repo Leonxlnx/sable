@@ -52,11 +52,19 @@ export function FadeScroll({ className, children, expand }: { className: string;
     return () => ro.disconnect();
   }, [measure]);
   return (
-    <div ref={ref} className={className} onScroll={measure} data-whole={whole || undefined}>
+    // tabIndex -1: when "Show all" goes, the focus it held moves to the plan it opened, never to the document.
+    <div ref={ref} className={className} onScroll={measure} data-whole={whole || undefined} tabIndex={expand ? -1 : undefined}>
       {children}
       <div className="pc-fade" data-on={more || undefined} aria-hidden />
       {expand && more && !whole && (
-        <button type="button" className="pc-expand" onClick={() => setWhole(true)}>
+        <button
+          type="button"
+          className="pc-expand"
+          onClick={() => {
+            setWhole(true);
+            ref.current?.focus({ preventScroll: true });
+          }}
+        >
           Show all
           <Icon name="caret-down" size={11} />
         </button>
