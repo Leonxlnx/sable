@@ -10,6 +10,7 @@ const HAZE = '../mobile/src/lib/haze';
 const BAND = '../mobile/src/lib/band';
 const haze = (await import(/* @vite-ignore */ HAZE)) as {
   EDGE: number;
+  BEAT_OVER_WORDS: boolean;
   BAND_FULL: number;
   HAZE_FULL: number;
   HAZE_FULL_UP: number;
@@ -117,6 +118,12 @@ describe('the band under the bar', () => {
       expect(band.bandCell(y, cellRow, 3, 2)).toBe(2);
     }
     expect(band.bandCell(cellRow, cellRow, 1.2, 0)).toBe(1);
+  });
+});
+
+describe('a beat', () => {
+  it('keeps to the band under the bar: none of its cells passes over the conversation', () => {
+    expect(haze.BEAT_OVER_WORDS).toBe(false);
   });
 });
 

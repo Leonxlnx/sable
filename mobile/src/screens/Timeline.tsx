@@ -791,6 +791,32 @@ function useLinger(on: boolean, ms: number): boolean {
 }
 
 /**
+ * Whether the live line is held under the head (r06). Only then does it need the ink behind it (so nothing
+ * reads through the held line); at its own place in the conversation it stands on the ground as every other
+ * line, where the haze of a running turn now shows: the ink there was a dark band behind the newest line.
+ * A mark at the line's own place in the flow (never sticky) is watched against the head's lower edge; the
+ * observer only fires when it crosses, nothing runs per scroll.
+ */
+function useStuck() {
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const mark = ref.current;
+    const line = mark?.parentElement;
+    const root = mark?.closest<HTMLElement>('.thread');
+    if (!mark || !line || !root) return;
+    const head = root.parentElement?.querySelector<HTMLElement>('.chat-head');
+    const top = (head?.offsetHeight ?? 0) + 4;
+    const io = new IntersectionObserver(
+      ([e]) => line.toggleAttribute('data-stuck', !e.isIntersecting && !!e.rootBounds && e.boundingClientRect.top < e.rootBounds.top),
+      { root, rootMargin: `-${top}px 0px 0px 0px` },
+    );
+    io.observe(mark);
+    return () => io.disconnect();
+  }, []);
+  return ref;
+}
+
+/**
  * The running checkpoint's one line: the working tiles, what it does now (the agent's own words
  * while the steps it announced run), the time since the checkpoint began and how many steps. Plain
  * dim words, no pill, no shimmer. A tap opens its steps; waiting on you it stills in amber; quiet
@@ -809,8 +835,10 @@ function LiveLine({ sid, seg, run, from, open, onToggle }: { sid: string; seg: S
   const steps = run?.count ?? 0;
   // r05: the desktop's size beside a line of 16 px words (16 stood as a white block)
   const tiles = useMemo(() => <Tiles size={14} />, []);
+  const pin = useStuck();
   return (
     <div className="work" data-live data-waiting={waiting || undefined} data-quiet={(quiet && !waiting) || undefined} data-open={open || undefined} role="status" aria-live="off">
+      <i ref={pin} className="work-pin" aria-hidden />
       <button type="button" className="work-line" aria-expanded={onToggle ? open : undefined} onClick={onToggle} disabled={!onToggle || quiet}>
         <span className="work-ind">{waiting ? <StatusMark tone="awaiting" size={11} /> : tiles}</span>
         {/* No shimmer: it paints on every frame of the turn; the tiles beside it say it works. */}

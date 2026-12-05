@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { ProviderId } from '@shared/protocol';
 import { onScreen, onScreenChange } from '@m/lib/screen';
 import { onSaver, saver } from '@m/lib/saver';
-import { across, acrossTint, hazeAt, reach, side } from '@m/lib/haze';
+import { across, acrossTint, BEAT_OVER_WORDS, hazeAt, reach, side } from '@m/lib/haze';
 import { bandCell, bandInk, bandLight, beatCell, groundCover, groundMix, inkRows, litRows, underlight } from '@m/lib/band';
 
 /**
@@ -436,7 +436,7 @@ export function Field({
         }
       }
       // A chat's beat may reach any row; otherwise only the rows the light reaches.
-      const all = !!wave && !stage;
+      const all = !!wave && !stage && !(live.current.band && !BEAT_OVER_WORDS);
       // How many rows the band's ink takes to come in (0: no band).
       // (over 20 px at the most: a longer rise left half-faded lines standing over the bar)
       const inkRise = inkRows(live.current.band, CELL);
@@ -451,7 +451,8 @@ export function Field({
         // crest from the send key rising behind the conversation, the ring closing in on the bar, a pulse;
         // its own cells only, sparse, in the palette's deepest step, thinning as it rises, gone with it.
         if (!stage && y < cutRow) {
-          if (!wave) {
+          // (r06: over a band's conversation no beat cell at all, lib/haze.ts BEAT_OVER_WORDS)
+          if (!wave || (live.current.band && !BEAT_OVER_WORDS)) {
             for (let x = 0, i = y * cols; x < cols; x++, i++) data[i * 4 + 3] = 0;
             continue;
           }
@@ -518,7 +519,7 @@ export function Field({
             // a beat's crest passes there with its own cells, as over the conversation above (review r05: its ring
             // was cut for the 56 px over the bar).
             const beatHere =
-              wave && y < cellRow + (topOff.length ? topOff[x] : 0)
+              wave && BEAT_OVER_WORDS && y < cellRow + (topOff.length ? topOff[x] : 0)
                 ? beatCell(Math.exp(-(((d - waveR) / 0.05) ** 2)), wave, kind === 'pulse' ? 1 - ny * 0.6 : Math.max(0, (ny - 0.35) / 0.65), sideCols.length ? sideCols[x] : 1, bay)
                 : 0;
             k = top && stage && stage.cells === false ? 0 : bandCell(y, cellRow + (topOff.length ? topOff[x] : 0), level, beatHere);

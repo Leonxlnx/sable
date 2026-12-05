@@ -863,6 +863,23 @@ button.bg-line:active .bg-line-text {
   inset: -14px -20px 0;
   background: var(--bg);
   pointer-events: none;
+  /* r06: only while the line is held under the head (Timeline.tsx useStuck); at its own place it stands on
+     the ground, where a running turn's haze shows (the ink was a dark band behind the newest line) */
+  opacity: 0;
+}
+
+.work[data-live][data-stuck]::before {
+  opacity: 1;
+}
+
+/* the line's own place in the flow (the sticky line itself never leaves the view): what useStuck watches */
+.work-pin {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
 }
 
 /* live: the same words as settled, a tone brighter; the line spans the column so a new title of another

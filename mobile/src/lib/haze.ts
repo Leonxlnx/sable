@@ -93,3 +93,10 @@ export const hazeRiseUp = (height: number) => Math.min(HAZE_MAX_UP_LIVE, height 
 
 /** How full the band gets at its fullest (its last rows, under the bar): held level there, 40% under 2.37's 0.72. */
 export const BAND_FULL = 0.44;
+
+/**
+ * r06: a beat (the send's crest, the ring of a finished turn) keeps to the band under the bar. Its own sparse
+ * cells used to pass over the conversation for about a second: on the device they stood on the words of the
+ * answer being read, which is exactly the cell beside a line of text the field must never show.
+ */
+export const BEAT_OVER_WORDS = false;
