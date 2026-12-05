@@ -1,4 +1,5 @@
 import type { FileDiff, PermissionOption, PermissionRequest, PhoneMethods, PhoneQuestionRequest, QuestionRequest, RpcMethods } from '@shared/protocol';
+import { isAbsolutePath, sameFile } from './from-root';
 
 /**
  * What the phone does with the agent's permission prompts and questions, free of the screens
@@ -112,4 +113,21 @@ export function scopeOf(req: Pick<PermissionRequest, 'detail' | 'diff'>): { cwd?
   const files = (req.diff ?? []).map(fileLabel);
   const path = typeof d.path === 'string' && d.path && !(req.diff ?? []).some((f) => f.path === d.path) ? d.path : undefined;
   return { ...(typeof d.cwd === 'string' && d.cwd ? { cwd: d.cwd } : {}), ...(path ? { path } : {}), files };
+}
+
+/**
+ * The one-file change's labels (review r04 #4): the request's own path (`scopeOf().path`, which stands as a
+ * well of its own) and the change's file are said once only when both name the same file (`sameFile`: the
+ * Demo says one absolute and one from the chat's folder); then the change carries the fuller of the two.
+ * Two different files both stand, each by its own path. `label` is what the change's row says (absent: a
+ * change of several files, which says each in a row of its own).
+ */
+export function changeLabels(req: Pick<PermissionRequest, 'detail' | 'diff'>, root: string): { path?: string; label?: string } {
+  const { path } = scopeOf(req);
+  const diff = req.diff ?? [];
+  if (diff.length !== 1) return path ? { path } : {};
+  const one = diff[0];
+  // (a rename says both its ends in a row of its own: its own path is never merged away)
+  if (path && !(one.oldPath && one.oldPath !== one.path) && sameFile(path, one.path, root)) return { label: isAbsolutePath(path) && !isAbsolutePath(one.path) ? path : one.path };
+  return { ...(path ? { path } : {}), label: one.path };
 }

@@ -4,9 +4,10 @@ import type { PermissionOption, PhonePermission, Question, QuestionRequest } fro
 import { fit } from '@m/lib/fit';
 import { pushBack } from '@m/lib/back';
 import { fromRoot } from '@m/lib/from-root';
+import { questionHop } from '@m/lib/question-hop';
 import { conn } from '@m/lib/conn';
 import { diffRows, renderMarkdown } from '@m/lib/md';
-import { answerCall, fileLabel, optionKey, patchLines, peekLines, permissionKeys, questionKey, questionsDesktopOnly, scopeOf } from '@m/lib/asks';
+import { answerCall, changeLabels, fileLabel, optionKey, patchLines, peekLines, permissionKeys, questionKey, questionsDesktopOnly, scopeOf } from '@m/lib/asks';
 import { haptic } from '@m/lib/native';
 import { sessionData, setState, useStore } from '@m/lib/store';
 import { permissionShown } from '@m/lib/shown';
@@ -73,9 +74,10 @@ export function Prompts({ sid }: { sid: string }) {
 const Root = createContext('');
 
 /**
- * A path as a label: the folder dim, the name at full strength. Inside the chat's folder it is said from
- * there on one line, the folders cut from their start when they are too long (the name is always whole);
- * anywhere else the whole path, which breaks after a folder.
+ * A path as a label: the folder dim, the name at full strength, every part of it on screen (review r04 #1:
+ * a permission never cuts a path to an ellipsis, so two files never read the same). Inside the chat's
+ * folder (`fromRoot`: never with a `.` or `..` in it) it is said from there; anywhere else whole. A long
+ * one breaks after a folder.
  */
 function PathLabel({ path: whole }: { path: string }) {
   const root = useContext(Root);
@@ -88,20 +90,16 @@ function PathLabel({ path: whole }: { path: string }) {
     <span className="ask-path" data-inside={inside || undefined}>
       {i >= 0 && (
         <span className="ask-path-dir">
-          {inside ? (
-            <bdi>{path.slice(0, i + 1)}</bdi>
-          ) : (
-            // a long path breaks after a folder, never inside a name while a folder's end is near (2.34)
-            path
-              .slice(0, i + 1)
-              .split(/(?<=[\/])/)
-              .map((part, n) => (
-                <Fragment key={n}>
-                  {part}
-                  <wbr />
-                </Fragment>
-              ))
-          )}
+          {/* a long path breaks after a folder, never inside a name while a folder's end is near (2.34) */}
+          {path
+            .slice(0, i + 1)
+            .split(/(?<=[\\/])/)
+            .map((part, n) => (
+              <Fragment key={n}>
+                {part}
+                <wbr />
+              </Fragment>
+            ))}
         </span>
       )}
       <span className="ask-path-name">{path.slice(i + 1)}</span>
@@ -146,14 +144,13 @@ export function PermissionBody({ sid, req, more, onLater, laterLabel = 'Later' }
   const command = d.command && d.command.trim() !== req.title.trim() ? d.command : undefined;
   // Where it reaches, whole: the command's folder, the file's path, every changed file (a rename by both ends).
   const scope = scopeOf(req);
-  const path = scope.path;
   // What a write would put in a file, when no change shows it.
   const content = !req.diff?.length && typeof d.content === 'string' && d.content ? d.content : undefined;
-  // One changed file: its whole path is the change's own label (2.34: it stood twice, a well with the whole
-  // path over a card with the short one). Nothing of the path is left out: the label wraps.
+  // One changed file: its whole path is the change's own label, and the request's own path stands apart
+  // only when it names another file (lib/asks.ts `changeLabels`). Nothing of a path is left out: it wraps.
   const patch = useMemo(() => (req.diff?.length ? patchLines(req.diff) : []), [req.diff]);
   const peek = useMemo(() => peekLines(patch), [patch]);
-  const oneFile = !!path && !content && req.diff?.length === 1 && !(req.diff[0].oldPath && req.diff[0].oldPath !== req.diff[0].path);
+  const labels = changeLabels(req, root);
   // Files a share would hand over, each by its whole path (one outside the chat's folder is allowed only by name here).
   const files = d.files?.length ? d.files : undefined;
   return (
@@ -182,10 +179,10 @@ export function PermissionBody({ sid, req, more, onLater, laterLabel = 'Later' }
           <PathLabel path={scope.cwd} />
         </div>
       )}
-      {path && !content && !oneFile && (
+      {labels.path && !content && (
         <div className="ask-well">
           <Icon name="file" size={16} />
-          <PathLabel path={path} />
+          <PathLabel path={labels.path} />
         </div>
       )}
       {d.url && (
@@ -216,9 +213,9 @@ export function PermissionBody({ sid, req, more, onLater, laterLabel = 'Later' }
       )}
       {req.diff && req.diff.length > 0 && (
         <div className="ask-diff-card">
-          <button type="button" className="ask-diff num" data-whole={(oneFile && fromRoot(path!, root) === path) || undefined} aria-expanded={showDiff} onClick={() => (haptic('select'), setShowDiff((v) => !v))}>
+          <button type="button" className="ask-diff num" aria-expanded={showDiff} onClick={() => (haptic('select'), setShowDiff((v) => !v))}>
             <Icon name="file" size={16} />
-            <span className="ask-diff-name" data-whole={(oneFile && fromRoot(path!, root) === path) || undefined}>{oneFile ? <PathLabel path={path!} /> : req.diff.length === 1 ? <PathLabel path={req.diff[0].path} /> : `${req.diff.length} files`}</span>
+            <span className="ask-diff-name">{labels.label ? <PathLabel path={labels.label} /> : `${req.diff.length} files`}</span>
             <span className="add">+{add}</span>
             <span className="del">−{del}</span>
             <Icon name="caretDown" size={14} weight="bold" className="ask-diff-caret" />
@@ -367,8 +364,12 @@ export function QuestionBody({ sid, req, onLater, deck = false }: { sid: string;
   const key = qk(at);
   const last = at === n - 1;
   const cut = !!(q as { cut?: boolean }).cut;
-  const hop = useRef(0);
-  useEffect(() => () => clearTimeout(hop.current), []);
+  // Where the sheet stands, read when a step fires (a pick's step goes on only from its own question).
+  const atRef = useRef(at);
+  atRef.current = at;
+  const goRef = useRef<(i: number) => void>(() => {});
+  const [hop] = useState(() => questionHop(() => atRef.current, (i) => goRef.current(i)));
+  useEffect(() => hop.cancel, [hop]);
   // The key shows once there is something to send or to go on with: an answer here (several may be picked, or
   // words written), or the last question with every one answered.
   // While "Something else" is being written its own key at the row's end sends it (2.37): the foot's key
@@ -377,11 +378,15 @@ export function QuestionBody({ sid, req, onLater, deck = false }: { sid: string;
   const keyShown = !writing && (last ? ready || done(at) : done(at) && (q.multiSelect || !!(other[key] ?? '').trim()));
 
   const go = (i: number) => {
-    if (i === at || i < 0 || i >= n) return;
+    hop.cancel();
+    const from = atRef.current;
+    if (i === from || i < 0 || i >= n) return;
     haptic('select');
-    setDir(i > at ? 1 : -1);
+    setDir(i > from ? 1 : -1);
     setAt(i);
+    atRef.current = i;
   };
+  goRef.current = go;
 
   const submit = async (skip?: boolean) => {
     const call = answerCall(sid, req, picked, other, skip);
@@ -459,10 +464,8 @@ export function QuestionBody({ sid, req, onLater, deck = false }: { sid: string;
                       setPicked((p) => ({ ...p, [key]: q.multiSelect ? (on ? (p[key] ?? []).filter((x) => x !== ok) : [...(p[key] ?? []), ok]) : on ? [] : [ok] }));
                       if (!q.multiSelect) setOther((x) => ({ ...x, [key]: '' }));
                       // One answer and more questions to come: the pick itself goes on (no Next to press).
-                      if (!q.multiSelect && !on && !last) {
-                        clearTimeout(hop.current);
-                        hop.current = window.setTimeout(() => go(at + 1), 260);
-                      }
+                      // Any other pick (taking it back, a check) takes a waiting step back (lib/question-hop.ts).
+                      hop.pick(at, !q.multiSelect && !on && !last);
                     }}
                   >
                     <span className="pick" data-kind={q.multiSelect ? 'check' : 'radio'} aria-hidden>
@@ -484,6 +487,7 @@ export function QuestionBody({ sid, req, onLater, deck = false }: { sid: string;
                   onGo={() => !busy && next()}
                   onWriting={setWriting}
                   onChange={(v) => {
+                    hop.cancel();
                     setOther((x) => ({ ...x, [key]: v }));
                     if (!q.multiSelect && v) setPicked((p) => ({ ...p, [key]: [] }));
                   }}
@@ -534,7 +538,8 @@ function OtherRow({ value, on, onChange, onGo, onWriting }: { value: string; on:
         onBlur={() => onWriting(false)}
         enterKeyHint="go"
         onKeyDown={(e) => {
-          if (e.key !== 'Enter') return;
+          // (an IME's own Enter confirms its words, never the answer)
+          if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
           e.preventDefault();
           ref.current?.blur();
           if (on) onGo();
