@@ -161,3 +161,33 @@ describe("the follow's first frame and its whole way (review of round 5, finding
     expect(at(frames, ms, 100)).toBeLessThan(70 - 40);
   });
 });
+
+describe('a follow with no room is the spring itself (review of round 9, finding 3)', () => {
+  it('without a limit (a race column, a take) tall growth comes home on the spring, not at the bound', () => {
+    for (const d of [100, 200, 300]) {
+      const f = fakeEl();
+      f.at(0);
+      followY(f.el, d, 0, endStiffness);
+      const { frames, opts } = f.made[0];
+      const s = springPath(d, 0, endStiffness(d));
+      expect(Number(opts.duration)).toBe(s.ms);
+      const a = ys(frames);
+      const b = ys(s.frames);
+      expect(a.length).toBe(b.length);
+      for (let i = 0; i < a.length; i++) expect(a[i]).toBeCloseTo(b[i], 1);
+      // Faster than the bound wherever the spring is: 200 px is below 30 px after about 85 ms, not 238.
+      if (d === 200) expect(at(frames, Number(opts.duration), 100)).toBeLessThan(30);
+    }
+  });
+
+  it('with a room the same growth keeps the bound: no frame of 60 Hz over 12 px', () => {
+    const f = fakeEl();
+    f.at(0);
+    followY(f.el, 60, 0, endStiffness, { max: 70, easy: 32 });
+    const { frames, opts } = f.made[0];
+    const ms = Number(opts.duration);
+    let fastest = 0;
+    for (let t = 16.7; t <= ms; t += 16.7) fastest = Math.max(fastest, at(frames, ms, t - 16.7) - at(frames, ms, t));
+    expect(fastest).toBeLessThanOrEqual((FOLLOW_VMAX / 1000) * 16.7 + 0.05);
+  });
+});

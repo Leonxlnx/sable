@@ -615,8 +615,12 @@ export function followY(el: Element | null | undefined, d: number, now = frameTi
   // frame has already moved by the cut: it moves no more than the rest of a frame's bound in it.
   // A cut of 12 px or more is over the bound whatever the follow does: it leaves at once (stood still for
   // its first frame, it left from rest and the newest line sat on the dock's edge some frames longer).
-  const firstV = cut > 0 && cut * FRAME_HZ < FOLLOW_VMAX ? FOLLOW_VMAX - cut * FRAME_HZ : FOLLOW_VMAX;
-  const path = followPath(from, v0, w, FOLLOW_VMAX, firstV);
+  // Only a follow with a room is bounded: the room takes the lag the bound leaves. Without one (a race's
+  // column has no dock, a take leaves its follow uncut) it is the spring itself: bounded, 200 px of growth
+  // stood below its place for 238 ms where the spring takes 85.
+  const vmax = limit ? FOLLOW_VMAX : Infinity;
+  const firstV = !limit ? Infinity : cut > 0 && cut * FRAME_HZ < FOLLOW_VMAX ? FOLLOW_VMAX - cut * FRAME_HZ : FOLLOW_VMAX;
+  const path = followPath(from, v0, w, vmax, firstV);
   const anim = play(el, path.frames, { duration: path.ms, easing: 'linear' });
   if (!anim) return null;
   // Started on this frame's clock, not pending: a pending animation holds its first keyframe until the
