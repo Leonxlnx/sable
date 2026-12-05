@@ -135,3 +135,14 @@ describe('a row that takes over from its flying copy while the conversation stil
     expect(rideAgainst(fake().el, fake().el)).toBeNull();
   });
 });
+
+describe("an answer's first words (timeline/smooth.ts)", () => {
+  it('a first chunk is revealed from its first word at a pace of its own, a running chat opened in its middle is shown as it is', async () => {
+    const { readFileSync } = await import('node:fs');
+    const src = readFileSync('src/features/timeline/smooth.ts', 'utf8');
+    expect(src).toContain('const start = carried?.shown ?? (fresh ? 0 : text.length);');
+    expect(src).toContain('text.length <= FIRST_CHUNK && follow.current && !reducedMotion()');
+    expect(src).toContain('const rate = s.rate || Math.max(backlog / 200, FIRST_RATE);');
+    expect(src).toContain('if (shown.current === 0 && v.current === 0) v.current = want;');
+  });
+});

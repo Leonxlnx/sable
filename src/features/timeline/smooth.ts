@@ -30,6 +30,15 @@ const MIN_RATE = 0.02;
 /** Further behind than this (ms of text, plus a margin) and the reveal skips ahead: a reconnect, a huge paste. */
 const MAX_BEHIND_MS = 1200;
 const MAX_BEHIND_MARGIN = 240;
+/**
+ * A text that mounts while it streams with no more than this many characters is an answer's first
+ * chunk, not a running chat opened in its middle: it is revealed from its first word like everything
+ * after it. Shown whole, every answer began with 6 to 30 letters in one frame, then nothing for 40 to
+ * 100 ms, then the paced flow.
+ */
+const FIRST_CHUNK = 64;
+/** The pace of a first chunk, before the stream has a rate of its own (characters per ms): about an agent's own. */
+const FIRST_RATE = 0.12;
 /** A word is shown whole if it ends within this many characters; longer runs grow in place. */
 const WORD_AHEAD = 24;
 
@@ -47,7 +56,8 @@ export function useSmoothLength(text: string, streaming: boolean, follow: { curr
   // A text that moves to another place in the turn while it is still being revealed (a step arrived
   // and it became part of the story) carries its reveal over instead of completing at once.
   const [carried] = useState(() => (id ? takeCarry(id, text.length) : undefined));
-  const start = carried?.shown ?? text.length;
+  const [fresh] = useState(() => !carried && streaming && text.length > 0 && text.length <= FIRST_CHUNK && follow.current && !reducedMotion());
+  const start = carried?.shown ?? (fresh ? 0 : text.length);
   const [len, setLen] = useState(start);
   const target = useRef(text);
   target.current = text;
@@ -59,7 +69,7 @@ export function useSmoothLength(text: string, streaming: boolean, follow: { curr
   const raf = useRef(0);
   const last = useRef(0);
   // Arrival statistics: the average rate (chars/ms) and interval (ms) of the chunks.
-  const arrival = useRef(carried?.arrival ?? { at: 0, size: text.length, rate: 0, interval: 120, pause: 0 });
+  const arrival = useRef(carried?.arrival ?? { at: 0, size: fresh ? 0 : text.length, rate: 0, interval: 120, pause: 0 });
 
   useEffect(() => {
     if (reducedMotion()) {
@@ -113,7 +123,7 @@ export function useSmoothLength(text: string, streaming: boolean, follow: { curr
         return;
       }
       const s = arrival.current;
-      const rate = s.rate || backlog / 200;
+      const rate = s.rate || Math.max(backlog / 200, FIRST_RATE);
       const behind = rate * MAX_BEHIND_MS + MAX_BEHIND_MARGIN;
       if (backlog > behind) {
         pos.current = full - behind;
@@ -126,7 +136,9 @@ export function useSmoothLength(text: string, streaming: boolean, follow: { curr
         const buffer = rate * Math.min(MAX_BUFFER_MS, Math.max(MIN_BUFFER_MS, s.interval * BUFFER_INTERVALS, s.pause * PAUSE_SHARE));
         want = Math.max(rate * FLOOR_SHARE, rate + (backlog - buffer) / CORRECT_MS);
       } else want = Math.max(rate, backlog / END_LAG_MS);
-      v.current += (want - v.current) * (1 - Math.exp(-dt / ACCEL_MS));
+      // Nothing shown yet: the flow begins at its pace (eased in from rest, the first words came late).
+      if (shown.current === 0 && v.current === 0) v.current = want;
+      else v.current += (want - v.current) * (1 - Math.exp(-dt / ACCEL_MS));
       pos.current = Math.min(full, pos.current + Math.max(v.current, MIN_RATE) * dt);
       // Show whole words: run on to the end of the word the position landed in. The position itself
       // keeps its own pace (it is not moved to the word's end): moved there, every word cost the reveal
