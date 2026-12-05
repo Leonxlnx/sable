@@ -40,6 +40,8 @@ const band = (await import(/* @vite-ignore */ BAND)) as {
   paneCells: (px: number, py: number, pane: Pane | null, width: number, height: number, keyboard?: boolean) => number;
 };
 const asks = (await import(/* @vite-ignore */ ASKS)) as { keysInRow: (labels: string[]) => boolean };
+const HAZE = '../mobile/src/lib/haze';
+const haze = (await import(/* @vite-ignore */ HAZE)) as { hazeRise: (h: number, w?: number) => number; hazeRiseUp: (h: number, w?: number) => number; hazeAt: (up: number, h: number, s: number, lift?: number, w?: number) => number };
 const ROWS = '../mobile/src/lib/diff-rows';
 const rows = (await import(/* @vite-ignore */ ROWS)) as { hangOf: (text: string | undefined) => number };
 const src = (rel: string) => readFileSync(new URL(`../mobile/src/${rel}`, import.meta.url), 'utf8');
@@ -250,5 +252,15 @@ describe('a diff on the phone', () => {
     expect(tsx).toMatch(/className="diff-scroll"[^>]*>\s*\{\/\*[\s\S]*?\*\/\}\s*\{mode === 'hint' && \(\s*<p className="dl-caption">/);
     expect(tsx).toContain("{mode && mode !== 'hint' && (");
     expect(tsx).not.toContain('className="rp-hint"');
+  });
+});
+
+describe('the haze on a wide screen', () => {
+  it('stays low on a tablet (the band carries the colour), as it was on a phone', () => {
+    expect(haze.hazeRise(1180, 820)).toBeLessThanOrEqual(170);
+    expect(haze.hazeRiseUp(1180, 820)).toBeLessThanOrEqual(260);
+    expect(haze.hazeAt(200, 1180, 1, 0, 820)).toBe(0);
+    expect(haze.hazeRise(915, 412)).toBe(haze.hazeRise(915));
+    expect(haze.hazeAt(200, 915, 1, 0, 412)).toBeGreaterThan(0);
   });
 });

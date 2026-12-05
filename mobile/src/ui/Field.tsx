@@ -298,7 +298,7 @@ export function Field({
       if (!hz.length) return;
       for (let y = cutRow; y < rows; y++) {
         const up = (rows - y - 0.5) * CELL;
-        for (let x = 0; x < cols; x++) hz[y * cols + x] = hazeAt(up, box.height, tintCols[x], liftNow);
+        for (let x = 0; x < cols; x++) hz[y * cols + x] = hazeAt(up, box.height, tintCols[x], liftNow, box.width);
       }
     };
     // The lift's ease moves on its own clock, drawn or not (review r06 #1: it moved only inside a drawn frame, so a
@@ -918,13 +918,13 @@ export function Haze({ palette, waiting = false, hidden = false, lift = false, u
         drawnTop = rows;
       }
       const d = img.data;
-      const rise = hazeRise(height) + liftNow * (hazeRiseUp(height) - hazeRise(height));
+      const rise = hazeRise(height, width) + liftNow * (hazeRiseUp(height, width) - hazeRise(height, width));
       const top = Math.max(0, Math.min(rows, Math.floor(rows - rise / CELL - 1)));
       const from = Math.min(top, drawnTop);
       d.fill(0, from * cols * 4, top * cols * 4);
       for (let y = top; y < rows; y++) {
         // (the haze is the same up a row whatever the side: its height once, times each column's share)
-        const row = hazeAt((rows - y - 0.5) * CELL, height, 1, liftNow);
+        const row = hazeAt((rows - y - 0.5) * CELL, height, 1, liftNow, width);
         for (let x = 0; x < cols; x++) {
           const i = (y * cols + x) * 4;
           const cv = row * sides[x];
