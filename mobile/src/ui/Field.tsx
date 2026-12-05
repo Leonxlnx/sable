@@ -442,7 +442,8 @@ export function Field({
           for (let x = 0, i = y * cols; x < cols; x++, i++) {
             const dx = x / cols - bx;
             const crest = Math.exp(-(((Math.sqrt(dx * dx + dy * dy) - waveR) / 0.05) ** 2));
-            const level = crest * wave * 0.46 * low * low * 3 + BAYER[(y & 3) * 4 + (x & 3)] - 0.5;
+            // r05: within the band's reach (no cell of a beat in the side margins beside the words either)
+            const level = crest * wave * 0.46 * low * low * 3 * (sideCols.length ? sideCols[x] : 1) + BAYER[(y & 3) * 4 + (x & 3)] - 0.5;
             if (level < 0.5) {
               data[i * 4 + 3] = 0;
               continue;
