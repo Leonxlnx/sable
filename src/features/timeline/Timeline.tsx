@@ -433,13 +433,17 @@ export function Timeline({ sessionId }: { sessionId: string }) {
       const less = pad - padNow;
       const taller = pad >= 0 && less < -0.5;
       const fell = lastTop.current - el.scrollTop;
+      // The dock's own glide took this change (below): the end is not followed again for it.
+      let docked = false;
       if (pad >= 0 && less > 24) {
         // A prompt card left (cued by the prompts): the page is busy for some 100 ms right now (the
         // card's copy is drawn, the bridge's answer brings the working line and the step), and a glide
         // on the compositor that starts into that loses its first, fastest frames: the conversation
         // stood 58 px above its end in one frame and 5 px above it in the next. It waits, drawn where
-        // it stood, until frames come on time again (`glideY` with `hold`). A queue row that left has
-        // no such cue: the tray, the strips and the conversation's end keep one clock.
+        // it stood, until frames come on time again (`glideY` with `hold`). A queue row the person took
+        // out (removed, taken back to edit, the tray folding) cues the same (QueueTray `takeByHand`):
+        // the tray, its copy, the strips and the conversation's end then wait on one gate and keep one
+        // clock (stack-glide.ts `together`).
         const byCard = takeCardLeft();
         if (fell > 8 && stuck.current && live.current) {
           const d = Math.min(less, fell);
@@ -452,6 +456,7 @@ export function Timeline({ sessionId }: { sessionId: string }) {
           // comes less than the dock lost, on its own short clock); where it fills the view that is the dock's
           // change, so the queue tray's copy folding by the same keeps the same time (QueueTray `foldTray`).
           const ms = glideMs(d);
+          docked = true;
           glideY(inner, -d, undefined, {
             hold: byCard,
             ms,
@@ -521,6 +526,12 @@ export function Timeline({ sessionId }: { sessionId: string }) {
             // longer clock of a long way the card's outline was drawn over them for two frames).
             if (moved <= el.clientHeight) glideY(inner, moved, undefined, { ms: moved <= RISE_NEAR ? DOCK_GLIDE_MS : glideMs(moved) });
           }
+        } else if (docked) {
+          // The conversation comes down with the dock (held with it when a card or a queue row left by
+          // hand). Followed again here, the same fall was counted twice: the follow took the dock's
+          // glide over from where it stood plus the fall once more (a queue row of 28 px came down 56,
+          // at once and on a spring of its own while the tray still waited for the page).
+          pin();
         } else keepEndFollowing(prevWords);
       } else setAway(el.scrollHeight - el.scrollTop - el.clientHeight > AWAY);
     });

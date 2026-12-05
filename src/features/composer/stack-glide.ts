@@ -144,6 +144,44 @@ export function whenFlowing(go: () => void, cap = 400): void {
   requestAnimationFrame(tick);
 }
 
+/** How close together (ms) held glides must be made to wait on one gate (`together`). */
+const JOIN_MS = 60;
+let gate: { made: number; open: boolean; go: (() => void)[] } | null = null;
+
+/**
+ * Calls `go` once frames flow again, on ONE gate for everything held within `JOIN_MS` of the first:
+ * the tray, its rows, its dead copy and the strips above are held in the click's commit, the
+ * conversation's end in the observer of the frame after, and with a gate each they set off a frame
+ * apart (the conversation's end and the tray's edge two clocks again). Opened, they all start in
+ * the same frame.
+ */
+export function together(go: () => void, now = performance.now()): void {
+  if (!gate || gate.open || now - gate.made > JOIN_MS) {
+    const g = { made: now, open: false, go: [] as (() => void)[] };
+    gate = g;
+    whenFlowing(() => {
+      g.open = true;
+      if (gate === g) gate = null;
+      for (const f of g.go) f();
+    });
+  }
+  gate.go.push(go);
+}
+
+/**
+ * Holds animations made for a change at their first frame (paused) and plays them from their start
+ * when frames flow again (`together`): for what moves beside the dock's glides but is no glide of
+ * its own (the folding tray's dead copy, its words going).
+ */
+export function holdTogether(anims: (Animation | null | undefined)[]): void {
+  const all = anims.filter((a): a is Animation => !!a);
+  if (!all.length) return;
+  for (const a of all) a.pause();
+  together(() => {
+    for (const a of all) if (a.playState === 'paused') a.play();
+  });
+}
+
 interface Run {
   from: number;
   t0: number;
@@ -268,10 +306,10 @@ export function glideY(el: Element | null | undefined, d: number, now = performa
   const run: Run = { from, t0: now, ms, anim, held: !!opts.hold, beside: (opts.beside?.() ?? []).filter((a): a is Animation => !!a) };
   runs.set(el, run);
   if (run.held) {
-    // Paused at its first frame: the thing is drawn where it stood, on its own layer already.
+    // Paused at its first frame: the thing is drawn where it stood.
     const all = [anim, ...run.beside];
     for (const a of all) a.pause();
-    whenFlowing(() => {
+    together(() => {
       if (runs.get(el) !== run || !run.held) return;
       run.held = false;
       run.t0 = performance.now();

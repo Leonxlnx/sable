@@ -8,7 +8,8 @@ import { dissolve, ghostOf } from '@/lib/dissolve';
 import { play, reducedMotion } from '@/lib/motion';
 import { PAUSED_WORDS, acknowledgedOrder, bindRow, keepByHandWord, keptByHand, keyOf, trayActs, withExpected, type ExpectedRow, type TrayAct } from './queue-rows';
 import { landInTray, launchFromTray } from './flight';
-import { STACK_EASE, aboveTray, clearFor, glideMs, glideY, rowMoves, trayShare } from './stack-glide';
+import { STACK_EASE, aboveTray, clearFor, glideMs, glideY, holdTogether, rowMoves, trayShare } from './stack-glide';
+import { cueCardLeft } from '@/features/session/dock-glide';
 import { removeQueued, reorderQueue, resumeQueue, sendQueuedNow } from '@/state/actions';
 import { useStore } from '@/state/store';
 
@@ -94,6 +95,7 @@ const mayTakeBack = (q: QueuedMessage) => may('takeBack') && !(isRemote() && q.a
 
 export function takeBackRow(sessionId: string, id: string): () => void {
   gone.add(id);
+  tookByHand();
   const next = new Set(taking.get(sessionId) ?? NOBODY);
   next.add(id);
   taking.set(sessionId, next);
@@ -111,6 +113,25 @@ export function takeBackRow(sessionId: string, id: string): () => void {
 }
 
 const isProvisional = (id: string) => id.startsWith('expect:');
+
+/**
+ * When the person last took a row out by hand (removed it, took it back to edit): the change that
+ * follows waits for the page before it glides (`glideTray`, `foldTray` with `hold`). Such a click is
+ * followed by a long frame (40 to 100 ms: the click's commit, the dock's observers and a style pass
+ * of the whole page), and a glide that set off into it lost its first, fastest frames there. Held,
+ * everything that moves (the tray, its rows, its copy, the strips, the conversation's end) stands
+ * where it stood until frames come on time again, then sets off together on the dock's clock.
+ */
+let byHand = 0;
+const tookByHand = () => {
+  byHand = performance.now();
+};
+/** Whether the change being laid out now follows a row taken out by hand (once per click, within 400 ms). */
+const takeByHand = (now = performance.now()) => {
+  const hit = byHand > 0 && now - byHand <= 400;
+  byHand = 0;
+  return hit;
+};
 
 /** Rows settling after a drag or a move by keys (motion's own layout slide). */
 const ROW = { type: 'spring' as const, stiffness: 520, damping: 38 };
@@ -149,7 +170,7 @@ function readTray(clip: HTMLElement): { height: number; rows: Map<string, number
  * above by what the dock's height changed. The list does not clip meanwhile (a row held still at
  * its lower edge would be cut), unless it scrolls.
  */
-function glideTray(clip: HTMLElement, was: { height: number; rows: Map<string, number> }, now: { height: number; rows: Map<string, number> }) {
+function glideTray(clip: HTMLElement, was: { height: number; rows: Map<string, number> }, now: { height: number; rows: Map<string, number> }, hold = false) {
   const cq = trayOf(clip);
   if (!cq || reducedMotion()) return;
   const m = rowMoves(was.rows, now.rows, was.height, now.height);
@@ -161,20 +182,22 @@ function glideTray(clip: HTMLElement, was: { height: number; rows: Map<string, n
   const list = cq.querySelector<HTMLElement>('.cq-list');
   const open = list && list.scrollHeight <= list.clientHeight + 1;
   if (open) list.style.overflow = 'visible';
-  const edge = glideY(cq, m.tray, t, { ms });
+  // By hand and shorter: the conversation's end, which follows the dock, waits with it (Timeline.tsx).
+  if (hold && share < -0.5) cueCardLeft();
+  const edge = glideY(cq, m.tray, t, { ms, hold });
   for (const r of rowsOf(clip)) {
     const own = m.rows.get(r.getAttribute('data-qid') ?? '');
-    if (own) glideY(r, own, t, { ms });
+    if (own) glideY(r, own, t, { ms, hold });
   }
   // A removed row's copy stands still where the row was: against the tray's glide.
   for (const g of clip.querySelectorAll<HTMLElement>('[data-qghost]')) {
     g.removeAttribute('data-qghost');
-    glideY(g, -m.tray, t, { ms });
+    glideY(g, -m.tray, t, { ms, hold });
     // Its words are gone before the row coming down into its place reaches them (the rows have no
     // fill of their own: the two lines read over each other for a few frames).
     play(g.firstElementChild, [{ opacity: 1 }, { opacity: 0 }], { duration: WORDS_GONE, easing: 'ease-out', fill: 'forwards' });
   }
-  if (Math.abs(share) > 0.5) for (const el of aboveTray(clip)) glideY(el, share, t, { ms });
+  if (Math.abs(share) > 0.5) for (const el of aboveTray(clip)) glideY(el, share, t, { ms, hold });
   if (edge && open && list) {
     const done = () => {
       if (!cq.getAnimations().some((a) => a !== edge && a.playState === 'running')) list.style.overflow = '';
@@ -190,21 +213,60 @@ function glideTray(clip: HTMLElement, was: { height: number; rows: Map<string, n
  * (Timeline.tsx, the dock's shorter branch) come down with it on the same clock. A row whose words
  * are still in it (removed by hand, taken back to edit) lets them go first.
  */
-function foldTray(clip: HTMLElement, height: number, fade: boolean) {
+function foldTray(clip: HTMLElement, height: number, fade: boolean, hold = false) {
   const share = trayShare(height);
   const ghost = reducedMotion() ? null : ghostOf(clip, { anchor: 'bottom' });
   clip.style.display = 'none';
   if (!ghost) return;
   const copy = ghost.firstElementChild as HTMLElement | null;
+  // The copy is the tray's clip (`.cq-clip`): its clip-path, on a box that moves, made the GPU paint a
+  // masked layer of the copy in the glide's first frames: one paint of 36 to 50 ms (a trace of the fold;
+  // with the copy still, none), in which the dock's curve did most of its way, so the fold stepped 36 to
+  // 45 px. The ghost's own box (`overflow: hidden`) cuts it as the pane does.
+  if (copy) copy.style.clipPath = 'none';
   const t = performance.now();
   const ms = glideMs(share);
   // (Words that already flew out of the row are hidden in it, and stay so in the copy.)
   if (fade) for (const w of ghost.querySelectorAll<HTMLElement>('.cq-text')) if (w.style.opacity !== '0') play(w, [{ opacity: 1 }, { opacity: 0 }], { duration: WORDS_OUT, easing: 'ease-out', fill: 'forwards' });
   const slide = copy ? play(copy, [{ translate: '0 0' }, { translate: `0 ${share}px` }], { duration: ms, easing: STACK_EASE, fill: 'forwards' }) : null;
-  for (const el of aboveTray(clip)) glideY(el, -share, t, { ms });
+  // Folded by hand: it waits for the page with the conversation's end (`takeByHand`); its words go at once.
+  if (hold) {
+    if (share > 0.5) cueCardLeft();
+    holdTogether([slide]);
+  }
+  for (const el of aboveTray(clip)) glideY(el, -share, t, { ms, hold });
   const off = () => ghost.remove();
   if (slide) slide.finished.then(off, off);
   else off();
+}
+
+/** How long the head's word takes to come in with the first message's words (ms). */
+const HEAD_IN = 120;
+
+/**
+ * A tray that comes with its first message holds its head's word ("Queued") until the message's words
+ * are in their row (composer/flight.ts `land` shows them): the line runs round the row first, and for
+ * those 100 to 150 ms the word stood over an empty row. It comes in with the words, on a short fade.
+ * Within a second whatever happens (a flight that never lands shows its row anyway).
+ */
+function headWithWords(host: HTMLElement, words: HTMLElement[]) {
+  const title = host.querySelector<HTMLElement>('.cq-title');
+  if (!title || reducedMotion()) return;
+  title.style.opacity = '0';
+  let done = false;
+  const show = () => {
+    if (done) return;
+    done = true;
+    seen.disconnect();
+    window.clearTimeout(cap);
+    title.style.opacity = '';
+    if (title.isConnected) play(title, [{ opacity: 0 }, { opacity: 1 }], { duration: HEAD_IN, easing: 'ease-out' });
+  };
+  const seen = new MutationObserver(() => {
+    if (words.some((w) => !w.isConnected || w.style.opacity !== '0')) show();
+  });
+  for (const w of words) seen.observe(w, { attributes: true, attributeFilter: ['style'] });
+  const cap = window.setTimeout(show, 1000);
 }
 
 export interface QueueTrayProps {
@@ -287,11 +349,14 @@ export const QueueTray = memo(function QueueTray({ sessionId, queue, running, st
     // (The row itself, never one removed by hand that is still folding away, hidden.)
     const textOf = (id: string) => [...host.querySelectorAll<HTMLElement>(`[data-qid="${CSS.escape(id)}"]`)].find((el) => el.style.display !== 'none')?.querySelector<HTMLElement>('.cq-text') ?? null;
     // A row that is new on screen (a provisional row at the press, or one from elsewhere): words in the air land in it.
+    const inAir: HTMLElement[] = [];
     for (const q of shown) {
       if (wasKeys.has(keyOf(q))) continue;
       const el = textOf(q.id);
-      if (el) landInTray(el, q.text, sessionId, q.submitId ?? q.id);
+      if (el && landInTray(el, q.text, sessionId, q.submitId ?? q.id)) inAir.push(el);
     }
+    // A tray that comes with its first message: its word comes with the message's words.
+    if (geo.current.height === 0 && inAir.length && inAir.length === shown.length) headWithWords(host, inAir);
     if (prev !== queue) {
       const now = new Set(queue.map((q) => q.id));
       for (const q of prev) {
@@ -301,9 +366,10 @@ export const QueueTray = memo(function QueueTray({ sessionId, queue, running, st
       }
     }
     const was = geo.current;
+    const hold = takeByHand();
     if (!shown.length) {
       // The tray empties: it folds into the pane in one piece (an exiting section still stands).
-      if (host.style.display !== 'none' && was.height > 0) foldTray(host, was.height, true);
+      if (host.style.display !== 'none' && was.height > 0) foldTray(host, was.height, true, hold);
       else host.style.display = 'none';
       geo.current = { height: 0, rows: new Map() };
       return;
@@ -321,7 +387,7 @@ export const QueueTray = memo(function QueueTray({ sessionId, queue, running, st
       r.style.display = 'none';
     }
     const now = readTray(host);
-    glideTray(host, was, now);
+    glideTray(host, was, now, hold);
     geo.current = now;
   }, [queue, shownKey, sessionId]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
@@ -387,6 +453,7 @@ function TrayBody({ sessionId, queue, held, lives, running, steerable, paused, o
   // pane with it (`foldTray`), its words going on the way.
   const remove = (q: QueuedMessage, i: number, el: Element | null) => {
     gone.add(q.id);
+    tookByHand();
     const focused = !!el?.contains(document.activeElement);
     const list = listRef.current;
     const row = el instanceof HTMLElement ? el : null;
