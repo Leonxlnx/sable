@@ -642,7 +642,7 @@ describe('the review of round 4', () => {
     expect(backdrop).not.toContain("texture: 'dither' as const");
     expect(backdrop).not.toContain('GROUND_IMAGE_CELL }');
     expect(backdrop).toContain("const tonal = wantsImage && cfg.style === 'dither';");
-    expect(backdrop).toContain("homePicture && cfg.style === 'dither' ? { grid: false, cells: GROUND_IMAGE_CELLS }");
+    expect(backdrop).toContain("homePicture && cfg.style === 'dither' ? { grid: false, cells: GROUND_IMAGE_CELLS, className: 'dither-fine' }");
     // Settings' home preview is the home path, and the miniature's own column does not turn the picture off.
     expect(backdrop).toContain("surface === 'home' || surface === 'onboarding' || surface === 'preview'");
     expect(backdrop).not.toContain('wantsImage && !column');
@@ -814,10 +814,12 @@ describe('the whole stage carries the field (round 8)', () => {
     const out = new Float32Array(4);
     let right = 0;
     let left = 0;
-    for (const now of [0, 17_000, 41_000]) {
+    // Moments really spread over the drift: the clock set before the first step (one `step` moves it a quarter second at most).
+    for (const clock of [37, 537, 1237]) {
       const l = look(chat);
       const f = new Field(l);
-      f.step(l, now, ASPECT);
+      Object.assign(f, { clock });
+      f.step(l, 0, ASPECT);
       const y = 1 - chat[0] * KEY_AT[1];
       for (const d of [-0.01, 0, 0.01]) {
         f.shade(ASPECT / 2 + chat[0] * KEY_AT[0] + d, y, out);
@@ -846,7 +848,7 @@ describe('the whole stage carries the field (round 8)', () => {
     expect(rx).toBeGreaterThan(3 * ry);
   });
 
-  it('the waiting tone is the amber token’s hue at every level, and its cells beside the column are fewer and clearer', () => {
+  it('the waiting tone is the amber token’s hue at every level, and its cells beside the column are fewer and clearer', async () => {
     const l: Look = { ...look(chat), palette: 'amber', clear: GROUND_WAITING_CLEAR };
     const f = field(l);
     const out = new Float32Array(4);
@@ -864,20 +866,84 @@ describe('the whole stage carries the field (round 8)', () => {
         expect(g / r).toBeLessThan(0.86);
       }
     expect(n).toBeGreaterThan(0);
-    const src = readFileSync(new URL('../src/art/field.ts', import.meta.url), 'utf8');
-    expect(src).toMatch(/if \(waitTone\) lv \*= WAIT_STEPS/);
+    // Beside the column (the column's tone there is the pattern's own levels), measured over the 8x8 ordered
+    // dither as the renderer lights it: waiting, fewer cells are lit and each is a clearer step, the same light in all.
+    const { ditherSteps, GROUND_LEVELS } = await import('../src/art/field');
+    const bayer = Array.from({ length: 64 }, (_, i) => (i + 0.5) / 64 - 0.5);
+    const cells = (m: number, wait: number) => {
+      const lv = ditherSteps(GROUND_LEVELS, m, GROUND_LEVELS, GROUND_LEVELS, wait);
+      const lit = bayer.map((b) => Math.floor(m * lv + b + 0.5)).filter((k) => k > 0);
+      return { lit: lit.length, step: 1 / lv, mean: lit.reduce((a, k) => a + k / lv, 0) / 64 };
+    };
+    for (const m of [0.03, 0.06, 0.12]) {
+      const work = cells(m, 0);
+      const wait = cells(m, 1);
+      expect(wait.lit).toBeLessThan(work.lit);
+      expect(wait.step).toBeGreaterThan(work.step * 2);
+      expect(Math.abs(wait.mean - m)).toBeLessThan(0.6 / 64 + wait.step / 64);
+      // Half way through the switch, half way between: no step in the texture.
+      const mid = ditherSteps(GROUND_LEVELS, m, GROUND_LEVELS, GROUND_LEVELS, 0.5);
+      expect(mid).toBeLessThan(ditherSteps(GROUND_LEVELS, m, GROUND_LEVELS, GROUND_LEVELS, 0));
+      expect(mid).toBeGreaterThan(ditherSteps(GROUND_LEVELS, m, GROUND_LEVELS, GROUND_LEVELS, 1));
+    }
+  });
+
+  it('the switch to waiting and back eases: the upper stage’s faint field and the waiting steps change over frames, never in one', async () => {
+    const { GROUND_UPPER, GROUND_UPPER_WAITING } = await import('../src/art/ground');
+    const working: Look = { ...look(chat), upper: GROUND_UPPER };
+    const waiting: Look = { ...look(chat), palette: 'amber', clear: GROUND_WAITING_CLEAR, upper: GROUND_UPPER_WAITING, speed: 0 };
+    const f = new Field(working);
+    const out = new Float32Array(4);
+    // The upper stage beside the column, where only the faint field lights.
+    const upper = () => {
+      let sum = 0;
+      for (let y = 0.1; y < 0.5; y += 0.04) for (let x = 0.02; x < 0.4; x += 0.03) {
+        f.shade(x, y, out);
+        sum += out[3];
+      }
+      return sum;
+    };
+    // The ground draws about every 60 ms.
+    let now = 0;
+    for (let i = 0; i < 5; i++) f.step(working, (now += 60), ASPECT);
+    const lit = upper();
+    expect(lit).toBeGreaterThan(0);
+    expect(f.waitK).toBe(0);
+    const seen: number[] = [];
+    const waits: number[] = [];
+    for (let i = 0; i < 40; i++) {
+      f.step(waiting, (now += 60), ASPECT);
+      seen.push(upper());
+      waits.push(f.waitK);
+    }
+    // No frame takes more than a quarter of it, and it is gone within the switch (2.4 s).
+    let prev = lit;
+    for (const v of seen) {
+      expect(prev - v).toBeLessThan(lit * 0.25);
+      prev = v;
+    }
+    expect(seen.at(-1)).toBeLessThan(lit * 0.05);
+    expect(waits[0]).toBeGreaterThan(0);
+    expect(waits[0]).toBeLessThan(0.3);
+    expect(waits.at(-1)).toBe(1);
+    // And back: the faint field returns over frames too.
+    f.step(working, (now += 60), ASPECT);
+    expect(upper()).toBeLessThan(lit * 0.3);
+    expect(f.waitK).toBeGreaterThan(0.7);
   });
 });
 
 describe('a picture in a chat (round 8)', () => {
   it('is scaled up smoothly, never as blocks of its cells, and only a picture is: patterns keep their crisp cells', () => {
     const css = readFileSync(new URL('../src/art/art.css', import.meta.url), 'utf8');
-    expect(css).toMatch(/\.dither\[data-texture='dither'\]:not\(\.dither-grid\) canvas \{\s*image-rendering: auto;/);
+    expect(css).toMatch(/\.dither\[data-texture='dither'\]\.dither-fine canvas \{\s*image-rendering: auto;/);
     expect(css).toMatch(/\.dither canvas \{\s*display: block;\s*image-rendering: pixelated;/);
     // Only a picture is drawn without the screen (Backdrop's `grid: false`).
     const backdrop = readFileSync(new URL('../src/art/Backdrop.tsx', import.meta.url), 'utf8');
     expect(backdrop.match(/grid: false/g)?.length).toBe(2);
     expect(backdrop).toContain('{...(tonal ? { grid: false } : null)}');
+    // Only fine cells (a still picture) are smoothed: a moving effect's cells stay crisp.
+    expect(backdrop).toContain("{...(fine ? { className: 'dither-fine' } : null)}");
   });
 
   it('is let through the column under a short conversation at a share of a pattern’s bloom', async () => {

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { TimelineItem } from '@shared/protocol';
-import { stepNoun, thoughtFor } from '@/features/timeline/step-word';
+import { stepCount, stepNoun, thoughtFor } from '@shared/step-word';
 
 /**
  * Craft of desk round 10: the words a work line counts in, a thought's duration, and the source rules
@@ -40,11 +40,11 @@ describe('the word a work line counts in', () => {
     expect(stepNoun(items, ['h1'], 0)).toBe('step');
   });
 
-  it('every line uses it: the live line, a closed checkpoint and the finished turn', () => {
-    const view = read('src/features/timeline/TurnView.tsx');
-    expect(view.match(/stepNoun\(/g)?.length).toBe(3);
-    expect(view).not.toContain("plural(steps, 'step')");
-    expect(view).not.toContain("plural(run.count, 'step')");
+  it('says the count in its word, one and many', () => {
+    expect(stepCount(2, stepNoun(items, ['n1', 'h1', 'c1', 'c2'], 2))).toBe('2 commands');
+    expect(stepCount(1, stepNoun(items, ['e1'], 1))).toBe('1 edit');
+    expect(stepCount(3, stepNoun(items, ['c1', 'e1', 'r1'], 3))).toBe('3 steps');
+    expect(stepCount(1, 'step')).toBe('1 step');
   });
 });
 
@@ -68,8 +68,8 @@ describe('pieces that read as one thing', () => {
     expect(view).toContain('|| (planAsks && !stepping)');
   });
 
-  it('the acts row: the address a tone under "Preview", the figures clear of the chip', () => {
-    expect(rule(tl, '.preview-host')).toContain('color: var(--text-4)');
+  it('the acts row: the address in the chip’s own legible tone, the figures clear of the chip', () => {
+    expect(rule(tl, '.preview-host')).toContain('color: var(--text-3)');
     expect(rule(tl, '.turn-line > .preview-btn ~ .turn-hover')).toContain('margin-left: 4px');
   });
 
@@ -90,10 +90,42 @@ describe('pieces that read as one thing', () => {
     expect(side).toContain('className="side-new side-open"');
   });
 
-  it('home on a wide window: an 880 px pane and the heading one size up, one rule', () => {
+  it('home on a wide window: the heading one size up, the pane the column’s width (its glide to the dock stays a pure move)', () => {
     const home = read('src/features/home/home.css');
     const wide = /@media \(min-width: 1700px\) \{([\s\S]*?)\n\}/.exec(home)?.[1] ?? '';
-    expect(wide).toContain('width: min(880px, 100%);');
     expect(wide).toContain('font-size: calc(var(--t-display) * 1.19);');
+    expect(wide).not.toContain('.home-center');
+    expect(rule(home, '.home-center')).toContain('width: min(var(--column), 100%);');
+  });
+
+  it('"Show all" on a long plan lets it grow in the dock and in the triage deck alike, and keeps the focus', () => {
+    // The cascade for a whole plan (`.pc-plan[data-whole]`), in the dock and inside the deck (`.tri`): prompts.css,
+    // then triage.css (loaded later); the most specific rule that sets max-height wins, the later one on a tie.
+    const sheets = [read('src/features/prompts/prompts.css'), read('src/features/triage/triage.css')];
+    const winner = (inDeck: boolean) => {
+      let best: { spec: number; order: number; value: string } | null = null;
+      let order = 0;
+      for (const css of sheets)
+        for (const m of css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^}]*)\}/g)) {
+          order++;
+          const value = /(?:^|;)\s*max-height:\s*([^;]+);/.exec(m[2])?.[1]?.trim();
+          if (!value) continue;
+          for (const sel of m[1].split(',').map((x) => x.trim())) {
+            const parts = sel.split(/\s+/);
+            if (!/^\.pc-plan(\[data-whole\])?$/.test(parts.at(-1)!)) continue;
+            const anc = parts.slice(0, -1);
+            if (anc.some((a) => a !== '.tri') || (anc.length > 0 && !inDeck)) continue;
+            const spec = (sel.match(/\.[\w-]+|\[[^\]]+\]/g) ?? []).length;
+            if (!best || spec >= best.spec) best = { spec, order, value };
+          }
+        }
+      return best?.value;
+    };
+    expect(winner(false)).toBe('none');
+    expect(winner(true)).toBe('none');
+    // The button goes once the plan is whole: its focus moves to the plan, never to the document.
+    const card = read('src/features/prompts/PermissionCard.tsx');
+    expect(card).toContain('tabIndex={expand ? -1 : undefined}');
+    expect(card).toMatch(/setWhole\(true\);\s*ref\.current\?\.focus\(\{ preventScroll: true \}\);/);
   });
 });
