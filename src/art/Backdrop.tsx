@@ -4,6 +4,7 @@ import { backdropCell, DIRECTIONAL } from '@shared/backdrop';
 import { backdropImageBlob, selectBackdrop } from '@/state/actions';
 import { useStore } from '@/state/store';
 import { DitherField, type DitherPalette } from './DitherField';
+import { GROUND_COLUMN, GROUND_PACE, groundAmount } from './ground';
 
 /**
  * The backdrop as configured in Settings (`AppSettings.backdropConfig`, see `shared/backdrop.ts`),
@@ -12,6 +13,8 @@ import { DitherField, type DitherPalette } from './DitherField';
  *
  * - home, onboarding: the full stage, with focus and reach.
  * - session: the band of light behind the composer, at `sessionAmount`, breathing with the agent.
+ * - ground: the person's backdrop (pattern or image) across a chat's whole stage, at `sessionAmount`,
+ *   thinned out behind the reading column so text stands on ink (`Look.column`).
  * - preview: the field inside Settings' miniature (`view` picks home or session); `config` overrides.
  * - swatch: a preset's tiny still frame.
  */
@@ -24,6 +27,7 @@ const SESSION_PALETTE: Record<ProviderId, DitherPalette> = { claude: 'ember', co
 /** The amount at which a surface looks as it did before the config existed. */
 const REFERENCE_AMOUNT = 60;
 const SESSION_REFERENCE = 30;
+
 
 /**
  * Strength → the field's gain (input light) and opacity (output). Low amounts both fade and thin
@@ -98,7 +102,7 @@ function useLinger(on: boolean, ms: number) {
 // ── component ──
 
 interface Props {
-  surface: 'home' | 'session' | 'onboarding' | 'preview' | 'swatch';
+  surface: 'home' | 'session' | 'ground' | 'onboarding' | 'preview' | 'swatch';
   /** Preview: which surface the miniature shows. */
   view?: 'home' | 'session';
   /** Preview and swatch: draw this instead of the stored config. */
@@ -123,7 +127,8 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
   const session = surface === 'session' || (surface === 'preview' && view === 'session');
   const lit = useLinger(status === 'running' || status === 'starting', 620);
   // A swatch is tiny: it shows its preset a little louder so a spot or a low amount still reads.
-  const amount = session ? cfg.sessionAmount : surface === 'swatch' ? Math.min(100, Math.max(cfg.amount * 1.5, cfg.amount + 12)) : cfg.amount;
+  const ground = surface === 'ground';
+  const amount = ground ? groundAmount(cfg) : session ? cfg.sessionAmount : surface === 'swatch' ? Math.min(100, Math.max(cfg.amount * 1.5, cfg.amount + 12)) : cfg.amount;
   const wantsImage = cfg.source === 'image' && !session;
   const bitmap = useBackdropBitmap(wantsImage ? cfg.image : null);
   if (cfg.source === 'off' || amount <= 0) return null;
@@ -181,7 +186,7 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
   }
 
   const palette: DitherPalette =
-    cfg.colour === 'mono' ? 'mono' : custom ? 'custom' : surface === 'onboarding' && cfg.colour === 'agent' ? 'mono' : HOME_PALETTE[agent];
+    cfg.colour === 'mono' ? 'mono' : custom ? 'custom' : surface === 'onboarding' && cfg.colour === 'agent' ? 'mono' : ground ? SESSION_PALETTE[agent] : HOME_PALETTE[agent];
   const { gain, opacity } = wantsImage ? imageStrength(amount) : strength(amount);
   const live = surface === 'home' || surface === 'onboarding';
   // An image is still unless an effect plays over it: drawn once, then the field rests until the
@@ -189,6 +194,31 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
   const effect = wantsImage && cfg.effect !== 'none' ? cfg.effect : null;
   const variant = wantsImage ? (effect ?? cfg.pattern) : cfg.pattern;
   const moving = !wantsImage || effect != null;
+  if (ground) {
+    // The person's backdrop as on home (its pattern or image, its focus and reach), at the Sessions
+    // amount, slower, and with no light behind the reading column. It follows no pointer and never
+    // holds the field awake: beside a turn that runs for an hour it rests like everything else.
+    return (
+      <DitherField
+        {...common}
+        still={cfg.speed === 0 && !wantsImage}
+        pointer={false}
+        variant={variant}
+        palette={palette}
+        full
+        gain={gain}
+        opacity={opacity}
+        reactGain={Math.min(2.4, Math.max(1, 0.62 / opacity))}
+        speed={moving ? (cfg.speed / 50) * GROUND_PACE : 0}
+        spot={[cfg.focus.x, cfg.focus.y, cfg.reach / 100]}
+        angle={DIRECTIONAL.includes(variant) ? cfg.angle : undefined}
+        image={wantsImage ? bitmap : null}
+        imageColour={wantsImage && cfg.colour === 'image'}
+        overlay={effect ? cfg.effectAmount / 100 : 0}
+        column={GROUND_COLUMN}
+      />
+    );
+  }
   return (
     <DitherField
       {...common}

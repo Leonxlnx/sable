@@ -59,6 +59,13 @@ export interface Look {
    * never a resized canvas. Absent: the band is the whole canvas.
    */
   band?: [number, number, number] | null;
+  /**
+   * A full stage behind a reading column (the session's ground): half the column's width and the
+   * feather beyond it, in canvas heights from the canvas's centre, and how much of the light the
+   * column takes (1: none of it stands behind text). The light thins out toward the column before
+   * quantization, so its edge dithers away like a spot's. It stands in for home's hollow.
+   */
+  column?: [number, number, number] | null;
 }
 
 /**
@@ -484,6 +491,11 @@ export class Field {
   private spR = 1;
   private spIn = 0;
   private spEven = 0;
+  // The reading column (Look.column): half width, feather and depth, and whether it takes all the light.
+  private colH = 0;
+  private colF = 1;
+  private colD = 0;
+  private colAll = false;
   /** Streak direction (cos, sin). */
   private sc = STREAKS_COS;
   private ss = STREAKS_SIN;
@@ -632,6 +644,11 @@ export class Field {
     this.spR = 0.1 + 1.8 * reach ** 1.3;
     this.spIn = 0;
     this.spEven = sstep(0.86, 1, reach);
+    const col = s.full ? (s.column ?? null) : null;
+    this.colH = col ? col[0] : 0;
+    this.colF = col ? Math.max(0.001, col[1]) : 1;
+    this.colD = col ? Math.min(1, Math.max(0, col[2])) : 0;
+    this.colAll = this.colD >= 1;
     const ang = s.angle == null ? null : (s.angle * Math.PI) / 180;
     this.sc = ang == null ? STREAKS_COS : Math.cos(ang);
     this.ss = ang == null ? STREAKS_SIN : Math.sin(ang);
@@ -910,6 +927,18 @@ export class Field {
       px -= this.wdx;
       py -= this.wdy;
     }
+    // Behind the reading column nothing is lit: ground, without evaluating the pattern
+    // (a beat's crest and the pointer's light stay out of it too).
+    if (this.colAll) {
+      const ax = px - this.aspect * 0.5;
+      if ((ax < 0 ? -ax : ax) <= this.colH) {
+        out[0] = this.lut[0];
+        out[1] = this.lut[1];
+        out[2] = this.lut[2];
+        out[3] = 0;
+        return;
+      }
+    }
     let w = 1;
     if (this.spotOn) {
       w = this.spotAt(px, py);
@@ -936,6 +965,13 @@ export class Field {
             ? this.tiles(px, py)
             : this.broad(px, py);
     this.finish(v, px, py, out, w);
+  }
+
+  /** How far (px) stands outside the reading column: 0 inside it, 1 past its feather, eased between. */
+  private columnAt(px: number): number {
+    const d = px - this.aspect * 0.5;
+    const u = ((d < 0 ? -d : d) - this.colH) / this.colF;
+    return u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u);
   }
 
   /** How much of the light the spot lets through at (px, py): 1 at its centre, 0 past its reach. */
@@ -1353,11 +1389,17 @@ export class Field {
         const ey = (py - HOLLOW_Y) / HOLLOW_RY;
         this.hq = ey * ey;
       }
-      const ex = (px - this.aspect * 0.5) / HOLLOW_RX;
-      const q = ex * ex + this.hq;
-      // A spot already keeps light off most of the stage, so the hollow eases off with it.
-      const hollow = this.hollowK * (img ? 0.6 : 1) * (this.spotOn ? 0.35 + 0.65 * this.spEven : 1);
-      v *= (1 - hollow / (1 + q * q)) * (img ? this.gainNow * 1.15 : this.fullK);
+      // The session's ground: the light thins out toward the reading column instead of home's hollow.
+      const colK = this.colD > 0 ? 1 - this.colD * (1 - this.columnAt(px)) : -1;
+      if (colK >= 0) {
+        v *= colK * (img ? this.gainNow * 1.15 : this.fullK);
+      } else {
+        const ex = (px - this.aspect * 0.5) / HOLLOW_RX;
+        const q = ex * ex + this.hq;
+        // A spot already keeps light off most of the stage, so the hollow eases off with it.
+        const hollow = this.hollowK * (img ? 0.6 : 1) * (this.spotOn ? 0.35 + 0.65 * this.spEven : 1);
+        v *= (1 - hollow / (1 + q * q)) * (img ? this.gainNow * 1.15 : this.fullK);
+      }
       const knee = img ? 0.72 : KNEE;
       if (v > knee) {
         const x = v - knee;
@@ -1369,11 +1411,11 @@ export class Field {
         const ex2 = px - this.lx;
         const ey2 = py - this.ly;
         const q = 1 - (ex2 * ex2 + ey2 * ey2) / (LIGHT_R * LIGHT_R);
-        if (q > 0) v += this.lI * q * q * (0.45 + v);
+        if (q > 0) v += this.lI * q * q * (0.45 + v) * (colK >= 0 ? colK : 1);
       }
       // A beat lifts what it passes, lit cells most (and may push past the knee for its moment), or dims it.
       if (this.fn !== 0) {
-        const k = this.wadd * this.react;
+        const k = this.wadd * this.react * (colK >= 0 ? colK : 1);
         if (k !== 0) v += k * (0.18 + 0.6 * v);
         if (v < 0) v = 0;
         // Past the light stop the crest bends over, so it never goes white.

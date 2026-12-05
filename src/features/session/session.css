@@ -24,6 +24,47 @@
   pointer-events: none;
 }
 
+/* The chat's ground (<Backdrop surface="ground">): the person's backdrop, pattern or image, across
+   the whole stage, thinned out by the field itself behind the reading column (Look.column), so the
+   conversation stands on ink and the light lives beside it. Like the band, its canvas never changes
+   size with the stage: a box as large as the window, centred on the stage and cut by it, so the
+   sidebar and the side panel move it and never redraw it. */
+.session-ground {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.session-ground > .dither {
+  inset: auto;
+  left: 50%;
+  top: 50%;
+  width: calc(100vw / var(--ui-zoom, 1));
+  height: calc(100vh / var(--ui-zoom, 1));
+  translate: -50% -50%;
+  transition-duration: 1200ms;
+  transition-timing-function: cubic-bezier(0.3, 0, 0.3, 1);
+}
+
+/* The top bar keeps its ink: the ground's canvas reaches up behind it (the window's height, centred),
+   and a title over lit cells is hard to read. A static fade in the sheet's own colour, solid over the
+   bar and gone a little under it; nothing of the canvas is masked. */
+.session-ground::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(var(--topbar-h) * -1);
+  height: calc(var(--topbar-h) + 72px);
+  background: linear-gradient(to bottom, var(--sheet) var(--topbar-h), transparent);
+}
+
+/* The cells' hairline screen only where the light is (static, so a mask is allowed): over the bare
+   column it read as a ruled sheet. The numbers are art/ground.ts's: half the column with its air (400), and the feather beyond (510). */
+.session-ground > .dither-grid::after {
+  mask-image: linear-gradient(to right, #000 calc(50% - 510px), transparent calc(50% - 400px), transparent calc(50% + 400px), #000 calc(50% + 510px));
+}
+
 /* Its layer in the stage (App.tsx): a stage view under the conversation, kept across switches. */
 .stage-light {
   pointer-events: none;

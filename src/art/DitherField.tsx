@@ -344,7 +344,12 @@ interface Port {
   dispose(): void;
 }
 
-interface Props extends Partial<Omit<Look, 'pointer' | 'react' | 'band'>> {
+interface Props extends Partial<Omit<Look, 'pointer' | 'react' | 'band' | 'column'>> {
+  /**
+   * A reading column in the middle of a full field (the session's ground): its width and the feather
+   * beyond it in CSS pixels, and how much of the light it takes (0..1). Sent as `Look.column`.
+   */
+  column?: readonly [number, number, number] | null;
   /** Cell size in CSS pixels (dither texture); large stages may use coarser cells. */
   cell?: number;
   /** Draw hairline gaps between cells (dither texture). */
@@ -410,6 +415,7 @@ export function DitherField({
   imageColour,
   overlay,
   band = false,
+  column = null,
 }: Props) {
   const wrap = useRef<HTMLDivElement>(null);
   /** The band as last measured (Look.band), sent with every look. */
@@ -428,7 +434,15 @@ export function DitherField({
   const [gen, setGen] = useState(0);
   const look: Look = { variant, palette, focus, gain, speed, seed, full, spot, angle, hue, sat, imageColour, overlay, react: react ? reactGain : 0 };
   const live = useRef(look);
-  live.current = band ? { ...look, band: bandRef.current } : look;
+  /** The host's height in layout pixels as last laid out (the column's unit). */
+  const hostH = useRef(0);
+  const columnRef = useRef(column);
+  columnRef.current = column;
+  const columnOf = (): Look['column'] => {
+    const c = columnRef.current;
+    return c && hostH.current ? [c[0] / 2 / hostH.current, c[1] / hostH.current, c[2]] : null;
+  };
+  live.current = { ...look, ...(band ? { band: bandRef.current } : null), column: columnOf() };
   // What the running effect reads when it (re)lays out or decides whether to move.
   const cellRef = useRef(cell);
   cellRef.current = cell;
@@ -578,6 +592,13 @@ export function DitherField({
       if (key === layoutKey && width === metrics.width && height === metrics.height && dpr === metrics.dpr && c === metrics.cell) return;
       layoutKey = key;
       metrics = { width, height, dpr, cell: c };
+      if (height !== hostH.current) {
+        hostH.current = height;
+        if (columnRef.current) {
+          live.current = { ...live.current, column: columnOf() };
+          p.look(live.current);
+        }
+      }
       const L = fieldLayout(t, img, width, height, dpr, c);
       el.style.width = `${L.cssW}px`;
       el.style.height = `${L.cssH}px`;
@@ -772,7 +793,7 @@ export function DitherField({
 
   useEffect(() => {
     port.current?.look(live.current);
-  }, [variant, palette, focus[0], focus[1], gain, speed, seed, full, spot?.[0], spot?.[1], spot?.[2], angle, hue, sat, imageColour, overlay, react, reactGain]);
+  }, [variant, palette, focus[0], focus[1], gain, speed, seed, full, spot?.[0], spot?.[1], spot?.[2], angle, hue, sat, imageColour, overlay, react, reactGain, column?.[0], column?.[1], column?.[2]]);
 
   useEffect(() => {
     syncRef.current();
