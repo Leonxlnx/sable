@@ -574,7 +574,19 @@ export class Field {
   setImage(src: (CanvasImageSource & { width: number; height: number }) | null) {
     this.imageSrc = src;
     this.px = null;
+    this.only = '';
   }
+
+  /**
+   * Set by `step`: the rows (canvas heights from the top) outside of which this frame is the last
+   * one again, because nothing but the bloom moved; null when the whole frame must be drawn. A still
+   * picture in fine cells is some 130,000 cells, and the bloom under a short conversation eases over
+   * a dozen frames with every few lines written: only its own rows are drawn again then.
+   */
+  bloomSpan: [number, number] | null = null;
+  /** What the last frame was drawn with, apart from what eases (a change there is a whole frame). */
+  private only = '';
+  private calm = false;
 
   get hasImage() {
     return this.imageSrc != null;
@@ -606,6 +618,7 @@ export class Field {
   }
 
   step(s: Look, now: number, aspect: number) {
+    const fresh = this.first;
     const dt = this.first ? 0 : Math.min(0.25, (now - this.last) / 1000);
     this.last = now;
     // Speed eases (about half a second): a turn starting quickens the drift, waiting and rest still it.
@@ -718,6 +731,11 @@ export class Field {
     const bl = this.bloomNow;
     const kq = dt === 0 ? 1 : Math.min(1, dt * 5);
     const to = bloom ? bloom[2] : 0;
+    // Where the bloom stood in the last frame, and how much of this frame's movement is its own.
+    const b0 = bl[0];
+    const b1 = bl[1];
+    const b2 = bl[2];
+    const before = moved;
     if (bloom) {
       const at = bl[2] < 0.004 ? 1 : kq;
       bl[0] += (1 - bloom[0] - bl[0]) * at;
@@ -729,6 +747,8 @@ export class Field {
       bl[2] += (to - bl[2]) * kq;
       moved += Math.abs(to - bl[2]) * 4;
     }
+    const bloomMoved = moved - before;
+    const bloomChanged = b0 !== bl[0] || b1 !== bl[1] || b2 !== bl[2];
     const ang = s.angle == null ? null : (s.angle * Math.PI) / 180;
     this.sc = ang == null ? STREAKS_COS : Math.cos(ang);
     this.ss = ang == null ? STREAKS_SIN : Math.sin(ang);
@@ -804,6 +824,13 @@ export class Field {
 
     this.planBeats(now, aspect);
     this.still = moved < 2e-4 && this.fn === 0;
+    // Nothing but the bloom moved since a frame in which nothing else moved either: its rows alone
+    // differ from that frame (where it stood then, and where it stands now).
+    const calm = moved - bloomMoved < 2e-4 && this.fn === 0;
+    const only = JSON.stringify([s.variant, s.full, s.column ?? 0, s.angle ?? 0, s.seed, s.imageColour ?? 0, s.imageTop ?? 0, s.overlay ?? 0, s.react ?? 1, aspect, this.restK, this.lite, this.flat, this.px ? 1 : 0]);
+    this.bloomSpan = !fresh && calm && this.calm && only === this.only ? (bloomChanged ? [Math.min(b0 - b1, bl[0] - bl[1]), Math.max(b0 + b1, bl[0] + bl[1])] : [1, 0]) : null;
+    this.calm = calm;
+    this.only = only;
   }
 
   /** Writes one front into the per-frame table (dropped when the table is full). */
@@ -1692,7 +1719,30 @@ export function softImageLayout(width: number, height: number, dpr: number) {
  * How big the host should make the canvas element (CSS px) for a texture, and for glyphs the
  * atlas it must draw and send.
  */
-export function fieldLayout(texture: DitherTexture, image: boolean, width: number, height: number, dpr: number, cell: number, cap?: number): { cssW: number; cssH: number; cell: number; atlas?: { gw: number; gh: number; dpr: number; font: number } } {
+/**
+ * A dither field that lies over another one of the same width standing on the same lower edge and
+ * `under` of this one's height tall (the chat's ground over the session's band): it takes that
+ * field's cell, whatever its own size would give, and starts its rows `top` above its own box
+ * (0 or negative, less than a cell), so every row of its cells is a row of the other's. Nothing
+ * here depends on what the field itself was last given: the same window gives the same grid.
+ */
+export function overLayout(width: number, height: number, cell: number, under: number) {
+  const c = ditherLayout(width, height * under, cell).cell;
+  const lead = (height - height * under) % c;
+  const shift = lead > 0 ? c - lead : 0;
+  return { cell: c, cols: Math.max(2, Math.ceil(width / c)), rows: Math.max(2, Math.ceil((height + shift) / c)), top: -shift };
+}
+
+export function fieldLayout(
+  texture: DitherTexture,
+  image: boolean,
+  width: number,
+  height: number,
+  dpr: number,
+  cell: number,
+  cap?: number,
+  under?: number,
+): { cssW: number; cssH: number; cell: number; top?: number; atlas?: { gw: number; gh: number; dpr: number; font: number } } {
   if (texture === 'soft' && image) return { cssW: width, cssH: height, cell };
   if (texture === 'ascii') {
     const L = asciiLayout(width, height, dpr, cell);
@@ -1701,6 +1751,10 @@ export function fieldLayout(texture: DitherTexture, image: boolean, width: numbe
   if (texture === 'halftone') {
     const L = halftoneLayout(width, height, dpr, cell);
     return { cssW: (L.cols * L.gw) / L.dpr, cssH: (L.rows * L.gh) / L.dpr, cell: L.gw / L.dpr };
+  }
+  if (under) {
+    const L = overLayout(width, height, cell, under);
+    return { cssW: L.cols * L.cell, cssH: L.rows * L.cell, cell: L.cell, top: L.top };
   }
   const L = ditherLayout(width, height, cell, cap);
   return { cssW: L.cols * L.cell, cssH: L.rows * L.cell, cell: L.cell };
@@ -1770,6 +1824,8 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
   let coarse = new Float32Array(0);
   let coarseW = 0;
   let tones = new Float32Array(0);
+  /** The buffer holds a whole frame of this size (see `Field.bloomSpan`). */
+  let whole = false;
   return {
     resize(m) {
       const { cols, rows } = ditherLayout(m.width, m.height, m.cell, m.cap);
@@ -1779,6 +1835,7 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
       el.width = w;
       el.height = h;
       image = ctx.createImageData(w, h);
+      whole = false;
     },
     draw(field, look, now) {
       if (!image) return false;
@@ -1838,8 +1895,12 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
         }
         coarseW = cw;
       }
-      let o = 0;
-      for (let y = 0; y < h; y++) {
+      // A still picture whose bloom alone moved: the rows the bloom touches, the rest stands as drawn.
+      const span = !smooth && whole && field.hasImage ? field.bloomSpan : null;
+      const ya = span ? Math.max(0, Math.floor(span[0] * h) - 1) : 0;
+      const yb = span ? Math.min(h - 1, Math.ceil(span[1] * h) + 1) : h - 1;
+      let o = ya * w * 4;
+      for (let y = ya; y <= yb; y++) {
         const py = (y + 0.5) / h;
         const brow = (y & 7) * 8;
         const rowLv = look.full ? levels : field.bandLevels(py, levels);
@@ -1912,7 +1973,9 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
           data[o + 3] = 255;
         }
       }
-      ctx.putImageData(image, 0, 0);
+      if (!span) ctx.putImageData(image, 0, 0);
+      else if (yb >= ya) ctx.putImageData(image, 0, 0, 0, ya, w, yb - ya + 1);
+      whole = true;
       return true;
     },
   };

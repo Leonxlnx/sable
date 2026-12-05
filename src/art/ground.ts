@@ -45,11 +45,31 @@ export const GROUND_COLUMN_IMAGE: readonly [number, number, number, number, numb
 /** A picture on a stage with no room beside the column (see GROUND_COLUMN_NARROW). */
 export const GROUND_COLUMN_IMAGE_NARROW: readonly [number, number, number, number, number] = [READING_COLUMN + 2 * GROUND_AIR, GROUND_IMAGE_FEATHER, 0.78, 420, 0.3];
 
-/** A picture's cells in a chat, in CSS pixels: tone, fine enough to be a picture (a pattern keeps the person's Detail). */
+/**
+ * The ground for a reading column of another width than the token's default (a tablet's is 600 px,
+ * `web.css`): the same air, feather, depth and foot round the column the text really has.
+ */
+export function groundColumn(column: number, picture: boolean, narrow: boolean): readonly [number, number, number, number, number] {
+  const base = picture ? (narrow ? GROUND_COLUMN_IMAGE_NARROW : GROUND_COLUMN_IMAGE) : narrow ? GROUND_COLUMN_NARROW : GROUND_COLUMN;
+  return column === READING_COLUMN ? base : [column + 2 * GROUND_AIR, base[1], base[2], base[3], base[4]];
+}
+
+/** The stage width under which a column of this width has no room beside it (`GROUND_NARROW` for the default column). */
+export const groundNarrow = (column: number) => column + 2 * GROUND_AIR + 2 * 88;
+
+/**
+ * A picture's cells, in CSS pixels, at the default Detail (`backdropCell` of `DEFAULT_BACKDROP.detail`):
+ * tone, fine enough to be a picture. The person's Detail sets them, finer or coarser round this.
+ */
 export const GROUND_IMAGE_CELL = 4;
 /** Home shows this share of a picture's height from its top (`Look.imageTop`): its horizon stands under the card, not behind it. */
 export const HOME_IMAGE_TOP = 0.86;
-/** A still picture is drawn once, so it may have many cells; with a moving effect over it, it keeps the pattern's. */
+/**
+ * A still picture is drawn once at rest (it follows no pointer, on home either), so it may have many
+ * cells; with a moving effect over it, it keeps the pattern's. What does draw it again: a beat (a
+ * send, a turn's end), and in a chat the bloom under a short conversation, which draws only its own
+ * rows again (`Field.bloomSpan`).
+ */
 export const GROUND_IMAGE_CELLS = 160000;
 
 /** The Sessions amount at which the ground is as strong as home at the same Amount (the default's). */
@@ -94,9 +114,17 @@ export function groundReach(reach: number): number {
 }
 
 /**
- * The ground's canvas is the whole window, the band's about two thirds of it: with the field's own cap
- * the ground's cells grew coarser first (10 px beside the band's 8 at 1920 x 1080) and the two grids
- * no longer met. Up to this many cells the ground keeps the cell the band has; behind the column none
- * of them is evaluated.
+ * The band's canvas is this share of the window's height (`64vh` in session.css) and the ground's is
+ * the whole of it, both on the stage's lower edge. A pattern's ground takes the band's cell and starts
+ * its rows on the band's lines (`DitherField` `under`, `overLayout` in field.ts): one grid on the stage
+ * at every window size and Detail. With a cap of its own the two came apart (7 px beside 8 at
+ * 1920 x 1080 with the default Detail).
+ */
+export const GROUND_BAND = 0.64;
+
+/**
+ * The most cells of a ground that is not laid over the band: a picture with a moving effect, and the
+ * Settings miniature. Behind the column they are evaluated like the rest (only a column that takes
+ * all of the light, depth 1, is skipped).
  */
 export const GROUND_CELLS = 44000;

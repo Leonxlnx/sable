@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Backdrop } from '@/art/Backdrop';
-import { GROUND_NARROW } from '@/art/ground';
+import { groundNarrow, READING_COLUMN } from '@/art/ground';
 import { Composer } from '@/features/composer/Composer';
 import { PromptDock } from '@/features/prompts/PromptDock';
 import { Timeline } from '@/features/timeline/Timeline';
@@ -68,16 +68,33 @@ export function SessionLight({ sessionId }: { sessionId: string }) {
   // field's worker, never a resized canvas.
   const ground = useRef<HTMLDivElement>(null);
   const [narrow, setNarrow] = useState(false);
+  // The reading column is the stage's own (`--column`: 760 px, 600 on a tablet), read where the stage
+  // is measured (an observer answers after layout) and when the pointer's kind changes, which is what
+  // changes the token (web/touch.ts).
+  const [reading, setReading] = useState(READING_COLUMN);
   const there = !!provider && !!status;
   useEffect(() => {
     const el = ground.current;
     if (!el || typeof ResizeObserver !== 'function') return;
+    let width = 0;
+    const read = () => {
+      const col = parseFloat(getComputedStyle(el).getPropertyValue('--column')) || READING_COLUMN;
+      setReading(col);
+      if (width > 0) setNarrow(width < groundNarrow(col));
+    };
     const ro = new ResizeObserver((entries) => {
-      const w = entries[entries.length - 1]?.contentRect.width ?? 0;
-      if (w > 0) setNarrow(w < GROUND_NARROW);
+      width = entries[entries.length - 1]?.contentRect.width ?? 0;
+      read();
     });
     ro.observe(el);
-    return () => ro.disconnect();
+    const coarse = typeof matchMedia === 'function' ? matchMedia('(pointer: coarse)') : null;
+    // After the listener that sets the token (it was added first, at start).
+    const later = () => requestAnimationFrame(read);
+    coarse?.addEventListener('change', later);
+    return () => {
+      ro.disconnect();
+      coarse?.removeEventListener('change', later);
+    };
   }, [there]);
 
   // A short conversation leaves the stage empty under it: the ground blooms softly there.
@@ -88,7 +105,7 @@ export function SessionLight({ sessionId }: { sessionId: string }) {
   return (
     <>
       <div className="session-light" data-status={status}>{light && <Backdrop surface="session" provider={provider} status={status} />}</div>
-      <div className="session-ground" ref={ground}>{light && <Backdrop surface="ground" provider={provider} status={status} narrow={narrow} bloom={bloom} />}</div>
+      <div className="session-ground" ref={ground}>{light && <Backdrop surface="ground" provider={provider} status={status} narrow={narrow} bloom={bloom} reading={reading} />}</div>
     </>
   );
 }

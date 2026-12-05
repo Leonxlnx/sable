@@ -44,13 +44,16 @@
 }
 
 /* The band's canvas stands on the stage's lower edge and is 64vh tall (below). This one stands on
-   the same edge and is taller by whole cells, so every row of its cells is a row of the band's. */
+   the same edge and is as tall as the window. Its size never depends on its own cells (a height in
+   whole cells of its own made the canvas resize itself for ever at some window sizes): the field
+   takes the band's cell and starts its rows on the band's lines by itself (DitherField `under`,
+   `GROUND_BAND` in art/ground.ts). */
 .session-ground > .dither {
   inset: auto;
   left: 50%;
   bottom: 0;
   width: calc(100vw / var(--ui-zoom, 1));
-  height: calc(64vh / var(--ui-zoom, 1) + round(up, 36vh / var(--ui-zoom, 1), var(--cell, 8px)));
+  height: calc(100vh / var(--ui-zoom, 1));
   translate: -50% 0;
   transition-duration: 1200ms;
   transition-timing-function: cubic-bezier(0.3, 0, 0.3, 1);
@@ -70,11 +73,14 @@
 }
 
 /* The cells' hairline screen only where the light is (static, so a mask is allowed): over the bare
-   column it read as a ruled sheet. The numbers are art/ground.ts's: half the column with its air (392), and the feather beyond (502).
+   column it read as a ruled sheet. The numbers are art/ground.ts's: the column's own half (the token:
+   a tablet's column is narrower) with its air (12), and the feather beyond (110).
    A stage with no room beside the column (the side panel open, a tablet) has no screen at all: its
    field is the tone behind the column and the light in the column's foot. */
 .session-ground > .dither-grid::after {
-  mask-image: linear-gradient(to right, #000 calc(50% - 502px), transparent calc(50% - 392px), transparent calc(50% + 392px), #000 calc(50% + 502px));
+  --edge: calc(var(--column) / 2 + 12px);
+  --far: calc(var(--column) / 2 + 12px + 110px);
+  mask-image: linear-gradient(to right, #000 calc(50% - var(--far)), transparent calc(50% - var(--edge)), transparent calc(50% + var(--edge)), #000 calc(50% + var(--far)));
 }
 
 /* Its layer in the stage (App.tsx): a stage view under the conversation, kept across switches. */

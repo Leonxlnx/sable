@@ -381,6 +381,12 @@ interface Props extends Partial<Omit<Look, 'pointer' | 'react' | 'band' | 'colum
    * never the canvas.
    */
   band?: boolean;
+  /**
+   * Dither texture: this field lies over another one of the same width on the same lower edge, this
+   * share of its own height tall (the chat's ground over the band, `overLayout` in field.ts). It takes
+   * that field's cell and starts its rows on that field's lines; `cells` is not read then.
+   */
+  under?: number;
 }
 
 /** The band height at which the session's pattern has its scale (the dock at rest: (126 - 3) × 1.6). */
@@ -423,6 +429,7 @@ export function DitherField({
   column = null,
   bloom = null,
   cells,
+  under,
 }: Props) {
   const wrap = useRef<HTMLDivElement>(null);
   /** The band as last measured (Look.band), sent with every look. */
@@ -459,6 +466,8 @@ export function DitherField({
   // What the running effect reads when it (re)lays out or decides whether to move.
   const capRef = useRef(cells);
   capRef.current = cells;
+  const underRef = useRef(under);
+  underRef.current = under;
   const cellRef = useRef(cell);
   cellRef.current = cell;
   const texRef = useRef(tex);
@@ -587,6 +596,8 @@ export function DitherField({
     // ── size: the canvas element is sized to whole cells, so the grid overlay lines up ──
     let rect = host.getBoundingClientRect();
     let metrics: Metrics = { width: 0, height: 0, dpr: 1, cell };
+    /** What the host measured at the last layout (the engine's metrics may be the laid-out grid). */
+    let asked = { width: 0, height: 0, dpr: 1, cell };
     let atlasKey = '';
     let layoutKey = '';
     // A declaration, so the quality handler above can call it.
@@ -603,21 +614,30 @@ export function DitherField({
       const c = Math.round(cellRef.current * QUALITY_CELL[quality]);
       const t = texRef.current;
       const img = imageRef.current != null;
-      const key = `${t}/${img}`;
-      if (key === layoutKey && width === metrics.width && height === metrics.height && dpr === metrics.dpr && c === metrics.cell) return;
+      const cap = capRef.current;
+      const under = underRef.current;
+      const key = `${t}/${img}/${cap}/${under}`;
+      if (key === layoutKey && width === asked.width && height === asked.height && dpr === asked.dpr && c === asked.cell) return;
       layoutKey = key;
-      metrics = { width, height, dpr, cell: c, cap: capRef.current };
-      if (height !== hostH.current) {
-        hostH.current = height;
+      asked = { width, height, dpr, cell: c };
+      const L = fieldLayout(t, img, width, height, dpr, c, cap, under);
+      // Laid over another field (`under`): the engine is given the grid as it is laid out here, so it
+      // cannot come to another one.
+      metrics = L.top == null ? { width, height, dpr, cell: c, cap } : { width: L.cssW, height: L.cssH, dpr, cell: L.cell, cap: 1e9 };
+      // The column's unit is the canvas's height: the host's, or the whole cells laid over it.
+      const unit = L.top == null ? height : L.cssH;
+      if (unit !== hostH.current) {
+        hostH.current = unit;
         if (columnRef.current) {
           live.current = { ...live.current, column: columnOf(), bloom: bloomOf() };
           p.look(live.current);
         }
       }
-      const L = fieldLayout(t, img, width, height, dpr, c, capRef.current);
       el.style.width = `${L.cssW}px`;
       el.style.height = `${L.cssH}px`;
+      el.style.marginTop = L.top ? `${L.top}px` : '';
       host.style.setProperty('--cell', `${L.cell}px`);
+      host.style.setProperty('--cell-top', `${L.top ?? 0}px`);
       p.resize(metrics);
       const A = L.atlas;
       if (!A) return;
@@ -796,7 +816,7 @@ export function DitherField({
 
   useEffect(() => {
     relayout.current();
-  }, [tex, cell, image != null]);
+  }, [tex, cell, image != null, cells, under]);
 
   useEffect(() => {
     syncRef.current();
