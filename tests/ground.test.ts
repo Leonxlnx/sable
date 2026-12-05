@@ -758,3 +758,133 @@ describe('the band, lifted and without a straight edge (round 7, second pass)', 
     expect(Math.max(...starts) - Math.min(...starts)).toBeGreaterThan(0.02);
   });
 });
+
+describe('the whole stage carries the field (round 8)', () => {
+  // The chat's ground as the default gives it: a faint field over the rest of the stage (Look.upper).
+  const withUpper = (upper: number): Look => ({ ...look(chat), upper });
+  const sum = (f: Field, xs: number[], ys: number[]) => {
+    const out = new Float32Array(4);
+    let s = 0;
+    for (const x of xs) for (const y of ys) (f.shade(x, y, out), (s += out[3]));
+    return s;
+  };
+  const range = (a: number, b: number, n = 24) => Array.from({ length: n }, (_, i) => a + ((b - a) * (i + 0.5)) / n);
+  const edge = chat[0];
+  /** The upper two thirds, outside the column (both flanks past the feather) and under the text. */
+  const flank = [...range(0.02, ASPECT / 2 - edge - chat[1]), ...range(ASPECT / 2 + edge + chat[1], ASPECT - 0.02)];
+  const text = range(ASPECT / 2 - edge + 0.02, ASPECT / 2 + edge - 0.02);
+  const upperRows = range(0.08, 0.6, 16);
+
+  it('outside the column the upper stage is never flat ink; without the faint field it is as round 7 left it', async () => {
+    const { GROUND_UPPER } = await import('../src/art/ground');
+    expect(sum(field(withUpper(0)), flank, range(0.04, 0.34, 8))).toBe(0);
+    const lit = sum(field(withUpper(GROUND_UPPER)), flank, upperRows);
+    expect(lit).toBeGreaterThan(0);
+    // Lit cells over most of the upper flank, sampled finely across the drift's patches.
+    const f = field(withUpper(GROUND_UPPER));
+    const out = new Float32Array(4);
+    let on = 0;
+    let n = 0;
+    for (const x of flank) for (const y of upperRows) (f.shade(x, y, out), n++, out[3] > 0 && on++);
+    expect(on / n).toBeGreaterThan(0.5);
+  });
+
+  it('behind the text the faint field is a share, far less than beside it', async () => {
+    const { GROUND_UPPER, UPPER_IN } = { ...(await import('../src/art/ground')), ...(await import('../src/art/field')) };
+    const f = field(withUpper(GROUND_UPPER));
+    const beside = sum(f, flank, upperRows) / flank.length;
+    const under = sum(f, text, upperRows) / text.length;
+    expect(under).toBeGreaterThan(0);
+    expect(under).toBeLessThan(beside * (UPPER_IN + 0.2));
+  });
+
+  it('the band falls off with the distance from the column, so its crest is never on the stage’s sides', async () => {
+    const { BAND_REACH } = await import('../src/art/field');
+    expect(BAND_REACH).toBeGreaterThan(0.15);
+    expect(BAND_REACH).toBeLessThan(0.5);
+    const f = field(look(chat));
+    const low = range(0.86, 0.98, 6);
+    const near = sum(f, range(ASPECT / 2 - edge - chat[1] - 0.06, ASPECT / 2 - edge - chat[1]), low);
+    const far = sum(f, range(0.02, 0.08), low);
+    expect(far).toBeLessThan(near);
+  });
+
+  it('the send key stands in a hollow: the column’s right end low on the stage holds less light than its left end', async () => {
+    const { KEY_AT } = await import('../src/art/field');
+    const out = new Float32Array(4);
+    let right = 0;
+    let left = 0;
+    for (const now of [0, 17_000, 41_000]) {
+      const l = look(chat);
+      const f = new Field(l);
+      f.step(l, now, ASPECT);
+      const y = 1 - chat[0] * KEY_AT[1];
+      for (const d of [-0.01, 0, 0.01]) {
+        f.shade(ASPECT / 2 + chat[0] * KEY_AT[0] + d, y, out);
+        right += out[3];
+        f.shade(ASPECT / 2 - chat[0] * KEY_AT[0] + d, y, out);
+        left += out[3];
+      }
+    }
+    expect(right).toBeLessThan(left * 0.6);
+  });
+
+  it('a low arm rises from the band toward the upper left, never into the upper third', () => {
+    const A = 1.4;
+    // Left of the middle the light reaches higher than the band alone does, along a diagonal.
+    expect(groundBand(0.2, 0.68, A)).toBeGreaterThan(0.2);
+    expect(groundBand(0.45, 0.8, A)).toBeGreaterThan(groundBand(0.45, 0.6, A));
+    for (const x of [0, 0.2, 0.5, 0.8, 1]) expect(groundBand(x, 0.3, A)).toBe(0);
+    // It leaves the band left of the send key's side: right of its foot the band is as it was.
+    expect(groundBand(0.7, 0.55, A)).toBe(0);
+  });
+
+  it('the bloom rests on the dock: a low, flat light, never a round one in the middle of the void', () => {
+    const v = voidOf(300, 760, 880)!;
+    const [y, ry, , , rx] = bloomOf(v, false)!;
+    expect(y).toBeLessThan(v.y - v.h / 2 + ry);
+    expect(rx).toBeGreaterThan(3 * ry);
+  });
+
+  it('the waiting tone is the amber token’s hue at every level, and its cells beside the column are fewer and clearer', () => {
+    const l: Look = { ...look(chat), palette: 'amber', clear: GROUND_WAITING_CLEAR };
+    const f = field(l);
+    const out = new Float32Array(4);
+    const lut = f.lut;
+    let n = 0;
+    for (let x = 0.02; x < 0.3; x += 0.02)
+      for (let y = 0.85; y < 1; y += 0.02) {
+        f.shade(x, y, out);
+        const r = out[0] - lut[0];
+        const g = out[1] - lut[1];
+        if (r < 0.02) continue;
+        n++;
+        // --amber, oklch(0.84 0.135 82), is rgb(246, 193, 89): green to red over the ink about 0.77.
+        expect(g / r).toBeGreaterThan(0.7);
+        expect(g / r).toBeLessThan(0.86);
+      }
+    expect(n).toBeGreaterThan(0);
+    const src = readFileSync(new URL('../src/art/field.ts', import.meta.url), 'utf8');
+    expect(src).toMatch(/if \(waitTone\) lv \*= WAIT_STEPS/);
+  });
+});
+
+describe('a picture in a chat (round 8)', () => {
+  it('is scaled up smoothly, never as blocks of its cells, and only a picture is: patterns keep their crisp cells', () => {
+    const css = readFileSync(new URL('../src/art/art.css', import.meta.url), 'utf8');
+    expect(css).toMatch(/\.dither\[data-texture='dither'\]:not\(\.dither-grid\) canvas \{\s*image-rendering: auto;/);
+    expect(css).toMatch(/\.dither canvas \{\s*display: block;\s*image-rendering: pixelated;/);
+    // Only a picture is drawn without the screen (Backdrop's `grid: false`).
+    const backdrop = readFileSync(new URL('../src/art/Backdrop.tsx', import.meta.url), 'utf8');
+    expect(backdrop.match(/grid: false/g)?.length).toBe(2);
+    expect(backdrop).toContain('{...(tonal ? { grid: false } : null)}');
+  });
+
+  it('is let through the column under a short conversation at a share of a pattern’s bloom', async () => {
+    const { GROUND_IMAGE_BLOOM } = await import('../src/art/ground');
+    expect(GROUND_IMAGE_BLOOM).toBeGreaterThan(0.3);
+    expect(GROUND_IMAGE_BLOOM).toBeLessThan(0.8);
+    const backdrop = readFileSync(new URL('../src/art/Backdrop.tsx', import.meta.url), 'utf8');
+    expect(backdrop).toContain('bloom[2] * GROUND_IMAGE_BLOOM');
+  });
+});

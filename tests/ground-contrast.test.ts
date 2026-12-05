@@ -4,7 +4,7 @@ import type { ProviderId } from '@shared/protocol';
 import { BACKDROP_PRESETS, DEFAULT_BACKDROP, DIRECTIONAL } from '../shared/backdrop';
 import { fieldHue2, fieldPalette, fieldStrength } from '../src/art/backdrop-look';
 import { Field, GROUND_LEVELS, type DitherPalette, type Look } from '../src/art/field';
-import { GROUND_PACE, GROUND_WAITING, GROUND_WAITING_CLEAR, groundAmount, groundColumn, groundReach, READING_COLUMN } from '../src/art/ground';
+import { GROUND_PACE, GROUND_UPPER, GROUND_UPPER_WAITING, GROUND_WAITING, GROUND_WAITING_CLEAR, groundAmount, groundColumn, groundReach, READING_COLUMN } from '../src/art/ground';
 import type { BackdropConfig } from '../shared/protocol';
 
 // Body text over the chat's ground keeps 14:1 or better (CLAUDE.md, the chat's ground). Measured from the
@@ -56,6 +56,8 @@ function groundLook(cfg: BackdropConfig, agent: ProviderId, narrow: boolean, rea
     column: [col[0] / 2 / H, col[1] / H, col[2], col[3] / H, col[4]],
     hue2: fieldHue2(own, false, waiting),
     clear: waiting ? GROUND_WAITING_CLEAR : 0,
+    // The faint field over the rest of the stage (round 8): its share behind the column is part of the measure.
+    upper: waiting ? GROUND_UPPER_WAITING : GROUND_UPPER,
   };
   return { look, opacity };
 }
