@@ -3032,6 +3032,18 @@ button:hover > .row-caret {
   visibility: hidden;
 }
 
+/* The arrow's room in the button (the glass draws the arrow). */
+.tl-jump-room {
+  flex: none;
+  width: 13px;
+  height: 13px;
+}
+
+/* The button and the glass in one box for the icon's scope; no box of its own in the layout. */
+.tl-jump-pair {
+  display: contents;
+}
+
 .tl-jump-glass {
   pointer-events: none;
 }
@@ -3044,8 +3056,14 @@ button:hover > .row-caret {
   scale: 0.97;
 }
 
+/* The ring is the pill's: the button stays a plain rectangle (no rounded box over the scroller). */
 .tl-jump-hit:focus-visible {
-  border-radius: var(--r-pill);
+  outline: none;
+}
+
+.tl-jump-hit:focus-visible + .tl-jump-glass {
+  outline: 1.5px solid var(--focus);
+  outline-offset: 2px;
 }
 
 @media (prefers-reduced-motion: reduce) {

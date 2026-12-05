@@ -796,29 +796,34 @@ export function Timeline({ sessionId }: { sessionId: string }) {
         {!NO_NAV && mapped && whole && !ahead && <Navigator key={sessionId} sessionId={sessionId} feed={feed} scroller={scroller} content={content} hold={hold} />}
         {/* "Jump to latest": the pill of glass is drawn and takes no pointer; the button is a plain box of the
             pill's size laid over it that paints nothing. The glass (a layer of its own, its blur, its shadow
-            reaching past it) as the hit target sent every wheel step over and round it to the main thread. */}
-        {away && (
-          <button type="button" className="tl-jump tl-jump-hit" onClick={jump} aria-label="Jump to latest" data-ai-scope=".tl-jump-glass">
-            <Icon name="arrow-down" size={13} />
-            <span>Jump to latest</span>
-          </button>
-        )}
-        <AnimatePresence>
+            reaching past it) as the hit target sent every wheel step over and round it to the main thread.
+            Both stand in one box of no layout of its own (`display: contents`), which the button names as the
+            scope of its icon (icons/animated/play.ts), so the arrow on the glass answers the button. The
+            button holds the icon's room with an empty box, so only the arrow that shows moves. */}
+        <div className="tl-jump-pair">
           {away && (
-            <motion.div
-              key="jump"
-              className="tl-jump tl-jump-glass glass"
-              aria-hidden
-              initial={{ opacity: 0, y: 8, scale: 0.96 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 6, scale: 0.97 }}
-              transition={{ type: 'spring', stiffness: 460, damping: 34 }}
-            >
-              <Icon name="arrow-down" size={13} />
-              Jump to latest
-            </motion.div>
+            <button type="button" className="tl-jump tl-jump-hit" onClick={jump} aria-label="Jump to latest" data-ai-scope=".tl-jump-pair">
+              <i className="tl-jump-room" />
+              <span>Jump to latest</span>
+            </button>
           )}
-        </AnimatePresence>
+          <AnimatePresence>
+            {away && (
+              <motion.div
+                key="jump"
+                className="tl-jump tl-jump-glass glass"
+                aria-hidden
+                initial={{ opacity: 0, y: 8, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 6, scale: 0.97 }}
+                transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+              >
+                <Icon name="arrow-down" size={13} />
+                Jump to latest
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
       </div>
     </TimelineCtx.Provider>
   );
