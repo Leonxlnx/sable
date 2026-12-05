@@ -843,3 +843,24 @@ button.chg-row:active {
   visibility: hidden;
   transition: opacity 120ms var(--ease-out), visibility 0s 120ms;
 }
+
+/* r08: the diff's last line in view goes into ink over the screen's bottom edge (a line and its red ground stood
+   cut mid-glyph there): the page's ink over a line's height, whole for the last 8 px and the system's inset. Static
+   paint over the scroller (a gradient in the surface colour, no mask), under the comment bar. */
+.screen.diff::after {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: calc(var(--sab) + 44px);
+  background: linear-gradient(rgb(7 7 8 / 0), var(--bg) calc(100% - var(--sab) - 8px));
+  pointer-events: none;
+}
+
+/* r08: a removed line's number is the old file's: dimmer than the new file's numbers in the same column ("26"
+   after "35" read as a miscount) */
+.dl-row[data-t='-'] > .dl-n {
+  color: color-mix(in oklab, var(--red) 22%, var(--text-4));
+}

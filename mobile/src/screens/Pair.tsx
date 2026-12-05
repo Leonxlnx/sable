@@ -61,6 +61,7 @@ export function Pair({
   denied?: string;
   onCancel?: () => void;
 }) {
+  const shape = usePairShape();
   const [step, setStep] = useState<Step>(denied ? { kind: 'error', text: denied, quiet: true } : { kind: 'idle' });
   const [scan, setScan] = useState(false);
   const [paste, setPaste] = useState(false);
@@ -273,7 +274,13 @@ export function Pair({
       {/* r05: calmer (1.7 was loud for a calm welcome), its hottest light low at the right edge, off the keys */}
       {/* r07: the light leans less to the right (a fifth of it reaches the left edge at the foot) and keeps its fullest
           cells out from under the home indicator; its thin top dissolves (ui/Field.tsx, the R2 threshold) */}
-      <Field palette="ember" amount={1.15} focusX={0.74} focusY={1.34} spread={WIDE_PAIR() ? 1.4 : 2.15} steady={0.3} glow={0.8} fine indicator active={busy} />
+      {/* r08: on its side (a phone in landscape) the light is a low arc under the keys, even about the middle: leaning
+          right it ran behind the title and the copy and left the other half of the screen dead */}
+      {shape === 'side' ? (
+        <Field key="side" palette="ember" amount={3} focusX={0.5} focusY={1.8} spread={1.8} steady={0.3} glow={0.8} fine indicator active={busy} />
+      ) : (
+        <Field key="up" palette="ember" amount={1.15} focusX={0.74} focusY={1.34} spread={shape === 'wide' ? 1.4 : 2.15} steady={0.3} glow={0.8} fine indicator active={busy} />
+      )}
       <div className="pair-main">
         <motion.div ref={mark} className="pair-mark" data-busy={busy || undefined} initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={SNAP}>
           <LogoMark size={76} cells seamless />
@@ -399,7 +406,20 @@ export function Pair({
 }
 
 /** A wide screen (a tablet, a phone on its side, Android at 820): the welcome's field reaches less far up. */
-const WIDE_PAIR = () => typeof window !== 'undefined' && window.innerWidth >= 700;
+type PairShape = 'tall' | 'wide' | 'side';
+export const pairShape = (w: number, h: number): PairShape => (w >= 700 && h < 600 && w > h ? 'side' : w >= 700 ? 'wide' : 'tall');
+/** The screen's shape for the welcome's field, read again when the window changes (a phone turned on its side). */
+function usePairShape(): PairShape {
+  const read = () => (typeof window === 'undefined' ? 'tall' : pairShape(window.innerWidth, window.innerHeight));
+  const [shape, setShape] = useState<PairShape>(read);
+  useEffect(() => {
+    const on = () => setShape(read());
+    window.addEventListener('resize', on);
+    return () => window.removeEventListener('resize', on);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return shape;
+}
 
 /** The time since the computer was asked (from when this line came), counted each second. */
 function WaitClock() {

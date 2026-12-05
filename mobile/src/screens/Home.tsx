@@ -641,6 +641,8 @@ const LiveRow = memo(function LiveRow({ id, done, now }: { id: string; done: boo
           <span className="live-state">{done ? limited ? <StatusMark tone="awaiting" size={12} /> : failed ? <StatusMark tone="error" size={12} /> : <Icon name="check" size={12} weight="bold" className="live-check" /> : <Tiles size={12} />}</span>
           <span className="row-title live-title">{s.title}</span>
           <span className="live-time num">{clockOf((done ? end.current : now) - since)}</span>
+          {/* r08: every row of Now ends the same way (two ended in a chevron, the working one in a bare time) */}
+          <Icon name="next" size={14} className="live-go" />
         </span>
         <span className="row-sub live-line">
           {/* The words change in place: the new line rises in (CSS, once per line). */}
@@ -664,6 +666,8 @@ function Checkpoints({ done, open }: { done: number; open: number }) {
   const n = Math.min(done, 7);
   return (
     <span className="cps" aria-hidden>
+      {/* r08: a solid head before the dithered end, whatever has closed: the open part alone read as a stub */}
+      {open >= 0 && n === 0 && <i className="cp-head" />}
       {Array.from({ length: n }, (_, i) => (
         <i key={i} />
       ))}

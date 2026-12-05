@@ -168,6 +168,9 @@
 
 /* r07: Cancel in the second tone and regular weight, quieter than the field it closes */
 .home-search .home-search-cancel {
+  /* r08: its word ends on the gutter, the right edge of the card under the field (the row ended 8 px from the
+     screen's edge: two right edges 21 px apart) */
+  padding: 0 0 0 12px;
   color: var(--text-2);
   font-weight: var(--w-regular, 400);
 }
@@ -177,7 +180,7 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 8px var(--s-4) var(--gutter);
+  padding: 2px var(--gutter) var(--s-4) var(--gutter);
   animation: none;
 }
 
@@ -1172,7 +1175,8 @@
   align-items: center;
   gap: 18px;
   height: 30px;
-  margin: 0 -4px;
+  /* r08: its edge on the gutter, where the title and the cards stand (it hung 4 px out of it) */
+  margin: 0;
   padding: 0 13px 0 12px;
   border-radius: var(--r-pill);
   /* ink of its own, as the folder chips: the horizon's light may be behind it */
@@ -1304,6 +1308,12 @@
   color: var(--text-2);
 }
 
+.live-go {
+  flex-shrink: 0;
+  margin-left: -2px;
+  color: var(--text-3);
+}
+
 .live-steps {
   flex-shrink: 0;
   margin-left: -1px;
@@ -1328,8 +1338,13 @@
   /* r05: the meter belongs to its row: it starts on the row's words, not under the gutter's mark */
   margin-left: 25px;
   border-radius: 1.5px;
-  background-color: var(--fill-2);
+  /* r08: the track reads (at --fill-2 it was not seen, and the lit part stood as a loose dash) */
+  background-color: var(--fill-4, rgb(255 255 255 / 0.14));
   overflow: hidden;
+}
+
+.cps .cp-head {
+  width: 12px;
 }
 
 .cps i {

@@ -653,12 +653,12 @@ button.set-row:active {
   isolation: isolate;
   /* r06: one recipe for a second key over the field (Paste link, Cancel, Scan code once a link is written):
      frosted ink with one even hairline that reads on the field's dark and bright parts alike */
-  background: rgb(7 7 8 / 0.56);
-  -webkit-backdrop-filter: blur(14px);
-  backdrop-filter: blur(14px);
+  /* r08: an even opaque face, the prompt bar's own ink when it does not blur (frosted, the field's hot core lit the
+     key's middle orange and left its ends dark) */
+  background: var(--glass-solid);
   /* r07: the hairline holds over the field's brightest cells too: the even light line inside, a dark contact line
      outside it (at 14% alone its lower half went into the red cells) */
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.17), 0 0 0 1px rgb(7 7 8 / 0.42);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.14), 0 0 0 1px rgb(7 7 8 / 0.42);
   color: var(--text);
 }
 
@@ -666,21 +666,29 @@ button.set-row:active {
 .pair-scan-link {
   align-self: center;
   height: 44px;
+  /* r08: the field is cleared behind it (the page's ink, a pill as wide as its words): over the cells the dim words
+     could not be read at arm's length */
+  padding: 0 18px;
+  border-radius: var(--r-pill);
+  background: rgb(7 7 8 / 0.86);
   font-size: var(--t-small);
   color: var(--text-2);
 }
 
 
 .pair-alt:active {
-  background: rgb(7 7 8 / 0.78);
+  background: var(--fill-solid-press, rgb(30 30 34));
 }
 
 /* Cancel while the computer is reached or asked: a quiet key as wide as its word, centred where the second
    way in stood (2.37: the full-width key outweighed the wait it ends). A thin pane of ink with one hairline,
    so the word reads on the field's cells (2.36: as a bare word it could hardly be read); 48 px tall. */
 .pair-cancel {
-  /* r07: the key Paste link was, in its place and at its width (a narrow pill over the field's densest part lost
-     its outline, and the two pairing screens did not match) */
+  /* r08: compact again, as wide as its word and centred (r07 made it the full-width key Paste link was, since a
+     narrow frosted pill lost its outline over the field; with the opaque face of .pair-alt the outline holds, and a
+     full-width pill outweighed the wait it ends) */
+  align-self: center;
+  min-width: 132px;
   font-weight: var(--w-medium);
 }
 
@@ -1798,25 +1806,34 @@ button.set-row:active {
   color: var(--text-3);
 }
 
+/* r08: the turn's progress is a meter on its track, as home's (home.css .cps): the closed checkpoints one fill, the
+   open one its dithered end, on a track from the words' edge to the card's (loose dashes with no track read as a stub) */
 .now-cps {
   display: flex;
   align-items: center;
-  gap: 3px;
-  height: 6px;
-  padding-left: 24px;
+  gap: 0;
+  height: 3px;
+  margin: 4px 0 1px 24px;
+  border-radius: 1.5px;
+  background-color: var(--fill-4, rgb(255 255 255 / 0.14));
+  overflow: hidden;
 }
 
 .now-cps i {
-  width: 12px;
+  flex-shrink: 0;
+  width: 22px;
   height: 3px;
-  border-radius: 1.5px;
-  background: var(--text-3);
+  background: var(--text);
+}
+
+.now-cps .cp-head {
+  width: 12px;
 }
 
 .now-cps .cp-open {
   background-color: var(--text);
-  -webkit-mask: var(--checker) 0 0 / 4px 4px;
-  mask: var(--checker) 0 0 / 4px 4px;
+  -webkit-mask: var(--checker) 0 0 / 2px 2px;
+  mask: var(--checker) 0 0 / 2px 2px;
   transition: width 240ms var(--ease-out);
 }
 
@@ -1872,7 +1889,20 @@ button.set-row:active {
   transition: background-color 100ms, scale 120ms var(--ease-out);
 }
 
-.now-answer:active {
+/* r08: the first card that waits has the screen's one ivory key (a dark pill beside the amber words had no weight:
+   answering is what the screen is for); every other Answer stays quiet */
+.now-answer[data-lead] {
+  background-color: var(--text);
+  box-shadow: none;
+  color: var(--ink);
+  font-weight: var(--w-strong);
+}
+
+.now-answer[data-lead]:active {
+  background-color: #fff;
+}
+
+.now-answer:not([data-lead]):active {
   background-color: var(--fill-4, rgb(255 255 255 / 0.14));
   scale: 0.96;
 }
