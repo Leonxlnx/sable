@@ -376,9 +376,12 @@ export function Home({ under }: { under: boolean }) {
           <LogoMark size={20} cells className="home-mark" />
           <span className="home-bar-title">{name}</span>
           <div className="home-tools">
-            <button type="button" className="icon-btn" aria-label="Search" aria-pressed={searching} onClick={() => (haptic('tap'), searching ? closeSearch() : setSearching(true))}>
-              <Icon name="search" size={22} />
-            </button>
+            {/* r07: not shown while the search field is open (the same control twice, 60 px apart); Cancel closes it */}
+            {!searching && (
+              <button type="button" className="icon-btn" aria-label="Search" onClick={() => (haptic('tap'), setSearching(true))}>
+                <Icon name="search" size={22} />
+              </button>
+            )}
             {mayCall('provider.limits') && (
               <button type="button" className="icon-btn" aria-label="Limits" onClick={() => (haptic('tap'), nav.push({ name: 'limits' }))}>
                 <Icon name="gauge" size={22} />
@@ -410,7 +413,7 @@ export function Home({ under }: { under: boolean }) {
                     </button>
                   )}
                 </label>
-                <button type="button" className="link-btn" onClick={closeSearch}>
+                <button type="button" className="link-btn home-search-cancel" onClick={closeSearch}>
                   Cancel
                 </button>
               </motion.div>

@@ -1072,10 +1072,12 @@ html[data-saver] .shimmer {
     margin-inline: auto;
   }
 
-  /* the three figures stand together at the card's start, not spread over its width as a table with gaps */
-  :root .computer-now {
-    grid-template-columns: repeat(3, 112px);
-    justify-content: start;
+  /* r07: the three figures fill the card in thirds parted by hairlines (packed at its start they left half of it
+     empty) */
+
+  /* r07: the meters 8 px tall at this length (at 5 the dithered head was lost along 690 px) */
+  :root .lm-meter {
+    height: 8px;
   }
 
   :root .home-bar {

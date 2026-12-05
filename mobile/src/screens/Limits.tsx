@@ -254,14 +254,19 @@ export function LimitsScreen() {
                     </article>
                   );
                 })}
-                {/* 2.36: one card language. A signed-out account is a card like the others, and its row leads somewhere. */}
-                {out.map((account) => (
-                  <button key={account.id} type="button" className="lm-acct lm-out" onClick={() => (haptic('tap'), nav.push({ name: 'accounts' }))}>
-                    <span className="lm-acct-name">{account.label}</span>
-                    <span className="lm-out-word">Sign in</span>
-                    <Icon name="next" size={16} className="set-chev" />
-                  </button>
-                ))}
+                {/* 2.36: one card language; r07: the accounts signed out are rows of one card (two cards holding a word and
+                    "Sign in" each weighed as much as the account in use), each row leading to Accounts */}
+                {out.length > 0 && (
+                  <div className="lm-acct lm-outs">
+                    {out.map((account) => (
+                      <button key={account.id} type="button" className="lm-out" onClick={() => (haptic('tap'), nav.push({ name: 'accounts' }))}>
+                        <span className="lm-acct-name">{account.label}</span>
+                        <span className="lm-out-word">Sign in</span>
+                        <Icon name="next" size={16} className="set-chev" />
+                      </button>
+                    ))}
+                  </div>
+                )}
               </section>
             ))}
           </div>

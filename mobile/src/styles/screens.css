@@ -46,6 +46,7 @@
 
 /* a figure is a key: it leads to what it counts; each stands in the middle of its third (2.37) */
 .computer-stat {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -60,6 +61,17 @@
   background-color: var(--fill-2);
 }
 
+/* r07: thirds parted by a hairline, so the three figures fill the card as one row of a table */
+.computer-stat + .computer-stat::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 12px;
+  bottom: 12px;
+  width: 1px;
+  background: var(--line);
+}
+
 .computer-fig {
   font-size: var(--t-title);
   font-weight: var(--w-strong);
@@ -70,7 +82,8 @@
 
 .computer-word {
   font-size: var(--t-caption);
-  color: var(--text-3);
+  /* r07: the second tone (at the third the labels sat under the floor of legibility on ink) */
+  color: var(--text-2);
 }
 
 /* what waits on you: the figure and its word in one tone, the amber that means it (r05: an amber word under
@@ -1135,7 +1148,13 @@ button.set-row:active {
 }
 
 /* a signed-out account: the same card, one row that leads to Accounts */
-.lm-acct.lm-out {
+.lm-acct.lm-outs {
+  padding: 0;
+  overflow: hidden;
+}
+
+.lm-out {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1146,7 +1165,18 @@ button.set-row:active {
   transition: background-color 100ms;
 }
 
-.lm-acct.lm-out:active {
+/* one hairline between two rows, on the text edge */
+.lm-out + .lm-out::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: var(--s-4);
+  right: var(--s-3);
+  height: 1px;
+  background: var(--line);
+}
+
+.lm-out:active {
   background-color: var(--ink-3);
 }
 
@@ -1346,10 +1376,11 @@ button.set-row:active {
   position: absolute;
   top: -4px;
   bottom: -4px;
-  width: 2px;
-  margin-left: -1px;
-  border-radius: 1px;
-  background: var(--text);
+  /* r07: a 1 px line in the second tone: it comments on the fill and never outweighs it */
+  width: 1px;
+  margin-left: -0.5px;
+  border-radius: 0.5px;
+  background: var(--text-2);
   /* parted from the fill it may stand in by the card's own ink */
   box-shadow: 0 0 0 1.5px var(--ink-2);
 }
@@ -1440,6 +1471,13 @@ button.set-row:active {
   font-size: var(--t-small);
 }
 
+/* a signed-out account: where to sign in, at the row's end in the second tone */
+.ac-signin {
+  flex-shrink: 0;
+  color: var(--text-2);
+  font-size: var(--t-small);
+}
+
 /* where new chats start: a round mark at the row's end (the check on the one), its word beside it */
 .ac-start {
   display: flex;
@@ -1523,7 +1561,10 @@ button.set-row:active {
 .ac-chat-mark {
   display: grid;
   place-items: center;
-  width: 14px;
+  /* r07: every leading mark centred in one 22 px box (working tiles, the amber dot, the quiet dot) */
+  width: 22px;
+  height: 22px;
+  margin-left: -4px;
   flex-shrink: 0;
 }
 

@@ -204,8 +204,9 @@ function WorkWords({ id }: { id: string }) {
       <span key={w.line} className="chat-work-text">
         {w.line}
       </span>
-      {/* What it does and for how long; its steps are the conversation's to count (2.36). */}
-      <span className="chat-work-meta num">{clockOf(now - (w.since ?? first.current))}</span>
+      {/* What it does and for how long; its steps are the conversation's to count (2.36). r07: the clock from its
+          first second (a clock at 0:00 beside a present-tense state read as stopped) */}
+      {now - (w.since ?? first.current) >= 1000 && <span className="chat-work-meta num">{clockOf(now - (w.since ?? first.current))}</span>}
     </>
   );
 }

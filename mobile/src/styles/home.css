@@ -166,6 +166,12 @@
   color: var(--amber);
 }
 
+/* r07: Cancel in the second tone and regular weight, quieter than the field it closes */
+.home-search .home-search-cancel {
+  color: var(--text-2);
+  font-weight: var(--w-regular, 400);
+}
+
 .home-search {
   min-height: 0;
   display: flex;
