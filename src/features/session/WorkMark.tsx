@@ -25,8 +25,9 @@ export function AgentWorkMark({ sessionId, provider }: { sessionId: string; prov
       {/* The span turns, not the svg: a spinning <svg> runs on the window's main thread (see Ring). */}
       <span className="tb-agent-arc" aria-hidden>
         <svg viewBox="0 0 22 22" width="22" height="22">
-          <circle cx="11" cy="11" r="10.25" fill="none" stroke="currentColor" strokeOpacity="0.14" strokeWidth="1" />
-          <circle cx="11" cy="11" r="10.25" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" pathLength={360} strokeDasharray="70 360" />
+          {/* A whole ring with a travelling segment (Ring in art/Logo.tsx): the track readable at 1x, a clear gap each side of the segment. */}
+          <circle cx="11" cy="11" r="10.25" fill="none" stroke="currentColor" strokeOpacity="0.34" strokeWidth="1" pathLength={360} strokeDasharray="216 144" strokeDashoffset={-112} />
+          <circle cx="11" cy="11" r="10.25" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" pathLength={360} strokeDasharray="80 360" />
         </svg>
       </span>
     </span>

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type P
 import type { BackdropColour, BackdropConfig, BackdropPattern, BackdropSource, BackdropStyle } from '@shared/protocol';
 import { BACKDROP_PRESETS, DEFAULT_BACKDROP, DIRECTIONAL, sameBackdrop } from '@shared/backdrop';
 import { Backdrop } from '@/art/Backdrop';
+import { MINI_COLUMN, MINI_FEATHER } from '@/art/ground';
 import { Icon } from '@/icons';
 import { addBackdropImage, backdropImageBlob, removeBackdropImage, selectBackdrop, setBackdrop } from '@/state/actions';
 import { useStore } from '@/state/store';
@@ -186,6 +187,17 @@ function Preview({
   const handle = useRef<HTMLButtonElement>(null);
   const [dragging, setDragging] = useState(false);
   const [dropping, setDropping] = useState(false);
+  // The miniature stage's width: the chat's ground keeps its reading column clear at this scale.
+  const [stageW, setStageW] = useState(0);
+  useEffect(() => {
+    const el = stage.current;
+    if (!el) return;
+    const read = () => setStageW(el.clientWidth);
+    read();
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const showFocus = view === 'home' && cfg.source !== 'off' && cfg.reach < 100;
 
   const moveTo = (e: { clientX: number; clientY: number }) => {
@@ -274,6 +286,8 @@ function Preview({
           </>
         ) : (
           <>
+            {/* A chat's ground: the backdrop beside the reading column, as session.css lays it out. */}
+            <div className="bg-mini-ground">{stageW > 0 && <Backdrop surface="ground" config={cfg} column={[stageW * MINI_COLUMN, stageW * MINI_FEATHER, 1]} />}</div>
             <div className="bg-mini-band">
               <Backdrop surface="preview" view="session" config={cfg} />
             </div>

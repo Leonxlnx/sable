@@ -10,6 +10,7 @@ import { PathLabel } from '@/ui';
 import { DevUrlChip } from '@/features/rail/DevUrlChip';
 import { stepOf, useJumpOpen } from '@/features/review/jump';
 import { AgentBlock } from './Agent';
+import { planTitle } from './plan-title';
 import { useTimeline, useWholeAhead, useWholeOpen } from './ctx';
 import { ToolDetails } from './ToolDetails';
 import { errorText, hasDetails, rowText } from './step-row';
@@ -180,9 +181,11 @@ function PlanCard({ item }: { item: ToolItem }) {
   const open = choice ?? item.status !== 'awaiting';
   const typing = !item.detail.plan && item.input === undefined;
   const plan = item.detail.plan ?? partialJsonString(item.inputText, 'plan') ?? '';
+  const about = useMemo(() => (open ? '' : planTitle(plan)), [open, plan]);
   const state =
+    // Waiting is said once, by the line under it and the card in the dock: no label here.
     item.status === 'awaiting'
-      ? 'Needs your approval'
+      ? null
       : item.status === 'done'
         ? 'Approved'
         : item.status === 'denied'
@@ -200,6 +203,8 @@ function PlanCard({ item }: { item: ToolItem }) {
           <Icon name="compass" size={15} />
         </span>
         <span className={typing ? 'plan-title shimmer' : 'plan-title'}>{typing ? 'Writing the plan' : 'Plan'}{typing && <Sweep text="Writing the plan" />}</span>
+        {/* Folded, the row says what the plan is about: a bare "Plan" was an empty bar. */}
+        {!open && !typing && about && <span className="plan-about truncate">{about}</span>}
         <span className="tool-meta">{state && <span className={item.status === 'error' ? 'tool-fail' : undefined}>{state}</span>}</span>
         <Icon name="caret-right" size={11} className="row-caret" />
       </button>

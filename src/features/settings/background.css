@@ -86,6 +86,28 @@
   height: 18%;
 }
 
+/* Session: the chat's ground beside the lines (art/ground.ts: MINI_COLUMN 64%, MINI_FEATHER 11%), sinking
+   into ink before the band, as in session.css. */
+.bg-mini-ground {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.bg-mini-ground::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 30%;
+  background: linear-gradient(to top, var(--sheet) 18%, transparent);
+}
+
+.bg-mini-ground > .dither-grid::after {
+  mask-image: linear-gradient(to right, #000 7%, transparent 18%, transparent 82%, #000 93%);
+}
+
 /* Session: a few timeline lines and the dock, the band of light behind it (as in session.css). */
 .bg-mini-band {
   position: absolute;

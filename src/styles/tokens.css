@@ -77,10 +77,14 @@
   --green-dim: oklch(0.8 0.15 150 / 0.13);
 
   --add: var(--green);
+  /* The 1px rule at a changed row's edge: one low strength for added and removed. */
+  --add-edge: oklch(0.8 0.15 150 / 0.55);
+  --del-edge: oklch(0.71 0.175 24 / 0.5);
   --add-bg: oklch(0.8 0.15 150 / 0.1);
   --add-bg-strong: oklch(0.8 0.15 150 / 0.2);
   --del: var(--red);
-  --del-bg: oklch(0.71 0.175 24 / 0.1);
+  /* Red reads louder than green at the same share: a removed row is held to an added row's weight. */
+  --del-bg: oklch(0.71 0.175 24 / 0.065);
   --del-bg-strong: oklch(0.71 0.175 24 / 0.2);
 
   /* Accent is neutral: the interface never takes the agent's colour (its mark keeps its own). */

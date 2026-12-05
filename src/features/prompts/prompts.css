@@ -165,8 +165,10 @@
 
 .pc-plan {
   max-height: calc(45 * var(--vh));
-  padding: 12px 16px;
-  border: 1px solid var(--line);
+  /* One frame, the card's: the plan lies in a well told by its shade alone. With a hairline of its own
+     the plan stood in a box in a box. */
+  padding: 13px 17px;
+  border: 0;
   border-radius: var(--r-md);
   background-color: rgb(0 0 0 / 0.22);
 }
@@ -176,10 +178,10 @@
 /* 40 tall (the diffs' 28 plus the well's 12 of padding it runs down over), so a line cut at the
    well's edge stands wholly under the fade, never as bare tops of glyphs. */
 .pc-plan > .pc-fade {
-  bottom: -12px;
+  bottom: -13px;
   height: 40px;
-  margin: -40px -16px 0;
-  border-radius: 0 0 calc(var(--r-md) - 1px) calc(var(--r-md) - 1px);
+  margin: -40px -17px 0;
+  border-radius: 0 0 var(--r-md) var(--r-md);
 }
 
 
@@ -471,7 +473,8 @@ button.qc-opt:active {
   width: 18px;
   height: 18px;
   flex-shrink: 0;
-  border: 1px solid var(--line-3);
+  /* A step above the strongest hairline: a ring to press, not a rule (at --line-3 it sank into the card). */
+  border: 1px solid color-mix(in srgb, var(--text-3) 70%, transparent);
   color: var(--text-inverse);
   background-color: transparent;
   transition: background-color var(--d-1) var(--ease);
@@ -603,6 +606,13 @@ button.qc-opt:active {
   font-size: var(--t-small);
   color: var(--text-2);
   animation: swap-in var(--d-3) var(--ease-out);
+}
+
+/* "2 of 3 tasks": the word belongs to the count and stands right after it. */
+.ts-label[data-quiet] {
+  margin-left: -6px;
+  color: var(--text-3);
+  animation: none;
 }
 
 .ts-caret {

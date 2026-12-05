@@ -122,12 +122,14 @@
 
 .dv-row[data-t='+'] {
   --row-bg: var(--add-bg);
-  --row-edge: var(--add);
+  --row-edge: var(--add-edge);
+  --row-sign: var(--add);
 }
 
 .dv-row[data-t='-'] {
   --row-bg: var(--del-bg);
-  --row-edge: var(--del);
+  --row-edge: var(--del-edge);
+  --row-sign: var(--del);
 }
 
 /* A file that is all new (or all gone) needs less tint: the edge already says it. */
@@ -150,7 +152,7 @@
   background:
     linear-gradient(var(--row-bg), var(--row-bg)),
     var(--well-solid);
-  box-shadow: inset 2px 0 0 var(--row-edge);
+  box-shadow: inset 1px 0 0 var(--row-edge);
   user-select: none;
 }
 
@@ -173,7 +175,7 @@
   flex-shrink: 0;
   width: 22px;
   text-align: center;
-  color: var(--row-edge);
+  color: var(--row-sign, transparent);
   opacity: 0.75;
   user-select: none;
 }
@@ -218,4 +220,25 @@
 .dv-sep:first-child {
   margin-top: -5px;
   border-top: 0;
+}
+
+/* A line cut at the well's right edge fades out there: a static overlay while lines are cut (`data-cut`), as a code block's. */
+.dv[data-cut]::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 36px;
+  background: linear-gradient(to right, transparent, var(--well-solid));
+  border-radius: 0 calc(var(--r-lg) - 1px) calc(var(--r-lg) - 1px) 0;
+  pointer-events: none;
+}
+
+.dv[data-cut] .dv-lines {
+  padding-right: 36px;
+}
+
+/* The head stands over the fade. */
+.dv-head {
+  position: relative;
+  z-index: 1;
 }

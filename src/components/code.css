@@ -8,7 +8,8 @@
   /* Monochrome by intent: structure comes from brightness; hue is a faint tint at most. */
   --syn-fg: color-mix(in oklab, var(--text) 82%, var(--text-3));
   --syn-fn: var(--text);
-  --syn-comment: var(--text-4);
+  /* A comment is read: a step under the dimmest ink it was hard to make out on a well. */
+  --syn-comment: color-mix(in oklab, var(--text-3) 72%, var(--text-4));
   --syn-punct: var(--text-3);
   --syn-keyword: color-mix(in oklab, var(--text-2) 82%, var(--blue));
   --syn-type: color-mix(in oklab, var(--text) 88%, var(--blue));
@@ -83,9 +84,13 @@
 }
 
 /* HTML and SVG: a quiet switch between the code (default) and a preview in the widget sandbox. */
+/* A bare chip, as "Preview" under an answer is: its icon and its word, no fill and no edge at rest. */
 .cb-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   height: 22px;
-  padding: 0 8px;
+  padding: 0 8px 0 7px;
   border-radius: var(--r-ctl-xs);
   font-size: var(--t-micro);
   font-weight: var(--w-medium);
@@ -201,6 +206,24 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* A diff fence: the Changes tab's language (diff.css). Each line is a row out to the well's edges,
+   an added or removed one tinted at one low strength with a 1px rule at its edge; the text stays ink. */
+.cb-dline {
+  display: block;
+  margin: 0 -15px;
+  padding: 0 15px;
+}
+
+.cb-dline[data-t='+'] {
+  background: var(--add-bg);
+  box-shadow: inset 1px 0 0 var(--add-edge);
+}
+
+.cb-dline[data-t='-'] {
+  background: var(--del-bg);
+  box-shadow: inset 1px 0 0 var(--del-edge);
+}
+
 .cb-more {
   display: flex;
   align-items: center;
@@ -234,3 +257,28 @@
 .cb-more[aria-expanded='true'] svg {
   transform: rotate(180deg);
 }
+
+/* A line cut at the well's right edge fades out there instead of ending mid-glyph: a static overlay
+   in the well's own colour (never a mask, no animation, no scroll timeline), there only while lines
+   are cut (`data-cut`, components/cut.ts). The lines get its width as room at their end, so scrolled
+   to the end the longest line stands clear of it. */
+.cb[data-cut]::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 36px;
+  background: linear-gradient(to right, transparent, var(--well-solid));
+  border-radius: 0 calc(var(--r-lg) - 1px) calc(var(--r-lg) - 1px) 0;
+  pointer-events: none;
+}
+
+.cb[data-cut] .cb-pre {
+  padding-right: 36px;
+}
+
+/* The head stands over the fade. */
+.cb-head {
+  position: relative;
+  z-index: 1;
+}
+

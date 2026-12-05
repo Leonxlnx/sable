@@ -331,7 +331,9 @@ describe('a chat named in the bridge', () => {
 describe('the Demo\'s pretend small model', () => {
   it('names a chat from the message\'s own words', () => {
     expect(demoTitle(titlePrompt({ message: 'hi, can you refactor the session module please', answer: '' }, '.').user)).toBe('Refactor the session module please');
-    expect(demoTitle(titlePrompt({ message: 'Plan a weekend trip to Porto in May.', answer: '' }, '.').user)).toBe('Plan a weekend trip to');
+    expect(demoTitle(titlePrompt({ message: 'Plan a weekend trip to Porto in May.', answer: '' }, '.').user)).toBe('Plan a weekend trip to Porto');
+    // Never cut on a word that leads on.
+    expect(demoTitle(titlePrompt({ message: 'Write the markdown showcase of the auth layer', answer: '' }, '.').user)).toBe('Write the markdown showcase');
   });
 });
 

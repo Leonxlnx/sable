@@ -792,7 +792,13 @@ export async function addBackdropImage(file: Blob): Promise<BackdropImage | { er
     imageBlobs.set(img.id, Promise.resolve(blob));
     const cur = selectBackdrop(useStore.getState());
     // A picture fills the stage: the default's low glow would show only its lower edge.
-    setBackdrop({ source: 'image', image: img.id, ...(cur.source !== 'image' && cur.reach === DEFAULT_BACKDROP.reach ? { reach: 100 } : {}) });
+    // And it is shown in its own colours unless the person chose a colour: a photo in the agent's hue is a stain.
+    setBackdrop({
+      source: 'image',
+      image: img.id,
+      ...(cur.source !== 'image' && cur.reach === DEFAULT_BACKDROP.reach ? { reach: 100 } : {}),
+      ...(cur.source !== 'image' && cur.colour === DEFAULT_BACKDROP.colour ? { colour: 'image' as const } : {}),
+    });
     return img;
   } catch (err) {
     return { error: err instanceof Error && err.message ? err.message : 'The image could not be saved.' };

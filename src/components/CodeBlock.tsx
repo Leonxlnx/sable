@@ -1,4 +1,5 @@
 import { Fragment, memo, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCut } from './cut';
 import { hashCode } from '@/features/genui/partial';
 import { WidgetFrame } from '@/features/genui/WidgetFrame';
 import { Icon } from '@/icons';
@@ -49,6 +50,14 @@ function countLines(text: string): number {
   return n;
 }
 
+const DIFF_LANG = /^(diff|patch)$/i;
+/** What a line of a diff fence is: added, removed, or neither (a header's `+++` and `---` are neither). */
+export function diffRow(line: string): '+' | '-' | undefined {
+  if (line.startsWith('+') && !line.startsWith('+++')) return '+';
+  if (line.startsWith('-') && !line.startsWith('---')) return '-';
+  return undefined;
+}
+
 /**
  * Code in a recessed well: a slim header (language, wrap, copy) over the text.
  * Colours arrive in idle time and never change the layout.
@@ -67,11 +76,14 @@ export const CodeBlock = memo(function CodeBlock({ code, lang, title, maxHeight 
   const [preview, setPreview] = useState(false);
   const showPreview = canPreview && preview;
   const previewKey = useMemo(() => (canPreview ? `cb:${hashCode(text)}` : ''), [canPreview, text]);
+  // Lines cut at the well's right edge fade there (code.css); wrapped lines are never cut.
+  useCut(root, '.cb-body', !showPreview && !wrapped);
 
   const full = lineCount * LINE_H + PAD;
   const long = Number.isFinite(maxHeight) && full > maxHeight + 120 && !watched.current && !streaming;
   const clipped = long && !expanded;
   const numbered = startLine !== undefined;
+  const isDiff = !numbered && DIFF_LANG.test(lang?.trim() ?? '');
   const ok = tokens && tokens.length === lineCount ? tokens : null;
 
   const body = useMemo(() => {
@@ -84,6 +96,16 @@ export const CodeBlock = memo(function CodeBlock({ code, lang, title, maxHeight 
         </span>
       ));
     }
+    if (isDiff) {
+      // A diff reads as the Changes tab's does: ink text, the row tinted, a bar at its edge, colour only in the sign.
+      const lines = text.split('\n');
+      return lines.map((line, i) => (
+        <span className="cb-dline" key={i} data-t={diffRow(line)}>
+          {ok ? hlLine(ok[i]) : line}
+          {'\n'}
+        </span>
+      ));
+    }
     if (!ok) return text;
     return ok.map((line, i) => (
       <Fragment key={i}>
@@ -91,7 +113,7 @@ export const CodeBlock = memo(function CodeBlock({ code, lang, title, maxHeight 
         {i < ok.length - 1 ? '\n' : null}
       </Fragment>
     ));
-  }, [ok, text, numbered, startLine, lineCount]);
+  }, [ok, text, numbered, startLine, lineCount, isDiff]);
 
   return (
     <div
@@ -108,6 +130,7 @@ export const CodeBlock = memo(function CodeBlock({ code, lang, title, maxHeight 
         <span className={`cb-label truncate ${title && /[\/.:]/.test(title) ? 'cb-title' : ''}`}>{title ?? langLabel(lang)}</span>
         {canPreview && (
           <button type="button" className="cb-toggle" aria-pressed={showPreview} onClick={() => setPreview((p) => !p)}>
+            <Icon name={showPreview ? 'code' : 'browser'} size={13} />
             {showPreview ? 'Code' : 'Preview'}
           </button>
         )}

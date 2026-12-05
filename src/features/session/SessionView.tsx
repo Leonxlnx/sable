@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Backdrop } from '@/art/Backdrop';
+import { GROUND_NARROW } from '@/art/ground';
 import { Composer } from '@/features/composer/Composer';
 import { PromptDock } from '@/features/prompts/PromptDock';
 import { Timeline } from '@/features/timeline/Timeline';
@@ -10,6 +11,7 @@ import { ConversationFind } from './FindBar';
 import { useStaged } from './staged';
 import { useAhead } from '@/app/ahead';
 import { dockTop } from './dock-top';
+import { bloomOf, useVoid } from './void';
 import './session.css';
 
 /**
@@ -61,8 +63,34 @@ export function SessionLight({ sessionId }: { sessionId: string }) {
     };
   }, []);
 
+  // A stage with no room beside the reading column (the side panel open, a tablet): the ground lets
+  // more through the column then. The observer answers after layout; a change is a message to the
+  // field's worker, never a resized canvas.
+  const ground = useRef<HTMLDivElement>(null);
+  const [narrow, setNarrow] = useState(false);
+  const there = !!provider && !!status;
+  useEffect(() => {
+    const el = ground.current;
+    if (!el || typeof ResizeObserver !== 'function') return;
+    const ro = new ResizeObserver((entries) => {
+      const w = entries[entries.length - 1]?.contentRect.width ?? 0;
+      if (w > 0) setNarrow(w < GROUND_NARROW);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [there]);
+
+  // A short conversation leaves the stage empty under it: the ground blooms softly there.
+  const empty = useVoid();
+  const bloom = bloomOf(empty, status === 'running' || status === 'starting');
+
   if (!provider || !status) return null;
-  return <div className="session-light" data-status={status}>{light && <Backdrop surface="session" provider={provider} status={status} />}</div>;
+  return (
+    <>
+      <div className="session-light" data-status={status}>{light && <Backdrop surface="session" provider={provider} status={status} />}</div>
+      <div className="session-ground" ref={ground}>{light && <Backdrop surface="ground" provider={provider} status={status} narrow={narrow} bloom={bloom} />}</div>
+    </>
+  );
 }
 
 /**

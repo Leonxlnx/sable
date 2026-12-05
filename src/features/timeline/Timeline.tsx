@@ -20,6 +20,7 @@ import { DOCK_GLIDE_EASE, DOCK_GLIDE_MS, takeCardLeft } from '@/features/session
 import { drawnY, followY, frameTime, glideMs, glideY, type FollowLimit } from '@/features/composer/stack-glide';
 import { END_EASY, endFollow, endSnap, endStiffness, glideFrame, sendFollower, tailGlide, tailPlace } from './follow';
 import { useStaged } from '@/features/session/staged';
+import { useTellVoid } from '@/features/session/void';
 import { waitingIn } from '@/art/veil';
 import './timeline.css';
 
@@ -726,6 +727,9 @@ export function Timeline({ sessionId }: { sessionId: string }) {
   // Not in the window yet and still being read: its skeleton (a read that failed says so above it, SessionView).
   const reading = useStore((s) => !s.data[sessionId]?.loaded && !s.data[sessionId]?.historyFailed);
 
+  // The empty stage under a short conversation, for the ground's bloom (session/void.ts): observers only.
+  useTellVoid(scroller, content, loaded);
+
   return (
     <TimelineCtx.Provider value={ctx}>
       <div className="tl">
@@ -737,8 +741,10 @@ export function Timeline({ sessionId }: { sessionId: string }) {
         </div>
         {!NO_NAV && mapped && whole && !ahead && <Navigator key={sessionId} sessionId={sessionId} feed={feed} scroller={scroller} content={content} hold={hold} />}
         <AnimatePresence>
+          {away && <motion.div key="shade" className="tl-jump-shade" aria-hidden initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.14 }} />}
           {away && (
             <motion.button
+              key="jump"
               type="button"
               className="tl-jump glass"
               onClick={jump}

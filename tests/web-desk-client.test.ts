@@ -289,7 +289,7 @@ describe('touch, the keyboard and the drawer', () => {
     }
     expect(css).toMatch(/\[data-touch\] \.cq-row:not\(\[data-lifted\]\) \.cq-actions \{\s*opacity: 1;\s*pointer-events: auto;/);
     expect(css).toMatch(/\[data-touch\] \.cq-row \{[^}]*touch-action: pan-x;/);
-    expect(css).toMatch(/\[data-touch\] :is\(\.srow, \.srow-in\) \{[^}]*height: 40px;/);
+    expect(css).toMatch(/\[data-touch\] :is\(\.srow, \.srow-in\) \{[^}]*height: 44px;/);
   });
 
   it('marks what a finger touched, and lets go of what it left', async () => {

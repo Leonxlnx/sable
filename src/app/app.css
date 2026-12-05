@@ -452,6 +452,15 @@
   flex-shrink: 1000;
 }
 
+/* The first crumb leaves whole too: a first item never wraps, so an empty one stands before it (it
+   takes the column gap back). The folder's name used to be cut mid-word by whatever stood after the line. */
+.topbar-crumb::before {
+  content: '';
+  width: 0;
+  height: 22px;
+  margin-right: -5px;
+}
+
 /* As tall as the account and lane chips, so the line keeps its middle when they have wrapped away. */
 .topbar-crumb-item {
   display: inline-flex;

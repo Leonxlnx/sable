@@ -37,3 +37,9 @@
     animation: none;
   }
 }
+
+/* The arc stands 3.5px out of the mark: the title keeps clear of it, so it never reads as a bracket
+   before the first letter. Always there, so nothing moves when a turn starts. */
+.tb-agent {
+  margin-right: 5px;
+}
