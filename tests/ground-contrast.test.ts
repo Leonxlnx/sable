@@ -3,16 +3,18 @@ import { describe, expect, it } from 'vitest';
 import type { ProviderId } from '@shared/protocol';
 import { BACKDROP_PRESETS, DEFAULT_BACKDROP, DIRECTIONAL } from '../shared/backdrop';
 import { fieldHue2, fieldPalette, fieldStrength } from '../src/art/backdrop-look';
-import { Field, GROUND_LEVELS, type DitherPalette, type Look } from '../src/art/field';
+import { ditherSteps, Field, glyphLift, GROUND_LEVELS, type DitherPalette, type Look } from '../src/art/field';
 import { GROUND_PACE, GROUND_UPPER, GROUND_UPPER_WAITING, GROUND_WAITING, GROUND_WAITING_CLEAR, groundAmount, groundColumn, groundReach, READING_COLUMN } from '../src/art/ground';
 import type { BackdropConfig } from '../shared/protocol';
 
 // Body text over the chat's ground keeps 14:1 or better (CLAUDE.md, the chat's ground). Measured from the
 // field itself: the ground's look as Backdrop gives it (its palette, strength, spot, column and second
 // hue from the same functions), every cell under the reading column from the top of the stage down to
-// the dock, at the dither's brightest step for that cell's light (the renderer rounds a cell's light up
-// to its next level at most, at the column's tone, crisper deep in the foot: `Field.footCrisp`), laid
-// over the sheet at the canvas's opacity, against the body text's ink.
+// the dock, as the style really draws it, laid over the sheet at the canvas's opacity, against the body
+// text's ink. Dither: the cell's brightest step (the renderer rounds a cell's light up to its next level at
+// most, in the steps `ditherSteps` gives: the column's tone, crisper deep in the foot (`Field.footCrisp`),
+// finer where the light is faint (FAINT_STEPS), fewer while waiting (`Field.waitK`)). ASCII and Halftone:
+// a glyph's ink, which any lit cell may hold (`glyphLift`, the renderer's own), at full coverage.
 // The column on a roomy stage and on a narrow one (the side panel open, a tablet level and upright, a
 // small window), the default and every preset at the default amount, in each agent's colour, while the
 // chat works and while it waits on the person (the amber band as Backdrop gives it: fewer cells lit,
@@ -62,17 +64,32 @@ function groundLook(cfg: BackdropConfig, agent: ProviderId, narrow: boolean, rea
   return { look, opacity };
 }
 
-/** The worst cell under the reading column over a few moments of the field's drift: its ratio and its height above the stage's lower edge. */
+/**
+ * Moments of the drift, spread: the field's clock (in its own units, seconds times its eased speed) set before
+ * its first step. Stepping one field at later times moved nothing: `step` takes at most a quarter second.
+ */
+const MOMENTS = [37, 337, 737, 1037, 1537];
+
+/** A field at the drift's moment `clock`, as the renderer of `style` has it, stepped once (the first step takes the look at once). */
+function fieldAt(look: Look, aspect: number, clock: number, glyphs = false) {
+  const f = new Field(look);
+  Object.assign(f, { clock });
+  f.glyphs = glyphs;
+  f.step(look, 0, aspect);
+  return f;
+}
+
+/** The worst cell under the reading column over moments of the field's drift: its ratio and its height above the stage's lower edge. */
 function worst(cfg: BackdropConfig, agent: ProviderId, narrow: boolean, stage: { W: number; H: number; reading: number }, waiting: boolean) {
   const { W, H, reading } = stage;
   const aspect = W / H;
   const { look, opacity } = groundLook(cfg, agent, narrow, reading, H, waiting);
-  const f = new Field(look);
+  const glyphs = cfg.style === 'ascii' || cfg.style === 'halftone';
   const out = new Float32Array(4);
   let low = Infinity;
   let at = 0;
-  for (const now of [0, 23_000, 61_000, 113_000]) {
-    f.step(look, now, aspect);
+  for (const clock of MOMENTS) {
+    const f = fieldAt(look, aspect, clock, glyphs);
     const lut = f.lut;
     for (let y = TOP; y <= H - DOCK; y += 5) {
       const py = y / H;
@@ -85,11 +102,18 @@ function worst(cfg: BackdropConfig, agent: ProviderId, narrow: boolean, stage: {
         const lb = Math.max(0, out[2] - lut[2]);
         const m = Math.max(lr, lg, lb);
         if (m < 0.002) continue;
-        // The renderer's quantization (field.ts, the dither renderer): at most one level up.
-        const tone = f.levelsAt(px, GROUND_LEVELS);
-        const lv = tone + (GROUND_LEVELS - tone) * footK;
-        const q = Math.ceil(m * lv - 1e-9) / lv / m;
-        const cell = [lut[0] + lr * q, lut[1] + lg * q, lut[2] + lb * q];
+        let q: number;
+        if (glyphs) {
+          // A glyph's ink (field.ts asciiRenderer): lifted, never above its own light under the text.
+          if (m < 0.004) continue;
+          q = glyphLift(Math.min(1, out[3]), m, true, f.inColumn(px) * (1 - footK));
+        } else {
+          // The renderer's quantization (field.ts, the dither renderer): at most one level up, in its own steps.
+          const tone = f.levelsAt(px, GROUND_LEVELS);
+          const lv = ditherSteps(tone + (GROUND_LEVELS - tone) * footK, m, tone, GROUND_LEVELS, f.waitK);
+          q = Math.ceil(m * lv - 1e-9) / lv / m;
+        }
+        const cell = [lut[0] + lr * q, lut[1] + lg * q, lut[2] + lb * q].map((v) => Math.min(1, v));
         const r = ratio(cell.map((v, i) => SHEET[i] + (v - SHEET[i]) * opacity));
         if (r < low) {
           low = r;

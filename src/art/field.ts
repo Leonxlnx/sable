@@ -217,6 +217,8 @@ export const HUE2_STEP = 84;
  * brought down to a cell's brightness is a greyer one, not a clearer one), and a cell already there keeps its own.
  */
 export const HUE2_TOP = 170;
+/** A dither cell's light under which the second hue is not worked out (Field.finish): it could not be seen. */
+export const HUE2_FLOOR = 0.04;
 
 /** How much further home's light reaches at its low strength (Look.rise). */
 export const RISE_REACH = 1.7;
@@ -269,6 +271,7 @@ export const UPPER_TOP = 0.62;
  * dark holes. The mean light is the same (the dither is unbiased); only the texture changes.
  */
 export const FAINT_STEPS = 2;
+const FAINT_INV = 1 / FAINT_STEPS;
 /** The faint field's feather beside the column against the band's (Look.upper). */
 export const UPPER_FEATHER = 0.4;
 /** The faint field's share behind the reading column (tone there), and in the gaps between its patches. */
@@ -464,6 +467,39 @@ const sstep = (a: number, b: number, x: number) => {
   const t = x <= a ? 0 : x >= b ? 1 : (x - a) / (b - a);
   return t * t * (3 - 2 * t);
 };
+
+/** One step of `now` toward `to` by `k`, landing on it once within a hair (an eased value that settles exactly). */
+const eased = (now: number, to: number, k: number) => {
+  const v = now + (to - now) * k;
+  return Math.abs(to - v) < 0.002 ? to : v;
+};
+
+/**
+ * The steps a ground's dither cell is quantized in (the renderer's `lv`): `lv` as the column's tone and the foot
+ * give it, finer where the cell's light `m` would hold under FAINT_STEPS of them (a dim weave, never a checker of
+ * holes), and while the chat waits (`wait`, the field's eased `waitK`) fewer and clearer beside the column
+ * (WAIT_STEPS; `tone` the column's own levels at the cell, `levels` the pattern's). Pure: the renderer and
+ * tests/ground-contrast.test.ts read it.
+ */
+export function ditherSteps(lv: number, m: number, tone: number, levels: number, wait: number): number {
+  const st = m * lv;
+  const faint = st < FAINT_STEPS ? lv * (2 - st * FAINT_INV) : lv;
+  if (wait <= 0) return faint;
+  const held = lv * (WAIT_STEPS + ((1 - WAIT_STEPS) * (tone - levels)) / (GROUND_IMAGE_LEVELS - levels));
+  return wait >= 1 ? held : faint + (held - faint) * wait;
+}
+
+/**
+ * A glyph's ink against the light above the ground (`m`, its brightest channel; `v` the cell's light): lifted so
+ * a dim glyph still reads (a full-bleed backdrop less), and behind a reading column (`inside`, 1 under the text,
+ * 0 beside it) never above the light itself: at the lift's floor a faint glyph under the text stood at 12:1 in
+ * mint. Pure: the glyph renderer and tests/ground-contrast.test.ts read it.
+ */
+export function glyphLift(v: number, m: number, full: boolean, inside = 0): number {
+  const lift = (full ? 0.3 + 0.48 * Math.sqrt(v) : 0.42 + 0.58 * Math.sqrt(v)) / m;
+  if (inside <= 0 || lift <= 1) return lift;
+  return lift + (1 - lift) * (inside >= 1 ? 1 : inside);
+}
 
 const TAU = 6.28318;
 
@@ -710,10 +746,24 @@ export class Field {
   private rise = 0;
   /** Look.hue2, or 0 (a picture never). */
   private hue2 = 0;
-  /** Look.clear, or 0 (a picture never). */
+  /** Look.clear, or 0 (a picture never); eased like the gain, so the switch to waiting and back is no step. */
   private clearK = 0;
-  /** Look.upper, or 0 (a picture never). */
+  /** Look.upper, or 0 (a picture never); eased like the gain. */
   private upper = 0;
+  /** The faint field's patches in the band beside the column (FLANK_PATCH): 1 while a faint field is asked for, eased. */
+  private patchK = 0;
+  /**
+   * The waiting tone's steps (the renderer's WAIT_STEPS): 1 while the look is the amber band that is clearer
+   * where nothing is read, eased with the palette, so the cells beside the column change texture as the
+   * colour changes and never in one frame.
+   */
+  waitK = 0;
+  /**
+   * The renderer draws glyphs (ASCII, Halftone): set by the engine each frame. A glyph is drawn whole at a
+   * floor of brightness however faint its light, so for glyphs the faint field stays beside the column
+   * and never behind it (UPPER_IN), and behind the column a glyph's ink is its own light (`glyphLift`).
+   */
+  glyphs = false;
   /** Where the second hue lies at the cell just shaded (streaks: its broad light's drift), or -1 to sample it. */
   private pool = -1;
   // The reading column (Look.column): half width, feather and depth, and whether it takes all the light.
@@ -911,8 +961,16 @@ export class Field {
     this.spEven = sstep(0.86, 1, reach);
     this.rise = s.rise && s.rise > 0 && !s.column ? Math.min(1, s.rise) : 0;
     this.hue2 = s.hue2 && s.hue2 > 0 && !this.imageSrc ? Math.min(1, s.hue2) : 0;
-    this.clearK = s.clear && s.clear > 0 && !this.imageSrc ? Math.min(1, s.clear) : 0;
-    this.upper = s.upper && s.upper > 0 && !this.imageSrc && s.full && s.column ? Math.min(1, s.upper) : 0;
+    // The clearer band, the faint field and the waiting steps ease with the palette (k): taken at once, the
+    // switch to waiting put the upper stage out and changed the flanks' texture in one frame (and back).
+    const clearTo = s.clear && s.clear > 0 && !this.imageSrc ? Math.min(1, s.clear) : 0;
+    const upperTo = s.upper && s.upper > 0 && !this.imageSrc && s.full && s.column ? Math.min(1, s.upper) : 0;
+    const waitTo = s.palette === 'amber' && clearTo > 0 ? 1 : 0;
+    moved += Math.abs(clearTo - this.clearK) + Math.abs(upperTo - this.upper) + Math.abs((upperTo > 0 ? 1 : 0) - this.patchK) + Math.abs(waitTo - this.waitK);
+    this.clearK = eased(this.clearK, clearTo, k);
+    this.upper = eased(this.upper, upperTo, k);
+    this.patchK = eased(this.patchK, upperTo > 0 ? 1 : 0, k);
+    this.waitK = eased(this.waitK, waitTo, k);
     const col = s.full ? (s.column ?? null) : null;
     this.colH = col ? col[0] : 0;
     this.colF = col ? Math.max(0.001, col[1]) : 1;
@@ -1378,6 +1436,11 @@ export class Field {
   footCrisp(py: number): number {
     const k = this.footAt(py);
     return k * k * k;
+  }
+
+  /** How far (px) stands inside the reading column: 1 behind the text, 0 past its feather and without a column. */
+  inColumn(px: number): number {
+    return this.colD > 0 ? 1 - this.columnAt(px) : 0;
   }
 
   /** How far (px) stands outside the reading column: 0 inside it, 1 past its feather, eased between. */
@@ -1880,14 +1943,16 @@ export class Field {
           // The faint field over the rest of the stage (Look.upper): in slow patches of the pattern's own drift,
           // lower on the stage a little more, and behind the column a share of it (UPPER_IN), so no edge of it
           // follows the column: a uniform tint beside the column read as two stripes framing the text.
-          if (this.upper > 0) {
+          if (this.patchK > 0) {
             const uu = ((ax < 0 ? -ax : ax) - this.colH - this.colWob) / (this.colF * UPPER_FEATHER);
             const ou = uu <= 0 ? 0 : uu >= 1 ? 1 : uu * uu * (3 - 2 * uu);
             const n = sample(B, px * 0.55 + sd * 0.9 + t * 0.0009, py * 0.7 - t * 0.0006);
             const patch = n <= 0.32 ? 0 : n >= 0.68 ? 1 : sstep(0.32, 0.68, n);
             // The band beside the column breaks into the same patches: lit whole, a flank was one slab with a straight inner edge.
-            colK *= 1 - FLANK_PATCH * out * (1 - patch);
-            const up = this.upper * (UPPER_PATCH + (1 - UPPER_PATCH) * patch) * (UPPER_TOP + (1 - UPPER_TOP) * (py < 1 ? py : 1)) * (UPPER_IN + (1 - UPPER_IN) * ou);
+            colK *= 1 - FLANK_PATCH * this.patchK * out * (1 - patch);
+            // Glyphs: none of it behind the column (Field.glyphs).
+            const inK = this.glyphs ? 0 : UPPER_IN;
+            const up = this.upper * (UPPER_PATCH + (1 - UPPER_PATCH) * patch) * (UPPER_TOP + (1 - UPPER_TOP) * (py < 1 ? py : 1)) * (inK + (1 - inK) * ou);
             if (colK < 1) colK += up * (1 - colK);
           }
           // The send key stands in no light: a hollow round it at the column's right end (KEY_HOLLOW).
@@ -1991,7 +2056,9 @@ export class Field {
     let g = lut[vi + 1];
     let b = lut[vi + 2];
 
-    if (this.hue2 > 0 && v > 0 && !img) {
+    // Under HUE2_FLOOR of light a dither cell is drawn a few 255ths over the ground, where a turn of its hue cannot
+    // be seen: those cells (most of the faint field) skip it. A glyph is drawn at a floor of brightness, so it keeps it.
+    if (this.hue2 > 0 && v > (this.glyphs ? 0 : HUE2_FLOOR) && !img) {
       // The second hue (Look.hue2): a wide drift that moves at a tenth of the pattern's pace decides
       // where; the ramp's colour a step up, brought to this cell's brightness, decides what.
       // Streaks have it already (their broad light's drift, so the clearer tone lies where the light
@@ -2256,7 +2323,8 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
       }
       // The waiting tone beside the column: fewer cells, each a clearer step (WAIT_STEPS), so they read as
       // amber; at the weave's steps they were many dim ones, brown. Behind the text it is tone as ever.
-      const waitTone = byX && look.palette === 'amber' && (look.clear ?? 0) > 0;
+      // Eased with the palette (Field.waitK), so the texture turns as the colour does, never in one frame.
+      const wait = byX ? field.waitK : 0;
       if (smooth) {
         const cw = (w >> 1) + 2;
         const ch = (h >> 1) + 2;
@@ -2358,12 +2426,16 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
           // Light above the ground is never negative, so truncation is the floor.
           let lv = bloomRow ? field.bloomLevels(((x + 0.5) / w) * aspect, py, tones[x], levels) : byX ? tones[x] + (levels - tones[x]) * footK : rowLv;
           // Faint light in finer steps (FAINT_STEPS): the same mean, a dim weave in place of a checker of holes.
-          if (waitTone) lv *= WAIT_STEPS + ((1 - WAIT_STEPS) * (tones[x] - levels)) / (GROUND_IMAGE_LEVELS - levels);
-          else if (byX) {
-            const st = m * lv;
-            if (st < FAINT_STEPS) lv *= 2 - st / FAINT_STEPS;
+          if (byX) {
+            // ditherSteps, its common case written out (no wait): this loop runs for every cell of the stage.
+            if (wait > 0) lv = ditherSteps(lv, m, tones[x], levels, wait);
+            else {
+              const st = m * lv;
+              if (st < FAINT_STEPS) lv *= 2 - st * FAINT_INV;
+            }
           }
-          const q = (((m * lv + BAYER[brow + (x & 7)] + 0.5) | 0) / lv / m) * 255;
+          const s = m * lv;
+          const q = (((s + BAYER[brow + (x & 7)] + 0.5) | 0) * 255) / s;
           data[o] = R0 + lr * q;
           data[o + 1] = G0 + lg * q;
           data[o + 2] = B0 + lb * q;
@@ -2461,6 +2533,8 @@ function asciiRenderer(el: Surface, kind: 'ascii' | 'halftone' = 'ascii'): Rende
   const coarse = new Coarse();
   const c = new Float32Array(4);
   const sp = new Float32Array(2);
+  /** A chat's ground: how far each column of glyphs stands inside the reading column (Field.inColumn). */
+  let inside = new Float32Array(0);
 
   return {
     setAtlas(next) {
@@ -2506,6 +2580,12 @@ function asciiRenderer(el: Surface, kind: 'ascii' | 'halftone' = 'ascii'): Rende
       const smooth = !tubes && (!field.hasImage || field.overlaying);
       field.cellRows = rows;
       if (smooth) coarse.fill(field, cols, rows, aspect, c);
+      // Behind a chat's reading column a glyph's ink is its own light (glyphLift), crisp again deep in the foot.
+      const ground = full && !!look.column && !field.hasImage;
+      if (ground) {
+        if (inside.length < cols) inside = new Float32Array(cols);
+        for (let x = 0; x < cols; x++) inside[x] = field.inColumn(((x + 0.5) / cols) * aspect);
+      }
 
       // 1. Glyph masks: only cells whose glyph changed since the last frame are touched.
       let o = 0;
@@ -2515,6 +2595,7 @@ function asciiRenderer(el: Surface, kind: 'ascii' | 'halftone' = 'ascii'): Rende
         const brow = (y & 7) * 8;
         const dy = y * gh;
         const [xa, xb] = litColumns(field, py, aspect, cols, sp);
+        const open = ground ? 1 - field.footCrisp(py) : 0;
         for (let x = 0; x < cols; x++, o += 4, i++) {
           let gi = 0;
           if (x >= xa && x <= xb) {
@@ -2545,7 +2626,7 @@ function asciiRenderer(el: Surface, kind: 'ascii' | 'halftone' = 'ascii'): Rende
               if (gi < 0 || m < 0.004) gi = 0;
               else {
                 // A full-bleed backdrop is lifted less: characters stay a texture of light, not a wall of type.
-                const lift = ((full ? 0.3 + 0.48 * Math.sqrt(v) : 0.42 + 0.58 * Math.sqrt(v)) * 255) / m;
+                const lift = glyphLift(v, m, full, ground ? inside[x] * open : 0) * 255;
                 data[o] = lr * lift;
                 data[o + 1] = lg * lift;
                 data[o + 2] = lb * lift;
@@ -3040,6 +3121,7 @@ export class FieldEngine {
 
   private draw() {
     const t0 = performance.now();
+    this.field.glyphs = this.texture === 'ascii' || this.texture === 'halftone';
     if (!this.renderer.draw(this.field, this.look, this.now())) return;
     const d = performance.now() - t0;
     this.costs[this.count % 20] = d;
