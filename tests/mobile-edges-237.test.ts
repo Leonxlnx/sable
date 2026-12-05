@@ -6,6 +6,8 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { SCROLLED_AT, scrolledUnder } from '../mobile/src/lib/head-edge';
+import { bandLight } from '../mobile/src/lib/band';
+import { BAND_FULL } from '../mobile/src/lib/haze';
 
 const root = path.join(__dirname, '..', 'mobile', 'src');
 const src = (rel: string) => readFileSync(path.join(root, rel), 'utf8').replace(/\r\n/g, '\n');
@@ -56,9 +58,9 @@ describe('the prompt bar', () => {
     expect(css).not.toContain('.composer[data-focus]::before');
   });
   it('the foot band is held level under the bar: no hot core', () => {
-    const field = src('ui/Field.tsx');
-    // r05: no lean to the focus at all; the side fade is lib/haze.ts (tests/mobile-design-r05.test.ts).
-    expect(field).toContain('base[i] = Math.min(BAND_FULL, v ** 1.7) * sideCells[i];');
+    // r05: no lean to the focus at all; the side fade is lib/haze.ts (tests/mobile-design-r05.test.ts). What the
+    // band produces, not its line (review r05; the rest of the rule in tests/mobile-band-rule.test.ts).
+    for (const top of [0, 2.15, 10]) expect(bandLight(456, 369, 458, top, 1)).toBe(BAND_FULL);
   });
   it('the marks under an answer are in the second tone', () => {
     expect(rule(src('styles/chat.css'), '.turn-act')).toContain('color: var(--text-2);');

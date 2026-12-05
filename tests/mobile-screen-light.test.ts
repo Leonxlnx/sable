@@ -5,6 +5,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { bandInk, inkRows } from '../mobile/src/lib/band';
 
 const root = path.join(__dirname, '..', 'mobile', 'src');
 const src = (rel: string) => readFileSync(path.join(root, rel), 'utf8').replace(/\r\n/g, '\n');
@@ -33,7 +34,7 @@ describe('the light of every screen lives at its foot (2.36)', () => {
     expect(src('ui/ScreenLight.tsx')).toContain('const FOOT_BAND = { rise: 0, ink: false };');
     expect(src('styles/base.css')).toMatch(/\.foot-light \{\n  inset: auto 0 0;\n  height: 168px;\n  z-index: 0;\n\}/);
     expect(src('web/split.css')).toMatch(/\.wstage \.foot-light \{\n  display: none;\n\}/);
-    expect(src('ui/Field.tsx')).toContain('live.current.band && live.current.band.ink !== false ? Math.max');
+    expect(inkRows({ rise: 0, ink: false }, 2)).toBe(0);
   });
 
   it('home: a glow behind the title that is gone before the tools and the status bar', () => {
@@ -51,7 +52,8 @@ describe('the light of every screen lives at its foot (2.36)', () => {
   it('the field works a cell out with no closure of its own', () => {
     const field = src('ui/Field.tsx');
     expect(field).not.toMatch(/const dim = \(\) =>/);
-    expect(field).toContain('const level = Math.max(0, b - (sideCells.length ? tail * sideCells[i] : tail)) * 3 + bay - 0.5;');
+    // the band's rule per cell is plain functions of numbers (lib/band.ts, tests/mobile-band-rule.test.ts)
+    expect(field).toMatch(/import \{[^}]*bandCell[^}]*\} from '@m\/lib\/band';/);
   });
 });
 
@@ -64,7 +66,9 @@ describe('the chat', () => {
     // 2.35: one band over the conversation (it brings the page's ink), under the foot.
     expect(rule).toContain('z-index: 2;');
     expect(src('screens/Chat.tsx')).toContain('under=".composer, .ro-foot" band={FOOT_BAND}');
-    expect(src('ui/Field.tsx')).toContain('const ink = inkRise ? Math.min(1, (y - cutRow + 1) / inkRise) : 0;');
+    // its ink comes in from the band's first row, a tenth at a time (review r05: it began a third in)
+    expect(bandInk(10, 10, 10)).toBeCloseTo(0.1, 9);
+    expect(bandInk(19, 10, 10)).toBe(1);
   });
   it('the jump key has its own lane over the foot, above the prompt bar\'s right end', () => {
     const rule = /\.jump \{[^}]*\}/.exec(css)![0];

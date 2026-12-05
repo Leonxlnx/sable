@@ -2,7 +2,8 @@ import { useEffect, useRef } from 'react';
 import type { ProviderId } from '@shared/protocol';
 import { onScreen, onScreenChange } from '@m/lib/screen';
 import { onSaver, saver } from '@m/lib/saver';
-import { BAND_FULL, hazeAt, reach, side } from '@m/lib/haze';
+import { hazeAt, reach, side } from '@m/lib/haze';
+import { bandCell, bandInk, bandLight, beatCell, groundCover, groundMix, inkRows, litRows, underlight } from '@m/lib/band';
 
 /**
  * The dither field behind home and chats, as on the desktop: light that gathers at the lower edge,
@@ -288,8 +289,7 @@ export function Field({
             // instead of gathering into one bright core under the pane; r05: no lean to the focus at all, and the
             // sides fade out well inside the screen (no cell beside the pane or in a margin).
             // (its top wanders a little along the width too, never above its first row: no ruled top edge)
-            const v = y < cutRow ? 0 : Math.max(0, y - cutRow + 1 - topOff[x]) / Math.max(1, rows - cutRow);
-            base[i] = Math.min(BAND_FULL, v ** 1.7) * sideCells[i];
+            base[i] = bandLight(y, cutRow, rows, topOff[x], sideCells[i]);
           } else base[i] = y < cutRow ? 0 : Math.max(0, 1 - d) ** 1.6;
           // two octaves of the grain, in square units (the bands keep their shape on any screen)
           const u = x / cols;
@@ -302,17 +302,10 @@ export function Field({
       if (!st) {
         // A chat's light gathers at its foot: its drift draws only the rows any light reaches (a beat,
         // which can reach every row, draws them all; the image is cleared once it has passed).
-        lit = [];
-        if (live.current.floor > 0) lit.push([0, rows]);
-        else
-          for (let y = 0; y < rows; y++) {
-            let on = false;
-            for (let x = 0, i = y * cols; x < cols && !on; x++, i++) on = base[i] > 0;
-            if (!on) continue;
-            const last = lit[lit.length - 1];
-            if (last && y - last[1] < 6) last[1] = y + 1;
-            else lit.push([y, y + 1]);
-          }
+        // A band's ink lies across the whole width from its first row, wherever its light's top wanders: those rows
+        // are drawn too (review r05: its first rows were skipped, and the ink began a third in along a ruled line).
+        const inked = !!live.current.band && live.current.band.ink !== false;
+        lit = live.current.floor > 0 ? [[0, rows]] : litRows(base, cols, rows, inked ? cutRow : -1);
         img?.data.fill(0);
         return;
       }
@@ -421,7 +414,7 @@ export function Field({
       const all = !!wave && !stage;
       // How many rows the band's ink takes to come in (0: no band).
       // (over 20 px at the most: a longer rise left half-faded lines standing over the bar)
-      const inkRise = live.current.band && live.current.band.ink !== false ? Math.max(1, Math.min(20, live.current.band.rise * 0.8) / CELL) : 0;
+      const inkRise = inkRows(live.current.band, CELL);
       // Where the light thins out no cell is lit (a band's tail is longer: more of it is tint alone).
       const tail = !glow ? 0 : live.current.band ? 0.1 : 0.045;
       const cellRow = live.current.band ? cutRow + Math.round(live.current.band.rise / CELL) : 0;
@@ -443,12 +436,12 @@ export function Field({
             const dx = x / cols - bx;
             const crest = Math.exp(-(((Math.sqrt(dx * dx + dy * dy) - waveR) / 0.05) ** 2));
             // r05: within the band's reach (no cell of a beat in the side margins beside the words either)
-            const level = crest * wave * 0.46 * low * low * 3 * (sideCols.length ? sideCols[x] : 1) + BAYER[(y & 3) * 4 + (x & 3)] - 0.5;
-            if (level < 0.5) {
+            const kb = beatCell(crest, wave, low, sideCols.length ? sideCols[x] : 1, BAYER[(y & 3) * 4 + (x & 3)]);
+            if (!kb) {
               data[i * 4 + 3] = 0;
               continue;
             }
-            const c = stops[Math.min(1, Math.floor(level - 0.5))];
+            const c = stops[kb - 1];
             data[i * 4] = c[0];
             data[i * 4 + 1] = c[1];
             data[i * 4 + 2] = c[2];
@@ -479,10 +472,11 @@ export function Field({
             // The horizon leads here: its palette (amber while something waits on you).
             top = h > b * amt;
             b = lightAt * streak * swell * breath + floor * (0.35 + streak);
+            let d = 0;
             if (wave) {
               const dx = nx - bx;
               const dy = (ny - by) * aspect;
-              const d = Math.sqrt(dx * dx + dy * dy);
+              d = Math.sqrt(dx * dx + dy * dy);
               const crest = Math.exp(-(((d - waveR) / 0.055) ** 2));
               // A trough just inside the crest: the pattern seems to bend as it passes.
               const trough = kind === 'send' ? Math.exp(-(((d - waveR + 0.09) / 0.05) ** 2)) * 0.45 : 0;
@@ -495,26 +489,32 @@ export function Field({
             // r05: in a band the tail follows the side fade, so the cells thin out evenly across it (with the full
             // tail they stopped within some 30 px: a block of cells with straight sides)
             const level = Math.max(0, b - (sideCells.length ? tail * sideCells[i] : tail)) * 3 + bay - 0.5;
-            // r05: a band lights no cell above the bar's top edge (over the words it is ink and tint alone).
-            k = (top && stage && stage.cells === false) || y < cellRow ? 0 : Math.min(3, Math.floor(level + 0.5));
+            // r05: a band's light lights no cell above the bar's top edge (over the words it is ink and tint alone);
+            // a beat's crest passes there with its own cells, as over the conversation above (review r05: its ring
+            // was cut for the 56 px over the bar).
+            const beatHere =
+              wave && y < cellRow
+                ? beatCell(Math.exp(-(((d - waveR) / 0.05) ** 2)), wave, kind === 'pulse' ? 1 - ny * 0.6 : Math.max(0, (ny - 0.35) / 0.65), sideCols.length ? sideCols[x] : 1, bay)
+                : 0;
+            k = top && stage && stage.cells === false ? 0 : bandCell(y, cellRow, level, beatHere);
           }
           if (k <= 0) {
             // No cell here (too dark, or between the streaks): the underlight alone. The same light before its
             // currents, as a tint of the deepest step (dithered per cell: no rings at 8 bits). In a band the
             // ground under it is the page's ink, coming in over the first rows, so what scrolls there goes into
             // ink and the bar stands on the lit ground alone. (Written out here: no closure per cell.)
-            const under = glow ? Math.min(0.5, Math.sqrt(lightAt) * glow * 0.5 * swell * breath) : 0;
-            const ink = inkRise ? Math.min(1, (y - cutRow + 1) / inkRise) : 0;
-            const cover = ink + under * (1 - ink);
+            const under = underlight(lightAt, glow, swell * breath);
+            const ink = bandInk(y, cutRow, inkRise);
+            const cover = groundCover(ink, under);
             const a = cover * 255 + bay - 0.5;
             if (a < 1) {
               data[i * 4 + 3] = 0;
               continue;
             }
             const tint = (hasHigh && h > b0 * amt ? topStops : stops)[0];
-            // The ink is the haze's own ground where a haze lies behind (no edge where the two meet).
-            const ground = ink && hz.length ? hz[i] * ink : 0;
-            const mix = (ground + under * (1 - ink)) / Math.max(0.004, cover);
+            // The ink is the haze's own ground where a haze lies behind (no edge where the two meet); with none
+            // (home) the ground under the ink is the underlight, so the dock floats on lit ground (review r05).
+            const mix = groundMix(ink, under, hz.length ? hz[i] : null);
             data[i * 4] = INK[0] + (tint[0] - INK[0]) * mix + bay - 0.5;
             data[i * 4 + 1] = INK[1] + (tint[1] - INK[1]) * mix + bay - 0.5;
             data[i * 4 + 2] = INK[2] + (tint[2] - INK[2]) * mix + bay - 0.5;
