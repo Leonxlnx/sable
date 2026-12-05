@@ -100,6 +100,12 @@ export interface Look {
    * the light reads in two tones of one palette (deep and clear) and no new colour comes in. Patterns only.
    */
   hue2?: number;
+  /**
+   * More light where nothing is read (0..1, a share on top of the band's own lift, `BAND_LIFT`): beside
+   * the reading column and deep in its foot, never behind a line of text. The waiting band is clearer
+   * there; a canvas opacity would have lifted the cells behind the text as much. Patterns only.
+   */
+  clear?: number;
 }
 
 /**
@@ -647,6 +653,8 @@ export class Field {
   private rise = 0;
   /** Look.hue2, or 0 (a picture never). */
   private hue2 = 0;
+  /** Look.clear, or 0 (a picture never). */
+  private clearK = 0;
   /** Where the second hue lies at the cell just shaded (streaks: its broad light's drift), or -1 to sample it. */
   private pool = -1;
   // The reading column (Look.column): half width, feather and depth, and whether it takes all the light.
@@ -844,6 +852,7 @@ export class Field {
     this.spEven = sstep(0.86, 1, reach);
     this.rise = s.rise && s.rise > 0 && !s.column ? Math.min(1, s.rise) : 0;
     this.hue2 = s.hue2 && s.hue2 > 0 && !this.imageSrc ? Math.min(1, s.hue2) : 0;
+    this.clearK = s.clear && s.clear > 0 && !this.imageSrc ? Math.min(1, s.clear) : 0;
     const col = s.full ? (s.column ?? null) : null;
     this.colH = col ? col[0] : 0;
     this.colF = col ? Math.max(0.001, col[1]) : 1;
@@ -1298,6 +1307,17 @@ export class Field {
     if (this.colD <= 0 || py <= this.colFootY) return 0;
     const u = (py - this.colFootY) / this.colFootH;
     return u >= 1 ? 1 : u * u * (3 - 2 * u);
+  }
+
+  /**
+   * The share of a pattern's full levels a cell of row `py` takes over the column's tone (the renderer's
+   * `tones[x] + (levels - tones[x]) * k`): crisp cells only deep in the foot, as the band's clear light
+   * (`deep` in `finish`). Eased in from the dock's top, the last lines above the composer were drawn at a
+   * finer level, a step brighter at worst (tests/ground-contrast.test.ts reads this too).
+   */
+  footCrisp(py: number): number {
+    const k = this.footAt(py);
+    return k * k * k;
   }
 
   /** How far (px) stands outside the reading column: 0 inside it, 1 past its feather, eased between. */
@@ -1768,7 +1788,10 @@ export class Field {
           this.colRowY = py;
           const u = py <= this.colFootY ? 0 : (py - this.colFootY) / this.colFootH;
           this.colRowFoot = u >= 1 ? 1 : u * u * (3 - 2 * u);
-          this.colRowD = this.colD + (this.colFootD - this.colD) * this.colRowFoot;
+          // The column lets go of the light late in its foot (squared): the foot's upper part still
+          // holds the last lines above the composer, and eased in at once they stood at 14:1 on a
+          // narrow or upright stage while the chat waited (tests/ground-contrast.test.ts).
+          this.colRowD = this.colD + (this.colFootD - this.colD) * this.colRowFoot * this.colRowFoot;
           // Two slow waves of noise down the stage, outward only: the text's air is never less.
           this.colWob = img ? 0 : BAND_WANDER * (0.65 * sample(this.A, py * 2.3 + this.sd, 0.37) + 0.35 * sample(B, py * 7.1, this.sd + 0.11));
         }
@@ -1790,7 +1813,7 @@ export class Field {
           const deep = this.colRowFoot * this.colRowFoot * this.colRowFoot;
           const clear = out > deep ? out : deep;
           this.bandK = band * clear;
-          colK *= band * (1 + BAND_LIFT * band * clear);
+          colK *= band * (1 + BAND_LIFT * band * clear) * (1 + this.clearK * band * clear);
         }
         if (open > 0) colK += (1 - colK) * open;
       }
@@ -2191,7 +2214,7 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
         const row1 = row0 + coarseW * 3;
         const fy = (y & 1) * 0.5;
         const bloomRow = bloomRows !== null && py >= bloomRows[0] && py <= bloomRows[1];
-        const footK = byX ? field.footAt(py) : 0;
+        const footK = byX ? field.footCrisp(py) : 0;
         for (let x = 0; x < w; x++, o += 4) {
           if (x < xa || x > xb) {
             data[o] = R0;

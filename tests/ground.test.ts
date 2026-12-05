@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { ditherLayout, Field, fieldLayout, GROUND_IMAGE_LEVELS, GROUND_LEVELS, BAND_WANDER, groundBand, IMAGE_LEVELS, IMAGE_SIDES, overLayout, sideGains, type Look } from '../src/art/field';
 import { backdropCell, DEFAULT_BACKDROP } from '../shared/backdrop';
 import { BLOOM_CLEAR, bloomOf, bloomReach, BLOOM_DEPTH, BLOOM_DEPTH_WORKING, sayVoid, VOID_MIN, voidNow, voidOf } from '../src/features/session/void';
-import { GROUND_AIR, GROUND_BAND, GROUND_COLUMN, GROUND_COLUMN_IMAGE, GROUND_COLUMN_IMAGE_NARROW, GROUND_FEATHER, GROUND_IMAGE_AIR, GROUND_IMAGE_CALM, GROUND_IMAGE_CELL, GROUND_IMAGE_FEATHER, GROUND_IMAGE_FOOT, GROUND_IMAGE_GAIN, GROUND_NARROW, GROUND_WAITING, groundAmount, groundColumn, groundImageGain, groundNarrow, groundReach, READING_COLUMN } from '../src/art/ground';
+import { GROUND_AIR, GROUND_BAND, GROUND_COLUMN, GROUND_COLUMN_IMAGE, GROUND_COLUMN_IMAGE_NARROW, GROUND_FEATHER, GROUND_IMAGE_AIR, GROUND_IMAGE_CALM, GROUND_IMAGE_CELL, GROUND_IMAGE_FEATHER, GROUND_IMAGE_FOOT, GROUND_IMAGE_GAIN, GROUND_NARROW, GROUND_WAITING, GROUND_WAITING_CLEAR, groundAmount, groundColumn, groundImageGain, groundNarrow, groundReach, READING_COLUMN } from '../src/art/ground';
 import { bandHidden, fieldPalette } from '../src/art/backdrop-look';
 
 // The chat's ground: the person's backdrop across the whole stage of a chat, with no light behind the
@@ -137,9 +137,38 @@ describe('waiting on the person', () => {
     // A pattern lights fewer cells at their full warmth; only a picture is dimmed as a whole.
     expect(src).toContain('waiting ? gain * GROUND_WAITING : gain}');
     expect(src).toContain("gain={wantsImage ? gain * groundImageGain(cfg.colour === 'image') : waiting");
-    expect(src).toContain('opacity={waiting ? (wantsImage ? opacity * GROUND_WAITING : Math.min(1, opacity * GROUND_WAITING_LIGHT)) : opacity}');
     expect(src).toContain('speed={moving && !waiting ?');
     expect(src).toContain("palette={waiting && !wantsImage ? 'amber' : palette}");
+  });
+
+  it('the waiting band is clearer only where nothing is read: beside the column and deep in its foot', () => {
+    const waitingLook = (clear: number): Look => ({ ...look(chat), palette: 'amber', gain: 1.6 * GROUND_WAITING, clear });
+    const plain = new Field(waitingLook(0));
+    const lifted = new Field(waitingLook(GROUND_WAITING_CLEAR));
+    plain.step(waitingLook(0), 0, ASPECT);
+    lifted.step(waitingLook(GROUND_WAITING_CLEAR), 0, ASPECT);
+    const a = new Float32Array(4);
+    const b = new Float32Array(4);
+    const lumOf = (o: Float32Array) => o[0] * 0.2126 + o[1] * 0.7152 + o[2] * 0.0722;
+    // Behind the text: the column's middle from the top bar down to the dock's top (the foot's upper part included).
+    for (let y = 80; y <= H - 126; y += 10) {
+      for (const dx of [-300, -150, 0, 150, 300]) {
+        const px = ASPECT / 2 + dx / H;
+        plain.shade(px, y / H, a);
+        lifted.shade(px, y / H, b);
+        expect(lumOf(b), `behind the text at ${dx}, ${y}`).toBeLessThanOrEqual(lumOf(a) + 0.004);
+      }
+    }
+    // Beside the column, low in the band: clearer.
+    let more = 0;
+    for (let x = 0; x < 200; x += 10) {
+      for (let y = H - 160; y < H; y += 10) {
+        plain.shade(x / H, y / H, a);
+        lifted.shade(x / H, y / H, b);
+        more = Math.max(more, lumOf(b) - lumOf(a));
+      }
+    }
+    expect(more).toBeGreaterThan(0.01);
   });
 });
 
