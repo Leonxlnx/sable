@@ -217,22 +217,28 @@ describe('touch', () => {
     expect(web).toMatch(/@container cmp \(max-width: 330px\) \{\s*html\[data-web\]\[data-touch\] \.tb-chip\.cm-mode \{\s*width: 32px;\s*padding: 0;/);
   });
 
-  it('ultracode off is a control of its own: the bar’s gap before the phrase, an edge when pointed at', () => {
+  it('ultracode off is a control of its own: the bar’s gap before the phrase, no edge until held', () => {
     const composer = read('src/features/composer/composer.css');
     const web = read('src/web/web.css');
     // No pull toward the phrase on either: 8 px from the model's name it read as the model's icon.
     expect(rule(composer, '.ux:not([data-on])')).not.toContain('margin');
     expect(rule(web, 'html[data-web][data-touch] .ux:not([data-on])')).not.toContain('margin');
     expect(rule(composer, '.ux[data-on]')).not.toContain('margin');
-    // Pointed at, the disc has its edge (the fill is every chip's).
-    expect(rule(composer, '.ux:not([data-on]):hover')).toContain('--chip-ring: var(--press-up)');
-    // Touch: the 44 px reach ends before the phrase's words begin.
+    // A bare chip has no edge until it is held, open or on: no hover edge (on touch it stuck after a tap).
+    expect(composer).not.toMatch(/\.ux:not\(\[data-on\]\):hover[^{]*\{[^}]*--chip-ring/);
+    // Touch: the 44 px reach covers the disc and ends at least 4 px before the phrase's words begin.
     const gap = px(rule(composer, '.cmp-agent'), 'gap');
     const tdisc = px(rule(web, 'html[data-web][data-touch] .ux'), 'width');
     const tph = Number(/padding: 0 (\d+)px;/.exec(rule(web, 'html[data-web][data-touch] .tb-chip:not(.ux)'))?.[1]);
     const reach = rule(web, 'html[data-web][data-touch] .ux:not([data-on])::after');
-    expect(tdisc - px(reach, 'right')).toBeLessThan(tdisc + gap + tph);
-    expect(px(reach, 'width')).toBe(44);
+    const width = px(reach, 'width');
+    const right = tdisc - px(reach, 'right');
+    const left = right - width;
+    const words = tdisc + gap + tph;
+    expect(width).toBe(44);
+    expect(left).toBeLessThanOrEqual(0);
+    expect(right).toBeGreaterThanOrEqual(tdisc);
+    expect(words - right).toBeGreaterThanOrEqual(4);
   });
 
   it('ultracode on is quieter than the mode chip: no fill at rest, the lit hairline', () => {

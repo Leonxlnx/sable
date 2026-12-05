@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import type { TimelineItem } from '@shared/protocol';
-import { SHORT_CODE } from '@/components/Markdown';
-import { runsOn } from '@/features/timeline/Turn';
+import { Markdown } from '@/components/Markdown';
+import { handsActsOn, runsOn } from '@/features/timeline/Turn';
+import type { TurnGroup } from '@/features/timeline/turns';
 
 /**
  * Craft of desk round 7: the pieces of a conversation that read as one line, one box and one key.
@@ -29,9 +32,14 @@ describe('the Worked line', () => {
     expect(Number(/margin-right: (\d+)px/.exec(dot)?.[1]) + Number(/gap: (\d+)px/.exec(changes)?.[1])).toBe(8);
   });
 
-  it('a nested run’s guide lies on its level’s guide and runs its whole length', () => {
-    expect(css).toMatch(/\.tl-steps\.nest\[data-settled\] > \.collapse-inner > \.story::before \{\s*left: calc\(var\(--gutter\) \+ 5px\);\s*top: 0;\s*bottom: 0;/);
-    expect(rule(css, '.tg > .tl-fold.nest::before')).toContain('left: calc(var(--gutter) + 5px)');
+  it('one guide per level: the head run’s line lies on the guide’s x, and inside a nested fold only the fold draws it', () => {
+    const head = rule(css, '.tl-steps.nest[data-settled] > .collapse-inner > .story::before');
+    const fold = rule(css, '.tg > .tl-fold.nest::before');
+    const x = /left: ([^;]+);/.exec(fold)?.[1];
+    expect(x).toBeTruthy();
+    expect(head).toContain(`left: ${x};`);
+    // Two 1 px lines on one x double the ink: the story's own line goes where the fold's runs.
+    expect(rule(css, '.tl-fold.nest .tl-steps[data-settled] > .collapse-inner > .story::before')).toContain('content: none');
   });
 
   it('a heading that opens the answer under the work line has its air', () => {
@@ -45,10 +53,13 @@ describe('the Worked line', () => {
     expect(rule(css, '.think-row .tool-title')).toContain('color: var(--text-3)');
   });
 
-  it('the conversation dissolves under the top bar over about 40 px', () => {
-    const fade = rule(css, '.tl::before');
-    expect(fade).toContain('height: 48px');
-    expect(fade).toContain('linear-gradient(to bottom, var(--sheet) 8px, transparent)');
+  it('the conversation dissolves under the top bar, and its first message starts where the fade is clear', () => {
+    const fade = Number(/height: (\d+)px/.exec(rule(css, '.tl::before'))?.[1]);
+    const top = Number(/padding: (\d+)px 0 /.exec(rule(css, '.tl-content'))?.[1]);
+    // About 40 px of dissolve under the bar...
+    expect(fade).toBeGreaterThanOrEqual(40);
+    // ...and nothing of a chat not scrolled yet lies under it.
+    expect(top).toBeGreaterThanOrEqual(fade);
   });
 });
 
@@ -68,7 +79,9 @@ describe('markdown', () => {
   });
 
   it('a short command stays whole on its line', () => {
-    expect('docker compose up -d postgres'.length).toBeLessThanOrEqual(SHORT_CODE);
+    const html = (text: string) => renderToStaticMarkup(createElement(Markdown, { text, streaming: false }));
+    expect(html('Then run `docker compose up -d postgres` once.')).toContain('<code class="md-code" data-short="">docker compose up -d postgres</code>');
+    expect(html('Then run `docker compose -f deploy/compose.yaml up -d postgres redis` once.')).not.toContain('data-short');
   });
 });
 
@@ -89,14 +102,18 @@ describe('cards that ask', () => {
     expect(rule(read('src/features/timeline/timeline.css'), '.plan[data-quiet]')).toContain('background-color: transparent');
   });
 
-  it('the task strip is the pane’s glass, cut flush round the pane’s corners', () => {
+  it('the task strip is the pane’s glass, cut round the pane’s corners with its layers overlapping', () => {
     expect(rule(css, '.ts')).not.toContain('background');
     const glass = rule(css, '.ts::after');
     expect(glass).toContain('background-color: var(--glass-pane)');
     expect(glass).toContain('backdrop-filter: var(--blur-pane)');
-    // Only the wedges outside the pane's corners are painted in the 20 px behind the pane.
-    expect(glass).toContain('linear-gradient(#000 0 0) 0 0 / 100% calc(100% - 20px) no-repeat');
-    expect(glass).toContain('radial-gradient(circle at 100% 100%, transparent 20px, #000 20.5px) 0 100% / 20px 20px no-repeat');
+    const cut = /--ts-cut:([^;]*);/.exec(glass)?.[1] ?? '';
+    // The pane's corners, never a raw radius.
+    expect(cut).not.toMatch(/\b20(\.5)?px/);
+    expect(cut.match(/var\(--r-pane\) var\(--r-pane\) no-repeat/g)).toHaveLength(2);
+    // The rectangle reaches into the corners' band (layers that only touch show a seam at 125% and 150%).
+    const reach = Number(/100% calc\(100% - var\(--r-pane\) \+ ([\d.]+)px\)/.exec(cut)?.[1]);
+    expect(reach).toBeGreaterThanOrEqual(1);
     expect(rule(css, ':root[data-quality] .ts::after')).toContain('background-color: var(--glass-pane-solid)');
   });
 });
@@ -109,11 +126,15 @@ describe('widgets, the side panel and the sidebar’s foot', () => {
     expect(rule(css, '.gw-frame:has(> .gw-more)')).toContain('margin-bottom: 40px');
   });
 
-  it('the Demo dashboard’s peak band shows with its label, on hover', () => {
-    const w = read('server/providers/demo-widgets.ts');
-    expect(w).toContain('<span class="dw-peak">Peak 1,612 rps');
-    expect(w).toContain('.dw-peak,.dw-band{opacity:0');
+  it('the Demo dashboard’s peak band stands at rest; its label comes on hover or focus, outside the heading', async () => {
+    const { DASHBOARD_WIDGET: w } = await import('../server/providers/demo-widgets');
+    // The band is drawn at rest: nothing hides it.
     expect(w).toContain('<rect class="dw-band"');
+    expect(w).not.toMatch(/\.dw-band[^{]*\{[^}]*opacity:0/);
+    // The label is no part of the heading's name, and keyboard and touch reach it through the chart.
+    expect(w).toMatch(/<h3>Request rate<\/h3>/);
+    expect(w).toMatch(/<svg[^>]*tabindex="0"/);
+    expect(w).toContain('.dw-chart:is(:hover,:focus-within) .dw-peak{opacity:1}');
   });
 
   it('the side panel’s diff is one well: no card round it, the gutter’s own ink', () => {
@@ -138,6 +159,7 @@ describe('widgets, the side panel and the sidebar’s foot', () => {
 });
 
 describe('acts under a run of the agent’s own turns', () => {
+  const turn = (key: string, state: TurnGroup['state'], answer: boolean) => ({ kind: 'turn', key, state, segments: [{ answer: answer ? 't1' : undefined }], ids: [key], end: null }) as unknown as TurnGroup;
   const user = (id: string, text: string, extra: object = {}) => ({ id, type: 'user', text, ts: 1, ...extra }) as unknown as TimelineItem;
   const note = '<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n<summary>Background command "Run tests" completed</summary>\n</task-notification>';
   const items: Record<string, TimelineItem> = {
@@ -155,5 +177,38 @@ describe('acts under a run of the agent’s own turns', () => {
   it('the person’s own turn keeps its acts, and so does the last of the agent’s before the person writes', () => {
     expect(runsOn(items, 'u1', 'n1')).toBe(false);
     expect(runsOn(items, 'n1', 'u1')).toBe(false);
+  });
+
+  it('Copy and Fork are handed on only to a next turn of the run that is settled and has its answer', () => {
+    const t1 = turn('n1', 'done', true);
+    expect(handsActsOn(items, t1, turn('n2', 'done', true))).toBe(true);
+    // The next turn still runs, ended with steps and no text, or failed: this turn keeps them.
+    expect(handsActsOn(items, t1, turn('n2', 'running', false))).toBe(false);
+    expect(handsActsOn(items, t1, turn('n2', 'running', true))).toBe(false);
+    expect(handsActsOn(items, t1, turn('n2', 'done', false))).toBe(false);
+    expect(handsActsOn(items, t1, turn('n2', 'failed', true))).toBe(false);
+    // The last turn, a person's next turn, or a row that is no turn.
+    expect(handsActsOn(items, t1, undefined)).toBe(false);
+    expect(handsActsOn(items, t1, turn('u1', 'done', true))).toBe(false);
+    expect(handsActsOn(items, t1, { kind: 'item', key: 't1', id: 't1' } as never)).toBe(false);
+  });
+});
+
+describe('Settings shows where home draws its light', () => {
+  it('at the untouched default the handle and Reach stand at home’s light, and writing them draws the same light', async () => {
+    const { DEFAULT_BACKDROP } = await import('../shared/backdrop');
+    const { homeSpot, settingsSpot } = await import('@/art/backdrop-look');
+    const shown = settingsSpot(DEFAULT_BACKDROP);
+    const drawn = homeSpot(DEFAULT_BACKDROP);
+    expect([shown.focus.x, shown.focus.y, shown.reach / 100]).toEqual(drawn);
+    // The first change writes all three from there: a nudge of 0 draws exactly what was drawn, and one
+    // step of Reach down draws a smaller light, never a larger one.
+    expect(homeSpot({ ...DEFAULT_BACKDROP, ...shown })).toEqual(drawn);
+    expect(homeSpot({ ...DEFAULT_BACKDROP, focus: shown.focus, reach: shown.reach - 1 })[2]).toBeLessThan(drawn[2]);
+    // A focus or reach the person set is theirs, and a picture reads the config as it is.
+    const own = { ...DEFAULT_BACKDROP, focus: { x: 0.3, y: 0.5 } };
+    expect(settingsSpot(own)).toEqual({ focus: own.focus, reach: own.reach });
+    const picture = { ...DEFAULT_BACKDROP, source: 'image' as const };
+    expect(settingsSpot(picture)).toEqual({ focus: picture.focus, reach: picture.reach });
   });
 });
