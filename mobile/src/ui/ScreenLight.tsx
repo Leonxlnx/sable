@@ -12,7 +12,8 @@ import { RIDGE_CANVAS } from '@m/lib/ridge';
  * there ran under the system's marks and through the icons, 2.35). One still frame at rest, as every field.
  */
 
-/** How far the light reaches up from the bottom edge (the canvas is this tall: base.css `.foot-light`). */
+/** How far the ridge's cells can reach up from the bottom edge (the canvas, base.css `.foot-light`, is 296 px: room
+    for the tint that leads into it from above). */
 export const FOOT_LIGHT_H = RIDGE_CANVAS;
 
 /**
