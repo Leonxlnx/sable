@@ -43,6 +43,47 @@ export function glideFrame(g: Glide, top: number, target: number, w: number, dt:
   return { top: g.pos, done: false };
 }
 
+/**
+ * How far the conversation follows its end by a glide when it changed height while the view keeps the
+ * end (0: it is kept in this frame, as before). `prevAt` is where the newest words stood in the
+ * conversation's own layout at the last change and `nowAt` where those same words stand now (null:
+ * gone, or none then): unchanged, everything above them stayed and the change is at the end (a line
+ * of streamed text, a block opening, the first words of a reply), so the view moves by `moved` and the
+ * conversation is drawn where it stood and follows on one spring (Timeline.tsx, stack-glide.ts
+ * `followY`): no step of a line or a block in one frame. Changed (a fold gathered above the answer,
+ * rows built above), the end and what stands at it keep their place as before. More than half a view
+ * is no growth to follow (a whole block of history).
+ */
+export function endFollow(moved: number, prevAt: number | null, nowAt: number | null, view: number): number {
+  if (prevAt === null || nowAt === null || Math.abs(nowAt - prevAt) > SHIFT_OK) return 0;
+  if (Math.abs(moved) < 0.5 || Math.abs(moved) > view * 0.5) return 0;
+  return moved;
+}
+
+/** The follower's frequency (rad/s) for a way up to `END_EASY` px: a line of 28 px from rest rises at 103 px/s at most. */
+export const END_W = 10;
+/** Up to this way (px) the follower keeps `END_W`: a line or two. */
+export const END_EASY = 32;
+/** The stiffest it gets (rad/s). */
+export const END_W_MAX = 30;
+
+/**
+ * How stiff the follow is for a way of `from` px (stack-glide.ts `followY`): `END_W` for a line or two,
+ * stiffer with the square root of the way beyond. A spring lags a steady flow by `2 v / w`: at one
+ * frequency the lag grew with the pace, and where the text came fast (a code block, a table, short
+ * list items, 300 to 500 px/s) the newest line was drawn up to 145 px under its place, behind the
+ * composer. With the root, the lag at 500 px/s stays under 70 px, inside the room between the newest
+ * line and the pane, and a line of prose still rises at the soft pace.
+ */
+export function endStiffness(from: number): number {
+  const a = Math.abs(from);
+  if (!(a > END_EASY)) return END_W;
+  return Math.min(END_W_MAX, END_W * Math.sqrt(a / END_EASY));
+}
+
+/** How far (px) the newest words may have moved in the layout for a change still to read as one at the end. */
+const SHIFT_OK = 2;
+
 /** What a message must be for its arrival at the end to bring the view there (see `sendFollower`). */
 export interface LastMessage {
   type: string;

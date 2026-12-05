@@ -154,6 +154,44 @@ interface Run {
   held: boolean;
   /** What is held and let go with it (the live line's hold while the conversation comes down). */
   beside: Animation[];
+  /** A follow (`followY`): a critically damped spring of frequency `w` (rad/s) from `from` at `v0` px/s, in place of the dock's curve. */
+  spring?: { w: number; v0: number };
+}
+
+/**
+ * Where a critically damped spring toward 0 stands `t` s after it left `x0` at `v0` px/s, and its
+ * speed then (exact: `x(t) = (x0 + (v0 + w x0) t) e^(-wt)`).
+ */
+export function springAt(x0: number, v0: number, w: number, t: number): { x: number; v: number } {
+  if (t <= 0) return { x: x0, v: v0 };
+  const c = v0 + w * x0;
+  const e = Math.exp(-w * t);
+  return { x: (x0 + c * t) * e, v: (v0 - w * c * t) * e };
+}
+
+/** Under half a pixel from home and slower than this (px/s), a follow has arrived. */
+const SPRING_REST_V = 6;
+/** One keyframe per this many ms of a follow: lines between them stay within a hundredth of a pixel of the curve's own path at the speeds a conversation moves. */
+const SPRING_STEP_MS = 12;
+/** The longest a follow is laid down for (ms); its tail is a few tenths of a pixel by then. */
+const SPRING_MAX_MS = 1600;
+
+/**
+ * The path of a follow as keyframes (pure): `translate` from `x0` at `v0` px/s home to 0 on a
+ * critically damped spring of frequency `w`, sampled every `SPRING_STEP_MS` and played linearly
+ * between, so the compositor runs the spring itself. `ms` is how long it lasts.
+ */
+export function springPath(x0: number, v0: number, w: number): { frames: Keyframe[]; ms: number } {
+  let ms = SPRING_STEP_MS;
+  while (ms < SPRING_MAX_MS) {
+    const s = springAt(x0, v0, w, ms / 1000);
+    if (Math.abs(s.x) < 0.25 && Math.abs(s.v) < SPRING_REST_V) break;
+    ms += SPRING_STEP_MS;
+  }
+  const frames: Keyframe[] = [];
+  for (let t = 0; t < ms; t += SPRING_STEP_MS) frames.push({ translate: `0 ${springAt(x0, v0, w, t / 1000).x.toFixed(2)}px`, offset: t / ms });
+  frames.push({ translate: '0 0', offset: 1 });
+  return { frames, ms };
 }
 
 const runs = new WeakMap<Element, Run>();
@@ -172,7 +210,21 @@ function leftOf(r: Run, now: number): number {
   const start = r.anim.startTime;
   // Pending: still where it stood. (A stand-in without a timeline of its own, in tests: from when it was made.)
   if (start === null) return r.from;
-  return glideLeft(r.from, now - (typeof start === 'number' ? start : r.t0), r.ms);
+  const elapsed = now - (typeof start === 'number' ? start : r.t0);
+  if (r.spring) return elapsed >= r.ms ? 0 : springAt(r.from, r.spring.v0, r.spring.w, elapsed / 1000).x;
+  return glideLeft(r.from, elapsed, r.ms);
+}
+
+/** How fast a run moves at `now` (px/s, toward its place negative when it is drawn lower): a follow carries it on. */
+function speedOf(r: Run, now: number): number {
+  if (r.held) return 0;
+  const start = r.anim.startTime;
+  if (start === null) return r.spring?.v0 ?? 0;
+  const elapsed = now - (typeof start === 'number' ? start : r.t0);
+  if (elapsed >= r.ms) return 0;
+  if (r.spring) return springAt(r.from, r.spring.v0, r.spring.w, Math.max(0, elapsed) / 1000).v;
+  // The dock's curve, by its slope over two milliseconds.
+  return (glideLeft(r.from, elapsed + 1, r.ms) - glideLeft(r.from, Math.max(0, elapsed - 1), r.ms)) / (elapsed >= 1 ? 2 : 1) * 1000;
 }
 
 /** How far from its place a glide on `el` is drawn right now (0: none, or it is over). Worked out from its own start. */
@@ -226,6 +278,46 @@ export function glideY(el: Element | null | undefined, d: number, now = performa
       for (const a of all) if (a.playState === 'paused') a.play();
     });
   }
+  return anim;
+}
+
+/** The time of the frame being made (the document timeline's), else now: where every animation of this frame is read. */
+export function frameTime(): number {
+  const t = typeof document !== 'undefined' ? document.timeline?.currentTime : null;
+  return typeof t === 'number' ? t : performance.now();
+}
+
+/**
+ * Draws `el` `d` px lower than its place (negative: higher) and lets it follow home on a critically
+ * damped spring of frequency `w`, on the compositor. Unlike `glideY` it keeps its speed: a follow or
+ * a glide still under way on `el` is carried on from where it stands AND how fast it moves, so a
+ * conversation that grows a line at a time while its end is kept (streamed text) rises at one even
+ * pace instead of a fresh start of the dock's curve per line, which kicks forward each time. Its
+ * fastest frame for a step from rest is `d * w / e` per second: 28 px at w = 10 is 103 px/s, under
+ * 2 px a frame at 60 Hz. `stiff` is `w`, or a rule that gives it for the whole way (`from`).
+ */
+export function followY(el: Element | null | undefined, d: number, now = frameTime(), stiff: number | ((from: number) => number) = 10): Animation | null {
+  if (!el || reducedMotion()) return null;
+  const prev = runs.get(el);
+  let from = d;
+  let v0 = 0;
+  if (alive(prev)) {
+    from += leftOf(prev, now);
+    v0 = speedOf(prev, now);
+    prev.anim.cancel();
+    for (const a of prev.beside) a.cancel();
+  }
+  runs.delete(el);
+  if (Math.abs(from) < 0.5 && Math.abs(v0) < SPRING_REST_V) return null;
+  const w = typeof stiff === 'number' ? stiff : stiff(from);
+  const path = springPath(from, v0, w);
+  const anim = play(el, path.frames, { duration: path.ms, easing: 'linear' });
+  if (!anim) return null;
+  // Started on this frame's clock, not pending: a pending animation holds its first keyframe until the
+  // frame after, and a line that came every few frames held the conversation still for one frame in
+  // each (the page read 6, 0, 7, 0 px) and then made it up. Its start known, the next frame moves on.
+  if (typeof document !== 'undefined' && typeof document.timeline?.currentTime === 'number') anim.startTime = now;
+  runs.set(el, { from, t0: now, ms: path.ms, anim, held: false, beside: [], spring: { w, v0 } });
   return anim;
 }
 

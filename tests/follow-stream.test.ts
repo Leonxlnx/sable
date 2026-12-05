@@ -1,0 +1,102 @@
+import { describe, expect, it } from 'vitest';
+import { drawnY, followY, glideY, springAt, springPath } from '../src/features/composer/stack-glide';
+import { endFollow } from '../src/features/timeline/follow';
+import { steadyTail } from '../src/features/timeline/smooth';
+
+/** An element whose animations are recorded; each runs on the given start time. */
+function fakeEl() {
+  const made: { frames: Keyframe[]; opts: KeyframeAnimationOptions; anim: { startTime: number | null; playState: string } }[] = [];
+  let clock = 0;
+  const el = {
+    animate(frames: Keyframe[], opts: KeyframeAnimationOptions) {
+      const anim = { playState: 'running', startTime: clock as number | null, pause() {}, play() {}, cancel() { this.playState = 'idle'; } };
+      made.push({ frames, opts, anim });
+      return anim;
+    },
+  } as unknown as Element;
+  return { el, made, at: (t: number) => (clock = t) };
+}
+
+describe('the conversation follows its growing end (stack-glide.ts followY)', () => {
+  it('a step from rest is a spring: it starts where it stood, never passes home, and its fastest frame is small', () => {
+    expect(springAt(28, 0, 10, 0).x).toBe(28);
+    let prev = 28;
+    let fastest = 0;
+    for (let t = 1; t <= 1200; t += 1) {
+      const x = springAt(28, 0, 10, t / 1000).x;
+      expect(x).toBeGreaterThanOrEqual(-1e-9);
+      expect(x).toBeLessThanOrEqual(prev + 1e-9);
+      fastest = Math.max(fastest, (prev - x) * 16.7);
+      prev = x;
+    }
+    // A line of 28 px: under 2 px in a frame of 60 Hz.
+    expect(fastest).toBeLessThan(2);
+  });
+
+  it('its keyframes follow the spring and end at home', () => {
+    const p = springPath(28, 0, 10);
+    expect(p.frames[0]).toEqual({ translate: '0 28.00px', offset: 0 });
+    expect(p.frames.at(-1)).toEqual({ translate: '0 0', offset: 1 });
+    expect(p.ms).toBeGreaterThan(400);
+    expect(p.ms).toBeLessThanOrEqual(1600);
+    for (let i = 1; i < p.frames.length; i++) expect(p.frames[i].offset as number).toBeGreaterThan(p.frames[i - 1].offset as number);
+  });
+
+  it('a new line while it moves carries on from where it stands AND how fast it moves: no kick, no step', () => {
+    const f = fakeEl();
+    f.at(0);
+    followY(f.el, 28, 0, 10);
+    // 150 ms later the next line comes.
+    const x = drawnY(f.el, 150);
+    const v = springAt(28, 0, 10, 0.15).v;
+    f.at(150);
+    followY(f.el, 28, 150, 10);
+    const second = f.made[1];
+    // Drawn where it stood plus the new line: no step in the frame of the change.
+    expect(second.frames[0]).toEqual({ translate: `0 ${(x + 28).toFixed(2)}px`, offset: 0 });
+    // Its speed carries on: one millisecond in, it has moved by the old speed, not from rest.
+    const startV = (springAt(x + 28, v, 10, 0.0001).x - (x + 28)) / 0.0001;
+    expect(startV).toBeCloseTo(v, 0);
+    expect(drawnY(f.el, 150)).toBeCloseTo(x + 28, 5);
+  });
+
+  it('a dock glide under way is taken over, and a glide after a follow starts from where the follow stands', () => {
+    const f = fakeEl();
+    glideY(f.el, 60, 0, { ms: 260 });
+    const x = drawnY(f.el, 80);
+    followY(f.el, 23, 80, 10);
+    expect(f.made[1].frames[0]).toEqual({ translate: `0 ${(x + 23).toFixed(2)}px`, offset: 0 });
+    const y = drawnY(f.el, 200);
+    glideY(f.el, -40, 200, { ms: 260 });
+    expect(f.made[2].frames[0]).toEqual({ translate: `0 ${(y - 40).toFixed(2)}px` });
+  });
+});
+
+describe('what counts as growth at the end (follow.ts endFollow)', () => {
+  it('follows when the newest words stand where they stood', () => {
+    expect(endFollow(28, 2933, 2933, 700)).toBe(28);
+    // A pixel of settling above them still counts.
+    expect(endFollow(33, 2934, 2933, 700)).toBe(33);
+  });
+  it('keeps the end as before when something above them changed, when they are gone, or for a jump past half a view', () => {
+    expect(endFollow(65, 2933, 2860, 700)).toBe(0);
+    expect(endFollow(28, 2933, null, 700)).toBe(0);
+    expect(endFollow(28, null, 2933, 700)).toBe(0);
+    expect(endFollow(400, 2933, 2933, 700)).toBe(0);
+    expect(endFollow(0.2, 2933, 2933, 700)).toBe(0);
+  });
+});
+
+describe('a streamed table grows a cell at a time (smooth.ts steadyTail)', () => {
+  const head = 'Text\n| a | b | c |\n|---|---|---|\n';
+  it('shows the whole cells of the row being written', () => {
+    expect(steadyTail(head + '| 1')).toBe(head);
+    expect(steadyTail(head + '| 1 |')).toBe(head + '| 1 |');
+    expect(steadyTail(head + '| 1 | 2')).toBe(head + '| 1 |');
+    expect(steadyTail(head + '| 1 | 2 |')).toBe(head + '| 1 | 2 |');
+  });
+  it('never cuts at an escaped pipe', () => {
+    expect(steadyTail(head + '| x \\| y')).toBe(head);
+    expect(steadyTail(head + '| x \\| y | z')).toBe(head + '| x \\| y |');
+  });
+});
