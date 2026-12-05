@@ -19,9 +19,12 @@ import { GROUND_BAND, GROUND_CELLS, GROUND_IMAGE_CALM, GROUND_IMAGE_CELLS, GROUN
  * - swatch: a preset's tiny still frame.
  */
 
-/** The home light per agent. */
-const HOME_PALETTE: Record<ProviderId, DitherPalette> = { claude: 'ember', codex: 'iris', opencode: 'mint', demo: 'mint' };
-/** Inside a session Demo glows mint, as on home: the Demo's own mark is mint (a forest home's second hue was olive). */
+/** A picture tinted in the agent's hue, per agent (home and chat alike). */
+const HOME_PALETTE: Record<ProviderId, DitherPalette> = { claude: 'ember', codex: 'iris', opencode: 'mint', demo: 'forest' };
+/**
+ * A pattern glows in these on every surface (Demo mint, its own mark's colour: a forest pattern's second
+ * hue was olive); a picture tinted in the agent's hue keeps home's palette (`HOME_PALETTE`) everywhere.
+ */
 const SESSION_PALETTE: Record<ProviderId, DitherPalette> = { claude: 'ember', codex: 'iris', opencode: 'mint', demo: 'mint' };
 
 /** The amount at which a surface looks as it did before the config existed. */
@@ -196,11 +199,11 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
     const glowing = working || (lit && status !== 'awaiting');
     const awaiting = status === 'awaiting';
     // Over a picture the composer stands in the picture's own light (the ground's foot): no arc of the
-    // agent's colour is drawn across it at rest. Working and waiting still say so with the band.
-    // The field stays: it fades out and holds still, and comes up again with the next turn. Taken out
-    // at rest, every send made a new canvas and measured the band inside the send's own frames, and
-    // the lit band went in one frame when the turn ended.
-    const hidden = surface === 'session' && cfg.source === 'image' && !!cfg.image && !glowing && !awaiting;
+    // agent's colour is drawn across it, at rest or while the chat works or waits. The band's square
+    // cells over the picture's fine tone were two textures in the dock; the working mark, the last
+    // line and the waiting card say what the band said. The field stays mounted, faded out and still
+    // (taken out and made again, every send measured a new canvas inside the send's own frames).
+    const hidden = surface === 'session' && cfg.source === 'image' && !!cfg.image;
     const palette: DitherPalette = awaiting ? 'amber' : cfg.colour === 'mono' ? 'mono' : custom ? 'custom' : SESSION_PALETTE[agent];
     const k = amount / SESSION_REFERENCE;
     // Working is a presence over the composer, not a mound: the band was about four times home's (audit of 24 Nov).
@@ -231,7 +234,7 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
 
   const palette: DitherPalette =
     // A picture tinted in the agent's hue is the same picture in a chat as on home: home's palette (the session's is the band's, made to glow).
-    cfg.colour === 'mono' ? 'mono' : custom ? 'custom' : surface === 'onboarding' && cfg.colour === 'agent' ? 'mono' : ground && !wantsImage ? SESSION_PALETTE[agent] : HOME_PALETTE[agent];
+    cfg.colour === 'mono' ? 'mono' : custom ? 'custom' : surface === 'onboarding' && cfg.colour === 'agent' ? 'mono' : !wantsImage ? SESSION_PALETTE[agent] : HOME_PALETTE[agent];
   const { gain, opacity } = wantsImage ? imageStrength(amount) : strength(amount);
   const live = surface === 'home' || surface === 'onboarding';
   // An image is still unless an effect plays over it: drawn once, then the field rests until the
@@ -283,8 +286,9 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
         overlay={effect ? cfg.effectAmount / 100 : 0}
         column={mini ?? groundColumn(reading, wantsImage, narrow)}
         hue2={wantsImage || palette === 'mono' ? 0 : FIELD_HUE2}
-        // A picture let through at half that: it is brighter than a pattern's tone.
-        bloom={waiting || !bloom ? null : wantsImage ? [bloom[0], bloom[1], bloom[2] * 0.5, bloom[3], bloom[4], bloom[5]] : bloom}
+        // A picture is let through as a pattern is: in the void it keeps its own drawing (field.ts `image`),
+        // at about a quarter of its light; at half that, its trees and water were gone under the column.
+        bloom={waiting || !bloom ? null : bloom}
       />
     );
   }

@@ -1370,7 +1370,13 @@ export class Field {
     // under text is a glow with no edge in it (a ridge's line ran under body text).
     const S = this.sides && this.colD > 0 ? P.soft : undefined;
     if (S) {
-      const k = 1 - this.columnAt(px);
+      let k = 1 - this.columnAt(px);
+      // In the void under a short conversation (the bloom) no text is read: there the picture keeps
+      // its own drawing, its trees and its ridges, where it shows through the column.
+      if (k > 0 && this.bloomNow[2] > 0) {
+        const q = this.bloomShape(px, py);
+        if (q > 0) k *= 1 - Math.min(1, q * 1.6);
+      }
       if (k > 0) {
         const st = S[a] + (S[b] - S[a]) * tx;
         lum += (st + (S[c] + (S[d] - S[c]) * tx - st) * ty - lum) * k;

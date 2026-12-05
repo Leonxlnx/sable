@@ -106,8 +106,8 @@ describe('a picture tinted in a chosen colour', () => {
     const src = readFileSync(new URL('../src/art/Backdrop.tsx', import.meta.url), 'utf8');
     expect(src).toContain("groundImageGain(cfg.colour === 'image')");
     expect(src).toContain('groundReach(cfg.reach, wantsImage)');
-    // The same picture as on home: home's palette, not the band's (the ground of a pattern takes the band's palette, a picture home's).
-    expect(src).toContain('ground && !wantsImage ? SESSION_PALETTE[agent] : HOME_PALETTE[agent]');
+    // The same picture as on home: home's palette, not the band's (a pattern takes the band's palette on every surface, a tinted picture home's).
+    expect(src).toContain('!wantsImage ? SESSION_PALETTE[agent] : HOME_PALETTE[agent]');
   });
 
   it('is held down at its brightest as a pattern is; a picture in its own colours keeps its range', () => {
@@ -449,6 +449,24 @@ describe('a composed field (round 4)', () => {
     expect(tl).toContain('useTellVoid(sessionId, scroller, content, loaded && !ahead)');
     const view = readFileSync(new URL('../src/features/session/SessionView.tsx', import.meta.url), 'utf8');
     expect(view).toContain('useVoid(sessionId)');
+  });
+});
+
+describe('a picture in a chat (round 6)', () => {
+  it('keeps the column 90% ink up to 40 px outside the text, and only then comes up', () => {
+    const [width, feather, depth] = GROUND_COLUMN_IMAGE;
+    // The column's share of the light at a distance from the text's edge (field.ts columnAt, finish).
+    const share = (outside: number) => {
+      const u = Math.min(1, Math.max(0, (READING_COLUMN / 2 + outside - width / 2) / feather));
+      return 1 - depth * (1 - u * u * (3 - 2 * u));
+    };
+    expect(share(0)).toBeLessThanOrEqual(0.1 + 1e-9);
+    expect(share(40)).toBeLessThanOrEqual(0.1 + 1e-9);
+    // Beyond, it comes up over the feather to the picture's whole light.
+    expect(share(40 + feather / 2)).toBeGreaterThan(0.4);
+    expect(share(40 + feather)).toBeCloseTo(1, 5);
+    // A tablet's narrower column keeps the same air.
+    expect(groundColumn(600, true, false)[0]).toBe(600 + 80);
   });
 });
 
