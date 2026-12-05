@@ -26,21 +26,24 @@ export function takeCardLeft(now = performance.now(), within = 1000): boolean {
   return hit;
 }
 
-let trayMoved = 0;
+/** When each chat's queue tray last changed the dock's height (by session id). */
+const trayMoved = new Map<string, number>();
 
 /**
- * The queue tray changes the dock's height now (QueueTray: a row came, left, the tray folds). Everything
- * the tray moves glides on the rise's curve and clock (composer/stack-glide.ts `RISE`, `riseMs`), and
- * the conversation's end, which follows the dock a frame later (Timeline.tsx), must take the same: on
- * the dock's own curve it ran ahead of the tray's edge. A prompt card keeps the dock's curve.
+ * The queue tray of chat `session` changes the dock's height now (QueueTray: a row came, left, the tray
+ * folds). Everything the tray moves glides on the rise's curve and clock (composer/stack-glide.ts `RISE`,
+ * `riseMs`), and the conversation's end, which follows the dock a frame later (Timeline.tsx), must take
+ * the same: on the dock's own curve it ran ahead of the tray's edge. A prompt card keeps the dock's curve.
+ * Per chat: a cue no Timeline took (its first observer, a switch of chat) never reaches another chat's
+ * conversation (the other side of a race, a chat opened within the 400 ms).
  */
-export function cueTrayMoved(now = performance.now()): void {
-  trayMoved = now;
+export function cueTrayMoved(session: string, now = performance.now()): void {
+  trayMoved.set(session, now);
 }
 
-/** Whether the dock's change being handled now is the queue tray's (true once per cue, and only for 400 ms after it). */
-export function takeTrayMoved(now = performance.now(), within = 400): boolean {
-  const hit = trayMoved > 0 && now - trayMoved <= within;
-  trayMoved = 0;
-  return hit;
+/** Whether the dock's change being handled now in chat `session` is its queue tray's (true once per cue, and only for 400 ms after it). */
+export function takeTrayMoved(session: string, now = performance.now(), within = 400): boolean {
+  const at = trayMoved.get(session);
+  trayMoved.delete(session);
+  return at !== undefined && now - at <= within;
 }

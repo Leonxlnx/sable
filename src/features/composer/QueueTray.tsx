@@ -170,7 +170,7 @@ function readTray(clip: HTMLElement): { height: number; rows: Map<string, number
  * above by what the dock's height changed. The list does not clip meanwhile (a row held still at
  * its lower edge would be cut), unless it scrolls.
  */
-function glideTray(clip: HTMLElement, was: { height: number; rows: Map<string, number> }, now: { height: number; rows: Map<string, number> }, hold = false) {
+function glideTray(clip: HTMLElement, session: string, was: { height: number; rows: Map<string, number> }, now: { height: number; rows: Map<string, number> }, hold = false) {
   const cq = trayOf(clip);
   if (!cq || reducedMotion()) return;
   const m = rowMoves(was.rows, now.rows, was.height, now.height);
@@ -183,13 +183,13 @@ function glideTray(clip: HTMLElement, was: { height: number; rows: Map<string, n
   // that was 13 to 32 px between two presented frames, and 37 px across one late frame of a fold.
   const ms = riseMs(share);
   const ease = RISE;
-  // A row that came waits for the page as one taken out by hand does: the press is followed by the
-  // send's own layers and the row's render, and what moves sets off together once frames are on time.
-  if (share > 0.5) hold = true;
+  // A row that came sets off with the commit, on the compositor, in step with the send's line to it (which
+  // keeps its own clock): held for the page on a gate of the main thread, the new words landed over the old
+  // bottom row for as long as frames came late. Only a change by hand waits for the page (`hold`).
   const list = cq.querySelector<HTMLElement>('.cq-list');
   const open = list && list.scrollHeight <= list.clientHeight + 1;
   if (open) list.style.overflow = 'visible';
-  if (Math.abs(share) > 0.5) cueTrayMoved();
+  if (Math.abs(share) > 0.5) cueTrayMoved(session);
   // By hand and shorter: the conversation's end, which follows the dock, waits with it (Timeline.tsx).
   if (hold && share < -0.5) cueCardLeft();
   const edge = glideY(cq, m.tray, t, { ms, ease, hold });
@@ -224,7 +224,7 @@ function glideTray(clip: HTMLElement, was: { height: number; rows: Map<string, n
  * (Timeline.tsx, the dock's shorter branch) come down with it on the same clock. A row whose words
  * are still in it (removed by hand, taken back to edit) lets them go first.
  */
-function foldTray(clip: HTMLElement, height: number, fade: boolean, hold = false) {
+function foldTray(clip: HTMLElement, session: string, height: number, fade: boolean, hold = false) {
   const share = trayShare(height);
   const ghost = reducedMotion() ? null : ghostOf(clip, { anchor: 'bottom' });
   clip.style.display = 'none';
@@ -237,7 +237,7 @@ function foldTray(clip: HTMLElement, height: number, fade: boolean, hold = false
   if (copy) copy.style.clipPath = 'none';
   const t = performance.now();
   const ms = riseMs(share);
-  cueTrayMoved();
+  cueTrayMoved(session);
   // (Words that already flew out of the row are hidden in it, and stay so in the copy.)
   if (fade) for (const w of ghost.querySelectorAll<HTMLElement>('.cq-text')) if (w.style.opacity !== '0') play(w, [{ opacity: 1 }, { opacity: 0 }], { duration: WORDS_OUT, easing: 'ease-out', fill: 'forwards' });
   const slide = copy ? play(copy, [{ translate: '0 0' }, { translate: `0 ${share}px` }], { duration: ms, easing: RISE.css, fill: 'forwards' }) : null;
@@ -381,7 +381,7 @@ export const QueueTray = memo(function QueueTray({ sessionId, queue, running, st
     const hold = takeByHand();
     if (!shown.length) {
       // The tray empties: it folds into the pane in one piece (an exiting section still stands).
-      if (host.style.display !== 'none' && was.height > 0) foldTray(host, was.height, true, hold);
+      if (host.style.display !== 'none' && was.height > 0) foldTray(host, sessionId, was.height, true, hold);
       else host.style.display = 'none';
       geo.current = { height: 0, rows: new Map() };
       return;
@@ -399,7 +399,7 @@ export const QueueTray = memo(function QueueTray({ sessionId, queue, running, st
       r.style.display = 'none';
     }
     const now = readTray(host);
-    glideTray(host, was, now, hold);
+    glideTray(host, sessionId, was, now, hold);
     geo.current = now;
   }, [queue, shownKey, sessionId]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
