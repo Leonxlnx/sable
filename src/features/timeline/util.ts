@@ -97,12 +97,12 @@ export function stampParts(ts: number, now = Date.now()): { day: string; time: s
 }
 
 /**
- * When a turn ended, among its facts under the answer ("2.7k tokens · $0.19 · Today 00:40"): always
- * with its day, since a bare "00:40" after a cost reads as a duration. Today, Yesterday, else the date.
+ * When a turn ended, among its facts under the answer ("2.7k tokens · $0.19 · 11:20"): today the time
+ * alone (a live chat's "Today" on every answer said nothing), Yesterday, else the date and the time.
  */
 export function endedParts(ts: number, now = Date.now()): { day: string; time: string } {
   const { day, time } = stampParts(ts, now);
-  if (!day) return { day: 'Today', time };
+  if (!day) return { day: '', time };
   const y = new Date(now);
   y.setDate(y.getDate() - 1);
   return { day: new Date(ts).toDateString() === y.toDateString() ? 'Yesterday' : day, time };

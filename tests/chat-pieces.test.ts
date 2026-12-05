@@ -71,9 +71,17 @@ describe('fades', () => {
     // It comes and goes by a short fade of its opacity (a transition on the compositor), hidden once gone.
     expect(shade).toContain('opacity: 0');
     expect(shade).toMatch(/transition:\s*opacity 140ms var\(--ease\),\s*visibility 0s linear 140ms;/);
-    // The same fade across the whole column (a radial one was weak at the column's edges, where lines begin): 28 px, solid at the pane.
-    expect(shade).toContain('linear-gradient(to top, var(--sheet) 6px');
-    expect(shade).toContain('transparent 28px) 50% 100% / min(var(--column), calc(100% - 240px)) 28px no-repeat');
+    // The same fade across the whole column (a radial one was weak at the column's edges, where lines begin): solid at the pane, gone 54 px up.
+    expect(shade).toContain('linear-gradient(to top, var(--sheet) 18px');
+    expect(shade).toContain('transparent 54px) 50% 100% / min(var(--column), calc(100% - 240px)) 54px no-repeat');
+    // The pill (16 to 46 px up, its middle 31) stands on ink: a solid ellipse covers it and 10 px round it.
+    const pill = /radial-gradient\(ellipse (\d+)px (\d+)px at 50% calc\(100% - (\d+)px\), var\(--sheet\) (\d+)%/.exec(shade);
+    expect(pill).not.toBeNull();
+    const [rx, ry, mid, solid] = pill!.slice(1).map(Number);
+    expect(mid).toBe(31);
+    const r = (x: number, y: number) => Math.sqrt((x / rx) ** 2 + (y / ry) ** 2);
+    // The pill's corner (about 60 x 15 from its middle) with 10 px of air.
+    expect(r(70, 25)).toBeLessThan(solid / 100);
     // Only away from the end, and no element with an animation of its own over the scroller.
     expect(rule(css, '.tl[data-away]::after')).toContain('visibility: visible');
     // No clip of its own away from the end: the resting cut (--dock-cut) already ends what scrolls.

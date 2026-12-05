@@ -67,11 +67,11 @@ describe('Settings › General shows a default agent even when the saved one is 
   });
 });
 
-describe('the time a turn ended reads as a time, never as a duration', async () => {
+describe('the time a turn ended', async () => {
   const { endedParts } = await import('../src/features/timeline/util');
-  it('always carries its day', () => {
+  it('is the time alone today, and carries its day before', () => {
     const now = new Date(2026, 11, 2, 0, 50).getTime();
-    expect(endedParts(new Date(2026, 11, 2, 0, 40).getTime(), now).day).toBe('Today');
+    expect(endedParts(new Date(2026, 11, 2, 0, 40).getTime(), now)).toEqual({ day: '', time: '00:40' });
     expect(endedParts(new Date(2026, 11, 1, 23, 10).getTime(), now).day).toBe('Yesterday');
     expect(endedParts(new Date(2026, 10, 28, 9, 5).getTime(), now).day).toMatch(/28 Nov/);
   });

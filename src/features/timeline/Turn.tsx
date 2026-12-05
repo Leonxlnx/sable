@@ -128,7 +128,8 @@ export const TurnFoot = memo(function TurnFoot({ turn }: { turn: TurnGroup }) {
   const parts: string[] = [];
   const tokens = end?.type === 'turn' ? end.outputTokens || end.inputTokens : 0;
   if (tokens) parts.push(`${formatTokens(tokens)} tokens`);
-  if (end?.type === 'turn' && end.costUsd) parts.push(formatCost(end.costUsd));
+  // A cost under a cent is no figure worth a place ("<$0.01" read as markup).
+  if (end?.type === 'turn' && end.costUsd && end.costUsd >= 0.01) parts.push(formatCost(end.costUsd));
   const breakdown = end?.type === 'turn' && (end.inputTokens || end.outputTokens) ? `${formatTokens(end.inputTokens)} tokens read, ${formatTokens(end.outputTokens)} written` : undefined;
 
   const retryShown = failed && !limitHolds && !!again() && mayCall('session.rewind');
