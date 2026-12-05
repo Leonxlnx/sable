@@ -18,7 +18,7 @@ import { ItemList, ItemRow, estimate } from './items';
 import { REVEAL_EVENT, rootOf, type RevealDetail } from './reveal';
 import { foldedTurn } from './changes';
 import { Tail } from './Tail';
-import { runsOn, TurnFoot } from './Turn';
+import { handsActsOn, TurnFoot } from './Turn';
 import { checkpointStart, earlyWords, liveBelowCards, runSpan, shapeIndex, startingTurn, turnsIndex, type Group, type Segment, type StepsChunk, type TurnGroup } from './turns';
 import { stabilize, type Kept } from './stabilize';
 import { leadTitle } from './lead-in';
@@ -404,9 +404,8 @@ export const TurnList = memo(function TurnList({ ids }: { ids: string[] }) {
       continue;
     }
     const g = groups[i];
-    const n = groups[i + 1];
-    // A run of turns the agent began by itself has its acts once, under the newest (Turn.tsx `runsOn`).
-    const ownRun = g.kind === 'turn' && n?.kind === 'turn' && runsOn(useStore.getState().data[sessionId]?.items ?? emptyIndex, g.key, n.key);
+    // A run of turns the agent began by itself has Copy and Fork once, under the newest (Turn.tsx `handsActsOn`).
+    const ownRun = g.kind === 'turn' && handsActsOn(useStore.getState().data[sessionId]?.items ?? emptyIndex, g, groups[i + 1]);
     rows.push(g.kind === 'item' ? <ItemRow key={g.key} id={g.id} /> : <TurnView key={g.key} turn={g} ownRun={ownRun} />);
   }
 
