@@ -12,8 +12,11 @@ import { describe, expect, it, vi } from 'vitest';
 // The phone's own alias, which this suite's config does not know.
 vi.mock('@m/ui/icon-data', async () => await import('../mobile/src/ui/icon-data'));
 
+// By a path the root type check does not follow (the phone's module resolves `@m` through its own config).
+const MD = '../mobile/src/lib/md';
+const { closeOpenMarks, renderMarkdown } = (await import(/* @vite-ignore */ MD)) as { closeOpenMarks: (t: string) => string; renderMarkdown: (t: string, streaming?: boolean) => string };
+
 import { FOLLOW_JUMP, FOLLOW_MIN, FOLLOW_TAU_MS, followStep } from '../mobile/src/lib/follow';
-import { closeOpenMarks, renderMarkdown } from '../mobile/src/lib/md';
 import { PASS_MS, passState, settledRows } from '../mobile/src/lib/queue-pass';
 
 const src = (rel: string) => readFileSync(path.join(__dirname, '..', rel), 'utf8');
