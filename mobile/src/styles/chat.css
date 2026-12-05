@@ -1772,6 +1772,13 @@ button.bg-line:active .bg-line-text {
   box-decoration-break: clone;
   /* r05: a short chip is never split across two lines (the desktop's rule: whole up to 28 characters) */
   white-space: nowrap;
+  /* code is never bold, in a bold lead-in too (the desktop's rule): bold mono shouted beside the words */
+  font-weight: 400;
+}
+
+/* in a heading a hair firmer, as the desktop's */
+.md :is(h1, h2, h3, h4) code {
+  font-weight: 450;
 }
 
 /* a long chip (lib/md.ts md-long) breaks inside, as words do */
