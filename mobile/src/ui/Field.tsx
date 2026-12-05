@@ -479,6 +479,9 @@ export function Field({
       whole = false;
     };
 
+    // A stage with no row its light reaches (home over a list: its light lives at the foot) has nothing
+    // to draw: no drift, no wake, no beat (review r04, minor: it woke for 8 s after every touch).
+    const dark = () => !!live.current.stage && lit.length === 0;
     const loop = () => {
       raf = 0;
       // Off screen nothing is drawn (lib/screen.ts: the page may be held visible there while a chat works).
@@ -494,7 +497,7 @@ export function Field({
         return;
       }
       const awake = onStage && performance.now() < awakeUntil;
-      if ((live.current.active || awake) && !live.current.waiting && !live.current.hidden && !reduced && !saver())
+      if ((live.current.active || awake) && !live.current.waiting && !live.current.hidden && !reduced && !saver() && !dark())
         timer = window.setTimeout(
           () => {
             timer = 0;
@@ -541,7 +544,7 @@ export function Field({
       : null;
     if (bar) barRo!.observe(bar);
     const onBeat = (b: Beat) => {
-      if (reduced || live.current.hidden || saver()) return;
+      if (reduced || live.current.hidden || saver() || dark()) return;
       const r = canvas.getBoundingClientRect();
       box = { left: r.left, top: r.top, width: Math.max(1, r.width), height: Math.max(1, r.height) };
       const nx = b.x === undefined ? 0.5 : (b.x - box.left) / box.width;
@@ -551,7 +554,7 @@ export function Field({
     };
     beats.add(onBeat);
     const onWake = () => {
-      if (!live.current.stage || live.current.hidden || reduced) return;
+      if (!live.current.stage || live.current.hidden || reduced || dark()) return;
       const resting = !timer && !raf;
       awakeUntil = performance.now() + AWAKE_MS;
       if (resting) kick();

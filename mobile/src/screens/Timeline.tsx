@@ -21,6 +21,7 @@ import { writeHead } from '@m/lib/write-head';
 import { steadyTail, useSmoothLength } from '@desk/features/timeline/smooth';
 import { haptic, openExternal, shareText } from '@m/lib/native';
 import { turnFiles, turnSummary } from '@m/lib/turn-summary';
+import { wholeText } from '@m/lib/whole-text';
 import { nav } from '@m/lib/nav';
 import { putDraft } from '@m/lib/put-draft';
 import { readReview, type PhoneReview } from '@m/lib/review';
@@ -2102,27 +2103,39 @@ function ShareTurn({ sid, turn }: { sid: string; turn: TurnGroup }) {
     const leadItem = lead ? d.items[lead] : undefined;
     const answer = answerId ? d.items[answerId] : undefined;
     const span = turnSpan(d.items, turn);
-    const text = turnSummary({
-      title: meta?.title ?? 'Chat',
-      agent: meta ? PROVIDER_NAME[meta.provider] : 'Agent',
-      prompt: leadItem?.type === 'user' ? leadItem.text : undefined,
-      worked: span && span >= 1000 ? shortDuration(span) : undefined,
-      steps: turn.segments.reduce((n, x) => n + x.steps, 0),
-      files: turnFiles(d.items, d.children, turn.ids),
-      answer: answer?.type === 'text' ? answer.text : undefined,
-      cwd: meta?.cwd,
-    });
-    void shareText(text, meta?.title).then((ok) => !ok && setState({ toast: { text: 'Nothing here can share it', level: 'error', at: Date.now() } }));
+    const e = epoch();
+    // The answer whole, as Copy has it (a cut one is asked for first).
+    void wholeText(answer, () => fetchItem(sid, answerId!))
+      .then((got) => {
+        if (!still(e)) return;
+        const text = turnSummary({
+          title: meta?.title ?? 'Chat',
+          agent: meta ? PROVIDER_NAME[meta.provider] : 'Agent',
+          prompt: leadItem?.type === 'user' ? leadItem.text : undefined,
+          worked: span && span >= 1000 ? shortDuration(span) : undefined,
+          steps: turn.segments.reduce((n, x) => n + x.steps, 0),
+          files: turnFiles(d.items, d.children, turn.ids),
+          answer: got?.text,
+          cwd: meta?.cwd,
+        });
+        return shareText(text, meta?.title).then((ok) => !ok && setState({ toast: { text: 'Nothing here can share it', level: 'error', at: Date.now() } }));
+      })
+      .catch(() => still(e) && setState({ toast: { text: 'Could not share the answer', level: 'error', at: Date.now() } }));
   };
   // 2.36: one quiet row of 44 px targets under the answer (Share stood alone as a small word): copy the
   // answer, send the turn on. Marks only; each says what it is to a screen reader.
+  // A cut answer is asked for whole first (lib/whole-text.ts, review r04 #3): "Copied" is never a part.
   const copy = () => {
-    const answer = answerId ? sessionData(getState(), sid).items[answerId] : undefined;
-    if (answer?.type !== 'text') return;
-    void navigator.clipboard
-      ?.writeText(answer.text)
-      .then(() => (haptic('success'), setState({ toast: { text: 'Copied', level: 'success', at: Date.now() } })))
-      .catch(() => {});
+    if (!answerId) return;
+    const e = epoch();
+    void wholeText(sessionData(getState(), sid).items[answerId], () => fetchItem(sid, answerId))
+      .then(async (got) => {
+        if (!got || !still(e)) return;
+        await navigator.clipboard?.writeText(got.text);
+        haptic('success');
+        setState({ toast: { text: got.whole ? 'Copied' : 'Copied the part the phone has', level: 'success', at: Date.now() } });
+      })
+      .catch(() => still(e) && setState({ toast: { text: 'Could not copy the answer', level: 'error', at: Date.now() } }));
   };
   return (
     <>

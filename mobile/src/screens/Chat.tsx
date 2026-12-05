@@ -13,7 +13,8 @@ import { applyFull, applyOlder, closeGap, fetchItem, fetchNewer, fetchOlder, get
 import { around, growDown, growUp, MOUNT_MAX, rangeOf, SpacerSums, trimTop, type Win } from '@m/lib/window';
 import { matchRanges, searchWords } from '@m/lib/find';
 import { canStop, followSent, limitWaitWords, limitWaits, newestSent, waitsOnYou, wholeForFind, worksNow } from '@m/lib/chat-rules';
-import { FOLLOW_JUMP, followStep, takeSentHere } from '@m/lib/follow';
+import { useCovered } from '@m/ui/covered';
+import { FOLLOW_JUMP, followStep, keepsEnd, takeSentHere } from '@m/lib/follow';
 import { groupTurns, stabilize, startingTurn } from '@m/lib/turns';
 import { onOutgoing, outgoing } from '@m/lib/phone-send';
 import { rowCame, standingEntry } from '@m/lib/stand-in';
@@ -55,6 +56,8 @@ export function Chat({ id, at, seq, find }: { id: string; at?: string; seq?: num
   const listed = useStore((st) => !!st.fresh);
   const connState = useStore((st) => st.conn);
   const desktop = useStore((st) => st.desktop);
+  // Under a newer screen (its changes, a diff) its light rests (ui/covered.ts).
+  const covered = useCovered();
   // Racing another chat that is still there: its header carries the race key.
   const racing = useStore((st) => {
     const r = openRace(st.sessions[id]);
@@ -105,7 +108,7 @@ export function Chat({ id, at, seq, find }: { id: string; at?: string; seq?: num
 
   return (
     <div className="screen chat" data-live={live || undefined} data-waiting={waiting || undefined}>
-      <Field palette={paletteFor(s.provider)} amount={0.82} focusX={0.5} spread={0.8} active={live} waiting={waiting} under=".composer, .ro-foot" band={FOOT_BAND} glow={0.9} steady={0.5} />
+      <Field palette={paletteFor(s.provider)} amount={0.82} focusX={0.5} spread={0.8} active={live && !covered} waiting={waiting} under=".composer, .ro-foot" band={FOOT_BAND} glow={0.9} steady={0.5} hidden={covered} />
       <ChatHead
         title={s.title}
         sub={connState === 'open' ? [s.chat ? undefined : baseName(homeFolder(s)), accountWord].filter(Boolean).join(' · ') || undefined : undefined}
@@ -427,11 +430,12 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
   }, []);
 
   // While a turn writes, the view travels to the newest line instead of being put there a line at a time
-  // (lib/follow.ts `followStep`): the scroll is written once a frame until it is at the end; a touch, a
-  // reader who scrolled away, or growth too large to travel ends it. At rest the view is simply at the end.
+  // (lib/follow.ts `followStep`): the scroll is written once a frame until it is at the end; a reader who
+  // scrolled away or growth too large to travel ends it, and a finger down holds it (`cut`: it goes on
+  // when the finger lifts, review r04 #2). At rest the view is simply at the end.
   const busyRef = useRef(busy);
   busyRef.current = busy;
-  const travel = useRef({ raf: 0, last: 0 });
+  const travel = useRef({ raf: 0, last: 0, cut: false });
   const followEnd = useCallback(() => {
     const el = scroller.current;
     if (!el) return;
@@ -448,6 +452,7 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
     const tick = (t: number) => {
       travel.current.raf = 0;
       const sc = scroller.current;
+      travel.current.cut = touch.current.down;
       if (!sc || !atBottom.current || touch.current.down) return;
       const end = sc.scrollHeight - sc.clientHeight;
       const rest = end - sc.scrollTop;
@@ -515,8 +520,17 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
     return () => el.removeEventListener('sable:hold', onHold);
   }, []);
 
-  // Only your own scrolling lets go of the newest line (a smooth jump or a growing answer never does).
+  // Only your own scrolling lets go of the newest line (a smooth jump, the travel or a growing answer never
+  // does: lib/follow.ts `keepsEnd`).
   const touch = useRef({ down: false, at: 0 });
+  const lastTop = useRef(0);
+  const lifted = () => {
+    touch.current = { down: false, at: performance.now() };
+    // A travel a finger held goes on once it lifts (after this frame's measure: a drag upward let go there).
+    if (!travel.current.cut) return;
+    travel.current.cut = false;
+    requestAnimationFrame(() => atBottom.current && !touch.current.down && followEnd());
+  };
   const frame = useRef(0);
   // While the conversation moves, the prompt bar drops its blur (drawn again every frame otherwise); at rest it is glass again.
   const moving = useRef(0);
@@ -544,8 +558,8 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
     const byHand = touch.current.down || performance.now() - touch.current.at < 1200;
     // At the newest only where the newest is: the window reaches it and nothing waits after it.
     const newest = r.hi >= ks.length && !gappedRef.current;
-    if (gap < 48 && newest) atBottom.current = true;
-    else if (byHand) atBottom.current = false;
+    atBottom.current = keepsEnd(atBottom.current, { gap, newest, byHand, top: el.scrollTop, lastTop: lastTop.current });
+    lastTop.current = el.scrollTop;
     setShowJump(gap > 600 || !newest);
     if (el.scrollTop - sp.top < 600 && !anchor.current) {
       if (r.lo > 0) {
@@ -768,11 +782,12 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
     <>
     <div
       className="thread"
+      data-head-scroller
       ref={scroller}
       onScroll={onScroll}
       onTouchStart={() => (touch.current.down = true)}
-      onTouchEnd={() => (touch.current = { down: false, at: performance.now() })}
-      onTouchCancel={() => (touch.current = { down: false, at: performance.now() })}
+      onTouchEnd={lifted}
+      onTouchCancel={lifted}
     >
       <div className="thread-content" ref={content}>
         {(start > 0 || cursor) && (

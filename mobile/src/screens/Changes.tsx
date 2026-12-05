@@ -119,7 +119,7 @@ export function ChangesScreen({ id, items, lead }: { id: string; items?: string[
         <span className="sub-head-title">Changes</span>
         <span className="icon-btn-spacer" />
       </header>
-      <div className="changes-scroll">
+      <div className="changes-scroll" data-head-scroller>
         {(d || items || (online && !entry.error)) && <Meta items={!!items} data={d} leadText={leadText} status={!online && d ? connWord(connState, listed) : undefined} />}
         {body}
       </div>
@@ -657,7 +657,7 @@ export function DiffScreen({ id, path, items }: { id: string; path: string; item
           <span className="icon-btn-spacer" />
         )}
       </header>
-      <div className="diff-scroll" ref={scroller}>
+      <div className="diff-scroll" data-head-scroller ref={scroller}>
         {body}
       </div>
       <AnimatePresence initial={false}>

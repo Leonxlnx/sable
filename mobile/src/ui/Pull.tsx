@@ -114,7 +114,7 @@ export function Pull({ onRefresh, children, className }: { onRefresh: () => Prom
   }, []);
 
   return (
-    <div className={className} ref={scroller}>
+    <div className={className} data-head-scroller ref={scroller}>
       <div className="pull" ref={mark} aria-hidden>
         <LogoMark size={26} cells />
       </div>

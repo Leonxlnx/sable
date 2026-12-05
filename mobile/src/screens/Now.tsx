@@ -46,7 +46,7 @@ export function NowScreen() {
         <span className="sub-head-title">Now</span>
         <span className="icon-btn-spacer" />
       </header>
-      <div className="now-scroll">
+      <div className="now-scroll" data-head-scroller>
         {ids.length === 0 ? (
           <p className="lm-empty">{connState === 'open' ? 'Nothing is running.' : `What runs shows when ${desktop ?? 'the computer'} is back.`}</p>
         ) : (

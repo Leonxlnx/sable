@@ -3,9 +3,11 @@
  * under it, one hairline there (base.css `.screen[data-scrolled]`). Before, the head's ink faded into the
  * page over 12 px and a line passing under the title stood half there, like a ghost of it.
  *
- * One listener for every screen (scroll events do not bubble: it listens in the capture phase): a
- * scroller in a screen with a head marks that screen while it is scrolled. It writes only when the state
- * changes; nothing is read but the scroller's own offset.
+ * One listener for every screen (scroll events do not bubble: it listens in the capture phase): the
+ * screen's own main scroller (marked `data-head-scroller`) marks its screen while it is scrolled. Nothing
+ * else counts (review r04 #6: the composer's field, a code block or a table scrolled sideways, home's
+ * filters each set or cleared the line). It writes only when the state changes; nothing is read but the
+ * scroller's own offset.
  */
 
 /** Scrolled past this many px: something stands under the head. */
@@ -25,7 +27,7 @@ export function installHeadEdge(doc: Document = document) {
     'scroll',
     (e) => {
       const el = e.target;
-      if (!(el instanceof HTMLElement)) return;
+      if (!(el instanceof HTMLElement) || !el.hasAttribute('data-head-scroller')) return;
       const screen = el.closest<HTMLElement>('.screen');
       if (!screen) return;
       let head = heads.get(screen);
