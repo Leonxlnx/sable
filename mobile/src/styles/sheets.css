@@ -1266,19 +1266,26 @@
   box-shadow: var(--press-up);
 }
 
-/* r05: the radios a step smaller and stronger (22 px on the faintest line read as large and thin), on the
-   label's first line; the rows a little tighter, so three answers with their words fit without a long sheet */
+/* r05: the radios a step smaller and stronger (22 px on the faintest line read as large and thin); the rows a
+   little tighter, so three answers with their words fit without a long sheet. A label alone stands centred in
+   its row; an answer with its words under it has its radio on the label's first line. */
 .q-choices .choice:not(.q-other) {
-  align-items: flex-start;
   min-height: 52px;
   padding-block: 10px;
+}
+
+.q-choices .choice:not(.q-other):has(.opt-desc) {
+  align-items: flex-start;
 }
 
 .q-choices .pick {
   width: 20px;
   height: 20px;
-  margin-top: 2px;
   box-shadow: inset 0 0 0 1.5px var(--text-3);
+}
+
+.q-choices .choice:has(.opt-desc) .pick {
+  margin-top: 2px;
 }
 
 .q-choices .opt-desc {
