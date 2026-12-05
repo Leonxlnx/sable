@@ -1599,10 +1599,10 @@ button.set-row:active {
 }
 
 /* r06: a card that waits wears no amber rim (colour on a container): its dot and its words say it. Its words
-   end before its acts: Stop (40) + 8 + Answer (about 82) + 12 from the edge, and a little air (review r06 #7;
-   while Stop asks, "Stop now" stands alone in that room) */
+   end at Stop's box: Stop (40) + 8 + Answer (about 84) + 12 from the edge; the glyph stands 15 px inside its box
+   (review r06 #7; while Stop asks, "Stop now" stands alone in that room) */
 .now-card[data-waiting] .now-open {
-  padding-right: 148px;
+  padding-right: 144px;
 }
 
 /* a running card: the activity line ends before the Stop glyph at the corner, and before "Stop now" while it asks */
