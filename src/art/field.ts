@@ -88,6 +88,12 @@ export interface Look {
    * so its brightest part is never one strip at an edge, and its colour is this much quieter (0..1).
    */
   imageSides?: number;
+  /**
+   * Home's light reaches higher at a low strength (0..1): a second, taller falloff from the focus
+   * given this share, so the upper stage holds a few quiet cells instead of flat black. The hollow
+   * behind the centre still keeps the headline on ink.
+   */
+  rise?: number;
 }
 
 /**
@@ -184,6 +190,9 @@ function blurred(lum: Float32Array, w: number, h: number, r: number): Float32Arr
   }
   return a;
 }
+
+/** How much further home's light reaches at its low strength (Look.rise). */
+export const RISE_REACH = 1.7;
 
 /** A pattern's light beside a reading column bends over here (0..1): the brightest spot of a chat is never its corner. */
 export const GROUND_CAP = 0.5;
@@ -596,6 +605,8 @@ export class Field {
   private spR = 1;
   private spIn = 0;
   private spEven = 0;
+  /** Look.rise, or 0. */
+  private rise = 0;
   // The reading column (Look.column): half width, feather and depth, and whether it takes all the light.
   private colH = 0;
   private colF = 1;
@@ -785,6 +796,7 @@ export class Field {
     this.spR = 0.1 + 1.8 * reach ** 1.3;
     this.spIn = 0;
     this.spEven = sstep(0.86, 1, reach);
+    this.rise = s.rise && s.rise > 0 && !s.column ? Math.min(1, s.rise) : 0;
     const col = s.full ? (s.column ?? null) : null;
     this.colH = col ? col[0] : 0;
     this.colF = col ? Math.max(0.001, col[1]) : 1;
@@ -921,7 +933,7 @@ export class Field {
     // Nothing but the bloom moved since a frame in which nothing else moved either: its rows alone
     // differ from that frame (where it stood then, and where it stands now).
     const calm = moved - bloomMoved < 2e-4 && this.fn === 0;
-    const only = JSON.stringify([s.variant, s.full, s.column ?? 0, s.angle ?? 0, s.seed, s.imageColour ?? 0, s.imageTop ?? 0, s.imageSides ?? 0, s.overlay ?? 0, s.react ?? 1, aspect, this.restK, this.lite, this.flat, this.px ? 1 : 0]);
+    const only = JSON.stringify([s.variant, s.full, s.column ?? 0, s.angle ?? 0, s.seed, s.imageColour ?? 0, s.imageTop ?? 0, s.imageSides ?? 0, s.rise ?? 0, s.overlay ?? 0, s.react ?? 1, aspect, this.restK, this.lite, this.flat, this.px ? 1 : 0]);
     this.bloomSpan = !fresh && calm && this.calm && only === this.only ? (bloomChanged ? [Math.min(b0 - r0, bl[0] - this.blReach), Math.max(b0 + r0, bl[0] + this.blReach)] : [1, 0]) : null;
     this.calm = calm;
     this.only = only;
@@ -1243,7 +1255,15 @@ export class Field {
     // A glow: brightest at the centre and thinning out all the way to the edge (no flat top, no rim).
     const u = d <= this.spIn ? 0 : d >= this.spR ? 1 : (d - this.spIn) / (this.spR - this.spIn);
     const q = 1 - u * u;
-    const f = q * q;
+    let f = q * q;
+    if (this.rise > 0) {
+      // The same falloff RISE_REACH times as far: what it adds is given a low share (Look.rise).
+      const r = this.spR * RISE_REACH;
+      const ut = d >= r ? 1 : d / r;
+      const qt = 1 - ut * ut;
+      const ft = qt * qt;
+      if (ft > f) f += (ft - f) * this.rise;
+    }
     return f + (1 - f) * this.spEven;
   }
 

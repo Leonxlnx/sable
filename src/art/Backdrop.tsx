@@ -286,6 +286,9 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
       {...common}
       {...(homePicture ? { imageTop: HOME_IMAGE_TOP } : null)}
       {...(homePicture && cfg.style === 'dither' ? { grid: false, cells: GROUND_IMAGE_CELLS } : null)}
+      // A pattern on home reaches up the stage at a low strength (field.ts Look.rise): the upper stage
+      // was flat black over the light low on it. A picture has its own light there.
+      rise={stage && !wantsImage ? HOME_RISE : 0}
       // A still picture follows no pointer: every move drew its whole stage of fine cells again.
       pointer={common.pointer && moving}
       still={swatch || (cfg.speed === 0 && !wantsImage)}
@@ -306,6 +309,9 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
     />
   );
 }
+
+/** The share of home's light that reaches higher up the stage (Look.rise). */
+export const HOME_RISE = 0.6;
 
 /** An image's strength: it shows from the first step (a picture at a few percent is just a stain), up to as it is at 100. */
 function imageStrength(a: number) {

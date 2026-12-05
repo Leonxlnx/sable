@@ -536,17 +536,17 @@ export function ConnectBanner() {
   const signedIn = useStore((s) => connectableAgents(s.providers).some((id) => isSignedIn(s.providers[id])));
   // Not known yet (a first start, before the agents answered): no call to sign in that goes a moment later.
   const checking = useStore((s) => anyChecking(s.providers, connectableAgents(s.providers)));
-  if (!ready || signedIn || checking) return null;
+  // The first agent there is to sign in to (Claude Code where it is installed, else Codex).
+  const agent = useStore((s) => connectableAgents(s.providers).find((id) => s.providers[id]?.installed) ?? connectableAgents(s.providers)[0]);
+  if (!ready || signedIn || checking || !agent) return null;
+  // One quiet line under the composer, no box: the agent's mark and its words as one bare chip that
+  // opens Accounts (a box of its own read as an opaque slab under the glass).
   return (
     <motion.div className="connect-banner" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, delay: 0.18, ease }}>
-      <span className="cb-marks" aria-hidden>
-        <ProviderMark provider="claude" size={16} />
-        <ProviderMark provider="codex" size={16} />
-      </span>
-      <p className="cb-text">Sign in to Claude Code or Codex to start working.</p>
-      <button type="button" className="btn btn-sm" onClick={() => openSettings('accounts')}>
-        Connect
-        <Icon name="arrow-right" size={13} />
+      <button type="button" className="chip cbn-chip" onClick={() => openSettings('accounts')}>
+        <ProviderMark provider={agent} size={14} />
+        <span>Sign in to {PROVIDER_NAME[agent]}</span>
+        <Icon name="arrow-right" size={12} className="cbn-arrow" />
       </button>
     </motion.div>
   );

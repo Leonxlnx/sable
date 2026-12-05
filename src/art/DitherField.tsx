@@ -429,6 +429,7 @@ export function DitherField({
   imageColour,
   imageTop,
   imageSides,
+  rise,
   overlay,
   band = false,
   column = null,
@@ -451,7 +452,7 @@ export function DitherField({
   const [ready, setReady] = useState(false);
   // Bumped when the worker fails, so every field rebuilds on the main thread.
   const [gen, setGen] = useState(0);
-  const look: Look = { variant, palette, focus, gain, speed, seed, full, spot, angle, hue, sat, imageColour, imageTop, imageSides, overlay, react: react ? reactGain : 0 };
+  const look: Look = { variant, palette, focus, gain, speed, seed, full, spot, angle, hue, sat, imageColour, imageTop, imageSides, rise, overlay, react: react ? reactGain : 0 };
   const live = useRef(look);
   /** The host's height in layout pixels as last laid out (the column's unit). */
   const hostH = useRef(0);
@@ -834,7 +835,7 @@ export function DitherField({
 
   useEffect(() => {
     port.current?.look(live.current);
-  }, [variant, palette, focus[0], focus[1], gain, speed, seed, full, spot?.[0], spot?.[1], spot?.[2], angle, hue, sat, imageColour, imageTop, imageSides, overlay, react, reactGain, column?.[0], column?.[1], column?.[2], column?.[3], column?.[4], bloom?.[0], bloom?.[1], bloom?.[2], bloom?.[3], bloom?.[4], bloom?.[5]]);
+  }, [variant, palette, focus[0], focus[1], gain, speed, seed, full, spot?.[0], spot?.[1], spot?.[2], angle, hue, sat, imageColour, imageTop, imageSides, rise, overlay, react, reactGain, column?.[0], column?.[1], column?.[2], column?.[3], column?.[4], bloom?.[0], bloom?.[1], bloom?.[2], bloom?.[3], bloom?.[4], bloom?.[5]]);
 
   useEffect(() => {
     syncRef.current();

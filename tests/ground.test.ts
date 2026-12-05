@@ -520,3 +520,39 @@ describe('the review of round 4', () => {
     expect(f.bloomSpan).toBeNull();
   });
 });
+
+describe('home', () => {
+  it('its light reaches higher at a low strength, and a chat ground keeps its own', () => {
+    const top = (l: Look) => {
+      const f = field(l);
+      const out = new Float32Array(4);
+      let sum = 0;
+      for (let x = 0.05; x < ASPECT; x += 0.05) for (const y of [0.05, 0.15, 0.25]) (f.shade(x, y, out), (sum += out[3]));
+      return sum;
+    };
+    const home: Look = { ...look(null), spot: [0.62, 1, 0.72] };
+    expect(top({ ...home, rise: 0.6 })).toBeGreaterThan(top(home) * 1.2);
+    // Near the focus nothing changes: it adds only where the light was falling off.
+    const at = (l: Look) => {
+      const f = field(l);
+      const out = new Float32Array(4);
+      f.shade(ASPECT * 0.62, 0.98, out);
+      return out[3];
+    };
+    expect(at({ ...home, rise: 0.6 })).toBeCloseTo(at(home), 2);
+    // A chat's ground (a column) has no rise.
+    const ground: Look = { ...look(chat), spot: [0.62, 1, 0.72] };
+    expect(top({ ...ground, rise: 0.6 })).toBe(top(ground));
+    const backdrop = readFileSync(new URL('../src/art/Backdrop.tsx', import.meta.url), 'utf8');
+    expect(backdrop).toContain('rise={stage && !wantsImage ? HOME_RISE : 0}');
+  });
+
+  it('the sign-in line is one bare chip with no box', () => {
+    const css = readFileSync(new URL('../src/features/connect/connect.css', import.meta.url), 'utf8');
+    const banner = /\n\.connect-banner \{([^}]*)\}/.exec(css)![1];
+    expect(banner).not.toMatch(/border|background/);
+    const tsx = readFileSync(new URL('../src/features/connect/Connect.tsx', import.meta.url), 'utf8');
+    expect(tsx).toContain('className="chip cbn-chip"');
+    expect(tsx).toContain('Sign in to {PROVIDER_NAME[agent]}');
+  });
+});
