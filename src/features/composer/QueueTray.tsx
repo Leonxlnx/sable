@@ -8,7 +8,7 @@ import { dissolve, ghostOf } from '@/lib/dissolve';
 import { play, reducedMotion } from '@/lib/motion';
 import { PAUSED_WORDS, acknowledgedOrder, bindRow, keepByHandWord, keptByHand, keyOf, trayActs, withExpected, type ExpectedRow, type TrayAct } from './queue-rows';
 import { landInTray, launchFromTray } from './flight';
-import { STACK_EASE, aboveTray, clearFor, glideMs, glideY, holdTogether, rowMoves, trayShare } from './stack-glide';
+import { STACK_EASE, aboveTray, clearFor, glideMs, glideY, gliding, holdTogether, rowMoves, trayShare } from './stack-glide';
 import { cueCardLeft } from '@/features/session/dock-glide';
 import { removeQueued, reorderQueue, resumeQueue, sendQueuedNow } from '@/state/actions';
 import { useStore } from '@/state/store';
@@ -199,8 +199,11 @@ function glideTray(clip: HTMLElement, was: { height: number; rows: Map<string, n
   }
   if (Math.abs(share) > 0.5) for (const el of aboveTray(clip)) glideY(el, share, t, { ms, hold });
   if (edge && open && list) {
+    // Not while a later glide of the tray goes on, also one that still waits for the page (`hold`,
+    // paused at its first frame): a second removal right after the first cancelled this glide, and its
+    // end let the list clip the rows of the second while they glided.
     const done = () => {
-      if (!cq.getAnimations().some((a) => a !== edge && a.playState === 'running')) list.style.overflow = '';
+      if (!gliding(cq)) list.style.overflow = '';
     };
     edge.finished.then(done, done);
   }

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { followStart, followY, glideY, holdTogether, springAt } from '../src/features/composer/stack-glide';
+import { readFileSync } from 'node:fs';
+import { followStart, followY, glideY, gliding, holdTogether, springAt } from '../src/features/composer/stack-glide';
 
 /** A stand-in for an element and its animations: what the glides ask of them, nothing drawn. */
 function fakeEl() {
@@ -196,5 +197,51 @@ describe('a follow that holds the live line in place (stack-glide.ts followY wit
     await Promise.resolve();
     await Promise.resolve();
     expect(line.attrs.has('data-riding')).toBe(false);
+  });
+});
+
+describe('the review of the holds (cook r03, findings 4 and 5)', () => {
+  it('a tray glide replaced by one that still waits for the page is still under way (the list keeps its overflow open)', () => {
+    vi.stubGlobal('window', { setTimeout: () => 0, clearTimeout: () => {} });
+    vi.stubGlobal('requestAnimationFrame', () => 0);
+    try {
+      const tray = fakeEl();
+      expect(gliding(tray.el)).toBe(false);
+      glideY(tray.el, 28, 0, { hold: true });
+      // The second removal, a moment later: the first glide is cancelled, the second waits paused.
+      glideY(tray.el, 28, 30, { hold: true });
+      expect(tray.made[0].playState).toBe('idle');
+      expect(tray.made[1].playState).toBe('paused');
+      expect(gliding(tray.el)).toBe(true);
+      tray.made[1].cancel();
+      expect(gliding(tray.el)).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    const src = readFileSync('src/features/composer/QueueTray.tsx', 'utf8');
+    expect(src).toContain("if (!gliding(cq)) list.style.overflow = '';");
+  });
+
+  it('the dock taking over a follow that held the live line leaves no riding mark on it', async () => {
+    const content = fakeEl();
+    const line = fakeEl();
+    followY(content.el, 23, 0, 10, undefined, { el: line.el, share: 1 });
+    expect(line.attrs.has('data-riding')).toBe(true);
+    // The dock gets shorter: its glide replaces the follow and holds the same row with an animation of its own.
+    glideY(content.el, -30, 10, { ms: 260, beside: () => [line.el.animate([{ translate: '0 30px' }, { translate: '0 0' }]) as unknown as Animation] });
+    expect(line.made[0].playState).toBe('idle');
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(line.attrs.has('data-riding')).toBe(false);
+  });
+
+  it('a newer follow holding the same row keeps the mark', async () => {
+    const content = fakeEl();
+    const line = fakeEl();
+    followY(content.el, 23, 0, 10, undefined, { el: line.el, share: 1 });
+    followY(content.el, 23, 40, 10, undefined, { el: line.el, share: 1 });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(line.attrs.has('data-riding')).toBe(true);
   });
 });
