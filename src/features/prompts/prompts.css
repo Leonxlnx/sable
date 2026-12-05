@@ -185,6 +185,52 @@
   border-radius: 0 0 var(--r-md) var(--r-md);
 }
 
+/* A plan cut by its fade says how to read on: "Show all" stands on the fade, at the well's foot, and
+   lets the well grow to the card's own height (the card is capped by the window; past that it scrolls,
+   and the fade stays). Gone once the end is in view or the plan is whole. */
+.pc-plan[data-whole] {
+  max-height: none;
+}
+
+.pc-expand {
+  position: sticky;
+  /* 3 px over the well's foot, on the faded last line: never over a line still read in full. */
+  bottom: -10px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  height: 22px;
+  margin: -22px auto 0;
+  padding: 0 8px 0 10px;
+  border-radius: var(--r-pill);
+  font-size: var(--t-small);
+  font-weight: var(--w-medium);
+  color: var(--text-2);
+  background-color: var(--panel-3);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  transition:
+    background-color var(--d-1) var(--ease),
+    color var(--d-1) var(--ease),
+    scale var(--d-spring-soft) var(--spring-soft);
+}
+
+.pc-expand:hover {
+  color: var(--text);
+  background-color: var(--panel-4);
+}
+
+.pc-expand:active {
+  scale: var(--press);
+  transition-duration: var(--d-1), var(--d-1), 70ms;
+}
+
+.pc-expand:focus-visible {
+  outline: var(--focus-w) solid var(--focus);
+  outline-offset: 2px;
+}
+
 
 .pc-target {
   display: flex;
@@ -281,22 +327,9 @@
   margin-left: auto;
 }
 
-/* A plan's second way to approve is a ghost: the card has one filled key, the ivory one (two filled
-   keys of one height read as two answers of one weight). */
-.pc[data-kind='plan'] .pc-foot-yes .btn:not(.btn-primary) {
-  --btn-bg: transparent;
-  box-shadow: none;
-  color: var(--text-2);
-}
-
-.pc[data-kind='plan'] .pc-foot-yes .btn:not(.btn-primary):hover {
-  background-color: var(--ctl-hover);
-  color: var(--text);
-}
-
-.pc[data-kind='plan'] .pc-foot-yes .btn:not(.btn-primary):active {
-  background-color: var(--ctl-press);
-}
+/* A plan's second way to approve is the plain filled key (`.btn`, one fill step), beside the one
+   ivory key: as a ghost its words read as a label, not as an answer one can press. "Keep planning"
+   stays a ghost on the left. */
 
 /* A ghost's word on the text edge, as in the deck: its pill reaches 8 px past it. */
 .pc-foot-no {
@@ -555,13 +588,9 @@ button.qc-opt:active {
   box-shadow: inset 0 0 0 1px var(--focus-field);
 }
 
-/* Until a choice is made the way forward is a quiet ghost beside Skip (a filled box that could not be
-   pressed read as a key held down); with a choice it is the card's one ivory key. */
-.qc-foot .btn-primary:disabled:not([data-busy]) {
-  --btn-bg: transparent;
-  box-shadow: none;
-  color: var(--text-3);
-}
+/* Until a choice is made Next is a quiet filled key (the primitive's own not-ready state: one fill
+   step, its hairline, dim words; as a bare ghost word it read as a label); with a choice it is the
+   card's one ivory key. */
 
 /* Skip's word on the text edge, its pill where the option rows' pills begin. */
 .qc-foot {
