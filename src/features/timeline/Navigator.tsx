@@ -8,6 +8,7 @@ import { Icon } from '@/icons';
 import { plural } from '@/lib/format';
 import { highlightRuns } from '@/lib/fuzzy';
 import { reducedMotion, uiZoom } from '@/lib/motion';
+import { drawnY } from '@/features/composer/stack-glide';
 import { useStore } from '@/state/store';
 import { Kbd } from '@/ui';
 import { useTimeline } from './ctx';
@@ -81,9 +82,13 @@ const sigOf = (l: NavLayout) => `${l.built.lead}|${l.built.gapFrom}|${l.built.hi
 /** How long a jump holds its row in place while what is around it settles (ms). */
 const PIN_MS = 1500;
 
-/** The scroll position that puts a row at the landing place, within the scroller's range. */
+/**
+ * The scroll position that puts a row at the landing place, within the scroller's range. Where the row
+ * rests, not where it is drawn: a glide on the conversation (its end followed while text streams, the
+ * dock's) draws it up to some 40 px off its place, and runs out after the jump.
+ */
 function landing(sc: HTMLElement, el: HTMLElement): number {
-  const y = (el.getBoundingClientRect().top - sc.getBoundingClientRect().top) / uiZoom() + sc.scrollTop;
+  const y = (el.getBoundingClientRect().top - sc.getBoundingClientRect().top) / uiZoom() - drawnY(el.closest('.tl-content')) + sc.scrollTop;
   return Math.max(0, Math.min(sc.scrollHeight - sc.clientHeight, y - LAND));
 }
 

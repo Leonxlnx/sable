@@ -265,6 +265,15 @@ function speedOf(r: Run, now: number): number {
   return (glideLeft(r.from, elapsed + 1, r.ms) - glideLeft(r.from, Math.max(0, elapsed - 1), r.ms)) / (elapsed >= 1 ? 2 : 1) * 1000;
 }
 
+/**
+ * Whether a glide or follow on `el` is under way or still waits to set off (held at its first frame,
+ * `hold`): a glide that replaced another counts, so whoever waits for the end of the one it replaced
+ * (the tray's list keeping its overflow visible) waits on.
+ */
+export function gliding(el: Element | null | undefined): boolean {
+  return !!el && alive(runs.get(el));
+}
+
 /** How far from its place a glide on `el` is drawn right now (0: none, or it is over). Worked out from its own start. */
 export function drawnY(el: Element | null | undefined, now = performance.now()): number {
   const r = el ? runs.get(el) : undefined;
@@ -362,7 +371,7 @@ export function followStart(from: number, v0: number, w: number, limit: FollowLi
  * fastest frame for a step from rest is `d * w / e` per second: 28 px at w = 10 is 103 px/s, under
  * 2 px a frame at 60 Hz. `stiff` is `w`, or a rule that gives it for the whole way (`from`).
  */
-export function followY(el: Element | null | undefined, d: number, now = frameTime(), stiff: number | ((from: number) => number) = 10, limit?: FollowLimit, hold?: FollowHold): Animation | null {
+export function followY(el: Element | null | undefined, d: number, now = frameTime(), stiff: number | ((from: number) => number) = 10, limit?: FollowLimit, hold?: FollowHold, shown = false): Animation | null {
   if (!el || reducedMotion()) return null;
   const prev = runs.get(el);
   let from = d;
@@ -374,16 +383,28 @@ export function followY(el: Element | null | undefined, d: number, now = frameTi
     for (const a of prev.beside) a.cancel();
   }
   runs.delete(el);
-  if (limit) ({ from, v0 } = followStart(from, v0, typeof stiff === 'number' ? stiff : stiff(from), limit));
+  const stiffAt = (x: number) => (typeof stiff === 'number' ? stiff : stiff(x));
+  // Cut to the room first: the bounds on the start's speed are worked out with the stiffness of the way
+  // it really goes. With the stiffness of the uncut way (a 100 px way cut to 30 at -900 px/s) the spring
+  // was let leave faster than one of its own stiffness reaches home without passing it: 13 px past.
+  if (limit) {
+    const x = from > limit.max ? Math.max(0, limit.max) : from;
+    ({ from, v0 } = followStart(x, v0, stiffAt(x), limit));
+  }
   if (Math.abs(from) < 0.5 && Math.abs(v0) < SPRING_REST_V) return null;
-  const w = typeof stiff === 'number' ? stiff : stiff(from);
+  const w = stiffAt(from);
   const path = springPath(from, v0, w);
   const anim = play(el, path.frames, { duration: path.ms, easing: 'linear' });
   if (!anim) return null;
   // Started on this frame's clock, not pending: a pending animation holds its first keyframe until the
   // frame after, and a line that came every few frames held the conversation still for one frame in
   // each (the page read 6, 0, 7, 0 px) and then made it up. Its start known, the next frame moves on.
-  if (typeof document !== 'undefined' && typeof document.timeline?.currentTime === 'number') anim.startTime = now;
+  // `shown`: from the frame that first shows it instead (pending), as a glide made in the same commit is
+  // (a taken steer's row, User.tsx): when that frame reaches the screen 40 ms late, a follow on this
+  // frame's clock is 40 ms along in it while the row's glide has not begun (the conversation above
+  // stepped 29 to 45 px at a take, the card with it).
+  const onFrame = !shown && typeof document !== 'undefined' && typeof document.timeline?.currentTime === 'number';
+  if (onFrame) anim.startTime = now;
   const beside: Animation[] = [];
   if (hold && hold.share > 0) {
     // The same path the other way, scaled: on the same clock, so what it holds stands still on screen
@@ -391,10 +412,14 @@ export function followY(el: Element | null | undefined, d: number, now = frameTi
     const back = path.frames.map((f) => ({ ...f, translate: `0 ${(-parseFloat(String(f.translate).split(' ')[1]) * hold.share).toFixed(2)}px` }));
     const h = play(hold.el, back, { duration: path.ms, easing: 'linear' });
     if (h) {
-      if (typeof document !== 'undefined' && typeof document.timeline?.currentTime === 'number') h.startTime = now;
+      if (onFrame) h.startTime = now;
       hold.el.setAttribute('data-riding', '');
+      riding.add(h);
+      // The mark stays only while another follow's hold rides the same row: never for another animation
+      // that happens to be on it (the dock's glide puts the live line's own hold there, and the line kept
+      // the riding row's opaque ink after both were over).
       const off = () => {
-        if (!hold.el.getAnimations().some((a) => a !== h && a.playState === 'running' && runs.get(el)?.beside.includes(a))) hold.el.removeAttribute('data-riding');
+        if (!hold.el.getAnimations().some((a) => a !== h && riding.has(a) && a.playState === 'running')) hold.el.removeAttribute('data-riding');
       };
       h.finished.then(off, off);
       beside.push(h);
@@ -403,6 +428,9 @@ export function followY(el: Element | null | undefined, d: number, now = frameTi
   runs.set(el, { from, t0: now, ms: path.ms, anim, held: false, beside, spring: { w, v0 } });
   return anim;
 }
+
+/** The holds a follow put on a row it keeps in place (`followY`, `data-riding`). */
+const riding = new WeakSet<Animation>();
 
 /** Something inside a follow that keeps its place on screen (`followY`): `share` of the follow is taken back on it (1: all). */
 export interface FollowHold {

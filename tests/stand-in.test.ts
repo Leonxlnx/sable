@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TimelineItem } from '@shared/protocol';
 import { readFileSync } from 'node:fs';
-import { markStandInRise, resetStandIns, RISE_WITHIN, standInRising, standInRose, standInRows, type StandIn } from '../src/features/timeline/stand-in';
+import { addStandIn, dropStandIn, resetStandIns, RISE_WITHIN, scopeStandIn, standInRising, standInRose, standInRows, type StandIn } from '../src/features/timeline/stand-in';
 
 const user = (id: string, text: string, ts: number) => ({ id, type: 'user', text, ts }) as TimelineItem;
 const note = (id: string, ts: number) => ({ id, type: 'notice', text: 'Conversation compacted', ts }) as unknown as TimelineItem;
@@ -77,35 +77,75 @@ describe('the line under a stand-in goes at once when its row already has its ou
 });
 
 describe('the conversation makes room for a sent message by a glide (stand-in.ts, Timeline.tsx)', () => {
-  it('the growth right after a stand-in was handed over is the card: asked without taking, taken once', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal('window', { setTimeout: (f: () => void, ms: number) => setTimeout(f, ms), clearTimeout: (id: number) => clearTimeout(id) });
+    vi.stubGlobal('requestAnimationFrame', (f: () => void) => setTimeout(f, 0));
     resetStandIns();
-    expect(standInRising(1_000)).toBe(false);
-    markStandInRise(1_000);
-    expect(standInRising(1_000)).toBe(true);
+  });
+  afterEach(() => {
+    resetStandIns();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+  /** A stand-in handed to the conversation (its render's moment marked), and when. */
+  const handed = (session: string | null, submitId: string) => {
+    const s = addStandIn('go on', session, submitId)!;
+    vi.advanceTimersByTime(1);
+    return s;
+  };
+
+  it('the growth right after a stand-in was handed over is the card: asked without taking, taken once', () => {
+    expect(standInRising('c1')).toBe(false);
+    handed('c1', 'u1');
+    const t = performance.now();
+    expect(standInRising('c1', t)).toBe(true);
     // Asking does not take it: a frame whose observer ran before the card was laid out leaves it.
-    expect(standInRising(1_040)).toBe(true);
+    expect(standInRising('c1', t + 40)).toBe(true);
     standInRose();
-    expect(standInRising(1_041)).toBe(false);
+    expect(standInRising('c1', t + 41)).toBe(false);
   });
 
-  it('growth long after it is not the card (a render that never came, a refused send)', () => {
-    resetStandIns();
-    markStandInRise(2_000);
-    expect(standInRising(2_000 + RISE_WITHIN)).toBe(true);
-    expect(standInRising(2_001 + RISE_WITHIN)).toBe(false);
-    resetStandIns();
+  it('growth long after it is not the card (a render that never came)', () => {
+    handed('c1', 'u1');
+    const t = performance.now();
+    expect(standInRising('c1', t + RISE_WITHIN - 5)).toBe(true);
+    expect(standInRising('c1', t + RISE_WITHIN + 2)).toBe(false);
+  });
+
+  it("only that card's own chat takes it (another conversation in the page never does), from home once its chat exists", () => {
+    handed('c1', 'u1');
+    expect(standInRising('c2')).toBe(false);
+    expect(standInRising('c1')).toBe(true);
+    standInRose();
+    const home = handed(null, 'u2');
+    expect(standInRising('c3')).toBe(false);
+    scopeStandIn(home, 'c3');
+    expect(standInRising('c3')).toBe(true);
+  });
+
+  it('a card dropped before it was drawn (a refused send) is no growth to glide for', () => {
+    const s = handed('c1', 'u1');
+    dropStandIn(s);
+    expect(standInRising('c1')).toBe(false);
   });
 
   it('the view keeps its end in that frame and draws the conversation where it stood (never a step, never a scroll written per frame)', () => {
     const src = readFileSync('src/features/timeline/Timeline.tsx', 'utf8');
-    const at = src.indexOf('standInRising() && live.current');
+    const at = src.indexOf('standInRising(chat.current) && live.current');
     expect(at).toBeGreaterThan(0);
-    const branch = src.slice(at, src.indexOf('} else keepEnd();', at));
+    // The branch ends where the dock's own glide begins (r03: the anchor named a branch that no longer existed, so the slice ran to the file's end).
+    const end = src.indexOf('} else if (docked) {', at);
+    expect(end).toBeGreaterThan(at);
+    const branch = src.slice(at, end);
     // The end first, then the glide by what the view moved, on the compositor (stack-glide.ts `glideY`).
     expect(branch.split(/\s+/).join(' ')).toContain('pin(); const moved = el.scrollTop - top;');
     expect(branch).toContain('standInRose();');
     expect(branch).toContain('glideY(inner, moved, undefined, { ms: ');
-    // Reduced motion and a travel already under way keep the plain end.
-    expect(src.slice(at, at + 120)).toContain('!glide.current.raf && !reducedMotion()');
+    // Reduced motion and a travel already under way keep the plain end; only this chat's card, only growth below the newest words.
+    expect(src.slice(at, at + 160)).toContain('!glide.current.raf && !reducedMotion() && standInBelow(inner, prevWords)');
+    const below = src.slice(src.indexOf('function standInBelow('));
+    expect(below.slice(0, 400)).toContain("inner.querySelector(':scope > .tg[data-standin]')");
+    expect(below.slice(0, 400)).toContain('Math.abs(layoutTop(mark.el, inner) - mark.at) <= 2');
   });
 });

@@ -6,6 +6,8 @@ import { setFindMarks, stepMessage } from '@/features/timeline/nav-bus';
 import { revealItem } from '@/features/timeline/reveal';
 import { Icon } from '@/icons';
 import { holderRef } from '@/lib/holder-mark';
+import { uiZoom } from '@/lib/motion';
+import { drawnY } from '@/features/composer/stack-glide';
 import { useStore } from '@/state/store';
 import { IconButton } from '@/ui';
 import { findHits, jumpTarget, ordinal, startAt, step, totalOf, type Cursor, type FindSource } from './find';
@@ -150,10 +152,14 @@ export function ConversationFind({ sessionId }: { sessionId: string }) {
         if (!scroller) return;
         const r = target.getBoundingClientRect();
         const s = scroller.getBoundingClientRect();
-        if (r.top >= s.top + 72 && r.bottom <= s.bottom - 180) return;
+        // Where the match rests, not where a glide on the conversation draws it now (its end followed
+        // while text streams: up to some 40 px off), which runs out after the scroll.
+        const off = drawnY(row.closest('.tl-content')) * uiZoom();
+        const top = r.top - off;
+        if (top >= s.top + 72 && r.bottom - off <= s.bottom - 180) return;
         // The reader moves the view here: the timeline must not pull it back to the end.
         scroller.dispatchEvent(new KeyboardEvent('keydown', { key: 'PageUp' }));
-        scroller.scrollBy({ top: r.top - s.top - s.height * 0.38, behavior: smooth ? 'smooth' : 'auto' });
+        scroller.scrollBy({ top: top - s.top - s.height * 0.38, behavior: smooth ? 'smooth' : 'auto' });
       };
       bring(!window.matchMedia('(prefers-reduced-motion: reduce)').matches);
       late = window.setTimeout(() => bring(false), 760);
