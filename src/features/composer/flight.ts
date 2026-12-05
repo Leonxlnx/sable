@@ -5,7 +5,8 @@ import { freezeSignal, pour, prewarmSignal, type Pour } from './signal';
 import { fieldBeatAt } from '@/art/events';
 import { quarterTiles } from '@/art/veil';
 import { addStandIn, dropStandIn, scopeStandIn, standInTaken } from '@/features/timeline/stand-in';
-import { drawnY, gliding, rideAgainst, rideOn, riseReaches } from './stack-glide';
+import { gliding, rideAgainst, rideOn, riseReaches } from './stack-glide';
+import { drawnOff, handGather } from '@/features/timeline/gather';
 import { BORN, COLLAPSE, collapseEase, linearEasing, planSignal, shiftAt, shiftEase, type Box, type SignalPlan, type SignalSpec } from './signal-shape';
 
 /**
@@ -738,6 +739,9 @@ export function launchFlight(source: Source, opts: { dest: FlightDest; submitId?
   // view already follows it. Otherwise the conversation makes room for the card now.
   let early: HTMLElement | null = null;
   if (bubble) {
+    // A turn's gather under way (timeline/gather.ts) goes on as the dock's glide: the room-making lift
+    // below and the stand-in's rise move the conversation from here, and its `transform` is the lift's.
+    handGather(g.contentEl);
     pruneUnclaimed(t0);
     const i = unclaimed.findIndex((u) => claimable(f, 'timeline', u.key, u));
     if (i >= 0) early = unclaimed.splice(i, 1)[0].root;
@@ -1242,7 +1246,11 @@ function targetAt(f: Flight): { left: number; top: number; width: number; height
   // at where it was drawn, the sent card landed 80 px under its place, held there, and the row then
   // took it up by a glide of its own about 300 ms after the press.
   const own = f.row?.isConnected && f.row.contains(t) ? liftOf(f.row) : 0;
-  return { left: r.left / z, top: r.top / z - gap - slide - own, width: r.width / z, height: r.height / z };
+  // Drawn higher than its place (a glide that comes down, a turn's gather): the scroller is not longer for
+  // it, so `gap` says nothing of it, and the row rests that much lower.
+  const content = sc ? t.closest<HTMLElement>('.tl-content') : null;
+  const higher = Math.min(0, drawnOff(content));
+  return { left: r.left / z, top: r.top / z - gap - slide - own - higher, width: r.width / z, height: r.height / z };
 }
 
 /** The line has run its course. With a target the real thing takes over; without one the card waits. */
@@ -1309,7 +1317,7 @@ function land(f: Flight) {
       // stood where the row rests: the row keeps that place on the conversation's own clock. Brought
       // home by a glide of its own, against a conversation still moving, it dipped and came back.
       const content = shown.closest<HTMLElement>('.tl-content');
-      const rising = f.dest === 'timeline' && content ? drawnY(content) : 0;
+      const rising = f.dest === 'timeline' && content ? drawnOff(content) : 0;
       const rides = Math.abs(dx) <= 0.6 && Math.abs(rising) > 0.5 && Math.abs(dy + rising) <= 1 ? rideAgainst(content, shown) : null;
       if (!rides) play(shown, [{ translate: `${dx.toFixed(2)}px ${dy.toFixed(2)}px` }, { translate: '0px 0px' }], { duration: 200, easing: EASE_OUT });
       // Landed on a stand-in: the real row that takes its place before the rise is over rides on (`landInTimeline`).

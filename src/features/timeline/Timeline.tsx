@@ -20,7 +20,7 @@ import { DOCK_GLIDE_EASE, takeCardLeft, takeTrayMoved } from '@/features/session
 import { drawnY, followOwed, followY, frameTime, glideMs, glideY, RISE, riseMs, type FollowLimit } from '@/features/composer/stack-glide';
 import { END_EASY, endFollow, endSnap, endStiffness, glideFrame, sendFollower, tailGlide, tailPlace } from './follow';
 import { waitForRoom } from './smooth';
-import { gatherDrawn } from './gather';
+import { drawnOff } from './gather';
 import { useStaged } from '@/features/session/staged';
 import { useTellVoid } from '@/features/session/void';
 import { waitingIn } from '@/art/veil';
@@ -142,7 +142,7 @@ function followRoom(scroller: HTMLElement, inner: HTMLElement, words: HTMLElemen
   const z = uiZoom();
   // Screen pixels to the conversation's own (the follow's translate is in those); the glide under way on the conversation
   // drawn off, and a turn's gather (gather.ts: its own transform, the newest words held against it).
-  const top = inner.getBoundingClientRect().top / z - drawnY(inner, frameTime()) - gatherDrawn(inner, frameTime());
+  const top = inner.getBoundingClientRect().top / z - drawnOff(inner, frameTime());
   const rest = top + layoutTop(words, inner) + words.offsetHeight;
   const edge = body.getBoundingClientRect().bottom / z - cut;
   return { max: Math.max(0, edge - rest - 2), easy: END_EASY };
@@ -253,7 +253,7 @@ export function Timeline({ sessionId }: { sessionId: string }) {
    * jumped by what was left of the glide (+170 px, then clamped back frame by frame) whenever something
    * grew meanwhile. Drawn higher, nothing is added (overflow above the start is not scrollable).
    */
-  const endOf = useCallback((el: HTMLElement) => el.scrollHeight - el.clientHeight - Math.max(0, drawnY(content.current)), []);
+  const endOf = useCallback((el: HTMLElement) => el.scrollHeight - el.clientHeight - Math.max(0, drawnOff(content.current)), []);
 
   const pin = useCallback(() => {
     const el = scroller.current;
