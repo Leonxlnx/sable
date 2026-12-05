@@ -84,6 +84,12 @@ describe('sheets on one edge', () => {
     expect(tsx).toContain('className="q-other-go"');
     expect(tsx).not.toContain('btn ask-btn btn-ghost btn-block ask-later" disabled={busy} onClick={() => (deck ?');
   });
+  it('a question\'s steps say their width as a width (a WebView before 125 sized the row by content)', () => {
+    const step = rule(css, '.q-step');
+    expect(step).toContain('flex: 0 0 40px;');
+    expect(step).toContain('width: 40px;');
+    expect(rule(css, '.q-count')).toContain('white-space: nowrap;');
+  });
   it('a permission\'s first lines wrap inside the card, the next lines on the code\'s edge', () => {
     expect(rule(css, '.ask-patch[data-peek]')).toContain('white-space: pre-wrap;');
     expect(rule(css, '.ask-patch[data-peek] .pl')).toContain('text-indent: -32px;');

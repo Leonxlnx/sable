@@ -1230,11 +1230,14 @@
   display: none;
 }
 
-/* a bar per question, lit up to the one on show; each is a 44 px target (2.37: a step larger, 3 px) */
+/* a bar per question, lit up to the one on show; each is a 44 px target (2.37: a step larger, 3 px). Its
+   width is said as a width too: a WebView before Chromium 125 sizes a row by its items' content, not their
+   flex basis, and squeezed the steps and "1 of 2" into 57 px (seen on the emulator, WebView 124) */
 .q-step {
   display: grid;
   align-items: center;
   flex: 0 0 40px;
+  width: 40px;
   height: 44px;
 }
 
@@ -1255,8 +1258,10 @@
 }
 
 .q-count {
+  flex-shrink: 0;
   align-self: center;
   margin-left: 6px;
+  white-space: nowrap;
   font-size: var(--t-small);
   font-weight: var(--w-medium);
   color: var(--text-2);
