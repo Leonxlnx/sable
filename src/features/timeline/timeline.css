@@ -2568,8 +2568,8 @@ button:hover > .row-caret {
 
 /* ── time on hover ── */
 
-/* Out in the right margin, level with the first line; it appears in the frame the pointer arrives.
-   (A text's time on hover is gone from the conversation, below: the turn's time stands in its foot.) */
+/* A message's time (User.tsx: beside it, among its actions, below). A text has none of its own: the
+   turn's time stands in its foot (Turn.tsx). */
 .stamp {
   position: absolute;
   top: 11px;
@@ -2587,12 +2587,6 @@ button:hover > .row-caret {
 
 .stamp-day {
   color: var(--text-4);
-}
-
-.tl-item:hover > .stamp,
-.tl-item:focus-within > .stamp {
-  opacity: 1;
-  transition: none;
 }
 
 /* Beside the message, among its actions. */
@@ -2623,13 +2617,6 @@ button:hover > .row-caret {
 .turn-when[data-after]::before {
   content: '·';
   margin-right: 3px;
-}
-
-/* A text carries no time of its own: out in the margin it hung outside the column's edge, and laid
-   over the end of a line it hid words. The turn's foot gives the time with its facts, inside the
-   column, at every width. */
-.tl-item > .stamp:not(.user-stamp) {
-  display: none;
 }
 
 .turn-when {
