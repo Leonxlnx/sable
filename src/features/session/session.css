@@ -60,9 +60,9 @@
 }
 
 /* The cells' hairline screen only where the light is (static, so a mask is allowed): over the bare
-   column it read as a ruled sheet. The numbers are art/ground.ts's: half the column with its air (400), and the feather beyond (510). */
+   column it read as a ruled sheet. The numbers are art/ground.ts's: half the column with its air (392), and the feather beyond (522). */
 .session-ground > .dither-grid::after {
-  mask-image: linear-gradient(to right, #000 calc(50% - 510px), transparent calc(50% - 400px), transparent calc(50% + 400px), #000 calc(50% + 510px));
+  mask-image: linear-gradient(to right, #000 calc(50% - 522px), transparent calc(50% - 392px), transparent calc(50% + 392px), #000 calc(50% + 522px));
 }
 
 /* Its layer in the stage (App.tsx): a stage view under the conversation, kept across switches. */

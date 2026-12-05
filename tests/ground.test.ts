@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { Field, type Look } from '../src/art/field';
-import { GROUND_AIR, GROUND_COLUMN, GROUND_FEATHER, groundAmount, READING_COLUMN } from '../src/art/ground';
+import { GROUND_AIR, GROUND_COLUMN, GROUND_FEATHER, groundAmount, groundReach, READING_COLUMN } from '../src/art/ground';
 
 // The chat's ground: the person's backdrop across the whole stage of a chat, with no light behind the
 // reading column (Look.column), so the conversation stands on ink whatever the backdrop is.
@@ -69,12 +69,20 @@ describe('the reading column', () => {
 });
 
 describe('the ground’s strength', () => {
-  it('is a step calmer than home, nothing at Sessions 0, never stronger than home', () => {
-    expect(groundAmount({ amount: 10, sessionAmount: 16 })).toBe(8);
-    expect(groundAmount({ amount: 10, sessionAmount: 8 })).toBe(4);
+  it('is home’s at the default Sessions amount, less under it, nothing at Sessions 0, never stronger than home', () => {
+    expect(groundAmount({ amount: 10, sessionAmount: 16 })).toBe(10);
+    expect(groundAmount({ amount: 10, sessionAmount: 8 })).toBe(5);
     expect(groundAmount({ amount: 8, sessionAmount: 0 })).toBe(0);
-    expect(groundAmount({ amount: 60, sessionAmount: 100 })).toBe(48);
+    expect(groundAmount({ amount: 60, sessionAmount: 100 })).toBe(60);
     expect(groundAmount({ amount: 0, sessionAmount: 60 })).toBe(0);
+  });
+});
+
+describe('the ground’s reach', () => {
+  it('opens half way to the whole stage and never past it', () => {
+    expect(groundReach(72)).toBe(86);
+    expect(groundReach(100)).toBe(100);
+    expect(groundReach(0)).toBe(50);
   });
 });
 

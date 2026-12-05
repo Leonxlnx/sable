@@ -9,9 +9,9 @@ import type { BackdropConfig } from '@shared/protocol';
 /** The reading column's width: the `--column` token (styles/tokens.css). */
 export const READING_COLUMN = 760;
 /** The air the column's text keeps on each side before any light begins. */
-export const GROUND_AIR = 20;
+export const GROUND_AIR = 12;
 /** Over how many pixels the light comes up beside the column. */
-export const GROUND_FEATHER = 110;
+export const GROUND_FEATHER = 130;
 
 /** `DitherField`'s `column`: width, feather, and how much of the light the column takes (all of it). */
 export const GROUND_COLUMN: readonly [number, number, number] = [READING_COLUMN + 2 * GROUND_AIR, GROUND_FEATHER, 1];
@@ -19,11 +19,11 @@ export const GROUND_COLUMN: readonly [number, number, number] = [READING_COLUMN 
 /** The Sessions amount at which the ground is as strong as home at the same Amount (the default's). */
 export const GROUND_REFERENCE = 16;
 
-/** Beside text the backdrop is a step calmer than on home. */
-export const GROUND_CALM = 0.8;
+/** The ground against home at the same Amount: the same. The column keeps it off the text, so the margins need no second dimming. */
+export const GROUND_CALM = 1;
 
 /**
- * The ground's strength on home's scale: home's Amount, a step calmer, and dimmed further by a
+ * The ground's strength on home's scale: home's Amount, dimmed by a
  * Sessions amount under the default's, so one slider takes the band and the ground down together.
  * Nothing at Sessions 0; never stronger than home.
  */
@@ -33,3 +33,15 @@ export function groundAmount(cfg: Pick<BackdropConfig, 'amount' | 'sessionAmount
 
 /** A ground at rest drifts slower than home: it stands beside text. */
 export const GROUND_PACE = 0.6;
+
+/** How far the ground opens the person's Reach toward the whole stage. */
+export const GROUND_OPEN = 0.5;
+
+/**
+ * The ground's reach (0..100): home keeps its light off the middle with a short reach, which the
+ * reading column does here by itself, so the light may stand further round the stage. The focus stays
+ * the person's: the light still gathers where it does on home.
+ */
+export function groundReach(reach: number): number {
+  return reach + (100 - reach) * GROUND_OPEN;
+}
