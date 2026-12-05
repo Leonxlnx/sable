@@ -911,7 +911,8 @@
 
 /* lifted over the keyboard, the bar's foot down to the keyboard is the page's ink: no row shows between
    the bar and the keys (at rest the list may pass under the bar's foot) */
-.home-dock[data-focus]::before {
+/* (r06: only while the keyboard is up; with none the foot keeps its light, as at rest) */
+:root[data-kb] .home-dock[data-focus]::before {
   content: '';
   position: absolute;
   z-index: -2;
@@ -1329,11 +1330,12 @@
   flex-shrink: 0;
   width: 22px;
   height: 3px;
-  background: var(--text-2);
+  /* r06: the one live thing on the screen is not its quietest: the closed part in full ink */
+  background: var(--text);
 }
 
 .cps .cp-open {
-  background-color: var(--text-2);
+  background-color: var(--text);
   -webkit-mask: var(--checker) 0 0 / 2px 2px;
   mask: var(--checker) 0 0 / 2px 2px;
   transition: width 240ms var(--ease-out);

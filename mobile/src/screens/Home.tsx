@@ -16,7 +16,7 @@ import { hasWork, workLabel } from '@shared/work-label';
 import { limitWaitWords, limitWaits, worksNow } from '@m/lib/chat-rules';
 import { getState, refresh, setState, useStore, type State } from '@m/lib/store';
 import { useNow } from '@m/lib/useNow';
-import { Field, fieldBeat, fieldWake, paletteFor, type Horizon } from '@m/ui/Field';
+import { Field, Haze, fieldBeat, fieldWake, paletteFor, type Horizon } from '@m/ui/Field';
 import { Icon } from '@m/ui/icons';
 import { LogoMark, ProviderMark, RaceGlyph, Ring, StatusMark, Tiles, type Tone } from '@m/ui/marks';
 import { nowOf, REVEAL, SNAP, SPRING } from '@m/ui/motion';
@@ -92,7 +92,7 @@ const horizon = (at: number, h: number, empty: boolean): Horizon =>
   ({ x: 0.2, y: at / h, up: 16 / h, down: (empty ? 110 : 52) / h, spread: 1.15, amount: empty ? 0.3 : 0, cells: false });
 
 /** The foot's light: one band from the bottom edge to this far above the new-chat bar, where the list goes into ink. */
-const FOOT_BAND = { rise: 56 };
+const FOOT_BAND = { rise: 41, haze: true };
 
 /** The folder a chat belongs to on home: its own (a lane's chat: the folder it came from), or "Chats" for chats without one. */
 export const folderKey = (s: SessionMeta) => (s.chat ? '::chats' : norm(homeFolder(s)));
@@ -368,6 +368,7 @@ export function Home({ under }: { under: boolean }) {
           active={working > 0 && !under}
           hidden={under}
         />
+        {mayCall('session.create') && <Haze palette={paletteFor(defaultProvider)} lift={working > 0} hidden={under} />}
         {/* Scrolled, the horizon steps back behind the cards (ink over it, faded in by the scroll; home.css). */}
         <i className="home-shade" aria-hidden />
         <header className="home-bar">
@@ -498,7 +499,7 @@ export function Home({ under }: { under: boolean }) {
 
         {/* A new chat is the desktop's to start (a browser may not create one: web/allow.ts). */}
         {/* The foot's light: one band the bar floats on, over the list (its ink takes the rows before the bar). */}
-        {mayCall('session.create') && <Field className="foot-field" palette={paletteFor(defaultProvider)} amount={0.82} focusX={0.5} spread={0.8} under=".home-dock" band={FOOT_BAND} glow={0.9} steady={0.5} active={working > 0 && !under} hidden={under} />}
+        {mayCall('session.create') && <Field className="foot-field" palette={paletteFor(defaultProvider)} amount={0.82} focusX={0.5} spread={0.8} under=".home-dock" band={FOOT_BAND} lift={working > 0} glow={0.9} steady={0.5} active={working > 0 && !under} hidden={under} />}
         {mayCall('session.create') && <HomeDock covered={false} />}
 
         {(deckUsed || deck) && (

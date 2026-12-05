@@ -11,10 +11,10 @@
  */
 import { BAND_FULL } from './haze';
 
-/** How many rows the band's ink takes to come in: over 80% of its rise, 20 px at the most (0: a band with no ink). */
+/** How many rows the band's ink takes to come in: over 80% of its rise, 32 px at the most (0: a band with no ink). r06: long enough that a line is readable or gone, never half a glyph. */
 export function inkRows(band: { rise: number; ink?: boolean } | undefined, cell: number): number {
   if (!band || band.ink === false) return 0;
-  return Math.max(1, Math.min(20, band.rise * 0.8) / cell);
+  return Math.max(1, Math.min(32, band.rise * 0.8) / cell);
 }
 
 /**
@@ -25,7 +25,9 @@ export function inkRows(band: { rise: number; ink?: boolean } | undefined, cell:
 export function bandLight(y: number, cutRow: number, rows: number, top: number, side: number): number {
   if (y < cutRow) return 0;
   const v = Math.max(0, y - cutRow + 1 - top) / Math.max(1, rows - cutRow);
-  return Math.min(BAND_FULL, v ** 1.7) * side;
+  // r06: it comes in softly over its first third (the tint under it is its root: a steep start drew a ruled top)
+  const t = Math.min(1, v / 0.34);
+  return Math.min(BAND_FULL, v ** 1.25) * (t * t * (3 - 2 * t)) * side;
 }
 
 /** The ink's share at row `y`: a tenth or less on the band's first row, whole after `inkRise` rows (0: no ink). */
