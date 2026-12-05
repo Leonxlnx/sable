@@ -75,6 +75,21 @@ export function diffLines(text: string): string {
     .join('\n');
 }
 
+/**
+ * A patch in the desktop's diff language (2.36, the permission sheet): a row per line. Its tint and a 1 px
+ * rule at its left edge say added or removed, the sign is a mark of its own in the figure's colour, the code
+ * keeps the text's ink; a hunk's header is a quiet line (the first one, which only counts lines, is left out).
+ */
+export function diffRows(lines: string[]): string {
+  const rows = lines.map((line, i) => {
+    if (line.startsWith('@@')) return i === 0 && /^@@ -\d/.test(line) ? '' : `<span class="pl pl-hunk">${esc(line.replace(/^@@ ?/, ''))}</span>`;
+    const t = line.startsWith('+') ? '+' : line.startsWith('-') ? '-' : ' ';
+    const code = t === ' ' ? line.replace(/^ /, '') : line.slice(1);
+    return `<span class="pl" data-t="${t}"><span class="pl-s">${t === '-' ? '−' : t}</span>${esc(code) || ' '}</span>`;
+  });
+  return `<span class="pl-rows">${rows.join('')}</span>`;
+}
+
 const cache = new Map<string, string>();
 
 /** A line that continues the block before a blank line: a list item, or indented (a list's next paragraph, indented code). */

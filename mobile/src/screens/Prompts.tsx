@@ -5,8 +5,8 @@ import { fit } from '@m/lib/fit';
 import { pushBack } from '@m/lib/back';
 import { fromRoot } from '@m/lib/from-root';
 import { conn } from '@m/lib/conn';
-import { diffLines, renderMarkdown } from '@m/lib/md';
-import { answerCall, fileLabel, optionKey, patchLines, permissionKeys, questionKey, questionsDesktopOnly, scopeOf } from '@m/lib/asks';
+import { diffRows, renderMarkdown } from '@m/lib/md';
+import { answerCall, fileLabel, optionKey, patchLines, peekLines, permissionKeys, questionKey, questionsDesktopOnly, scopeOf } from '@m/lib/asks';
 import { haptic } from '@m/lib/native';
 import { sessionData, setState, useStore } from '@m/lib/store';
 import { permissionShown } from '@m/lib/shown';
@@ -151,6 +151,8 @@ export function PermissionBody({ sid, req, more, onLater, laterLabel = 'Later' }
   const content = !req.diff?.length && typeof d.content === 'string' && d.content ? d.content : undefined;
   // One changed file: its whole path is the change's own label (2.34: it stood twice, a well with the whole
   // path over a card with the short one). Nothing of the path is left out: the label wraps.
+  const patch = useMemo(() => (req.diff?.length ? patchLines(req.diff) : []), [req.diff]);
+  const peek = useMemo(() => peekLines(patch), [patch]);
   const oneFile = !!path && !content && req.diff?.length === 1 && !(req.diff[0].oldPath && req.diff[0].oldPath !== req.diff[0].path);
   // Files a share would hand over, each by its whole path (one outside the chat's folder is allowed only by name here).
   const files = d.files?.length ? d.files : undefined;
@@ -221,13 +223,15 @@ export function PermissionBody({ sid, req, more, onLater, laterLabel = 'Later' }
             <span className="del">−{del}</span>
             <Icon name="caretDown" size={14} weight="bold" className="ask-diff-caret" />
           </button>
-          <AnimatePresence initial={false}>
-            {showDiff && (
-              <motion.div className="ask-patch-wrap" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={REVEAL}>
-                <pre className="ask-patch no-drag" dangerouslySetInnerHTML={{ __html: diffLines(patchLines(req.diff).join('\n')) }} />
-              </motion.div>
+          {/* 2.36: the change itself is in the sheet: its first lines at once, all of it on a tap of the row. */}
+          {patch.length > 0 && <AutoHeight>
+            <pre className="ask-patch no-drag" data-peek={!showDiff || undefined} dangerouslySetInnerHTML={{ __html: diffRows(showDiff ? patch : peek.lines) }} />
+            {!showDiff && peek.more > 0 && (
+              <button type="button" className="ask-patch-more num" onClick={() => (haptic('select'), setShowDiff(true))}>
+                {peek.more} more {peek.more === 1 ? 'line' : 'lines'}
+              </button>
             )}
-          </AnimatePresence>
+          </AutoHeight>}
         </div>
       )}
       {content && (
@@ -347,7 +351,7 @@ const tabName = (q: Question, i: number) => q.header?.trim() || `Question ${i + 
  * answered), the answers as a card of rows with their own words under them, and one more row to
  * write something else. The key at the foot goes to the next question, and answers on the last.
  */
-export function QuestionBody({ sid, req, onLater, laterLabel = 'Later' }: { sid: string; req: QuestionRequest; onLater: () => void; laterLabel?: string }) {
+export function QuestionBody({ sid, req, onLater, deck = false }: { sid: string; req: QuestionRequest; onLater: () => void; /** In the deck: the quiet action goes on to the next card. */ deck?: boolean }) {
   // Picks are kept by the question's and option's ids (their words may be shortened for the phone).
   const [picked, setPicked] = useState<Record<string, string[]>>({});
   const [other, setOther] = useState<Record<string, string>>({});
@@ -363,6 +367,11 @@ export function QuestionBody({ sid, req, onLater, laterLabel = 'Later' }: { sid:
   const key = qk(at);
   const last = at === n - 1;
   const cut = !!(q as { cut?: boolean }).cut;
+  const hop = useRef(0);
+  useEffect(() => () => clearTimeout(hop.current), []);
+  // The key shows once there is something to send or to go on with: an answer here (several may be picked, or
+  // words written), or the last question with every one answered.
+  const keyShown = last ? ready || done(at) : done(at) && (q.multiSelect || !!(other[key] ?? '').trim());
 
   const go = (i: number) => {
     if (i === at || i < 0 || i >= n) return;
@@ -396,14 +405,18 @@ export function QuestionBody({ sid, req, onLater, laterLabel = 'Later' }: { sid:
 
   return (
     <div className="ask ask-q">
+      {/* 2.36: where it stands, said once: a hairline per question (lit up to this one; a tap goes there) and
+          "1 of 2". No numbered tabs. */}
       {n > 1 && (
         <div className="q-steps no-drag" role="tablist" aria-label="Questions">
           {req.questions.map((qq, i) => (
-            <button key={i} type="button" role="tab" aria-selected={i === at} className="q-step" data-on={i === at || undefined} data-done={done(i) || undefined} onClick={() => go(i)}>
-              {done(i) && i !== at ? <Icon name="check" size={12} weight="bold" /> : <span className="q-step-n num">{i + 1}</span>}
-              <span className="q-step-name">{tabName(qq, i)}</span>
+            <button key={i} type="button" role="tab" aria-selected={i === at} aria-label={tabName(qq, i)} className="q-step" data-on={i === at || undefined} data-done={done(i) || undefined} onClick={() => go(i)}>
+              <i />
             </button>
           ))}
+          <span className="q-count num">
+            {at + 1} of {n}
+          </span>
         </div>
       )}
       <AutoHeight className="q-pane">
@@ -436,6 +449,11 @@ export function QuestionBody({ sid, req, onLater, laterLabel = 'Later' }: { sid:
                       haptic('select');
                       setPicked((p) => ({ ...p, [key]: q.multiSelect ? (on ? (p[key] ?? []).filter((x) => x !== ok) : [...(p[key] ?? []), ok]) : on ? [] : [ok] }));
                       if (!q.multiSelect) setOther((x) => ({ ...x, [key]: '' }));
+                      // One answer and more questions to come: the pick itself goes on (no Next to press).
+                      if (!q.multiSelect && !on && !last) {
+                        clearTimeout(hop.current);
+                        hop.current = window.setTimeout(() => go(at + 1), 260);
+                      }
                     }}
                   >
                     <span className="pick" data-kind={q.multiSelect ? 'check' : 'radio'} aria-hidden>
@@ -468,18 +486,21 @@ export function QuestionBody({ sid, req, onLater, laterLabel = 'Later' }: { sid:
         {desktopOnly ? (
           <p className="ask-desk q-desk">Answer these on the desktop. The phone does not have all of them.</p>
         ) : (
-          <button type="button" className="btn btn-primary btn-block ask-btn" disabled={busy || (last ? !ready : !done(at))} onClick={next}>
-            {busy ? <span className="dots" /> : last ? 'Answer' : 'Next'}
-          </button>
+          <AnimatePresence initial={false}>
+            {keyShown && (
+              <motion.div key="go" className="q-go" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={SNAP}>
+                <button type="button" className="btn btn-primary btn-block ask-btn" disabled={busy} onClick={next}>
+                  {busy ? <span className="dots" /> : last && ready ? 'Answer' : 'Next'}
+                </button>
+              </motion.div>
+            )}
+          </AnimatePresence>
         )}
-        <div className="q-links">
-          <button type="button" className="link-btn" disabled={busy} onClick={() => void submit(true)}>
-            Skip
-          </button>
-          <button type="button" className="link-btn" disabled={busy} onClick={() => (haptic('tap'), onLater())}>
-            {laterLabel}
-          </button>
-        </div>
+        {/* One quiet action: Skip here (the sheet itself is put aside by its grip or the ground behind it);
+            in the deck, Later goes on to the next card. */}
+        <button type="button" className="btn ask-btn btn-ghost btn-block ask-later" disabled={busy} onClick={() => (deck ? (haptic('tap'), onLater()) : void submit(true))}>
+          {deck ? 'Later' : 'Skip'}
+        </button>
       </div>
     </div>
   );

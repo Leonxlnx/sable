@@ -83,8 +83,16 @@
   translate: 0 calc(-1 * var(--kb));
 }
 
-.sheet[data-tall] {
-  min-height: 64%;
+/* 2.36: a sheet is as tall as what it holds (a tall one used to keep 64% whatever it held); what stands
+   right above its edge goes into shade, so the edge never cuts through a readable line */
+.sheet-shade {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% - 1px);
+  height: 96px;
+  background: linear-gradient(rgb(0 0 0 / 0), rgb(0 0 0 / 0.7) 50%, rgb(0 0 0 / 0.95) 88%);
+  pointer-events: none;
 }
 
 .sheet-grip {
@@ -899,16 +907,84 @@
 .ask-patch {
   margin: 0;
   max-height: min(34vh, 320px);
-  padding: 12px 16px 14px;
+  padding: 8px 0 10px;
   overflow: auto;
   border-top: 1px solid var(--line);
   font-family: var(--mono);
   font-size: var(--t-caption);
-  line-height: 1.6;
+  line-height: 1.65;
   color: var(--text-2);
   white-space: pre;
   user-select: text;
 }
+
+/* the first lines only: nothing scrolls, a long line runs out at the card's edge */
+.ask-patch[data-peek] {
+  overflow: hidden;
+  padding-bottom: 8px;
+}
+
+/* the desktop's diff language: a row per line, tinted, a 1 px rule at its left edge, the sign in the figure's colour */
+.pl-rows {
+  display: inline-block;
+  min-width: 100%;
+}
+
+.pl {
+  display: block;
+  padding: 0 16px 0 0;
+  color: var(--text-2);
+}
+
+.pl[data-t='+'] {
+  background: var(--add-bg);
+  box-shadow: inset 1px 0 0 var(--green);
+  color: var(--text);
+}
+
+.pl[data-t='-'] {
+  background: var(--del-bg);
+  box-shadow: inset 1px 0 0 var(--red);
+}
+
+.pl-s {
+  display: inline-block;
+  width: 32px;
+  padding-right: 6px;
+  text-align: right;
+  color: var(--text-4);
+  user-select: none;
+}
+
+.pl[data-t='+'] .pl-s {
+  color: var(--green);
+}
+
+.pl[data-t='-'] .pl-s {
+  color: var(--red);
+}
+
+.pl-hunk {
+  margin: 4px 0;
+  padding-left: 32px;
+  color: var(--text-4);
+}
+
+.ask-patch-more {
+  display: block;
+  width: 100%;
+  height: 40px;
+  padding: 0 16px 0 32px;
+  box-shadow: inset 0 1px 0 var(--line);
+  font-size: var(--t-caption);
+  color: var(--text-3);
+  text-align: left;
+}
+
+.ask-patch-more:active {
+  background: var(--fill-2);
+}
+
 
 .ask-plan {
   max-height: 280px;
@@ -1028,9 +1104,10 @@
   font-weight: var(--w-medium);
 }
 
+/* 2.36: every key in a sheet is 48 px and one shape */
 .ask-btn {
-  height: 52px;
-  border-radius: var(--r-lg);
+  height: 48px;
+  border-radius: var(--r-pill);
   font-size: var(--t-body);
   font-weight: var(--w-strong);
 }
@@ -1051,16 +1128,15 @@
 
 /* every answer but the first: a compact key, one row of them (2.35) */
 .ask-more {
-  height: 44px;
-  padding: 0 14px;
-  border-radius: var(--r-md);
+  padding: 0 16px;
   font-size: var(--t-small);
 }
 
 /* Later: a quiet word under the keys, a full row for the thumb */
 .ask-later {
-  height: 40px;
-  margin-top: -2px;
+  height: 48px;
+  margin-top: -4px;
+  margin-bottom: -6px;
   font-size: var(--t-small);
   color: var(--text-3);
 }
@@ -1082,7 +1158,9 @@
   gap: 6px;
   margin: 0 -20px 2px;
   /* 2.34: the steps start on the question's text edge (the title and the marks of its choices), 16 in */
-  padding: 0 20px 2px 36px;
+  padding: 0 20px 0 36px;
+  margin-top: -10px;
+  margin-bottom: -8px;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -1091,55 +1169,35 @@
   display: none;
 }
 
+/* a hairline per question, lit up to the one on show; each is a 44 px target */
 .q-step {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  flex-shrink: 0;
-  height: 34px;
-  padding: 0 13px 0 10px;
-  border-radius: var(--r-pill);
-  background: var(--fill-1);
-  box-shadow: inset 0 0 0 1px var(--line);
-  font-size: var(--t-small);
-  font-weight: var(--w-medium);
-  color: var(--text-3);
-  transition: background-color 140ms, color 140ms, transform 100ms;
-}
-
-.q-step:active {
-  transform: scale(0.96);
-}
-
-/* the question on show: its tab stands a hair above the others (tactile) */
-.q-step[data-on] {
-  background: var(--fill-3);
-  box-shadow: var(--press-up);
-  color: var(--text);
-}
-
-.q-step:active {
-  box-shadow: var(--press-down);
-}
-
-.q-step[data-done] {
-  color: var(--text-2);
-}
-
-.q-step-n {
   display: grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  box-shadow: inset 0 0 0 1.5px currentColor;
-  font-size: var(--t-caption);
-  font-weight: var(--w-strong);
-  opacity: 0.8;
+  align-items: center;
+  flex: 0 0 34px;
+  height: 44px;
 }
 
-.q-step[data-done] > svg {
-  width: 18px;
+.q-step i {
+  display: block;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--fill-4);
+  transition: background-color 160ms;
+}
+
+.q-step[data-done] i {
+  background: var(--text-3);
+}
+
+.q-step[data-on] i {
+  background: var(--text);
+}
+
+.q-count {
+  align-self: center;
+  margin-left: 6px;
+  font-size: var(--t-small);
+  color: var(--text-3);
 }
 
 .q-pane {
@@ -1221,10 +1279,8 @@
   margin-top: 6px;
 }
 
-.q-links {
-  display: flex;
-  justify-content: center;
-  gap: 18px;
+.q-go {
+  overflow: hidden;
 }
 
 /* a long question keeps its answer key in reach */

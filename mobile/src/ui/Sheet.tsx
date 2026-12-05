@@ -227,6 +227,7 @@ export function Sheet({
         aria-label={label ?? (typeof title === 'string' ? title : undefined)}
         style={{ transform: at(2000) }}
       >
+        <i className="sheet-shade" aria-hidden />
         <div className="sheet-grip" aria-hidden>
           <span />
         </div>
