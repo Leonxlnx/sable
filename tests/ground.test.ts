@@ -106,7 +106,7 @@ describe('a picture tinted in a chosen colour', () => {
     const src = readFileSync(new URL('../src/art/Backdrop.tsx', import.meta.url), 'utf8');
     expect(src).toContain("groundImageGain(cfg.colour === 'image')");
     expect(src).toContain('groundReach(cfg.reach, wantsImage)');
-    // The same picture as on home: home's palette, not the band's (Demo's band glows mint, its home is forest).
+    // The same picture as on home: home's palette, not the band's (the ground of a pattern takes the band's palette, a picture home's).
     expect(src).toContain('ground && !wantsImage ? SESSION_PALETTE[agent] : HOME_PALETTE[agent]');
   });
 

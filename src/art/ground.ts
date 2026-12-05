@@ -14,7 +14,7 @@ export const GROUND_AIR = 12;
 export const GROUND_FEATHER = 110;
 
 /** The column's foot: the lowest part of the stage, where the dock stands and nothing is read. */
-export const GROUND_FOOT = 300;
+export const GROUND_FOOT = 220;
 /**
  * How much of the light the column takes: nearly all of it where text is read (what is left is tone,
  * `Field.levelsAt`, never single cells), and far less in its foot, so the light gathers under the

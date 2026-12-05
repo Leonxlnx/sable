@@ -94,6 +94,12 @@ export interface Look {
    * behind the centre still keeps the headline on ink.
    */
   rise?: number;
+  /**
+   * A second hue from the palette's own ramp (0..1): where a slow, wide drift of noise lies high, a lit
+   * cell takes the colour the ramp has a step further up (`HUE2_STEP`) at the cell's own brightness, so
+   * the light reads in two tones of one palette (deep and clear) and no new colour comes in. Patterns only.
+   */
+  hue2?: number;
 }
 
 /**
@@ -190,6 +196,9 @@ function blurred(lum: Float32Array, w: number, h: number, r: number): Float32Arr
   }
   return a;
 }
+
+/** How far up its ramp a cell of the second hue takes its colour (Look.hue2), in 255ths. */
+export const HUE2_STEP = 84;
 
 /** How much further home's light reaches at its low strength (Look.rise). */
 export const RISE_REACH = 1.7;
@@ -607,6 +616,8 @@ export class Field {
   private spEven = 0;
   /** Look.rise, or 0. */
   private rise = 0;
+  /** Look.hue2, or 0 (a picture never). */
+  private hue2 = 0;
   // The reading column (Look.column): half width, feather and depth, and whether it takes all the light.
   private colH = 0;
   private colF = 1;
@@ -797,6 +808,7 @@ export class Field {
     this.spIn = 0;
     this.spEven = sstep(0.86, 1, reach);
     this.rise = s.rise && s.rise > 0 && !s.column ? Math.min(1, s.rise) : 0;
+    this.hue2 = s.hue2 && s.hue2 > 0 && !this.imageSrc ? Math.min(1, s.hue2) : 0;
     const col = s.full ? (s.column ?? null) : null;
     this.colH = col ? col[0] : 0;
     this.colF = col ? Math.max(0.001, col[1]) : 1;
@@ -933,7 +945,7 @@ export class Field {
     // Nothing but the bloom moved since a frame in which nothing else moved either: its rows alone
     // differ from that frame (where it stood then, and where it stands now).
     const calm = moved - bloomMoved < 2e-4 && this.fn === 0;
-    const only = JSON.stringify([s.variant, s.full, s.column ?? 0, s.angle ?? 0, s.seed, s.imageColour ?? 0, s.imageTop ?? 0, s.imageSides ?? 0, s.rise ?? 0, s.overlay ?? 0, s.react ?? 1, aspect, this.restK, this.lite, this.flat, this.px ? 1 : 0]);
+    const only = JSON.stringify([s.variant, s.full, s.column ?? 0, s.angle ?? 0, s.seed, s.imageColour ?? 0, s.imageTop ?? 0, s.imageSides ?? 0, s.rise ?? 0, s.hue2 ?? 0, s.overlay ?? 0, s.react ?? 1, aspect, this.restK, this.lite, this.flat, this.px ? 1 : 0]);
     this.bloomSpan = !fresh && calm && this.calm && only === this.only ? (bloomChanged ? [Math.min(b0 - r0, bl[0] - this.blReach), Math.max(b0 + r0, bl[0] + this.blReach)] : [1, 0]) : null;
     this.calm = calm;
     this.only = only;
@@ -1801,6 +1813,23 @@ export class Field {
     let r = lut[vi];
     let g = lut[vi + 1];
     let b = lut[vi + 2];
+
+    if (this.hue2 > 0 && v > 0 && !img) {
+      // The second hue (Look.hue2): a wide drift that moves at a tenth of the pattern's pace decides
+      // where; the ramp's colour a step up, brought to this cell's brightness, decides what.
+      const n = sample(B, px * 0.16 + sd * 1.7 + t * 0.0016, py * 0.16 - t * 0.0011);
+      const p = n <= 0.36 ? 0 : (n >= 0.7 ? 1 : sstep(0.36, 0.7, n)) * this.hue2;
+      if (p > 0.01) {
+        const vj = (vi / 3 + HUE2_STEP > 255 ? 255 : vi / 3 + HUE2_STEP) * 3;
+        const l0 = lut[0] * 0.2126 + lut[1] * 0.7152 + lut[2] * 0.0722;
+        const l1 = r * 0.2126 + g * 0.7152 + b * 0.0722 - l0;
+        const l2 = lut[vj] * 0.2126 + lut[vj + 1] * 0.7152 + lut[vj + 2] * 0.0722 - l0;
+        const k = l2 > 1e-4 ? (l1 > 0 ? l1 / l2 : 0) : 0;
+        r += (lut[0] + (lut[vj] - lut[0]) * k - r) * p;
+        g += (lut[1] + (lut[vj + 1] - lut[1]) * k - g) * p;
+        b += (lut[2] + (lut[vj + 2] - lut[2]) * k - b) * p;
+      }
+    }
 
     const spectrum = img ? 0 : this.spectrum;
     if (spectrum > 0.01 && v > 0) {

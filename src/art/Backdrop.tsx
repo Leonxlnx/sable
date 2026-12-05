@@ -20,8 +20,8 @@ import { GROUND_BAND, GROUND_CELLS, GROUND_IMAGE_CALM, GROUND_IMAGE_CELLS, GROUN
  */
 
 /** The home light per agent. */
-const HOME_PALETTE: Record<ProviderId, DitherPalette> = { claude: 'ember', codex: 'iris', opencode: 'mint', demo: 'forest' };
-/** Inside a session Demo glows mint. */
+const HOME_PALETTE: Record<ProviderId, DitherPalette> = { claude: 'ember', codex: 'iris', opencode: 'mint', demo: 'mint' };
+/** Inside a session Demo glows mint, as on home: the Demo's own mark is mint (a forest home's second hue was olive). */
 const SESSION_PALETTE: Record<ProviderId, DitherPalette> = { claude: 'ember', codex: 'iris', opencode: 'mint', demo: 'mint' };
 
 /** The amount at which a surface looks as it did before the config existed. */
@@ -33,9 +33,21 @@ const SESSION_REFERENCE = 30;
  * Strength → the field's gain (input light) and opacity (output). Low amounts both fade and thin
  * out, so a subtle setting stays a sparse dither over dark ground instead of a faint wash of colour.
  */
+/**
+ * The low end of the slider: at the default (8) the field lit few cells at a quarter of their colour, and
+ * home's brightest cells were rgb(14,23,17): near black with moss in the corners. More cells reach up the
+ * ramp now (gain) and they keep more of their colour (opacity); from the reference amount (60) up nothing
+ * changes. Measured at the default: home's p99.5 rgb(27,62,48), the chat's side light rgb(25,62,48).
+ */
+const LOW_GAIN = 0.8;
+const LOW_OPACITY = 0.3;
+
+/** How much of the field takes the second hue of its palette's ramp (field.ts Look.hue2). */
+export const FIELD_HUE2 = 0.8;
+
 function strength(a: number) {
   const k = a / REFERENCE_AMOUNT;
-  return { gain: a <= REFERENCE_AMOUNT ? 0.45 + 0.55 * k : 1 + ((a - REFERENCE_AMOUNT) / 40) * 0.6, opacity: Math.min(1, 0.15 + 0.85 * k) };
+  return { gain: a <= REFERENCE_AMOUNT ? LOW_GAIN + (1 - LOW_GAIN) * k : 1 + ((a - REFERENCE_AMOUNT) / 40) * 0.6, opacity: Math.min(1, LOW_OPACITY + (1 - LOW_OPACITY) * k) };
 }
 
 // ── images: fetched and decoded once per id, shared by every field ──
@@ -195,7 +207,7 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
     const base = glowing ? 0.7 : awaiting ? 0.82 : 0.72;
     // The horizon is a thin arc, not a floor of light: it holds a quiet presence at any amount
     // above zero (a line that cannot be seen is no horizon), and the amount adds to it.
-    const rest = Math.min(0.7, 0.3 + 0.2 * k);
+    const rest = Math.min(0.7, 0.38 + 0.2 * k);
     const lit2 = Math.min(0.85, 0.44 + 0.27 * k);
     // Working: the band drifts quicker. Waiting on you: it turns amber and stills (the field eases
     // its speed to nothing and stops drawing), so the stillness itself says "your turn".
@@ -270,6 +282,7 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
         imageColour={wantsImage && cfg.colour === 'image'}
         overlay={effect ? cfg.effectAmount / 100 : 0}
         column={mini ?? groundColumn(reading, wantsImage, narrow)}
+        hue2={wantsImage || palette === 'mono' ? 0 : FIELD_HUE2}
         // A picture let through at half that: it is brighter than a pattern's tone.
         bloom={waiting || !bloom ? null : wantsImage ? [bloom[0], bloom[1], bloom[2] * 0.5, bloom[3], bloom[4], bloom[5]] : bloom}
       />
@@ -289,6 +302,7 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
       // A pattern on home reaches up the stage at a low strength (field.ts Look.rise): the upper stage
       // was flat black over the light low on it. A picture has its own light there.
       rise={stage && !wantsImage ? HOME_RISE : 0}
+      hue2={wantsImage || palette === 'mono' ? 0 : FIELD_HUE2}
       // A still picture follows no pointer: every move drew its whole stage of fine cells again.
       pointer={common.pointer && moving}
       still={swatch || (cfg.speed === 0 && !wantsImage)}
@@ -311,7 +325,7 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
 }
 
 /** The share of home's light that reaches higher up the stage (Look.rise). */
-export const HOME_RISE = 0.6;
+export const HOME_RISE = 0.85;
 
 /** An image's strength: it shows from the first step (a picture at a few percent is just a stain), up to as it is at 100. */
 function imageStrength(a: number) {
