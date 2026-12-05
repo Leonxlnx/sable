@@ -183,13 +183,14 @@ button.chg-row:active {
   color: var(--text-4);
 }
 
-/* the figures stand in two columns down the list, right-aligned (tabular) */
+/* the figures stand in two columns down the list, right-aligned (tabular): every row has both slots (a zero side
+   is an empty one) as wide as the list's widest figure (--fig, Changes.tsx figureWidth; review r06 #6) */
 .chg-side .diffstat {
-  gap: 4px;
+  gap: 6px;
 }
 
 .chg-side .diffstat > * {
-  min-width: 3.2ch;
+  min-width: var(--fig, 4ch);
   text-align: right;
   font-variant-numeric: tabular-nums;
 }

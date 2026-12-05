@@ -82,7 +82,7 @@ function NowCard({ id, now }: { id: string; now: number }) {
     void conn.call('session.interrupt', { sessionId: id }).catch((err: Error) => toast(err.message, 'error'));
   };
   return (
-    <li className="now-card" data-waiting={waiting || undefined}>
+    <li className="now-card" data-waiting={waiting || undefined} data-ask={ask || undefined}>
       <button type="button" className="now-open" onClick={() => (haptic('tap'), veilFirst(() => nav.chat(id)))} aria-label={`${s.title}, ${PROVIDER_NAME[s.provider]}. ${waiting ? 'Waiting for you' : w.line}`}>
         <span className="now-head">
           <ProviderMark provider={s.provider} size={14} />
@@ -109,13 +109,15 @@ function NowCard({ id, now }: { id: string; now: number }) {
           Stop pills were the heaviest things on the screen); pressed once it asks, as before. */}
       <span className="now-acts">
         {canStop(s.status) && (
-          <button type="button" className="now-stop" data-ask={ask || undefined} disabled={!online} onClick={stop} aria-label={ask ? 'Stop now' : 'Stop'}>
+          <button type="button" className="now-stop" data-ask={ask || undefined} disabled={!online} onClick={stop} aria-label={ask ? `Stop ${s.title} now` : `Stop ${s.title}`}>
             <span className="stop-square sm" aria-hidden />
             {ask && <span>Stop now</span>}
           </button>
         )}
-        {waiting && (
-          <button type="button" className="now-answer" onClick={() => (haptic('tap'), veilFirst(() => nav.chat(id)))}>
+        {/* review r06 #7: while Stop asks, its word takes the place Answer had (the pill never grows over the
+            title, and never stands beside the other ivory key, where a near miss would stop the turn) */}
+        {waiting && !ask && (
+          <button type="button" className="now-answer" onClick={() => (haptic('tap'), veilFirst(() => nav.chat(id)))} aria-label={`Answer ${s.title}`}>
             Answer
           </button>
         )}

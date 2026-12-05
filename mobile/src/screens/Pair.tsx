@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { pushBack } from '@m/lib/back';
 import { abortable, conn, ConfirmError, isOldPairLink, offerLink, parsePairLink, SeparateError, type PairOffer } from '@m/lib/conn';
 import { askNotifications, deviceName, haptic } from '@m/lib/native';
@@ -65,6 +65,15 @@ export function Pair({
   const [scan, setScan] = useState(false);
   const [paste, setPaste] = useState(false);
   const [text, setText] = useState('');
+  // A link longer than the field shows its end while it is written: its start fades (review r06 #12: by its real
+  // overflow, and only while focused, where the field shows the end; blurred it shows the start, which never fades).
+  const linkRef = useRef<HTMLInputElement>(null);
+  const [long, setLong] = useState(false);
+  const fitLong = () => {
+    const el = linkRef.current;
+    setLong(!!el && document.activeElement === el && el.scrollWidth > el.clientWidth + 1);
+  };
+  useLayoutEffect(fitLong, [text, paste]);
   const busy = step.kind === 'connecting' || step.kind === 'waiting';
   const confirming = step.kind === 'confirm' || step.kind === 'separate';
   const inFlight = useRef(false);
@@ -289,10 +298,13 @@ export function Pair({
                 void start(text);
               }}
             >
-              <div className="pair-field" data-long={text.length > 30 || undefined}>
+              <div className="pair-field" data-long={long || undefined}>
                 <Icon name="link" size={18} />
                 <input
+                  ref={linkRef}
                   className="pair-input"
+                  onFocus={fitLong}
+                  onBlur={() => setLong(false)}
                   autoFocus
                   placeholder="sable://pair/2?…"
                   value={text}

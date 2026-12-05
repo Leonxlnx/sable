@@ -948,7 +948,11 @@ html[data-saver] .shimmer {
 .wait-go,
 .steer-now,
 .queue-resume,
-.q-skip {
+.q-skip,
+.q-later,
+.now-stop,
+.now-answer,
+.pair-go {
   position: relative;
 }
 
@@ -971,7 +975,11 @@ html[data-saver] .shimmer {
 .rc-copy::after,
 .steer-now::after,
 .queue-resume::after,
-.q-skip::after {
+.q-skip::after,
+.q-later::after,
+.now-stop::after,
+.now-answer::after,
+.pair-go::after {
   content: '';
   position: absolute;
   inset: var(--hit, -4px 0);
@@ -1021,9 +1029,21 @@ html[data-saver] .shimmer {
   --hit: -8px 0;
 }
 
-/* a question's Skip and a permission's Later at the head (sheets.css): 44 px drawn, 48 px to the finger */
-.q-skip {
+/* a question's Skip and Later at the head (sheets.css): 44 px drawn, 48 px to the finger */
+.q-skip,
+.q-later {
   --hit: -2px 0;
+}
+
+/* review r06 #10: Now's Stop (40 px) and Answer (36 px), the pairing key (40 px): drawn as they are, 48 px to the
+   finger (Stop and Answer stand 8 px apart, so their reaches meet and never overlap) */
+.now-stop,
+.pair-go {
+  --hit: -4px;
+}
+
+.now-answer {
+  --hit: -6px -4px;
 }
 
 /* ── a wide screen (2.35: a foldable opened, an Android tablet; the phone's own build, no split) ──
@@ -1110,13 +1130,20 @@ html[data-saver] .shimmer {
     overflow: hidden;
   }
 
+  /* with a field of its own focused it rides the keyboard: its margin over the bar counts too, so its head never
+     goes under the status bar (review r06 #8) */
+  :root .sheet:focus-within {
+    max-height: calc(100% - var(--sat) - var(--pane-foot) - 26px - var(--kb));
+  }
+
   :root .sheet::after,
   :root .sheet-shade {
     display: none;
   }
 
-  /* the model panel unfolds from its chip: over the bar's right end, their right edges together */
-  :root .sheet.mp-sheet {
+  /* the model panel unfolds from its chip: over the bar's right end, their right edges together (not in the
+     split browser layout, whose own sheet rules place it: review r06 #11) */
+  :root:not([data-split]) .sheet.mp-sheet {
     width: 380px;
     margin-inline: auto max(10px, calc((100% - var(--col)) / 2 + 10px));
     margin-bottom: calc(var(--pane-foot) + 56px);

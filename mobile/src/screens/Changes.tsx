@@ -55,15 +55,19 @@ function Back() {
   );
 }
 
-function Stat({ add, del }: { add: number; del: number }) {
-  if (!add && !del) return null;
+function Stat({ add, del, cols = false }: { add: number; del: number; /** In a list: both columns always, a zero side an empty slot (review r06 #6). */ cols?: boolean }) {
+  if (!cols && !add && !del) return null;
   return (
-    <span className="diffstat num">
-      {add > 0 && <span className="add">+{n0(add)}</span>}
-      {del > 0 && <span className="del">−{n0(del)}</span>}
+    <span className="diffstat num" data-cols={cols || undefined}>
+      {(cols || add > 0) && <span className="add">{add > 0 ? `+${n0(add)}` : ''}</span>}
+      {(cols || del > 0) && <span className="del">{del > 0 ? `−${n0(del)}` : ''}</span>}
     </span>
   );
 }
+
+/** How wide a list's figure columns are (ch): its widest figure with its sign, so every row's columns line up. */
+export const figureWidth = (files: { additions: number; deletions: number }[]) =>
+  Math.max(2, ...files.flatMap((f) => [f.additions > 0 ? n0(f.additions).length + 1 : 0, f.deletions > 0 ? n0(f.deletions).length + 1 : 0]));
 
 // ───────────────────────────── the list ─────────────────────────────
 
@@ -97,7 +101,7 @@ export function ChangesScreen({ id, items, lead }: { id: string; items?: string[
   if (d) {
     body = d.files.length ? (
       <>
-        <div className="group-card chg-card">
+        <div className="group-card chg-card" style={{ '--fig': `${figureWidth(d.files)}ch` } as CSSProperties}>
           {d.files.map((f) => (
             <FileRow key={f.path} f={f} notes={notes.get(f.path) ?? 0} onOpen={open} />
           ))}
@@ -113,7 +117,8 @@ export function ChangesScreen({ id, items, lead }: { id: string; items?: string[
 
   return (
     <div className="screen changes">
-      <ScreenFootLight />
+      {/* review r06 #3: the rows lie on the ink, so no cell of the foot stands under them */}
+      <ScreenFootLight clear=".changes-scroll" />
       <header className="sub-head">
         <Back />
         <span className="sub-head-title">Changes</span>
@@ -200,7 +205,7 @@ const FileRow = memo(function FileRow({ f, notes, onOpen }: { f: PhoneChangedFil
             {notes}
           </span>
         )}
-        <Stat add={f.additions} del={f.deletions} />
+        <Stat add={f.additions} del={f.deletions} cols />
       </span>
       <Icon name="next" size={16} className="chg-chev" />
     </button>
@@ -624,7 +629,7 @@ export function DiffScreen({ id, path, items }: { id: string; path: string; item
 
   return (
     <div className="screen diff" data-picking={picking || undefined}>
-      <ScreenFootLight />
+      <ScreenFootLight clear=".diff-scroll" />
       <header className="sub-head dhead">
         <Back />
         <div className="dhead-titles">

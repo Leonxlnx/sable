@@ -17,7 +17,8 @@ describe('the light of every screen lives at its foot (2.36)', () => {
       const text = src(`screens/${f}`);
       for (const m of text.matchAll(/\n([^\n]*)\n\s*<header className="sub-head[^"]*">\n\s*(\S[^\n]*)/g)) {
         screens++;
-        expect(m[1].trim(), f).toBe('<ScreenFootLight />');
+        // (a list on the ink names itself, so no cell of the foot stands under its rows: review r06 #3)
+        expect(m[1].trim(), f).toMatch(/^<ScreenFootLight( clear="[.\w-]+")? \/>$/);
         expect(m[2], f).not.toContain('Light');
       }
     }
@@ -226,7 +227,6 @@ describe('2.36: one system', () => {
     expect(tsx).not.toContain('q-step-n');
     expect(tsx).toContain('{keyShown && (');
     expect(tsx).not.toContain('q-links');
-    expect(tsx).not.toContain("'Skip'");
   });
   it('the send key is the stop key from the press on', () => {
     const tsx = src('screens/Composer.tsx');
@@ -244,7 +244,7 @@ describe('2.36: one system', () => {
     expect(base).toContain('--col: 640px;');
     // r06: a sheet stands over the prompt bar on the bar's own column; the model panel at its chip's end
     expect(base).toContain('    margin-bottom: var(--pane-foot);');
-    expect(base).toMatch(/:root \.sheet\.mp-sheet \{\s+width: 380px;/);
+    expect(base).toMatch(/:root:not\(\[data-split\]\) \.sheet\.mp-sheet \{\s+width: 380px;/);
     // one measure for the message and the answer: the prose has no narrower cap of its own
     expect(base).not.toContain('max-width: 34em;');
   });

@@ -1598,9 +1598,20 @@ button.set-row:active {
   box-shadow: inset 0 0 0 1px var(--line);
 }
 
-/* r06: a card that waits wears no amber rim (colour on a container): its dot and its words say it */
+/* r06: a card that waits wears no amber rim (colour on a container): its dot and its words say it. Its words
+   end before its acts: Stop (40) + 8 + Answer (about 82) + 12 from the edge, and a little air (review r06 #7;
+   while Stop asks, "Stop now" stands alone in that room) */
 .now-card[data-waiting] .now-open {
-  padding-right: 136px;
+  padding-right: 148px;
+}
+
+/* a running card: the activity line ends before the Stop glyph at the corner, and before "Stop now" while it asks */
+.now-card .now-last {
+  padding-right: 48px;
+}
+
+.now-card[data-ask]:not([data-waiting]) .now-last {
+  padding-right: 120px;
 }
 
 .now-open {
@@ -1730,7 +1741,7 @@ button.set-row:active {
   bottom: 8px;
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 8px;
 }
 
 /* a card that waits: its two acts stand in the middle of its height */
