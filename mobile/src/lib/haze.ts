@@ -48,7 +48,7 @@ export function side(x: number, [l, r]: [number, number]): number {
 export const HAZE_UP = 0.4;
 export const HAZE_MAX_UP = 380;
 /** Its strength at the bottom edge (a tint's cover of the page's ink): low, so it reads as light, never as a colour. */
-export const HAZE_FULL = 0.2;
+export const HAZE_FULL = 0.28;
 
 /** How high the haze rises on a screen `height` tall (CSS px). */
 export const hazeRise = (height: number) => Math.min(HAZE_MAX_UP, height * HAZE_UP);

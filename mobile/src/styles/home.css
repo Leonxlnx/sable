@@ -475,6 +475,13 @@
   pointer-events: none;
 }
 
+/* r05: home's chats stand on the ink with no hairline between them: where the foot's band takes the list into
+   ink, the next row's line stood alone above the bar with its words already gone (the stray line at the list's
+   foot); the rows' height, their times and the sections keep them apart, as the desktop's sidebar does */
+.group:not(.live) > .rows > li + li::before {
+  content: none;
+}
+
 /* a row moves sideways under the finger; up and down stays the list's scroll */
 .rrow {
   overflow: hidden;
