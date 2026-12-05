@@ -12,7 +12,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { dockTop } from '@/features/session/dock-top';
+import { cardTop, dockTop } from '@/features/session/dock-top';
 
 const read = (p: string) => '\n' + readFileSync(path.join(__dirname, '..', p), 'utf8').replace(/\r\n/g, '\n');
 const app = read('src/app/app.css');
@@ -81,5 +81,23 @@ describe('no word of the conversation stands behind the dock', () => {
   it('no composer, no cut', () => {
     expect(dockTop(fake({ offsetHeight: 120, inner: { offsetTop: 0, card: false } }))).toBe(0);
     expect(dockTop(fake({ offsetHeight: 120, inner: null }))).toBe(0);
+  });
+
+  it("the pane's own top for the follow's room comes from the layout, never a drawn box (review of round 9)", () => {
+    // The dock (offsetParent of its inner part) holds the composer's card 10 px into its inner part, a stack of 52 above it.
+    const dock = { offsetHeight: 160, offsetTop: 740, offsetParent: null } as Record<string, unknown>;
+    const inner = { offsetTop: 52, offsetParent: dock };
+    const card = {
+      offsetTop: 10,
+      offsetParent: inner,
+      // Gliding in from home: its drawn box is far from its place, and is never read.
+      getBoundingClientRect: () => {
+        throw new Error('drawn box read');
+      },
+    };
+    dock.querySelector = (sel: string) => (sel === '.cmp-card' ? card : null);
+    expect(cardTop(dock as unknown as HTMLElement)).toBe(160 - 62);
+    dock.querySelector = () => null;
+    expect(cardTop(dock as unknown as HTMLElement)).toBe(0);
   });
 });

@@ -17,6 +17,7 @@ import { StandInCards } from './StandIn';
 import { standInRising, standInRose, useStandIns } from './stand-in';
 import { keptAt } from './build-window';
 import { DOCK_GLIDE_EASE, takeCardLeft, takeTrayMoved } from '@/features/session/dock-glide';
+import { cardTop } from '@/features/session/dock-top';
 import { drawnY, followOwed, followY, frameTime, glideMs, glideY, RISE, riseMs, type FollowLimit } from '@/features/composer/stack-glide';
 import { END_EASY, endFollow, endSnap, endStiffness, glideFrame, sendFollower, tailGlide, tailPlace } from './follow';
 import { waitForRoom } from './smooth';
@@ -141,11 +142,13 @@ function followRoom(scroller: HTMLElement, inner: HTMLElement, words: HTMLElemen
   // drawn off, and a turn's gather (gather.ts: its own transform, the newest words held against it).
   const top = inner.getBoundingClientRect().top / z - drawnOff(inner, frameTime());
   const rest = top + layoutTop(words, inner) + words.offsetHeight;
-  // The dock's top as the eye sees it: the composer's own edge where it stands below the dock's box (its
+  // The dock's top as the eye sees it: the composer's own edge where it stands above the dock's cut (its
   // stack's top, which the cut names, lay a few px under the pane's edge, and a block opened into that
-  // stood behind the pane's top for a frame or two).
-  const card = body.querySelector<HTMLElement>('.cmp-card');
-  const edge = Math.min(body.getBoundingClientRect().bottom / z - cut, card ? card.getBoundingClientRect().top / z : Infinity);
+  // stood behind the pane's top for a frame or two). Read from the layout, as the cut is (session/dock-top.ts),
+  // never from a drawn box: the composer may be gliding in. The dock's own card only: in the handoff from
+  // home the leaving home view's card comes first in the page.
+  const dock = body.querySelector<HTMLElement>('.stage-dock .dock');
+  const edge = body.getBoundingClientRect().bottom / z - Math.max(cut, dock ? cardTop(dock) : 0);
   return { max: Math.max(0, edge - rest - 2), easy: END_EASY };
 }
 
