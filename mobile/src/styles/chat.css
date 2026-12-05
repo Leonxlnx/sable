@@ -2384,6 +2384,19 @@ button.bg-line:active .bg-line-text {
   height: 12px;
   border-radius: 3px;
   background: var(--ink);
+  transition: background-color 120ms;
+}
+
+/* held from the press until the turn shows (lib/send-key.ts): the key stays given as it was pressed and its
+   square is dim, since it stops nothing yet; the turn showing lights the square in place */
+.send[data-held] {
+  background-color: #e6e4df;
+  background-image: var(--key-face-down);
+  box-shadow: var(--key-down);
+}
+
+.send[data-held] .stop-square {
+  background-color: color-mix(in srgb, var(--ink) 38%, transparent);
 }
 
 .attach-row {

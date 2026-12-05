@@ -19,7 +19,8 @@ import { acceptIntent, closeGap, ensureFolderCaps, getState, intend, sessionData
 import { isUncertain } from '@m/lib/errors';
 import { shownPermissions } from '@m/lib/shown';
 import { offers, pressFrom, type Submission } from '@m/lib/submit';
-import { discardPress, onOutgoing, outgoing, retryPress, sendPress } from '@m/lib/phone-send';
+import { discardPress, onOutgoing, outgoing, retryPress, SamePress, sendPress } from '@m/lib/phone-send';
+import { holdAnswered, holdLeft, keyHeld, type Hold } from '@m/lib/send-key';
 import { Icon, SendArrow } from '@m/ui/icons';
 import { PROVIDER_NAME } from '@m/ui/marks';
 import { reduced, SNAP } from '@m/ui/motion';
@@ -97,15 +98,21 @@ export function Composer({ sid }: { sid: string }) {
   const [sheet, setSheet] = useState<'model' | 'mode' | null>(null);
   // A send at rest (2.36): the key is the stop key from the press on, in one frame. It used to go from the
   // ivory arrow to the empty bar's grey disc (the field is cleared at once) and back to ivory once the
-  // turn was said to run: a blink through grey in a tenth of a second.
-  const [sent, setSent] = useState(false);
+  // turn was said to run: a blink through grey in a tenth of a second. Until the turn shows it is held,
+  // and says so (lib/send-key.ts, review r04 #8).
+  const [hold, setHold] = useState<Hold>(null);
   const runsNow = !!s && (s.status === 'running' || s.status === 'starting' || s.status === 'awaiting');
   useEffect(() => {
-    if (!sent) return;
-    if (runsNow) return setSent(false);
-    const t = window.setTimeout(() => setSent(false), 4000);
+    const left = holdLeft(hold, runsNow, Date.now());
+    if (left === null) return;
+    const let_go = () => setHold((h) => (h === hold ? null : h));
+    if (left === 0) return let_go();
+    const t = window.setTimeout(let_go, left);
     return () => clearTimeout(t);
-  }, [sent, runsNow]);
+  }, [hold, runsNow]);
+  // One press per composition: from the press until the outbox has it (the field cleared), a second tap
+  // or Enter is the same press (review r04 #8: it made a second submission of the same words).
+  const pressing = useRef<object | null>(null);
   const [focused, setFocused] = useState(false);
   const [dictates, setDictates] = useState(false);
   useEffect(() => {
@@ -162,8 +169,8 @@ export function Composer({ sid }: { sid: string }) {
 
   const running = s.status === 'running' || s.status === 'starting' || s.status === 'awaiting';
   const empty = !text.trim() && !files.length;
-  // (held: the press's own stop key, until the turn is said to run; pressing it does nothing yet)
-  const held = sent && !running && empty;
+  // (held: the press's own key, until the turn shows; it stops nothing yet and says "Sending")
+  const held = keyHeld(hold, running, empty);
   const stopping = (running && empty) || held;
   // The listed row the chat's model stands for (a model kept under another account's id): its levels and its check.
   const model = findModel(caps?.models, s.model);
@@ -244,21 +251,38 @@ export function Composer({ sid }: { sid: string }) {
       setSheet('model');
       return;
     }
+    if (!retry && pressing.current) return;
+    const token = {};
+    if (!retry) pressing.current = token;
+    const release = () => {
+      if (pressing.current === token) pressing.current = null;
+    };
+    // This press's hold of the key, moved on only while it is still the key's (a newer press replaces it).
+    let mine: Hold = !running && !retry && !cmd ? { phase: 'pressing', at: Date.now() } : null;
+    const step = (next: Hold) => {
+      const was = mine;
+      if (!was) return;
+      mine = next;
+      setHold((h) => (h === was ? next : h));
+    };
+    if (mine) setHold(mine);
     const words = retry?.packet.text ?? text;
     const el = area.current;
     const bar = el?.closest<HTMLElement>('.composer');
     if (el && bar && words && !cmd && (!retry || retry === field)) launchFlight(words, el, bar);
     else haptic('tap');
-    if (!running && !retry && !cmd) setSent(true);
     void closeGap(sid).catch(() => {});
     sentHere(sid);
     try {
-      const r = retry ? await retryPress(retry) : await sendPress(pressFrom(sid, draft)(), e);
+      const r = retry
+        ? await retryPress(retry)
+        : await sendPress(pressFrom(sid, draft)(), e, () => {
+            release();
+            step({ phase: 'sent', at: Date.now() });
+          });
       if (!still(e)) return;
-      if (!r || r.queued) {
-        notSentHere(sid);
-        setSent(false);
-      }
+      if (!r || r.queued) notSentHere(sid);
+      step(holdAnswered(mine, !!r && !r.queued, Date.now()));
       if (r?.model || r?.switched) {
         const st = getState();
         const p = r.switched ?? st.sessions[sid]?.provider ?? s.provider;
@@ -267,12 +291,16 @@ export function Composer({ sid }: { sid: string }) {
         toast(r.switched ? `Switched to ${PROVIDER_NAME[r.switched]}${name ? `, ${name}` : ''}` : `Model set to ${name}`, 'success');
       }
     } catch (err) {
+      // The same composition pressed twice (the first press goes on): nothing to say.
+      if (err instanceof SamePress) return void step(null);
       if (!still(e)) return;
       notSentHere(sid);
-      setSent(false);
+      step(null);
       dropFlight();
       haptic('deny');
       toast((err as Error).message, 'error');
+    } finally {
+      release();
     }
   };
   const send = () => submit(field);
@@ -375,10 +403,12 @@ export function Composer({ sid }: { sid: string }) {
             type="button"
             className="send"
             data-stop={stopping || undefined}
+            data-held={held || undefined}
             data-mic={mic || undefined}
-            aria-label={stopping ? 'Stop' : mic ? 'Dictate' : field ? 'Send again' : running ? 'Queue' : 'Send'}
+            aria-label={held ? 'Sending' : stopping ? 'Stop' : mic ? 'Dictate' : field ? 'Send again' : running ? 'Queue' : 'Send'}
+            aria-disabled={held || undefined}
             disabled={!stopping && !mic && (empty || !online)}
-            onPointerDown={(e) => !stopping && !mic && e.preventDefault()}
+            onPointerDown={(e) => (held || (!stopping && !mic)) && e.preventDefault()}
             onClick={held ? undefined : stopping ? stop : mic ? dictate : () => void send()}
           >
             <AnimatePresence initial={false}>
