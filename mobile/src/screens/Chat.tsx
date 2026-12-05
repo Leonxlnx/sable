@@ -23,7 +23,7 @@ import { servingLabel, tailLabel, waited, workCounts } from '@shared/work-label'
 import { backgroundSince, runningMonitors } from '@m/lib/work-now';
 import { openWorkSheet, WorkSheet } from './WorkSheet';
 import { veilFirst } from '@m/ui/screen-veil';
-import { Field, Haze, paletteFor } from '@m/ui/Field';
+import { Field, Haze, paletteFor, FieldTone } from '@m/ui/Field';
 import { Icon } from '@m/ui/icons';
 import { PROVIDER_NAME, ProviderMark, RaceGlyph, Ring, StatusMark, Tiles } from '@m/ui/marks';
 import { IME_EASE, reduced, SNAP } from '@m/ui/motion';
@@ -108,9 +108,10 @@ export function Chat({ id, at, seq, find }: { id: string; at?: string; seq?: num
   const remoteOn = !!s.options?.remoteControl || !!s.remote;
 
   return (
+    <FieldTone.Provider value={waiting ? 'amber' : paletteFor(s.provider)}>
     <div className="screen chat" data-live={live || undefined} data-waiting={waiting || undefined}>
       <Haze palette={paletteFor(s.provider)} waiting={waiting} lift={live && !waiting} hidden={covered} />
-      <Field palette={paletteFor(s.provider)} amount={0.82} focusX={0.5} spread={0.8} active={live && !covered} waiting={waiting} under=".composer, .ro-foot" band={FOOT_BAND} lift={live && !waiting} glow={0.9} steady={0.5} hidden={covered} />
+      <Field palette={paletteFor(s.provider)} amount={0.82} focusX={0.5} spread={0.8} active={live && !covered} waiting={waiting} under=".composer, .ro-foot" band={FOOT_BAND} free=".thread-foot" lift={live && !waiting} glow={0.9} steady={0.5} hidden={covered} />
       <ChatHead
         title={s.title}
         sub={connState === 'open' ? [s.chat ? undefined : baseName(homeFolder(s)), accountWord].filter(Boolean).join(' · ') || undefined : undefined}
@@ -157,6 +158,7 @@ export function Chat({ id, at, seq, find }: { id: string; at?: string; seq?: num
       <RemoteSheet id={id} open={remote} onClose={() => setRemote(false)} />
       <WorkSheet id={id} />
     </div>
+    </FieldTone.Provider>
   );
 }
 
@@ -200,8 +202,9 @@ function WorkWords({ id }: { id: string }) {
   if (!w.since && bgSince) w.since = bgSince;
   return (
     <>
-      <span key={w.line} className="chat-work-text">
-        {w.line}
+      {/* (never the clock's dot without a word before it: an activity with no name reads "Working") */}
+      <span key={w.line || 'Working'} className="chat-work-text">
+        {w.line || 'Working'}
       </span>
       {/* What it does and for how long; its steps are the conversation's to count (2.36). r07: the clock from its
           first second (a clock at 0:00 beside a present-tense state read as stopped) */}

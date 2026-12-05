@@ -4,6 +4,8 @@ import { createPortal } from 'react-dom';
 import { pushBack } from '@m/lib/back';
 import { haptic } from '@m/lib/native';
 import { reduced, rubber } from './motion';
+import { useStore } from '@m/lib/store';
+import { paletteFor, SheetLight } from './Field';
 
 export { SPRING } from './motion';
 
@@ -52,6 +54,8 @@ export function Sheet({
   className?: string;
 }) {
   const [mounted, setMounted] = useState(isOpen);
+  // (the light over the sheet's edge where no screen names its colour: the agent new chats start with)
+  const fallback = useStore((s) => s.settings?.defaultProvider);
   const sheet = useRef<HTMLDivElement>(null);
   const scrim = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -228,6 +232,8 @@ export function Sheet({
         style={{ transform: at(2000) }}
       >
         <i className="sheet-shade" aria-hidden />
+        <SheetLight fallback={paletteFor(fallback)} />
+        <i className="sheet-ground" aria-hidden />
         <div className="sheet-grip" aria-hidden>
           <span />
         </div>

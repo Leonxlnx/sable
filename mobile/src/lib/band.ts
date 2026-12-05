@@ -155,3 +155,37 @@ export function paneCells(px: number, py: number, pane: PaneBox | null, width: n
   if (keyboard) k *= 1 - sm((py - (end - 12)) / 12);
   return k;
 }
+
+/**
+ * r08 of the design run: the field rises into a screen's free space. Where the conversation ends well over the
+ * prompt bar (a short chat, the live line of a working one), the empty ink between its end and the bar is the
+ * field's: the band's cells go on up into it, sparse, thinning with height until none is left, and the haze
+ * behind carries the low light. Never over words: the cells end `FREE_GAP` px under the content's end (the end of the last turn's box, which
+ * keeps 22 px of its own under its last line).
+ *
+ * `freeReach`: how far over the bar's top edge they reach (CSS px) with `free` px of empty ink there on a screen
+ * `height` tall: the free ink less the gap, at rest a quarter of the screen at the most, while a turn runs
+ * (`lift` 0..1) a third (`FREE_SHARE`). Under `FREE_MIN` px there is nothing worth lighting.
+ */
+export const FREE_SHARE = 1 / 3;
+export const FREE_SHARE_REST = 0.25;
+export const FREE_GAP = 10;
+export const FREE_MIN = 20;
+/** The cells' density at the bar's top edge, at rest and while a turn runs: sparse (the band under the bar is 0.44). */
+export const FREE_FULL = 0.2;
+export const FREE_FULL_LIVE = 0.27;
+export function freeReach(free: number, height: number, lift = 0): number {
+  const r = Math.min(free - FREE_GAP, height * (FREE_SHARE_REST + (FREE_SHARE - FREE_SHARE_REST) * lift));
+  return r < FREE_MIN ? 0 : r;
+}
+/**
+ * A free cell `up` px over the bar's top edge (0 none, 1 the palette's deepest step, 2 its middle one, a few and
+ * only low): its density falls from `FREE_FULL` at the bar to nothing at `reach`, times the grain there (`grain`,
+ * about 0..1.5: the side fade and the currents), against the cell's threshold `thr` (0..1).
+ */
+export function freeCell(up: number, reach: number, lift: number, grain: number, thr: number): 0 | 1 | 2 {
+  if (reach <= 0 || up >= reach) return 0;
+  const t = Math.max(0, up) / reach;
+  const d = (FREE_FULL + (FREE_FULL_LIVE - FREE_FULL) * lift) * (1 - t) ** 2.1 * grain;
+  return d > thr ? (thr < d * 0.06 && t < 0.2 ? 2 : 1) : 0;
+}

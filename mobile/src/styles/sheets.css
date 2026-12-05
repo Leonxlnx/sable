@@ -36,8 +36,8 @@
   /* a landscape phone: clear of the side bars and the camera cutout */
   margin: 0 var(--sar) 0 var(--sal);
   border-radius: var(--r-sheet) var(--r-sheet) 0 0;
-  /* r06: a sheet ends: its last control stands 18 px over the inset (2 here, 8 the body's, 8 its row's), no empty tail */
-  padding-bottom: calc(var(--sab) + 2px);
+  /* r06: a sheet ends: its last control stands 16 px over the inset (8 the body's, 8 its row's), no empty tail */
+  padding-bottom: var(--sab);
   /* the pane: the ink; the rim, the inner edge and the depth are shadows (base.css) */
   background: var(--sheet-ink);
   /* the rim and the depth; no inner glow (its lower edge read as a seam once the body runs on below) */
@@ -88,11 +88,38 @@
    right above its edge goes into shade, so the edge never cuts through a readable line */
 .sheet-shade {
   position: absolute;
+  /* r08: behind the sheet's own ink (.sheet-ground), so it goes on under the round corners; whole for the 58 px over
+     the edge: a line of the chat there read cut in half by the edge, or as a ghost in the corners */
+  z-index: -1;
   left: 0;
   right: 0;
-  bottom: calc(100% - 1px);
-  height: 96px;
-  background: linear-gradient(rgb(0 0 0 / 0), rgb(0 0 0 / 0.7) 50%, rgb(0 0 0 / 0.95) 88%);
+  bottom: calc(100% - var(--r-sheet) - 1px);
+  height: 172px;
+  background: linear-gradient(rgb(0 0 0 / 0), rgb(0 0 0 / 0.82) 34%, rgb(0 0 0) 50%);
+  pointer-events: none;
+}
+
+/* r08: the field over a sheet (ui/Field.tsx SheetLight): a low light of the screen's colour standing on the sheet's
+   top edge, over the shade, moving with the sheet. Static paint. */
+.sheet-light {
+  position: absolute;
+  z-index: -1;
+  left: 0;
+  right: 0;
+  bottom: calc(100% - var(--r-sheet) - 1px);
+  width: 100%;
+  height: calc(200px + var(--r-sheet) + 1px);
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+
+/* the sheet's ink once more, over the shade and the light where they run on under its corners */
+.sheet-ground {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  background: inherit;
   pointer-events: none;
 }
 
@@ -1155,6 +1182,34 @@
   background-color: var(--fill-2);
 }
 
+/* a tablet's row break between the grants and the denials (base.css); nothing on a phone */
+.ask-break {
+  display: none;
+}
+
+/* r08: the last of several denials ("Decline and stop"): a quiet word with no key's edge, so five answers are not
+   five equal pills */
+.ask-quiet {
+  box-shadow: none;
+  color: var(--text-3);
+}
+
+/* r08: stacked under the ivory key, the quieter answers are 44 px (three equal 48 px pills were 160 px of keys with
+   Deny as heavy as a grant); their reach stays 48 */
+.ask-split[data-stack] > .btn {
+  height: 44px;
+  --hit: -2px 0;
+}
+
+.ask-split[data-stack] > .ask-deny {
+  color: var(--text-2);
+}
+
+/* the denials stand a little apart from the grants over them */
+.ask-split[data-stack] > .ask-deny-first:not(:first-child) {
+  margin-top: 6px;
+}
+
 /* Later at the head's far end (r05), on the title's first line. Its reach is 48 px tall upward only: the
    description runs under it on the next row (review r06 #10: a tap on its first line put the sheet aside) */
 .ask-head > .ask-head-later {
@@ -1237,17 +1292,20 @@
   margin: 0 -12px 0 auto;
 }
 
-/* Skip: the question's own way out (answered with none), a quiet row at the sheet's foot on the text edge */
+/* Skip: the question's own way out (answered with none). r08: one of the sheet's keys, the quiet one under the
+   ivory key as a permission's Deny is (a ghost word alone at the foot's left read as an orphan, and as a second
+   "Later"); 16 px over the inset */
 .q-skip {
-  display: flex;
-  align-items: center;
-  align-self: flex-start;
-  margin: -6px 0 -8px -12px;
+  width: 100%;
+  height: 44px;
+  margin: 0 0 6px;
+  padding: 0 16px;
+  font-size: var(--t-small);
+  font-weight: var(--w-medium);
   color: var(--text-2);
-  font-weight: var(--w-regular, 400);
+  --hit: -2px 0;
 }
 
-.q-skip:active,
 .q-later:active {
   background: var(--fill-2);
   color: var(--text);
@@ -1383,10 +1441,12 @@
   /* r07: a field, as every field in the app: a darker well with an even hairline, 12 px in on both sides and 12 over
      and under its 40 px key (so the key is concentric with the well's round end); 16 px over it */
   /* its edges on the column's text edge (the answers' pills reach 8 past it), so it never runs past the sheet */
+  /* r08: 48 px as every key and field of a sheet (at 64 it was the tallest control of the app), its ivory key 6 px
+     in from its end, the prompt bar's own inset */
   width: auto;
   margin: 16px 8px 0;
-  padding: 12px !important;
-  min-height: 64px;
+  padding: 6px 6px 6px 14px !important;
+  min-height: 48px;
   border-radius: var(--r-pill) !important;
   background: rgb(0 0 0 / 0.34);
   box-shadow: inset 0 0 0 1px var(--line-2);
@@ -1419,7 +1479,7 @@
 .q-other-input {
   flex: 1;
   min-width: 0;
-  height: 40px;
+  height: 36px;
   padding: 0;
   border: 0;
   outline: none;
@@ -1437,9 +1497,10 @@
   place-items: center;
   flex-shrink: 0;
   /* r06: the one ivory key has one size: the prompt bar's 40 px */
-  width: 40px;
-  height: 40px;
+  width: 36px;
+  height: 36px;
   margin: 0;
+  --hit: -6px;
   border-radius: var(--r-pill);
   background-color: var(--text);
   box-shadow: var(--key-up);

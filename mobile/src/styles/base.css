@@ -373,10 +373,11 @@ p {
 
 /* a screen's light (ui/ScreenLight.tsx, 2.36): rising from the bottom edge, behind the screen's cards; r07 a ridge
    (lib/ridge.ts RIDGE_CANVAS: its peak and the tint leading into it). Never at the top: the status bar and the
-   head's keys stand on clean ink. */
+   head's keys stand on clean ink. r08: it can stand a third of the screen high where the screen's content leaves
+   that much free (lib/ridge.ts `ridgeCanvas`: the third, the tint over it, 14 px). */
 .foot-light {
   inset: auto 0 0;
-  height: 296px;
+  height: max(296px, calc(53.4vh + 14px));
   z-index: 0;
 }
 
@@ -1117,6 +1118,7 @@ html[data-saver] .shimmer {
 
   /* r07: in the gutter right of the column, 12 px clear of the words' edge (over the text it hid a line's end) */
   :root .jump {
+    left: auto;
     right: max(20px, calc(var(--col-pad) - 28px));
   }
 
@@ -1152,7 +1154,9 @@ html[data-saver] .shimmer {
   }
 
   :root .sheet::after,
-  :root .sheet-shade {
+  :root .sheet-shade,
+  :root .sheet-light,
+  :root .sheet-ground {
     display: none;
   }
 
@@ -1177,41 +1181,80 @@ html[data-saver] .shimmer {
      12 px over the foot read as neither a sheet nor a card) */
   /* (review r07 #7: the deck too, whatever card it holds and once it says nothing waits, so it never steps; and 8 px
      clear of a navigation bar's own inset, which a three-button bar's 48 px swallowed whole) */
+  /* r08: on the bar's own foot, so the card covers the bar whole (16 px clear, the bar's lower edge showed under it) */
   :root .sheet:has(.ask, .deck) {
-    margin-bottom: max(16px, calc(var(--sab) + 8px));
+    margin-bottom: var(--pane-foot);
   }
 
-  /* a question reads at about 520 px (the column's 725 held 40 characters of answer and the chat went from view).
-     Not the deck: it holds a permission and a question in turn and keeps one width (review r07 #7) */
-  :root .sheet:has(.ask-q):not(:has(.deck)) {
-    width: min(520px, calc(100% - var(--sal) - var(--sar) - 48px));
-  }
+  /* r08: a question's card is as wide as the bar it covers, as a permission's (at 520 the composer showed at both
+     its sides: a layer peeking round another) */
 
-  /* a permission's keys stand in one row at the right, each as wide as its words: Deny, the wider grants, then the
-     ivory key (an 870 px ivory slab over two unequal outlined keys). Only where the phone's own rule already lays
-     the quieter keys in a row (`keysInRow`: words that always fit the sheet's row): stacked keys stay stacked, or
-     the denials went out past the sheet's left edge (review r07 #1). Never the deny-with-note form, which keeps the
-     whole row (review r07 #2). It wraps rather than overflow, should an ivory key's words be long. */
-  :root .ask-actions:not(.q-actions):not(:has(> .ask-split[data-stack], > .ask-note)) {
+  /* r08: a permission's keys are a tablet's own layout (lib/asks.ts `keysInWideRow`), not the phone's stack at a
+     card's width (three 580 px pills, "Deny" a 580 px bar). Each key is as wide as its words. Where they all fit one
+     row (`data-wide`): the denials at the left, the grants at the right, the ivory key last, air between the two
+     groups. Where they do not (Codex's five answers): the grants in one row, the denials in the next, both ending on
+     the card's right edge. Rows wrap rather than push a key out (review r07 #1). Never the deny-with-note form, which
+     keeps the whole row (review r07 #2). */
+  :root .ask-actions:not(.q-actions):not(:has(> .ask-note)) {
     flex-direction: row-reverse;
     flex-wrap: wrap;
     justify-content: flex-start;
     align-items: center;
+    gap: 8px;
   }
 
-  :root .ask-actions:not(.q-actions):not(:has(> .ask-split[data-stack], > .ask-note)) > .btn-block {
+  :root .ask-actions:not(.q-actions):not(:has(> .ask-note)) > .btn-block {
     width: auto;
     flex: none;
     padding-inline: 22px;
   }
 
-  :root .ask-actions:not(.q-actions):not(:has(> .ask-split[data-stack], > .ask-note)) > .ask-split {
-    flex-direction: row-reverse;
+  :root .ask-actions:not(.q-actions) > .ask-split {
+    display: contents;
   }
 
-  :root .ask-actions:not(.q-actions):not(:has(> .ask-split[data-stack], > .ask-note)) > .ask-split > .btn {
+  :root .ask-actions:not(.q-actions) > .ask-split > .btn {
     flex: none;
     padding-inline: 18px;
+  }
+
+  /* one row: the first denial takes the free room on its grants' side, so the two groups stand apart */
+  :root .ask-actions:not(.q-actions) > .ask-split[data-wide] > .ask-deny-first {
+    margin-right: auto;
+  }
+
+  /* (the phone's stack has its own height and gap: in a tablet's row every key is 48 px on one line) */
+  :root .ask-actions:not(.q-actions) > .ask-split > .btn {
+    height: 48px;
+    margin-top: 0;
+  }
+
+  /* a question's keys the same way, a dialog's row at the card's right end: Answer as wide as its word, Skip beside
+     it (a 620 px Skip under a 620 px Answer was the phone's stack at a card's width) */
+  :root .ask-actions.q-actions {
+    flex-direction: row-reverse;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 8px;
+  }
+
+  :root .q-actions .btn-block {
+    width: auto;
+    padding-inline: 22px;
+  }
+
+  :root .q-actions > .q-skip {
+    width: auto;
+    height: 48px;
+    margin: 0;
+    padding-inline: 18px;
+  }
+
+  /* two rows: the row of grants ends before the denials */
+  :root .ask-actions:not(.q-actions) > .ask-split:not([data-wide]) > .ask-break {
+    display: block;
+    flex-basis: 100%;
+    height: 0;
   }
 
   :root .sheet-grip {

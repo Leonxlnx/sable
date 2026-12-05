@@ -1,9 +1,9 @@
-import { useEffect, useRef } from 'react';
+import { createContext, useContext, useEffect, useRef } from 'react';
 import type { ProviderId } from '@shared/protocol';
 import { onScreen, onScreenChange } from '@m/lib/screen';
 import { onSaver, saver } from '@m/lib/saver';
-import { across, acrossTint, BEAT_OVER_WORDS, hazeAt, hazeRise, hazeRiseUp, reach, side } from '@m/lib/haze';
-import { bandCell, bandInk, bandLight, beatCell, groundCover, groundMix, inkRows, litRows, paneCells, underlight, type PaneBox } from '@m/lib/band';
+import { across, acrossTint, BEAT_OVER_WORDS, hazeAt, hazeRise, hazeRiseUp, reach, SHEET_LIGHT_UP, sheetCells, sheetTint, side } from '@m/lib/haze';
+import { bandCell, bandInk, bandLight, beatCell, freeCell, freeReach, FREE_SHARE, groundCover, groundMix, inkRows, litRows, paneCells, underlight, type PaneBox } from '@m/lib/band';
 import { keyboardLift, onKeyboard } from '@m/lib/keyboard';
 import { ridgeImage, ridgeStep, ridgeThreshold, seedOf, type RidgeImage } from '@m/lib/ridge';
 
@@ -165,6 +165,8 @@ export function Field({
   fine = false,
   ridge,
   indicator = false,
+  free,
+  room,
   className,
 }: {
   palette: Palette;
@@ -224,11 +226,23 @@ export function Field({
   ridge?: string;
   /** r07: a field whose light reaches the screen's foot keeps its fullest cells out from under the home indicator (lib/band.ts `paneCells`). */
   indicator?: boolean;
+  /**
+   * r08: the free space over a band's bar (a selector in the field's screen: the element whose top edge is the
+   * content's end, inside its `[data-head-scroller]`). The band's
+   * sparse cells rise into the empty ink between that end and the bar (lib/band.ts `freeCell`): up to a third of
+   * the screen, thinning as they rise, higher and fuller while a turn runs (`lift`). Where words stand: none.
+   */
+  free?: string;
+  /**
+   * r08: a ridge's screen (a selector: its scroller). While its content does not fill it, the ridge stands as high
+   * as the free space under the content allows (lib/ridge.ts `ridgeRaise`). With `clear` the list named there counts.
+   */
+  room?: string;
   className?: string;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
-  const live = useRef({ palette, amount, active, focusX, focusY, spread, hidden, waiting, stage, floor, alert, under, steady, band, glow, fine, lift, clear, ridge, indicator });
-  live.current = { palette, amount, active, focusX, focusY, spread, hidden, waiting, stage, floor, alert, under, steady, band, glow, fine, lift, clear, ridge, indicator };
+  const live = useRef({ palette, amount, active, focusX, focusY, spread, hidden, waiting, stage, floor, alert, under, steady, band, glow, fine, lift, clear, ridge, indicator, free, room });
+  live.current = { palette, amount, active, focusX, focusY, spread, hidden, waiting, stage, floor, alert, under, steady, band, glow, fine, lift, clear, ridge, indicator, free, room };
   const stageKey = stage ? `${stage.x}|${stage.y}|${stage.up}|${stage.down}|${stage.spread}|${stage.amount}` : '';
   const api = useRef<{ kick: () => void; reshape: () => void; lift: () => void } | null>(null);
 
@@ -326,6 +340,31 @@ export function Field({
     // there at some scroll). Read when the shape, the list or its rows change; never per scroll.
     let clearRow = 0;
     const clearEl = () => (live.current.clear ? (canvas.parentElement?.querySelector<HTMLElement>(live.current.clear) ?? null) : null);
+    // r08: the free ink under a ridge screen's content (CSS px over the bottom edge; 0 while the content scrolls).
+    const roomEl = () => clearEl() ?? (live.current.room ? (canvas.parentElement?.querySelector<HTMLElement>(live.current.room) ?? null) : null);
+    let roomFree = 0;
+    const roomOf = () => {
+      const el = roomEl();
+      if (!el || !live.current.ridge || el.scrollHeight > el.clientHeight + 1) return 0;
+      let end = el.getBoundingClientRect().top;
+      for (const c of Array.from(el.children)) end = Math.max(end, c.getBoundingClientRect().bottom);
+      // (in steps of 8 px: a row that grows by a hair is no new ridge)
+      return Math.max(0, Math.floor((canvas.getBoundingClientRect().bottom - end) / 8) * 8);
+    };
+    // r08: the free ink over a band's bar (CSS px over the bar's top edge): from the content's end, wherever the
+    // scroll has it, to the bar. 0 once the content's end is under the bar's top (a long chat scrolled up).
+    let freePx = 0;
+    let freeWander = new Float32Array(0);
+    const freeEl = () => (live.current.free && live.current.band ? (canvas.parentElement?.querySelector<HTMLElement>(live.current.free) ?? null) : null);
+    const freeOf = () => {
+      const el = freeEl();
+      const host = canvas.parentElement;
+      const sc = el?.closest<HTMLElement>('[data-head-scroller]');
+      if (!el || !host || !sc || !live.current.band) return 0;
+      // the bar's top edge on the screen: the field rides up with the keyboard, the conversation does not
+      const barTop = host.getBoundingClientRect().top + cutRow * CELL + live.current.band.rise - keyboardLift();
+      return Math.max(0, Math.floor(barTop - el.getBoundingClientRect().top));
+    };
     const clearOf = () => {
       const el = clearEl();
       if (!el) return 0;
@@ -342,7 +381,8 @@ export function Field({
       cutRow = cutOf();
       clearRow = clearOf();
       if (live.current.ridge) {
-        rg = ridgeImage(box.width, box.height, CELL, seedOf(live.current.ridge), window.innerHeight || box.height);
+        roomFree = roomOf();
+        rg = ridgeImage(box.width, box.height, CELL, seedOf(live.current.ridge), window.innerHeight || box.height, roomFree);
         const any = new Float32Array(cols * rows);
         for (let i = 0; i < any.length; i++) any[i] = rg.density[i] + rg.tint[i];
         lit = litRows(any, cols, rows);
@@ -381,6 +421,9 @@ export function Field({
         }
         hz = new Float32Array(live.current.band.haze ? cols * rows : 0);
         fillHaze();
+        // (the free cells' top wanders along the width: 78 to 100% of their reach)
+        freeWander = live.current.free ? Float32Array.from({ length: cols }, (_, x) => 0.78 + 0.22 * noise2((x * CELL) / 64 + 9.3, 2.7)) : new Float32Array(0);
+        freePx = freeOf();
       }
       for (let y = 0; y < rows; y++) {
         const ny = y / rows;
@@ -398,8 +441,9 @@ export function Field({
             base[i] = bandLight(y, cutRow, rows, topOff[x], sideCells[i]);
           } else {
             base[i] = y < cutRow ? 0 : Math.max(0, 1 - d) ** 1.6;
-            // (the welcome's light is fuller than a band's: the dip taken to a power, so its strip stays under a third lit)
-            if (live.current.indicator) base[i] *= paneCells((x + 0.5) * CELL, (y + 0.5) * CELL, null, box.width, box.height) ** 3;
+            // (the welcome's light is fuller than a band's: the dip taken to a power; r08: a gentler one, cubed it was a dark hole in the
+            // brightest part, right under the keys)
+            if (live.current.indicator) base[i] *= paneCells((x + 0.5) * CELL, (y + 0.5) * CELL, null, box.width, box.height) ** 1.5;
           }
           // two octaves of the grain, in square units (the bands keep their shape on any screen)
           const u = x / cols;
@@ -415,7 +459,9 @@ export function Field({
         // A band's ink lies across the whole width from its first row, wherever its light's top wanders: those rows
         // are drawn too (review r05: its first rows were skipped, and the ink began a third in along a ruled line).
         const inked = !!live.current.band && live.current.band.ink !== false;
-        lit = live.current.floor > 0 ? [[0, rows]] : litRows(base, cols, rows, inked ? cutRow : -1);
+        // (r08: and every row the free cells can reach, a third of the screen over the bar, lit or not)
+        const freeFrom = live.current.free && live.current.band ? Math.max(0, cutRow - Math.ceil((box.height * FREE_SHARE) / CELL)) : -1;
+        lit = live.current.floor > 0 ? [[0, rows]] : litRows(base, cols, rows, freeFrom >= 0 ? freeFrom : inked ? cutRow : -1);
         img?.data.fill(0);
         return;
       }
@@ -534,6 +580,8 @@ export function Field({
       const cellRow = live.current.band ? cutRow + Math.round((live.current.band.rise - (live.current.band.cells ?? 0)) / CELL) : 0;
       const clearIn = CLEAR_RAMP / CELL;
       const dissolve = !!live.current.band || live.current.fine;
+      // r08: how far over the bar the free cells reach now (CSS px; 0: none)
+      const freeTop = freeWander.length ? freeReach(freePx, box.height, liftNow) : 0;
       for (const [y0, y1] of all ? [[0, rows] as [number, number]] : lit)
       for (let y = y0; y < y1; y++) {
         const ny = y / rows;
@@ -542,6 +590,23 @@ export function Field({
         // crest from the send key rising behind the conversation, the ring closing in on the bar, a pulse;
         // its own cells only, sparse, in the palette's deepest step, thinning as it rises, gone with it.
         if (!stage && y < cutRow) {
+          // r08: the free ink over the bar: the band's sparse cells rise into it (lib/band.ts `freeCell`)
+          if (freeTop > 0 && live.current.band) {
+            const up = (cellRow - y - 0.5) * CELL;
+            for (let x = 0, i = y * cols; x < cols; x++, i++) {
+              const kf = up < freeTop * freeWander[x] ? freeCell(up, freeTop * freeWander[x], liftNow, sideCells[i] * (0.55 + 0.9 * flow[i]) * (0.8 + 0.4 * Math.sin((x / cols) * 9 + flow[i] * 5.4 + y * 0.03 - t * 0.3)), ridgeThreshold(x, y)) : 0;
+              if (!kf) {
+                data[i * 4 + 3] = 0;
+                continue;
+              }
+              const c = stops[kf - 1];
+              data[i * 4] = c[0];
+              data[i * 4 + 1] = c[1];
+              data[i * 4 + 2] = c[2];
+              data[i * 4 + 3] = 255;
+            }
+            continue;
+          }
           // (r06: over a band's conversation no beat cell at all, lib/haze.ts BEAT_OVER_WORDS)
           if (!wave || (live.current.band && !BEAT_OVER_WORDS)) {
             for (let x = 0, i = y * cols; x < cols; x++, i++) data[i * 4 + 3] = 0;
@@ -620,6 +685,11 @@ export function Field({
                 ? beatCell(Math.exp(-(((d - waveR) / 0.05) ** 2)), wave, kind === 'pulse' ? 1 - ny * 0.6 : Math.max(0, (ny - 0.35) / 0.65), sideCols.length ? sideCols[x] : 1, bay)
                 : 0;
             k = top && stage && stage.cells === false ? 0 : bandCell(y, cellRow + (topOff.length ? topOff[x] : 0), level, beatHere);
+          }
+          // r08: over the bar's top edge, where the band lights no cell of its own, the free cells go on down to it
+          if (k <= 0 && freeTop > 0 && y < cellRow + (topOff.length ? topOff[x] : 0)) {
+            const up = Math.max(0, (cellRow - y - 0.5) * CELL);
+            k = freeCell(up, freeTop * freeWander[x], liftNow, sideCells[i] * (0.55 + 0.9 * flow[i]) * (0.8 + 0.4 * Math.sin((x / cols) * 9 + flow[i] * 5.4 + y * 0.03 - t * 0.3)), thr);
           }
           if (k <= 0) {
             // No cell here (too dark, or between the streaks): the underlight alone. The same light before its
@@ -774,9 +844,15 @@ export function Field({
       : null;
     if (bar) barRo!.observe(bar);
     // A list on the ink: its rows come and go (a skeleton, the files, a diff's chunks) and change size.
-    const list = clearEl();
+    const list = roomEl();
     const reclear = () => {
       const r = clearOf();
+      // r08: the ridge follows the free ink under the content (a new shape, one still frame)
+      if (live.current.ridge && roomOf() !== roomFree) {
+        shape();
+        kick();
+        return;
+      }
       if (r === clearRow) return;
       clearRow = r;
       kick();
@@ -796,6 +872,45 @@ export function Field({
         })
       : null;
     if (list) listMo!.observe(list, { childList: true });
+    // r08: the free ink over the bar follows the conversation: read where the layout is already made (an observer's
+    // callback), drawn in that frame, so a line that arrives never has a cell under it.
+    let freeAt: HTMLElement | null = null;
+    let freeSc: HTMLElement | null = null;
+    const refree = () => {
+      const f = freeOf();
+      if (f === freePx) return;
+      freePx = f;
+      if (live.current.hidden) return;
+      draw();
+    };
+    const freeRo = live.current.free ? new ResizeObserver(refree) : null;
+    // The content's end moves with the scroll: only near the conversation's end is there free ink to follow (one
+    // frame's draw, asked once per frame; nothing while the end is under the bar).
+    const onFreeScroll = () => {
+      const f = freeOf();
+      if (f === freePx) return;
+      freePx = f;
+      kick();
+    };
+    // The conversation mounts after the field (a chat that is still read): its end is looked for when the screen's
+    // own children change, and watched from then on.
+    const hookFree = () => {
+      const el = freeEl();
+      if (el === freeAt) return;
+      freeRo?.disconnect();
+      freeSc?.removeEventListener('scroll', onFreeScroll);
+      freeAt = el;
+      freeSc = el?.closest<HTMLElement>('[data-head-scroller]') ?? null;
+      if (el?.parentElement) freeRo?.observe(el.parentElement);
+      if (freeSc) {
+        freeRo?.observe(freeSc);
+        freeSc.addEventListener('scroll', onFreeScroll, { passive: true });
+      }
+      refree();
+    };
+    const freeMo = live.current.free && canvas.parentElement ? new MutationObserver(hookFree) : null;
+    if (canvas.parentElement) freeMo?.observe(canvas.parentElement, { childList: true });
+    hookFree();
     const onBeat = (b: Beat) => {
       if (reduced || live.current.hidden || saver() || dark() || rg) return;
       const r = canvas.getBoundingClientRect();
@@ -827,7 +942,11 @@ export function Field({
     // long task in the keyboard's first frame), and for a covered field (home's, under a chat) not until it shows.
     const offKb = live.current.band
       ? onKeyboard((l) => {
-          if ((l > 0) === kbUp) return;
+          freePx = freeOf();
+          if ((l > 0) === kbUp) {
+            if (live.current.free) kick();
+            return;
+          }
           if (live.current.hidden) {
             paneDirty = true;
             return;
@@ -853,6 +972,9 @@ export function Field({
       barRo?.disconnect();
       listRo?.disconnect();
       listMo?.disconnect();
+      freeRo?.disconnect();
+      freeMo?.disconnect();
+      freeSc?.removeEventListener('scroll', onFreeScroll);
       beats.delete(onBeat);
       wakes.delete(onWake);
       host?.removeEventListener('pointerdown', onDown);
@@ -987,4 +1109,60 @@ export function Haze({ palette, waiting = false, hidden = false, lift = false, u
     api.current?.();
   }, [palette, waiting, hidden, lift]);
   return <canvas ref={ref} className={`haze ${className ?? ''}`} aria-hidden />;
+}
+
+/** The colour of the screen a sheet rises over (a chat's agent, amber while it waits on you): a sheet's own light takes it (`SheetLight`). */
+export const FieldTone = createContext<Palette | null>(null);
+
+/**
+ * r08: the field over a sheet (lib/haze.ts `sheetTint`, `sheetCells`): a strip that stands on the sheet's top edge
+ * and moves with the sheet by its transform. One still frame, drawn when its size or colour changes; nothing per
+ * frame, no timer. `fallback` is the colour where no screen names one.
+ */
+export function SheetLight({ fallback }: { fallback: Palette }) {
+  const tone = useContext(FieldTone) ?? fallback;
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const canvas = ref.current;
+    const ctx = canvas?.getContext('2d', { alpha: true });
+    if (!canvas || !ctx) return;
+    const CELL = 2;
+    const stops = PALETTES[tone];
+    let key = '';
+    const draw = () => {
+      const width = canvas.offsetWidth;
+      const height = canvas.offsetHeight;
+      const cols = Math.ceil(width / CELL);
+      const rows = Math.ceil(height / CELL);
+      if (!cols || !rows || key === `${cols}|${rows}`) return;
+      key = `${cols}|${rows}`;
+      canvas.width = cols;
+      canvas.height = rows;
+      const img = ctx.createImageData(cols, rows);
+      const d = img.data;
+      // (the strip goes on under the sheet's round corners: its edge is `under` px over the strip's foot)
+      const under = height - SHEET_LIGHT_UP;
+      for (let y = 0; y < rows; y++) {
+        const up = (rows - y - 0.5) * CELL - under;
+        for (let x = 0; x < cols; x++) {
+          const i = (y * cols + x) * 4;
+          const px = (x + 0.5) * CELL;
+          const cell = sheetCells(up, px, width) * (0.5 + noise2(px / 37 + 1.7, (y * CELL) / 29 + 4.1)) > ridgeThreshold(x, y);
+          const c = stops[0];
+          const a = cell ? 255 : sheetTint(up, px, width) * 255 + BAYER[(y & 3) * 4 + (x & 3)] - 0.5;
+          if (a < 1) continue;
+          d[i] = c[0];
+          d[i + 1] = c[1];
+          d[i + 2] = c[2];
+          d[i + 3] = a;
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+    };
+    draw();
+    const ro = new ResizeObserver(draw);
+    ro.observe(canvas);
+    return () => ro.disconnect();
+  }, [tone]);
+  return <canvas ref={ref} className="sheet-light" aria-hidden />;
 }

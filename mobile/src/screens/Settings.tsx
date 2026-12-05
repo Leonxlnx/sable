@@ -77,7 +77,7 @@ export function Settings() {
 
   return (
     <div className="screen settings">
-      <ScreenFootLight seed="settings" />
+      <ScreenFootLight seed="settings" room=".settings-scroll" />
       <header className="sub-head">
         <button type="button" className="icon-btn back-btn" aria-label="Back" onClick={() => (haptic('tap'), veilFirst(() => nav.pop()))}>
           <Icon name="back" size={22} />

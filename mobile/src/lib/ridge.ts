@@ -57,6 +57,24 @@ function noise1(lattice: Float32Array, x: number): number {
 /** How tall the ridge stands on a screen `screenH` tall: a phone on its side keeps it low (never half the screen). */
 export const ridgeScale = (screenH: number) => Math.max(0.55, Math.min(1, screenH / 820));
 
+/**
+ * r08: the ridge rises into a screen's free space. `free` is the empty ink between the content's end and the
+ * bottom edge (CSS px; 0: not known, or the content scrolls): the peak stands `RIDGE_FREE_GAP` px under the
+ * content's end, a third of the screen's height at the most (`RIDGE_FREE_SHARE`), never lower than the plain
+ * ridge. The answer is how many times the plain ridge's height it stands; the sides rise with it, so a tall
+ * ridge runs off both edges of the screen instead of standing as a mound in its middle. Its foot is no denser:
+ * the same cells thin over a longer way up.
+ */
+export const RIDGE_FREE_SHARE = 1 / 3;
+export const RIDGE_FREE_GAP = 40;
+export function ridgeRaise(free: number, screenH: number): number {
+  const plain = RIDGE_PEAK * ridgeScale(screenH);
+  const top = Math.min(free - RIDGE_FREE_GAP, screenH * RIDGE_FREE_SHARE);
+  return Math.max(1, top / plain);
+}
+/** The canvas a ridge needs on a screen `screenH` tall at the most (CSS px): its tallest peak and the tint over it. */
+export const ridgeCanvas = (screenH: number) => Math.ceil(Math.max(RIDGE_PEAK, screenH * RIDGE_FREE_SHARE) * (1 + RIDGE_HAZE) + 14);
+
 /** Where the peak stands (CSS px from the left) on a screen `width` wide for `seed`: off the middle, by 9 to 17% of the width. */
 export function ridgePeak(width: number, seed: number): number {
   const r = gen(seed ^ 0x9e3779b9);
@@ -69,23 +87,24 @@ export function ridgePeak(width: number, seed: number): number {
  * from `RIDGE_SIDE` at both sides to `RIDGE_PEAK` at `ridgePeak`, wandering by a few px (two octaves, seeded),
  * then clamped to `RIDGE_SLOPE` both ways, and scaled by `scale` (`ridgeScale`).
  */
-export function ridgeTops(width: number, cell: number, seed: number, scale = 1): Float32Array {
+export function ridgeTops(width: number, cell: number, seed: number, scale = 1, raise = 1): Float32Array {
   const cols = Math.max(1, Math.ceil(width / cell));
   const r = gen(seed);
   const lat = Float32Array.from({ length: 32 }, r);
   const lat2 = Float32Array.from({ length: 32 }, r);
   const pk = ridgePeak(width, seed);
   // each screen's peak a little higher or lower than another's (88 to 100% of the peak)
-  const peak = RIDGE_PEAK * scale * (0.88 + 0.12 * r());
-  const low = RIDGE_SIDE * scale;
+  const peak = RIDGE_PEAK * scale * raise * (0.88 + 0.12 * r());
+  const low = RIDGE_SIDE * scale * raise * (raise > 1 ? 1.25 : 1);
   const tops = new Float32Array(cols);
   for (let x = 0; x < cols; x++) {
     const px = (x + 0.5) * cell;
     const s = px < pk ? (pk - px) / Math.max(1, pk) : (px - pk) / Math.max(1, width - pk);
     // an S from the side to the peak: round at the top, no point, no shelf at the foot
-    const hill = smooth(1 - Math.min(1, s)) ** 0.75;
+    // (a raised ridge is broader: its shoulders stay high, so it runs off both edges and is no cone in the middle)
+    const hill = smooth(1 - Math.min(1, s)) ** (0.75 / raise);
     const wander = (noise1(lat, px / 70) - 0.5) * 26 + (noise1(lat2, px / 23) - 0.5) * 9;
-    tops[x] = Math.max(low * 0.7, low + (peak - low) * hill + wander * scale);
+    tops[x] = Math.max(low * 0.7, low + (peak - low) * hill + wander * scale * Math.sqrt(raise));
   }
   const step = RIDGE_SLOPE * cell;
   for (let x = 1; x < cols; x++) tops[x] = Math.min(tops[x], tops[x - 1] + step);
@@ -114,13 +133,14 @@ export interface RidgeImage {
  * The ridge over a canvas `width` x `height` CSS px whose bottom edge is the screen's, in cells `cell` px square.
  * `screenH` is the screen's height (`ridgeScale`).
  */
-export function ridgeImage(width: number, height: number, cell: number, seed: number, screenH = 915): RidgeImage {
+export function ridgeImage(width: number, height: number, cell: number, seed: number, screenH = 915, free = 0): RidgeImage {
   const cols = Math.max(1, Math.ceil(width / cell));
   const rows = Math.max(1, Math.ceil(height / cell));
   const scale = ridgeScale(screenH);
-  const tops = ridgeTops(width, cell, seed, scale);
-  const peak = RIDGE_PEAK * scale;
-  const low = RIDGE_SIDE * scale;
+  const raise = ridgeRaise(free, screenH);
+  const tops = ridgeTops(width, cell, seed, scale, raise);
+  const peak = RIDGE_PEAK * scale * raise;
+  const low = RIDGE_SIDE * scale * raise * (raise > 1 ? 1.25 : 1);
   const r = gen(seed ^ 0x51ed27);
   const grain = Float32Array.from({ length: 64 }, r);
   const ox = r() * 32;
@@ -143,10 +163,12 @@ export function ridgeImage(width: number, height: number, cell: number, seed: nu
       const t = up / (top * (0.8 + 0.4 * g2));
       if (t >= 1) continue;
       // (under the home indicator it stays thin, as the bar screens' light: lib/band.ts `paneCells`)
-      const d = RIDGE_FULL * footShare(top, peak, low) * (1 - smooth(t ** 0.85)) * (0.72 + 0.56 * g) * paneCells((x + 0.5) * cell, (y + 0.5) * cell, null, width, height);
+      // (a raised ridge thins sooner: the same foot, sparse cells over a longer way up)
+      const d = RIDGE_FULL * footShare(top, peak, low) * (1 - smooth(t ** (0.85 / Math.sqrt(raise)))) * (0.72 + 0.56 * g) * paneCells((x + 0.5) * cell, (y + 0.5) * cell, null, width, height);
       density[i] = Math.min(0.62, d);
       // the brighter step: only low and in the fuller part, a few cells
-      bright[i] = Math.max(0, d - 0.4) * 0.6;
+      // (r08: none: a dozen brighter cells at the foot read as noise, not as a core)
+      bright[i] = 0;
     }
   }
   return { cols, rows, ox: Math.floor(r() * 997), oy: Math.floor(r() * 991), density, bright, tint };

@@ -107,3 +107,27 @@ export const BAND_FULL = 0.44;
  * answer being read, which is exactly the cell beside a line of text the field must never show.
  */
 export const BEAT_OVER_WORDS = false;
+
+/**
+ * r08: the field over a sheet. Behind a sheet the screen steps far back (the scrim) and the foot's light lies
+ * under the sheet itself, so the sheet floated on plain black. A low light of the screen's colour stands right
+ * over the sheet's top edge and moves with it: a tint that thins upward over `SHEET_LIGHT_UP` px, and in the
+ * `SHEET_CELLS_UP` px over the edge (where the shade above a sheet is whole, so no word reads there) a few of the
+ * field's cells, thinning with height. Low: it is seen through no scrim, so its own strength is the whole of it.
+ */
+export const SHEET_LIGHT_UP = 200;
+export const SHEET_LIGHT_FULL = 0.3;
+export const SHEET_CELLS_UP = 52;
+export const SHEET_CELLS_FULL = 0.16;
+/** The tint's cover `up` px over the sheet's edge at `x` across a sheet `width` wide. */
+export function sheetTint(up: number, x: number, width: number): number {
+  if (up >= SHEET_LIGHT_UP) return 0;
+  const k = 1 - Math.max(0, up) / SHEET_LIGHT_UP;
+  return SHEET_LIGHT_FULL * k * k * k * acrossTint(x, width);
+}
+/** The cells' density there (0 over `SHEET_CELLS_UP`). */
+export function sheetCells(up: number, x: number, width: number): number {
+  if (up >= SHEET_CELLS_UP) return 0;
+  const k = 1 - Math.max(0, up) / SHEET_CELLS_UP;
+  return SHEET_CELLS_FULL * k ** 1.5 * across(x, width);
+}
