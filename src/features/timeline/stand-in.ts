@@ -41,9 +41,39 @@ export function addStandIn(text: string, session: string | null, submitId: strin
   list = [...list, s];
   // Rendered once the press's first frame is out (the key's handler only touches the page: the
   // send's own layers must reach the compositor before React renders anything for it).
-  requestAnimationFrame(() => window.setTimeout(changed, 0));
+  requestAnimationFrame(() =>
+    window.setTimeout(() => {
+      markStandInRise();
+      changed();
+    }, 0),
+  );
   window.setTimeout(() => dropStandIn(s), LONGEST_MS);
   return s;
+}
+
+/** When a stand-in was last handed to the conversation to lay out (ms; 0: none waits to be drawn). */
+let rise = 0;
+/** How long after that the conversation's growth still is that card's (ms): a render on a busy page comes late. */
+export const RISE_WITHIN = 500;
+
+/**
+ * Whether the conversation growing at its end right now is a sent message's stand-in being laid out
+ * (Timeline.tsx): the view keeps its end in that frame as always, and the conversation is drawn where
+ * it stood and glides up on the dock's clock, making room at the key, instead of stepping up by the
+ * card and its line (120 px in one frame on every send). Asked without taking; `standInRose` takes it
+ * once the growth was really there.
+ */
+export function standInRising(now = performance.now()): boolean {
+  return rise > 0 && now - rise <= RISE_WITHIN;
+}
+
+export function standInRose() {
+  rise = 0;
+}
+
+/** A stand-in goes to the conversation now (its render follows in this task). */
+export function markStandInRise(now = performance.now()) {
+  rise = now;
 }
 
 export function scopeStandIn(s: StandIn, session: string) {
@@ -134,6 +164,7 @@ export const standInLineTitle = (status: string | undefined): string => (!status
 /** Tests. */
 export function resetStandIns() {
   lineShown.clear();
+  rise = 0;
   list = [];
   changed();
 }

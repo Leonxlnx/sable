@@ -14,9 +14,9 @@ import { readerScrolls } from '@/features/genui/frames';
 import { REVEAL_EVENT, type RevealDetail } from './reveal';
 import { TurnList } from './TurnView';
 import { StandInCards } from './StandIn';
-import { useStandIns } from './stand-in';
+import { standInRising, standInRose, useStandIns } from './stand-in';
 import { keptAt } from './build-window';
-import { DOCK_GLIDE_EASE, takeCardLeft } from '@/features/session/dock-glide';
+import { DOCK_GLIDE_EASE, DOCK_GLIDE_MS, takeCardLeft } from '@/features/session/dock-glide';
 import { drawnY, glideMs, glideY } from '@/features/composer/stack-glide';
 import { endSnap, glideFrame, sendFollower, tailGlide, tailPlace } from './follow';
 import { useStaged } from '@/features/session/staged';
@@ -29,6 +29,8 @@ const STICK = 48;
 const AWAY = 160;
 /** The follower's natural frequency (rad/s): critically damped, so it never overshoots the end. */
 const FOLLOW_W = 24;
+/** Up to this way (px) a sent message's card makes its room on the dock's short clock (a card of some ten lines and its line). */
+const RISE_NEAR = 320;
 /** Dev only: `?nonav` leaves the conversation's map out, to measure what it costs (scripts/perf-headless.mjs with SABLE_URL). */
 const NO_NAV = import.meta.env.DEV && typeof location !== 'undefined' && new URLSearchParams(location.search).has('nonav');
 
@@ -404,7 +406,23 @@ export function Timeline({ sessionId }: { sessionId: string }) {
           // just answered) is taken into this one, never played over it.
           if (moved > 0.5) glideY(inner, moved, undefined, { ms: glideMs(moved) });
         } else if (taller) follow();
-        else keepEnd();
+        else if (standInRising() && live.current && !glide.current.raf && !reducedMotion()) {
+          // A sent message's card was laid out at the end (stand-in.ts): the end is kept in this frame
+          // and the conversation is drawn where it stood, gliding up on the dock's clock, so the last
+          // lines make room at the key instead of stepping up by the card and its line in one frame.
+          // The card's own arrival is the send's (composer/flight.ts lands where the row will rest:
+          // `targetAt` takes the glide still to come off).
+          const top = el.scrollTop;
+          pin();
+          const moved = el.scrollTop - top;
+          if (moved > 0.5) {
+            standInRose();
+            // On the dock's own short clock up to a card of a few lines: the send's line reaches the card's
+            // place about 150 ms after the press, and the last lines must be out of it by then (on the
+            // longer clock of a long way the card's outline was drawn over them for two frames).
+            if (moved <= el.clientHeight) glideY(inner, moved, undefined, { ms: moved <= RISE_NEAR ? DOCK_GLIDE_MS : glideMs(moved) });
+          }
+        } else keepEnd();
       } else setAway(el.scrollHeight - el.scrollTop - el.clientHeight > AWAY);
     });
     // Border box: the end padding follows the dock's height and must re-pin too.
