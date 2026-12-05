@@ -670,12 +670,6 @@ button.set-row:active {
   color: var(--text-2);
 }
 
-/* the welcome's line breaks after the place on a phone; on a wide screen it is one line */
-@media (min-width: 600px) {
-  .pair-br {
-    display: none;
-  }
-}
 
 .pair-alt:active {
   background: rgb(7 7 8 / 0.78);
@@ -807,9 +801,17 @@ button.set-row:active {
     min-height: 0;
   }
 
-  /* r06: with the mark, the name and the welcome gone, one line still says what the field is for */
+  /* r07: the field rides up with the keyboard at half strength, so a low haze of the welcome's colour stands over
+     the keys behind the link's field (the one screen that showed nothing of the app's colour) */
+  :root[data-kb] .pair > .field {
+    translate: 0 calc(-1 * var(--kb));
+    opacity: 0.5;
+  }
+
+  /* r06: with the mark, the name and the welcome gone, one line still says what the field is for (r07: short
+     enough to stand whole over the field) */
   :root[data-kb] .pair-paste::before {
-    content: 'Paste the link from Settings › Phone on your computer';
+    content: 'Paste the link from Settings › Phone';
     display: block;
     margin: 0 0 8px 18px;
     font-size: var(--t-small);

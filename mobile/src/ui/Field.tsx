@@ -390,7 +390,8 @@ export function Field({
             base[i] = bandLight(y, cutRow, rows, topOff[x], sideCells[i]);
           } else {
             base[i] = y < cutRow ? 0 : Math.max(0, 1 - d) ** 1.6;
-            if (live.current.indicator) base[i] *= paneCells((x + 0.5) * CELL, (y + 0.5) * CELL, null, box.width, box.height);
+            // (the welcome's light is fuller than a band's: the dip taken to a power, so its strip stays under a third lit)
+            if (live.current.indicator) base[i] *= paneCells((x + 0.5) * CELL, (y + 0.5) * CELL, null, box.width, box.height) ** 3;
           }
           // two octaves of the grain, in square units (the bands keep their shape on any screen)
           const u = x / cols;
