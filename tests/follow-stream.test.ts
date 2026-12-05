@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { drawnY, followY, glideY, springAt, springPath } from '../src/features/composer/stack-glide';
 import { END_W, END_W_MAX, endFollow, endStiffness } from '../src/features/timeline/follow';
@@ -146,7 +146,7 @@ describe('the review of the follow (cook r03, findings 1, 2, 6, 7)', () => {
     expect(drawnY(f.el, 0) - was).toBeCloseTo(64, 5);
     const src = flat(timeline());
     // Shifted by what the follow really applied, and only when it made one (r03: by `d`, and also when it made none).
-    expect(src).toContain('const made = followY(inner, d, at, endStiffness, limit, hold);');
+    expect(src).toContain('const made = followY(inner, d, at, endStiffness, limit, hold, !!held);');
     expect(src).toContain('if (held && made) shiftGlide(held, -(drawnY(inner, at) - drawn));');
     expect(src).not.toContain('shiftGlide(held, -d)');
   });
@@ -154,9 +154,30 @@ describe('the review of the follow (cook r03, findings 1, 2, 6, 7)', () => {
   it('a take is found also when its row was mounted again, and its follow is not cut to the room', () => {
     const src = flat(timeline());
     expect(src).toContain('const take = takeGlideIn(inner);');
+    // Not a steer just sent (its row glides onto its place below words that stayed): only when the newest words moved or went.
+    expect(src).toContain('if (!stayed) { held = take.anim;');
     expect(src).toContain("for (const row of tg.querySelectorAll<HTMLElement>('.user[data-steered]'))");
-    expect(src).toContain('const limit = held ? TAKE_LIMIT : followRoom(el, inner, words[0]?.el) ?? undefined;');
-    expect(src).toContain('const TAKE_LIMIT: FollowLimit = { max: Infinity, easy: END_EASY };');
+    expect(src).toContain('const limit = held ? undefined : followRoom(el, inner, words[0]?.el) ?? undefined;');
+  });
+
+  it("a take's follow starts when it is first shown, as the card's glide does; every other follow on the frame's clock", () => {
+    const g = { timeline: { currentTime: 1000 } };
+    vi.stubGlobal('document', g);
+    try {
+      const a = fakeEl();
+      a.at(5);
+      followY(a.el, 68, 1000, endStiffness);
+      expect(a.made[0].anim.startTime).toBe(1000);
+      const b = fakeEl();
+      b.at(5);
+      const anim = followY(b.el, 68, 1000, endStiffness, undefined, undefined, true) as unknown as { startTime: number | null };
+      // Left as the element made it (pending in a browser): not set to the frame's time.
+      expect(anim.startTime).toBe(5);
+      // From rest, uncut: drawn where it stood until it is shown.
+      expect(b.made[0].frames[0]).toEqual({ translate: '0 68.00px', offset: 0 });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('the room is measured where the newest words rest in the layout, never from a drawn box', () => {

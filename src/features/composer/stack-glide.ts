@@ -371,7 +371,7 @@ export function followStart(from: number, v0: number, w: number, limit: FollowLi
  * fastest frame for a step from rest is `d * w / e` per second: 28 px at w = 10 is 103 px/s, under
  * 2 px a frame at 60 Hz. `stiff` is `w`, or a rule that gives it for the whole way (`from`).
  */
-export function followY(el: Element | null | undefined, d: number, now = frameTime(), stiff: number | ((from: number) => number) = 10, limit?: FollowLimit, hold?: FollowHold): Animation | null {
+export function followY(el: Element | null | undefined, d: number, now = frameTime(), stiff: number | ((from: number) => number) = 10, limit?: FollowLimit, hold?: FollowHold, shown = false): Animation | null {
   if (!el || reducedMotion()) return null;
   const prev = runs.get(el);
   let from = d;
@@ -399,7 +399,12 @@ export function followY(el: Element | null | undefined, d: number, now = frameTi
   // Started on this frame's clock, not pending: a pending animation holds its first keyframe until the
   // frame after, and a line that came every few frames held the conversation still for one frame in
   // each (the page read 6, 0, 7, 0 px) and then made it up. Its start known, the next frame moves on.
-  if (typeof document !== 'undefined' && typeof document.timeline?.currentTime === 'number') anim.startTime = now;
+  // `shown`: from the frame that first shows it instead (pending), as a glide made in the same commit is
+  // (a taken steer's row, User.tsx): when that frame reaches the screen 40 ms late, a follow on this
+  // frame's clock is 40 ms along in it while the row's glide has not begun (the conversation above
+  // stepped 29 to 45 px at a take, the card with it).
+  const onFrame = !shown && typeof document !== 'undefined' && typeof document.timeline?.currentTime === 'number';
+  if (onFrame) anim.startTime = now;
   const beside: Animation[] = [];
   if (hold && hold.share > 0) {
     // The same path the other way, scaled: on the same clock, so what it holds stands still on screen
@@ -407,7 +412,7 @@ export function followY(el: Element | null | undefined, d: number, now = frameTi
     const back = path.frames.map((f) => ({ ...f, translate: `0 ${(-parseFloat(String(f.translate).split(' ')[1]) * hold.share).toFixed(2)}px` }));
     const h = play(hold.el, back, { duration: path.ms, easing: 'linear' });
     if (h) {
-      if (typeof document !== 'undefined' && typeof document.timeline?.currentTime === 'number') h.startTime = now;
+      if (onFrame) h.startTime = now;
       hold.el.setAttribute('data-riding', '');
       riding.add(h);
       // The mark stays only while another follow's hold rides the same row: never for another animation

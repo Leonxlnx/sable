@@ -120,9 +120,6 @@ function shiftGlide(a: Animation, dy: number) {
   effect.setKeyframes([{ transform: `translate(${m[1]}px, ${(Number(m[2]) + dy).toFixed(1)}px)` }, { transform: String(k[k.length - 1].transform) }]);
 }
 
-/** A take's follow (`keepEndFollowing`): the hurried start of every follow, no cut to the room. */
-const TAKE_LIMIT: FollowLimit = { max: Infinity, easy: END_EASY };
-
 /**
  * How far the conversation may be drawn below its place while it follows its end (stack-glide.ts
  * `followStart`): the room between the newest words at rest and the dock's top edge (`--dock-cut`, set
@@ -456,12 +453,16 @@ export function Timeline({ sessionId }: { sessionId: string }) {
       // turn (the checkpoint it closed, the reply), and the conversation above follows instead of
       // stepping up 69 px in the frame of the take. The row may be the same element or one mounted
       // again in its new place (then the newest words are gone): its glide is found either way.
+      // Only when the newest words moved or went: a steer just sent glides onto its row too, below words that stayed.
       const take = takeGlideIn(inner);
-      const held = take?.anim ?? null;
+      let held: Animation | null = null;
       if (take) {
         const newest = prevWords[0];
         const stayed = newest?.el.isConnected && !take.row.contains(newest.el) && Math.abs(layoutTop(newest.el, inner) - newest.at) <= 2;
-        if (!stayed) mark = prevWords.slice(1).find((m) => m.el.isConnected && !take.row.contains(m.el)) ?? null;
+        if (!stayed) {
+          held = take.anim;
+          mark = prevWords.slice(1).find((m) => m.el.isConnected && !take.row.contains(m.el)) ?? null;
+        }
       }
       const d = endFollow(el.scrollTop - was, mark?.at ?? null, mark ? layoutTop(mark.el, inner) : null, el.clientHeight);
       const stands = d ? standsAtEnd(inner) : null;
@@ -474,12 +475,14 @@ export function Timeline({ sessionId }: { sessionId: string }) {
         // the line comes down by the rest and rises with it.
         const hold = stands ? { el: stands, share: Math.min(1, stands.offsetHeight / Math.abs(d)) } : undefined;
         // At a take the card's own glide holds the eye where it stood and the reply under it has only just
-        // come: the follow keeps its hurried start but is not cut to the room. Cut (r03), the conversation
-        // above stepped by the cut in the frame of the take (4 to 36 px) and the card with it.
-        const limit = held ? TAKE_LIMIT : followRoom(el, inner, words[0]?.el) ?? undefined;
+        // come: the follow is not cut to the room and leaves from rest, from the frame that first shows it,
+        // as the card's glide does (one clock for both). Cut (r03), the conversation above stepped by the
+        // cut in the frame of the take (4 to 36 px) and the card with it; on this frame's clock it stepped
+        // by what it ran before the take's frame reached the screen (29 to 45 px in films).
+        const limit = held ? undefined : followRoom(el, inner, words[0]?.el) ?? undefined;
         const at = frameTime();
         const drawn = drawnY(inner, at);
-        const made = followY(inner, d, at, endStiffness, limit, hold);
+        const made = followY(inner, d, at, endStiffness, limit, hold, !!held);
         // The row's own glide starts where the eye saw it: the conversation now draws it lower by what the
         // follow really moved it (not `d`: a start cut or carried on moves it by another amount; none made, none).
         if (held && made) shiftGlide(held, -(drawnY(inner, at) - drawn));
