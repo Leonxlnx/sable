@@ -1175,9 +1175,10 @@ html[data-saver] .shimmer {
 
   /* r07: a permission or a question floats 16 px clear of the screen's edge (a card with four round corners standing
      12 px over the foot read as neither a sheet nor a card) */
-  /* (review r07 #7: the deck too, whatever card it holds and once it says nothing waits, so it never steps) */
+  /* (review r07 #7: the deck too, whatever card it holds and once it says nothing waits, so it never steps; and 8 px
+     clear of a navigation bar's own inset, which a three-button bar's 48 px swallowed whole) */
   :root .sheet:has(.ask, .deck) {
-    margin-bottom: max(16px, var(--sab));
+    margin-bottom: max(16px, calc(var(--sab) + 8px));
   }
 
   /* a question reads at about 520 px (the column's 725 held 40 characters of answer and the chat went from view).
