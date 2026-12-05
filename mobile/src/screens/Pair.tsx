@@ -194,7 +194,11 @@ export function Pair({
         <p className="pair-sub">On your computer, open {WHERE} and scan the code.</p>
       </>
     ) : (
-      <p className="pair-line">On your computer, open {WHERE} and scan the code.</p>
+      // r07: the line breaks after the place (a 400 px head over a 600 px foot, centred, read as a wedge)
+      <p className="pair-line">
+        On your computer, open {WHERE} <br className="pair-br" />
+        and scan the code.
+      </p>
     );
   else if (step.kind === 'confirm')
     status =
@@ -352,13 +356,22 @@ export function Pair({
             </motion.div>
           ) : (
             import.meta.env.SABLE_WEB ? null : <motion.div key="go" className="pair-buttons" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 12 }} transition={SNAP}>
-              {/* r06: once a link is written its own ivory key is the way on; Scan code steps down beside it */}
-              <button type="button" className={paste && text.trim() ? 'btn btn-lg pair-alt' : 'btn btn-primary btn-lg'} onClick={() => (haptic('tap'), setScan(true))}>
-                <Icon name="scan" size={20} /> Scan code
-              </button>
-              <button type="button" className="btn btn-lg pair-alt" onClick={() => void openPaste()} aria-expanded={paste}>
-                <Icon name="clipboard" size={20} /> Paste link
-              </button>
+              {/* r06: once a link is written its own ivory key is the way on. r07: then Paste link has done its part and
+                  goes, and Scan code is a text link under the field (three look-alike round bars stood stacked) */}
+              {paste && text.trim() ? (
+                <button type="button" className="link-btn pair-scan-link" onClick={() => (haptic('tap'), setScan(true))}>
+                  Scan code instead
+                </button>
+              ) : (
+                <>
+                  <button type="button" className="btn btn-primary btn-lg" onClick={() => (haptic('tap'), setScan(true))}>
+                    <Icon name="scan" size={20} /> Scan code
+                  </button>
+                  <button type="button" className="btn btn-lg pair-alt" onClick={() => void openPaste()} aria-expanded={paste}>
+                    <Icon name="clipboard" size={20} /> Paste link
+                  </button>
+                </>
+              )}
             </motion.div>
           )}
         </AnimatePresence>

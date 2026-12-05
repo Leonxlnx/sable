@@ -7,7 +7,7 @@ import { fromRoot } from '@m/lib/from-root';
 import { questionHop } from '@m/lib/question-hop';
 import { conn } from '@m/lib/conn';
 import { diffRows, renderMarkdown } from '@m/lib/md';
-import { answerCall, changeLabels, fileLabel, optionKey, patchLines, peekLines, permissionKeys, questionKey, questionsDesktopOnly, scopeOf } from '@m/lib/asks';
+import { answerCall, changeLabels, fileLabel, keysInRow, optionKey, patchLines, peekLines, permissionKeys, questionKey, questionsDesktopOnly, scopeOf } from '@m/lib/asks';
 import { haptic } from '@m/lib/native';
 import { sessionData, setState, useStore } from '@m/lib/store';
 import { permissionShown } from '@m/lib/shown';
@@ -318,8 +318,9 @@ export function PermissionBody({ sid, req, more, onLater, laterLabel = 'Later' }
                   </button>
                 );
                 // One ivory key; every other answer in one compact row under it (2.35), stacked only when their words do not fit a row.
+                // r07: the row is equal parts, so each answer's words must fit its part (lib/asks.ts `keysInRow`).
                 const rest = [...grants.slice(1), ...denials.map((o) => ({ ...o, deny: true }))];
-                const row = rest.reduce((n, o) => n + o.label.length, 0) <= 38 && rest.length <= 3;
+                const row = keysInRow(rest.map((o) => o.label));
                 return (
                   <>
                     {grants[0] && key(grants[0], 'btn-block btn-primary')}
@@ -431,13 +432,8 @@ export function QuestionBody({ sid, req, onLater, deck = false }: { sid: string;
           </div>
         )}
         {/* review r06 #2: each word does what it says. Later puts the question aside (it keeps waiting, the line
-            above the composer brings it back), in the deck and in the chat's own sheet alike. Skip answers it with
-            none, as the desktop's Skip: only in the chat's own sheet, a step quieter, never under Later's word. */}
-        {!deck && (
-          <button type="button" className="q-skip" disabled={busy} onClick={() => void submit(true)}>
-            Skip
-          </button>
-        )}
+            above the composer brings it back), in the deck and in the chat's own sheet alike. r07: Skip (answered
+            with none, as the desktop's Skip, only in the chat's own sheet) is a quiet row at the foot. */}
         <button type="button" className="q-later" disabled={busy} onClick={() => (haptic('tap'), onLater())}>
           Later
         </button>
@@ -510,15 +506,22 @@ export function QuestionBody({ sid, req, onLater, deck = false }: { sid: string;
         {desktopOnly ? (
           <p className="ask-desk q-desk">Answer these on the desktop. The phone does not have all of them.</p>
         ) : (
-          <AnimatePresence initial={false}>
-            {keyShown && (
-              <motion.div key="go" className="q-go" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={SNAP}>
-                <button type="button" className="btn btn-primary btn-block ask-btn" disabled={busy} onClick={next}>
-                  {busy ? <span className="dots" /> : last && ready ? 'Answer' : 'Next'}
-                </button>
-              </motion.div>
+          <>
+            <AnimatePresence initial={false}>
+              {keyShown && (
+                <motion.div key="go" className="q-go" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={SNAP}>
+                  <button type="button" className="btn btn-primary btn-block ask-btn" disabled={busy} onClick={next}>
+                    {busy ? <span className="dots" /> : last && ready ? 'Answer' : 'Next'}
+                  </button>
+                </motion.div>
+              )}
+            </AnimatePresence>
+            {!deck && (
+              <button type="button" className="q-skip" disabled={busy} onClick={() => void submit(true)}>
+                Skip
+              </button>
             )}
-          </AnimatePresence>
+          </>
         )}
       </div>
     </div>

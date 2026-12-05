@@ -131,3 +131,14 @@ export function changeLabels(req: Pick<PermissionRequest, 'detail' | 'diff'>, ro
   if (path && !(one.oldPath && one.oldPath !== one.path) && sameFile(path, one.path, root)) return { label: isAbsolutePath(path) && !isAbsolutePath(one.path) ? path : one.path };
   return { ...(path ? { path } : {}), label: one.path };
 }
+
+/**
+ * r07: whether a permission's quieter answers stand in one row of equal parts (else one under another): one always,
+ * two or three when every label fits its part of a phone's row (about 36 characters of the 14 px key text shared).
+ */
+export function keysInRow(labels: string[]): boolean {
+  if (labels.length <= 1) return true;
+  if (labels.length > 3) return false;
+  const part = Math.floor(36 / labels.length);
+  return labels.every((l) => l.length <= part);
+}

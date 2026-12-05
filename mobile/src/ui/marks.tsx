@@ -17,11 +17,12 @@ const TILE_ORDER = [
 
 const FILLED = new Set(MARK_CELLS.map(([c, r]) => `${c},${r}`));
 
-export function LogoMark({ size = 22, cells = false, className }: { size?: number; cells?: boolean; className?: string }) {
+export function LogoMark({ size = 22, cells = false, seamless = false, className }: { size?: number; cells?: boolean; /** r07: the whole mark as one path under its cells, so no seam shows between them at any scale (the cells still animate over it; CSS hides it while they dip) */ seamless?: boolean; className?: string }) {
   const cell = Math.max(2, Math.round((size * (window.devicePixelRatio || 1)) / 6)) / (window.devicePixelRatio || 1);
   const at = (size - cell * 4) / 2;
   return (
     <svg className={`logo-mark ${className ?? ''}`} viewBox={`0 0 ${size} ${size}`} width={size} height={size} shapeRendering="crispEdges" aria-hidden>
+      {cells && seamless && <path className="logo-whole" d={MARK_PATH} transform={`translate(${at} ${at}) scale(${cell})`} fill="currentColor" />}
       {cells ? (
         <g fill="currentColor">
           {MARK_CELLS.map(([c, r], i) => (
