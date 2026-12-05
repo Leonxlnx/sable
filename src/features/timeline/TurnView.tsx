@@ -3,7 +3,7 @@ import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo
 import type { NoticeItem, ThinkingItem, TimelineItem, ToolItem } from '@shared/protocol';
 import { hasWork } from '@shared/work-label';
 import { Tiles } from '@/art/Logo';
-import { standInLineRecent } from './stand-in';
+import { standInLineRecent, useStandIns } from './stand-in';
 import { Collapse } from '@/components/Collapse';
 import { Sweep, sweepOf } from '@/components/Sweep';
 import { Icon } from '@/icons';
@@ -138,6 +138,10 @@ export const TurnList = memo(function TurnList({ ids }: { ids: string[] }) {
   }, [grouping, cache, kept, ids, shape, busy, sessionId]);
   const groups = layout.groups;
   const running = busy && groups.some((g) => g.kind === 'turn' && g.state === 'running');
+  // A sent message's stand-in stands at the end with its own live line (StandIn.tsx): the conversation's
+  // last line would say the same above it. From home it stood there for the first frames, "Starting"
+  // over the card, and the card stood 32 px lower until it went.
+  const standing = useStandIns().some((x) => x.session === sessionId);
 
   const [built, setBuilt] = useState<BuiltState>({ hidden: null, win: null });
   // React retries this render before committing. Newly arrived groups belong
@@ -414,7 +418,7 @@ export const TurnList = memo(function TurnList({ ids }: { ids: string[] }) {
       {layout.queued.map((id) => (
         <ItemRow key={id} id={id} />
       ))}
-      {!running && <Tail />}
+      {!running && !standing && <Tail />}
     </>
   );
 });
