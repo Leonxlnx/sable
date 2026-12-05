@@ -12,6 +12,19 @@ const BUFFER_INTERVALS = 1.25;
 /** The buffer, whatever the network does (ms of text at the arrival rate). */
 const MIN_BUFFER_MS = 50;
 const MAX_BUFFER_MS = 420;
+/**
+ * The buffer also covers the stream's own pauses (a sentence ends, a line breaks: 100 to 250 ms with
+ * nothing new), not only its mean interval: this share of the longest recent gap. Sized on the mean
+ * alone (about 50 ms of text: chunks come every frame or two), the reveal ran dry in every such pause
+ * and the text stood still for 100 to 380 ms while words were owed (r01: 17 of 130 windows of 100 ms).
+ */
+const PAUSE_SHARE = 0.75;
+/** The time over which the arrival rate is averaged (ms). */
+const RATE_MS = 700;
+/** How long a pause is remembered (ms): the gap statistic decays with this time constant. */
+const PAUSE_MEMORY_MS = 4000;
+/** While words are owed the reveal never slows below this share of the arrival rate (it eases, it does not stall). */
+const FLOOR_SHARE = 0.25;
 /** Never slower than this (characters per ms) while there is text to show. */
 const MIN_RATE = 0.02;
 /** Further behind than this (ms of text, plus a margin) and the reveal skips ahead: a reconnect, a huge paste. */
@@ -46,7 +59,7 @@ export function useSmoothLength(text: string, streaming: boolean, follow: { curr
   const raf = useRef(0);
   const last = useRef(0);
   // Arrival statistics: the average rate (chars/ms) and interval (ms) of the chunks.
-  const arrival = useRef(carried?.arrival ?? { at: 0, size: text.length, rate: 0, interval: 120 });
+  const arrival = useRef(carried?.arrival ?? { at: 0, size: text.length, rate: 0, interval: 120, pause: 0 });
 
   useEffect(() => {
     if (reducedMotion()) {
@@ -58,7 +71,7 @@ export function useSmoothLength(text: string, streaming: boolean, follow: { curr
     if (text.length < shown.current) {
       pos.current = shown.current = text.length;
       v.current = 0;
-      arrival.current = { at: 0, size: text.length, rate: 0, interval: 120 };
+      arrival.current = { at: 0, size: text.length, rate: 0, interval: 120, pause: 0 };
       setLen(text.length);
       return;
     }
@@ -69,8 +82,13 @@ export function useSmoothLength(text: string, streaming: boolean, follow: { curr
       if (a.at) {
         const gap = Math.min(1500, Math.max(8, now - a.at));
         a.interval += (gap - a.interval) * 0.25;
-        const sample = added / Math.max(gap, a.interval * 0.5);
-        a.rate = a.rate ? a.rate + (sample - a.rate) * 0.3 : sample;
+        a.pause = Math.max(gap, a.pause * Math.exp(-gap / PAUSE_MEMORY_MS));
+        // Weighted by the time each sample covers, so the rate is the mean over the last second or so:
+        // an average per chunk counted every burst of a frame as often as a pause of 200 ms and read
+        // the flow half again as fast as it came, so the reveal caught up, kept no buffer and stood still
+        // in every pause.
+        const sample = added / gap;
+        a.rate = a.rate ? a.rate + (sample - a.rate) * (1 - Math.exp(-gap / RATE_MS)) : added / Math.max(gap, a.interval * 0.5);
       }
       a.at = now;
       a.size = text.length;
@@ -103,24 +121,27 @@ export function useSmoothLength(text: string, streaming: boolean, follow: { curr
       }
       let want: number;
       if (live.current) {
-        // Flow at the arrival rate, and drift toward a buffer of about one arrival interval.
-        const buffer = rate * Math.min(MAX_BUFFER_MS, Math.max(MIN_BUFFER_MS, s.interval * BUFFER_INTERVALS));
-        want = rate + (backlog - buffer) / CORRECT_MS;
+        // Flow at the arrival rate, and drift toward a buffer of about one arrival interval or the
+        // stream's own pauses, whichever is longer; never slower than a share of the rate while owed.
+        const buffer = rate * Math.min(MAX_BUFFER_MS, Math.max(MIN_BUFFER_MS, s.interval * BUFFER_INTERVALS, s.pause * PAUSE_SHARE));
+        want = Math.max(rate * FLOOR_SHARE, rate + (backlog - buffer) / CORRECT_MS);
       } else want = Math.max(rate, backlog / END_LAG_MS);
       v.current += (want - v.current) * (1 - Math.exp(-dt / ACCEL_MS));
       pos.current = Math.min(full, pos.current + Math.max(v.current, MIN_RATE) * dt);
-      // Show whole words: run on to the end of the word the position landed in.
+      // Show whole words: run on to the end of the word the position landed in. The position itself
+      // keeps its own pace (it is not moved to the word's end): moved there, every word cost the reveal
+      // one character of its time, so it ran several times faster than its rate, caught up with the
+      // stream at once, kept no buffer and stood still in each of the stream's pauses.
       let n = Math.floor(pos.current);
       let e = n;
       while (e < full && e - n < WORD_AHEAD && txt.charCodeAt(e) > 32) e++;
       if (e - n < WORD_AHEAD) n = e;
       if (n > shown.current) {
         shown.current = n;
-        if (n > pos.current) pos.current = n;
         setLen(n);
       }
       // Dev builds expose the pacing so the lag behind the stream can be measured (scripts, console).
-      if (import.meta.env.DEV) (window as unknown as { __smooth?: object }).__smooth = { full, shown: shown.current, rate: s.rate, interval: s.interval };
+      if (import.meta.env.DEV) (window as unknown as { __smooth?: object }).__smooth = { full, shown: shown.current, rate: s.rate, interval: s.interval, pause: s.pause, v: v.current, pos: pos.current };
       if (pos.current < full) {
         raf.current = requestAnimationFrame(tick);
         // Where the reveal is, for a remount of this text in the same moment (see takeCarry).
@@ -148,7 +169,7 @@ interface Carry {
   shown: number;
   pos: number;
   v: number;
-  arrival: { at: number; size: number; rate: number; interval: number };
+  arrival: { at: number; size: number; rate: number; interval: number; pause: number };
   at: number;
 }
 
@@ -168,7 +189,7 @@ const MARKER_ONLY = /^ {0,3}(#{1,6}|[-*+]|\d{1,3}[.)]|>)\s*$/;
 /**
  * The part of a streaming text that is safe to show: a last line that is only a list, heading or
  * quote marker waits for its words (or the block would change type under the reader), and a table
- * shows once its header and divider are in, then grows a whole row at a time.
+ * shows once its header and divider are in, then grows a whole cell at a time.
  */
 export function steadyTail(text: string): string {
   const cut = text.lastIndexOf('\n') + 1;
@@ -187,7 +208,25 @@ export function steadyTail(text: string): string {
     rows++;
   }
   if (!rows && !partialRow) return text;
-  // Until the header and its divider are in, the table waits; then it grows a whole row at a time.
+  // Until the header and its divider are in, the table waits; then it grows a whole cell at a time.
   if (rows < 2) return text.slice(0, start);
-  return text.slice(0, cut);
+  return text.slice(0, cut) + wholeCells(tail);
+}
+
+/**
+ * The cells of a table row being written that are whole: up to its last pipe that closes a cell (not
+ * the opening one, not an escaped one), else nothing. A row shows as soon as its first cell is whole
+ * (the cells it lacks yet stand empty, as GFM pads them), and the text keeps coming in a cell at a
+ * time: whole rows at once stood still for a row's time (r01: the showcase's table, six windows of
+ * 100 ms in a row with nothing new and then a whole row).
+ */
+function wholeCells(row: string): string {
+  let last = -1;
+  let n = 0;
+  for (let i = 0; i < row.length; i++) {
+    if (row[i] !== '|' || (i > 0 && row[i - 1] === '\\')) continue;
+    n++;
+    last = i;
+  }
+  return n >= 2 ? row.slice(0, last + 1) : '';
 }

@@ -144,6 +144,44 @@ export function whenFlowing(go: () => void, cap = 400): void {
   requestAnimationFrame(tick);
 }
 
+/** How close together (ms) held glides must be made to wait on one gate (`together`). */
+const JOIN_MS = 60;
+let gate: { made: number; open: boolean; go: (() => void)[] } | null = null;
+
+/**
+ * Calls `go` once frames flow again, on ONE gate for everything held within `JOIN_MS` of the first:
+ * the tray, its rows, its dead copy and the strips above are held in the click's commit, the
+ * conversation's end in the observer of the frame after, and with a gate each they set off a frame
+ * apart (the conversation's end and the tray's edge two clocks again). Opened, they all start in
+ * the same frame.
+ */
+export function together(go: () => void, now = performance.now()): void {
+  if (!gate || gate.open || now - gate.made > JOIN_MS) {
+    const g = { made: now, open: false, go: [] as (() => void)[] };
+    gate = g;
+    whenFlowing(() => {
+      g.open = true;
+      if (gate === g) gate = null;
+      for (const f of g.go) f();
+    });
+  }
+  gate.go.push(go);
+}
+
+/**
+ * Holds animations made for a change at their first frame (paused) and plays them from their start
+ * when frames flow again (`together`): for what moves beside the dock's glides but is no glide of
+ * its own (the folding tray's dead copy, its words going).
+ */
+export function holdTogether(anims: (Animation | null | undefined)[]): void {
+  const all = anims.filter((a): a is Animation => !!a);
+  if (!all.length) return;
+  for (const a of all) a.pause();
+  together(() => {
+    for (const a of all) if (a.playState === 'paused') a.play();
+  });
+}
+
 interface Run {
   from: number;
   t0: number;
@@ -154,6 +192,44 @@ interface Run {
   held: boolean;
   /** What is held and let go with it (the live line's hold while the conversation comes down). */
   beside: Animation[];
+  /** A follow (`followY`): a critically damped spring of frequency `w` (rad/s) from `from` at `v0` px/s, in place of the dock's curve. */
+  spring?: { w: number; v0: number };
+}
+
+/**
+ * Where a critically damped spring toward 0 stands `t` s after it left `x0` at `v0` px/s, and its
+ * speed then (exact: `x(t) = (x0 + (v0 + w x0) t) e^(-wt)`).
+ */
+export function springAt(x0: number, v0: number, w: number, t: number): { x: number; v: number } {
+  if (t <= 0) return { x: x0, v: v0 };
+  const c = v0 + w * x0;
+  const e = Math.exp(-w * t);
+  return { x: (x0 + c * t) * e, v: (v0 - w * c * t) * e };
+}
+
+/** Under half a pixel from home and slower than this (px/s), a follow has arrived. */
+const SPRING_REST_V = 6;
+/** One keyframe per this many ms of a follow: lines between them stay within a hundredth of a pixel of the curve's own path at the speeds a conversation moves. */
+const SPRING_STEP_MS = 12;
+/** The longest a follow is laid down for (ms); its tail is a few tenths of a pixel by then. */
+const SPRING_MAX_MS = 1600;
+
+/**
+ * The path of a follow as keyframes (pure): `translate` from `x0` at `v0` px/s home to 0 on a
+ * critically damped spring of frequency `w`, sampled every `SPRING_STEP_MS` and played linearly
+ * between, so the compositor runs the spring itself. `ms` is how long it lasts.
+ */
+export function springPath(x0: number, v0: number, w: number): { frames: Keyframe[]; ms: number } {
+  let ms = SPRING_STEP_MS;
+  while (ms < SPRING_MAX_MS) {
+    const s = springAt(x0, v0, w, ms / 1000);
+    if (Math.abs(s.x) < 0.25 && Math.abs(s.v) < SPRING_REST_V) break;
+    ms += SPRING_STEP_MS;
+  }
+  const frames: Keyframe[] = [];
+  for (let t = 0; t < ms; t += SPRING_STEP_MS) frames.push({ translate: `0 ${springAt(x0, v0, w, t / 1000).x.toFixed(2)}px`, offset: t / ms });
+  frames.push({ translate: '0 0', offset: 1 });
+  return { frames, ms };
 }
 
 const runs = new WeakMap<Element, Run>();
@@ -172,7 +248,21 @@ function leftOf(r: Run, now: number): number {
   const start = r.anim.startTime;
   // Pending: still where it stood. (A stand-in without a timeline of its own, in tests: from when it was made.)
   if (start === null) return r.from;
-  return glideLeft(r.from, now - (typeof start === 'number' ? start : r.t0), r.ms);
+  const elapsed = now - (typeof start === 'number' ? start : r.t0);
+  if (r.spring) return elapsed >= r.ms ? 0 : springAt(r.from, r.spring.v0, r.spring.w, elapsed / 1000).x;
+  return glideLeft(r.from, elapsed, r.ms);
+}
+
+/** How fast a run moves at `now` (px/s, toward its place negative when it is drawn lower): a follow carries it on. */
+function speedOf(r: Run, now: number): number {
+  if (r.held) return 0;
+  const start = r.anim.startTime;
+  if (start === null) return r.spring?.v0 ?? 0;
+  const elapsed = now - (typeof start === 'number' ? start : r.t0);
+  if (elapsed >= r.ms) return 0;
+  if (r.spring) return springAt(r.from, r.spring.v0, r.spring.w, Math.max(0, elapsed) / 1000).v;
+  // The dock's curve, by its slope over two milliseconds.
+  return (glideLeft(r.from, elapsed + 1, r.ms) - glideLeft(r.from, Math.max(0, elapsed - 1), r.ms)) / (elapsed >= 1 ? 2 : 1) * 1000;
 }
 
 /** How far from its place a glide on `el` is drawn right now (0: none, or it is over). Worked out from its own start. */
@@ -216,10 +306,10 @@ export function glideY(el: Element | null | undefined, d: number, now = performa
   const run: Run = { from, t0: now, ms, anim, held: !!opts.hold, beside: (opts.beside?.() ?? []).filter((a): a is Animation => !!a) };
   runs.set(el, run);
   if (run.held) {
-    // Paused at its first frame: the thing is drawn where it stood, on its own layer already.
+    // Paused at its first frame: the thing is drawn where it stood.
     const all = [anim, ...run.beside];
     for (const a of all) a.pause();
-    whenFlowing(() => {
+    together(() => {
       if (runs.get(el) !== run || !run.held) return;
       run.held = false;
       run.t0 = performance.now();
@@ -227,6 +317,97 @@ export function glideY(el: Element | null | undefined, d: number, now = performa
     });
   }
   return anim;
+}
+
+/** The time of the frame being made (the document timeline's), else now: where every animation of this frame is read. */
+export function frameTime(): number {
+  const t = typeof document !== 'undefined' ? document.timeline?.currentTime : null;
+  return typeof t === 'number' ? t : performance.now();
+}
+
+/** How far a follow may draw the newest words below their place, and from where it hurries (px). */
+export interface FollowLimit {
+  /** Never further than this (the room between the newest words at rest and the dock's top edge). */
+  max: number;
+  /** Beyond this the follow leaves with the speed that takes the excess home at once (an exponential start). */
+  easy: number;
+}
+
+/**
+ * Where a follow starts (pure): at most `max` px lower than its place, and when it starts more than
+ * `easy` px low, it leaves at least as fast as a critically damped spring of frequency `w` that has the
+ * excess already under way (`v0 <= -w * (from - easy)`): from rest, such a spring hardly moves for its
+ * first 30 ms, and two blocks opened a few frames apart (a heading and the paragraph under it) stacked
+ * up to 95 px, the newest line drawn under the composer's edge (r02, 9 of 1,094 frames). `max` is the
+ * last guard: a start beyond it takes the excess in its first frame (a few px, rarely), since a line
+ * being written is never hidden.
+ */
+export function followStart(from: number, v0: number, w: number, limit: FollowLimit): { from: number; v0: number } {
+  let x = from;
+  if (x > limit.max) x = Math.max(0, limit.max);
+  let v = v0;
+  const over = x - limit.easy;
+  if (over > 0) v = Math.min(v, -w * over);
+  // Never faster than reaches home without passing it (a critically damped spring overshoots when v0 < -w x).
+  if (x > 0) v = Math.max(v, -w * x);
+  return { from: x, v0: v };
+}
+
+/**
+ * Draws `el` `d` px lower than its place (negative: higher) and lets it follow home on a critically
+ * damped spring of frequency `w`, on the compositor. Unlike `glideY` it keeps its speed: a follow or
+ * a glide still under way on `el` is carried on from where it stands AND how fast it moves, so a
+ * conversation that grows a line at a time while its end is kept (streamed text) rises at one even
+ * pace instead of a fresh start of the dock's curve per line, which kicks forward each time. Its
+ * fastest frame for a step from rest is `d * w / e` per second: 28 px at w = 10 is 103 px/s, under
+ * 2 px a frame at 60 Hz. `stiff` is `w`, or a rule that gives it for the whole way (`from`).
+ */
+export function followY(el: Element | null | undefined, d: number, now = frameTime(), stiff: number | ((from: number) => number) = 10, limit?: FollowLimit, hold?: FollowHold): Animation | null {
+  if (!el || reducedMotion()) return null;
+  const prev = runs.get(el);
+  let from = d;
+  let v0 = 0;
+  if (alive(prev)) {
+    from += leftOf(prev, now);
+    v0 = speedOf(prev, now);
+    prev.anim.cancel();
+    for (const a of prev.beside) a.cancel();
+  }
+  runs.delete(el);
+  if (limit) ({ from, v0 } = followStart(from, v0, typeof stiff === 'number' ? stiff : stiff(from), limit));
+  if (Math.abs(from) < 0.5 && Math.abs(v0) < SPRING_REST_V) return null;
+  const w = typeof stiff === 'number' ? stiff : stiff(from);
+  const path = springPath(from, v0, w);
+  const anim = play(el, path.frames, { duration: path.ms, easing: 'linear' });
+  if (!anim) return null;
+  // Started on this frame's clock, not pending: a pending animation holds its first keyframe until the
+  // frame after, and a line that came every few frames held the conversation still for one frame in
+  // each (the page read 6, 0, 7, 0 px) and then made it up. Its start known, the next frame moves on.
+  if (typeof document !== 'undefined' && typeof document.timeline?.currentTime === 'number') anim.startTime = now;
+  const beside: Animation[] = [];
+  if (hold && hold.share > 0) {
+    // The same path the other way, scaled: on the same clock, so what it holds stands still on screen
+    // (all of it at `share` 1) while everything around it follows.
+    const back = path.frames.map((f) => ({ ...f, translate: `0 ${(-parseFloat(String(f.translate).split(' ')[1]) * hold.share).toFixed(2)}px` }));
+    const h = play(hold.el, back, { duration: path.ms, easing: 'linear' });
+    if (h) {
+      if (typeof document !== 'undefined' && typeof document.timeline?.currentTime === 'number') h.startTime = now;
+      hold.el.setAttribute('data-riding', '');
+      const off = () => {
+        if (!hold.el.getAnimations().some((a) => a !== h && a.playState === 'running' && runs.get(el)?.beside.includes(a))) hold.el.removeAttribute('data-riding');
+      };
+      h.finished.then(off, off);
+      beside.push(h);
+    }
+  }
+  runs.set(el, { from, t0: now, ms: path.ms, anim, held: false, beside, spring: { w, v0 } });
+  return anim;
+}
+
+/** Something inside a follow that keeps its place on screen (`followY`): `share` of the follow is taken back on it (1: all). */
+export interface FollowHold {
+  el: Element;
+  share: number;
 }
 
 /**

@@ -14,11 +14,11 @@ import { readerScrolls } from '@/features/genui/frames';
 import { REVEAL_EVENT, type RevealDetail } from './reveal';
 import { TurnList } from './TurnView';
 import { StandInCards } from './StandIn';
-import { useStandIns } from './stand-in';
+import { standInRising, standInRose, useStandIns } from './stand-in';
 import { keptAt } from './build-window';
-import { DOCK_GLIDE_EASE, takeCardLeft } from '@/features/session/dock-glide';
-import { drawnY, glideMs, glideY } from '@/features/composer/stack-glide';
-import { endSnap, glideFrame, sendFollower, tailGlide, tailPlace } from './follow';
+import { DOCK_GLIDE_EASE, DOCK_GLIDE_MS, takeCardLeft } from '@/features/session/dock-glide';
+import { drawnY, followY, frameTime, glideMs, glideY, type FollowLimit } from '@/features/composer/stack-glide';
+import { END_EASY, endFollow, endSnap, endStiffness, glideFrame, sendFollower, tailGlide, tailPlace } from './follow';
 import { useStaged } from '@/features/session/staged';
 import { waitingIn } from '@/art/veil';
 import './timeline.css';
@@ -29,8 +29,104 @@ const STICK = 48;
 const AWAY = 160;
 /** The follower's natural frequency (rad/s): critically damped, so it never overshoots the end. */
 const FOLLOW_W = 24;
+/** Up to this way (px) a sent message's card makes its room on the dock's short clock (a card of some ten lines and its line). */
+const RISE_NEAR = 320;
 /** Dev only: `?nonav` leaves the conversation's map out, to measure what it costs (scripts/perf-headless.mjs with SABLE_URL). */
 const NO_NAV = import.meta.env.DEV && typeof location !== 'undefined' && new URLSearchParams(location.search).has('nonav');
+
+/** `el`'s top in the conversation's own layout (offsets: no transform, no scroll), from the top of `inner`. Reads only. */
+function layoutTop(el: HTMLElement, inner: HTMLElement): number {
+  let y = 0;
+  for (let n: HTMLElement | null = el; n; n = n.offsetParent as HTMLElement | null) y += n.offsetTop;
+  for (let n: HTMLElement | null = inner; n; n = n.offsetParent as HTMLElement | null) y -= n.offsetTop;
+  return y;
+}
+
+/** The last words (an answer or a message) of a turn, else the turn itself. Reads only. */
+function lastWords(tg: Element): HTMLElement {
+  const all = tg.querySelectorAll<HTMLElement>('.md, .user-card');
+  return all[all.length - 1] ?? (tg as HTMLElement);
+}
+
+/** Where some words stood in the conversation's own layout. */
+type Mark = { el: HTMLElement; at: number };
+
+/**
+ * The newest words of the conversation, the last answer or message of its last turn, and the last
+ * words of the turn before (follow.ts `endFollow`): what grows below the newest grows at the end.
+ * When the newest are gone at the next change (a sent message's stand-in turn handed over to the real
+ * one, which stands where it stood), the turn before says it. Reads only.
+ */
+function newestWords(inner: HTMLElement): Mark[] {
+  let tg: Element | null = inner.lastElementChild;
+  while (tg && !tg.classList.contains('tg')) tg = tg.previousElementSibling;
+  if (!tg) return [];
+  let before: Element | null = tg.previousElementSibling;
+  while (before && !before.classList.contains('tg')) before = before.previousElementSibling;
+  return [tg, before]
+    .filter((t): t is Element => !!t)
+    .map((t) => {
+      const el = lastWords(t);
+      return { el, at: layoutTop(el, inner) };
+    });
+}
+
+/**
+ * Something at the end that stays in view while the conversation follows: the live line while it
+ * shows (not while the agent writes, when it is a quiet slot), or the conversation's last line. A last
+ * line that has only just come is not drawn yet (its rise waits 120 ms, timeline.css
+ * `.tail[data-enter]`): it stands for nothing. At a turn's end the line came for the frame between the
+ * turn settling and the chat's status, and kept the end there, so the answer stepped up 35 to 42 px in
+ * that frame. The live line's row, or 'tail', or null. Reads only.
+ */
+function standsAtEnd(inner: HTMLElement): HTMLElement | 'tail' | null {
+  const head = inner.querySelector<HTMLElement>('.tl-work[data-live] > .work-head:not([data-quiet])');
+  if (head) return head.parentElement;
+  const tail = inner.querySelector<HTMLElement>(':scope > .tail:not([data-quiet])');
+  if (!tail) return null;
+  return !tail.hasAttribute('data-enter') || !tail.getAnimations().some((a) => a.playState === 'running' && (Number(a.currentTime) || 0) < 120) ? 'tail' : null;
+}
+
+/**
+ * The glide a steered row just began from where its card stood (User.tsx, the take: a `transform`
+ * from its old place, made in this frame's commit), or null. Reads only.
+ */
+function takeGlide(words: HTMLElement): Animation | null {
+  const row = words.closest<HTMLElement>('.user[data-steered]');
+  if (!row) return null;
+  for (const a of row.getAnimations()) {
+    if (a.playState !== 'running' || (Number(a.currentTime) || 0) > 1) continue;
+    const k = (a.effect as KeyframeEffect | null)?.getKeyframes?.();
+    if (k && /^translate\(/.test(String(k[0]?.transform ?? ''))) return a;
+  }
+  return null;
+}
+
+/** Moves the start of a `translate(x, y)` glide by `dy` (its end stays home). */
+function shiftGlide(a: Animation, dy: number) {
+  const effect = a.effect as KeyframeEffect | null;
+  const k = effect?.getKeyframes?.();
+  const m = k && /^translate\(\s*(-?[\d.]+)px,\s*(-?[\d.]+)px\)/.exec(String(k[0]?.transform ?? ''));
+  if (!effect || !k || !m) return;
+  effect.setKeyframes([{ transform: `translate(${m[1]}px, ${(Number(m[2]) + dy).toFixed(1)}px)` }, { transform: String(k[k.length - 1].transform) }]);
+}
+
+/**
+ * How far the conversation may be drawn below its place while it follows its end (stack-glide.ts
+ * `followStart`): the room between the newest words at rest and the dock's top edge (`--dock-cut`, set
+ * on the stage's body by SessionView), less 2 px. Drawn further, the line being written stood behind
+ * the composer's edge. Null when there is no dock to measure. Reads only (after the layout).
+ */
+function followRoom(scroller: HTMLElement, inner: HTMLElement, words: HTMLElement | undefined): FollowLimit | null {
+  const body = scroller.closest<HTMLElement>('.stage-body');
+  const cut = body ? parseFloat(body.style.getPropertyValue('--dock-cut')) : NaN;
+  if (!body || !words || !(cut > 0)) return null;
+  const z = uiZoom();
+  // Screen pixels to the conversation's own (the follow's translate is in those); the follow under way drawn off.
+  const rest = words.getBoundingClientRect().bottom / z - drawnY(inner, frameTime());
+  const edge = body.getBoundingClientRect().bottom / z - cut;
+  return { max: Math.max(0, edge - rest - 2), easy: END_EASY };
+}
 
 /** The live line stands held at the top of the view (sticky): a transform on the content would carry it off. Reads only. */
 function heldLive(inner: HTMLElement, el: HTMLElement): boolean {
@@ -179,26 +275,12 @@ export function Timeline({ sessionId }: { sessionId: string }) {
   }, [pin, endOf]);
 
   /**
-   * The content grew or shrank while the view is at the end: the end is kept in the same frame (a
-   * ResizeObserver runs after layout and before paint), so the newest line stays on its baseline
-   * and the live line where it stands. Gliding after it instead drew every new line, note or
-   * closed checkpoint one frame lower first and then slid it back up: the newest words and the
-   * live line bobbed up and down by a line (23px) to a checkpoint (65px) all through a turn, and
-   * every time a chat with a running turn was opened. Only a travel already under way (a sent
-   * message) keeps gliding; it reads the end every frame.
-   */
-  const keepEnd = useCallback(() => {
-    if (glide.current.raf) return;
-    pin();
-  }, [pin]);
-
-  /**
    * A message sent while the reader is up the conversation (a steer from further up): the scroll is at
    * the end in this frame and the conversation is drawn where it stood, gliding there by translate on
    * the dock's clock for the way (`glideMs`), on the compositor. The follower wrote that travel as
    * scroll per animation frame on the main thread, which is busy right after a send: it moved 67 to
    * 88 px between presented frames. Nothing else changes: content that grows meanwhile keeps the
-   * layout's end (`keepEnd`, `endOf`), a later change of the dock carries the glide on from where it
+   * layout's end (`keepEndFollowing`, `endOf`), a later change of the dock carries the glide on from where it
    * stands (`glideY`), and the send's flight lands where the row will rest (composer/flight.ts
    * `targetAt`: the scroller's extra length is the glide still to come). Further than the follower
    * travels (1.5 views), or under reduced motion: false, as before.
@@ -317,6 +399,49 @@ export function Timeline({ sessionId }: { sessionId: string }) {
     let wide = el.clientWidth;
     // The room above the conversation, below one device pixel, that keeps its end on whole device pixels (follow.ts `endSnap`).
     let snap = 0;
+    // The newest words and where they stood in the layout at the last change (follow.ts `endFollow`).
+    let words: Mark[] = [];
+    /**
+     * The end is kept, and when the change was at the end (follow.ts `endFollow`) the conversation is
+     * drawn where it stood and follows on one spring (stack-glide.ts `followY`): a streamed line or a
+     * new block rises into view at the pace the text comes, never a step of 23 to 80 px per line
+     * (r01 of the motion track: every new line stepped the conversation up in one frame). The end
+     * itself is kept in this frame as before (a ResizeObserver runs after layout and before paint):
+     * a follower that scrolled after it on the main thread drew each new line a frame low first and
+     * slid it back, and the live line and the newest words bobbed by a line all through a turn. The
+     * glide is on the content, by transform, from where everything stood: only the new line itself
+     * comes in lower, and it rises. Something at the end that stays in view (the live line while it
+     * shows, the conversation's last line) keeps the old rule: the end is kept and nothing glides.
+     */
+    const keepEndFollowing = (prevWords: Mark[]) => {
+      if (glide.current.raf) return;
+      const was = lastTop.current;
+      pin();
+      let mark = prevWords.find((m) => m.el.isConnected) ?? null;
+      // The agent took the waiting steer: its row moved into the turn and glides there from where it
+      // stood (User.tsx), so the newest words say nothing of where the change was. The turn before
+      // does: unchanged, everything grew inside the last turn (the checkpoint it closed, the reply),
+      // and the conversation above follows instead of stepping up 69 px in the frame of the take.
+      let held: Animation | null = null;
+      if (mark && mark === prevWords[0] && prevWords[1]?.el.isConnected && Math.abs(layoutTop(mark.el, inner) - mark.at) > 2) {
+        held = takeGlide(mark.el);
+        if (held) mark = prevWords[1];
+      }
+      const d = endFollow(el.scrollTop - was, mark?.at ?? null, mark ? layoutTop(mark.el, inner) : null, el.clientHeight);
+      const stands = d ? standsAtEnd(inner) : null;
+      if (d && live.current && !reducedMotion() && stands !== 'tail' && !heldLive(inner, el)) {
+        // The live line keeps its place on screen while what grew above it rises (r02: the conversation
+        // stepped up by the new lines in one frame, or the line was carried down 23 px and rose again).
+        // It is held by the follow's own path the other way, on its row's ink (timeline.css
+        // `[data-riding]`), so what rises comes out from under it. Where the change is taller than the row,
+        // only the row's height is taken back: whatever rises stays covered by the row all the way, and
+        // the line comes down by the rest and rises with it.
+        const hold = stands ? { el: stands, share: Math.min(1, stands.offsetHeight / Math.abs(d)) } : undefined;
+        followY(inner, d, undefined, endStiffness, followRoom(el, inner, words[0]?.el) ?? undefined, hold);
+        // The row's own glide starts where the eye saw it: the conversation now draws it `d` lower.
+        if (held) shiftGlide(held, -d);
+      }
+    };
     const ro = new ResizeObserver(() => {
       // The view itself got another width (the window resized, the side panel moving): every line
       // wraps again and the end moves by hundreds of pixels per frame. Gliding after it left the
@@ -334,13 +459,17 @@ export function Timeline({ sessionId }: { sessionId: string }) {
       const less = pad - padNow;
       const taller = pad >= 0 && less < -0.5;
       const fell = lastTop.current - el.scrollTop;
+      // The dock's own glide took this change (below): the end is not followed again for it.
+      let docked = false;
       if (pad >= 0 && less > 24) {
         // A prompt card left (cued by the prompts): the page is busy for some 100 ms right now (the
         // card's copy is drawn, the bridge's answer brings the working line and the step), and a glide
         // on the compositor that starts into that loses its first, fastest frames: the conversation
         // stood 58 px above its end in one frame and 5 px above it in the next. It waits, drawn where
-        // it stood, until frames come on time again (`glideY` with `hold`). A queue row that left has
-        // no such cue: the tray, the strips and the conversation's end keep one clock.
+        // it stood, until frames come on time again (`glideY` with `hold`). A queue row the person took
+        // out (removed, taken back to edit, the tray folding) cues the same (QueueTray `takeByHand`):
+        // the tray, its copy, the strips and the conversation's end then wait on one gate and keep one
+        // clock (stack-glide.ts `together`).
         const byCard = takeCardLeft();
         if (fell > 8 && stuck.current && live.current) {
           const d = Math.min(less, fell);
@@ -353,6 +482,7 @@ export function Timeline({ sessionId }: { sessionId: string }) {
           // comes less than the dock lost, on its own short clock); where it fills the view that is the dock's
           // change, so the queue tray's copy folding by the same keeps the same time (QueueTray `foldTray`).
           const ms = glideMs(d);
+          docked = true;
           glideY(inner, -d, undefined, {
             hold: byCard,
             ms,
@@ -388,6 +518,8 @@ export function Timeline({ sessionId }: { sessionId: string }) {
       }
       room.current = el.scrollHeight - el.clientHeight - el.scrollTop;
       glideTail();
+      const prevWords = words;
+      words = stuck.current ? newestWords(inner) : [];
       if (restoreTo.current !== null && restore()) return;
       if (stuck.current) {
         if (rewrapped) pin();
@@ -404,14 +536,36 @@ export function Timeline({ sessionId }: { sessionId: string }) {
           // just answered) is taken into this one, never played over it.
           if (moved > 0.5) glideY(inner, moved, undefined, { ms: glideMs(moved) });
         } else if (taller) follow();
-        else keepEnd();
+        else if (standInRising() && live.current && !glide.current.raf && !reducedMotion()) {
+          // A sent message's card was laid out at the end (stand-in.ts): the end is kept in this frame
+          // and the conversation is drawn where it stood, gliding up on the dock's clock, so the last
+          // lines make room at the key instead of stepping up by the card and its line in one frame.
+          // The card's own arrival is the send's (composer/flight.ts lands where the row will rest:
+          // `targetAt` takes the glide still to come off).
+          const top = el.scrollTop;
+          pin();
+          const moved = el.scrollTop - top;
+          if (moved > 0.5) {
+            standInRose();
+            // On the dock's own short clock up to a card of a few lines: the send's line reaches the card's
+            // place about 150 ms after the press, and the last lines must be out of it by then (on the
+            // longer clock of a long way the card's outline was drawn over them for two frames).
+            if (moved <= el.clientHeight) glideY(inner, moved, undefined, { ms: moved <= RISE_NEAR ? DOCK_GLIDE_MS : glideMs(moved) });
+          }
+        } else if (docked) {
+          // The conversation comes down with the dock (held with it when a card or a queue row left by
+          // hand). Followed again here, the same fall was counted twice: the follow took the dock's
+          // glide over from where it stood plus the fall once more (a queue row of 28 px came down 56,
+          // at once and on a spring of its own while the tray still waited for the page).
+          pin();
+        } else keepEndFollowing(prevWords);
       } else setAway(el.scrollHeight - el.scrollTop - el.clientHeight > AWAY);
     });
     // Border box: the end padding follows the dock's height and must re-pin too.
     ro.observe(inner, { box: 'border-box' });
     ro.observe(el);
     return () => ro.disconnect();
-  }, [follow, keepEnd, glideTail, pin, restore]);
+  }, [follow, glideTail, pin, restore]);
 
   // Only the reader lets go of the end. Layout moving the scroll position (rows above built
   // or settling to their real height, scroll anchoring, the dock resizing) never does.

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TimelineItem } from '@shared/protocol';
-import { standInRows, type StandIn } from '../src/features/timeline/stand-in';
+import { readFileSync } from 'node:fs';
+import { markStandInRise, resetStandIns, RISE_WITHIN, standInRising, standInRose, standInRows, type StandIn } from '../src/features/timeline/stand-in';
 
 const user = (id: string, text: string, ts: number) => ({ id, type: 'user', text, ts }) as TimelineItem;
 const note = (id: string, ts: number) => ({ id, type: 'notice', text: 'Conversation compacted', ts }) as unknown as TimelineItem;
@@ -72,5 +73,39 @@ describe('the line under a stand-in goes at once when its row already has its ou
     const src = readFileSync('src/features/timeline/StandIn.tsx', 'utf8');
     expect(src).toContain('if (busy || settled) {');
     expect(src).toContain('const lineShown = !(taken?.has(last.id) && (busy || settled));');
+  });
+});
+
+describe('the conversation makes room for a sent message by a glide (stand-in.ts, Timeline.tsx)', () => {
+  it('the growth right after a stand-in was handed over is the card: asked without taking, taken once', () => {
+    resetStandIns();
+    expect(standInRising(1_000)).toBe(false);
+    markStandInRise(1_000);
+    expect(standInRising(1_000)).toBe(true);
+    // Asking does not take it: a frame whose observer ran before the card was laid out leaves it.
+    expect(standInRising(1_040)).toBe(true);
+    standInRose();
+    expect(standInRising(1_041)).toBe(false);
+  });
+
+  it('growth long after it is not the card (a render that never came, a refused send)', () => {
+    resetStandIns();
+    markStandInRise(2_000);
+    expect(standInRising(2_000 + RISE_WITHIN)).toBe(true);
+    expect(standInRising(2_001 + RISE_WITHIN)).toBe(false);
+    resetStandIns();
+  });
+
+  it('the view keeps its end in that frame and draws the conversation where it stood (never a step, never a scroll written per frame)', () => {
+    const src = readFileSync('src/features/timeline/Timeline.tsx', 'utf8');
+    const at = src.indexOf('standInRising() && live.current');
+    expect(at).toBeGreaterThan(0);
+    const branch = src.slice(at, src.indexOf('} else keepEnd();', at));
+    // The end first, then the glide by what the view moved, on the compositor (stack-glide.ts `glideY`).
+    expect(branch.split(/\s+/).join(' ')).toContain('pin(); const moved = el.scrollTop - top;');
+    expect(branch).toContain('standInRose();');
+    expect(branch).toContain('glideY(inner, moved, undefined, { ms: ');
+    // Reduced motion and a travel already under way keep the plain end.
+    expect(src.slice(at, at + 120)).toContain('!glide.current.raf && !reducedMotion()');
   });
 });

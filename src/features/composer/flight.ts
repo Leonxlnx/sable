@@ -1206,7 +1206,12 @@ function targetAt(f: Flight): { left: number; top: number; width: number; height
   const gap = sc ? Math.max(0, sc.scrollHeight - sc.clientHeight - sc.scrollTop) : 0;
   // The rest of the room-making motion still to come (the content is drawn that much lower now).
   const slide = f.slide && f.slide.anim.playState === 'running' && f.slide.content.isConnected ? liftOf(f.slide.content) : 0;
-  return { left: r.left / z, top: r.top / z - gap - slide, width: r.width / z, height: r.height / z };
+  // The row's own glide still to come (a steer the store moved to the end of the running turn glides
+  // there from where it stood, User.tsx): its card is drawn that much lower now and rests higher. Aimed
+  // at where it was drawn, the sent card landed 80 px under its place, held there, and the row then
+  // took it up by a glide of its own about 300 ms after the press.
+  const own = f.row?.isConnected && f.row.contains(t) ? liftOf(f.row) : 0;
+  return { left: r.left / z, top: r.top / z - gap - slide - own, width: r.width / z, height: r.height / z };
 }
 
 /** The line has run its course. With a target the real thing takes over; without one the card waits. */

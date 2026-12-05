@@ -43,6 +43,57 @@ export function glideFrame(g: Glide, top: number, target: number, w: number, dt:
   return { top: g.pos, done: false };
 }
 
+/**
+ * How far the conversation follows its end by a glide when it changed height while the view keeps the
+ * end (0: it is kept in this frame, as before). `prevAt` is where the newest words stood in the
+ * conversation's own layout at the last change and `nowAt` where those same words stand now (null:
+ * gone, or none then): unchanged, everything above them stayed and the change is at the end (a line
+ * of streamed text, a block opening, the first words of a reply), so the view moves by `moved` and the
+ * conversation is drawn where it stood and follows on one spring (Timeline.tsx, stack-glide.ts
+ * `followY`): no step of a line or a block in one frame. Changed (a fold gathered above the answer,
+ * rows built above), the end and what stands at it keep their place as before. More than half a view
+ * is no growth to follow (a whole block of history).
+ */
+export function endFollow(moved: number, prevAt: number | null, nowAt: number | null, view: number): number {
+  if (prevAt === null || nowAt === null) return 0;
+  const shift = nowAt - prevAt;
+  if (Math.abs(shift) > SHIFT_FOLD) return 0;
+  // A fold gathering above them a few pixels a frame (the turn's end) while the end grows (the answer's
+  // last line, revealed after the turn settled): only what grew below them is followed, and what the
+  // fold takes away above keeps the end as before. Followed not at all, the answer stepped up a line
+  // (22 px) in one frame in the middle of the fold (r03, M07).
+  const grew = Math.abs(shift) <= SHIFT_OK ? moved : moved - shift;
+  if (Math.abs(grew) < 0.5 || Math.abs(grew) > view * 0.5) return 0;
+  return grew;
+}
+
+/** The follower's frequency (rad/s) for a way up to `END_EASY` px: a line of 28 px from rest rises at 103 px/s at most. */
+export const END_W = 10;
+/** Up to this way (px) the follower keeps `END_W`: a line or two. */
+export const END_EASY = 32;
+/** The stiffest it gets (rad/s). */
+export const END_W_MAX = 40;
+
+/**
+ * How stiff the follow is for a way of `from` px (stack-glide.ts `followY`): `END_W` for a line or two,
+ * stiffer in proportion to the way beyond, up to `END_W_MAX`. A spring lags a steady flow by
+ * `2 v / w`: at one frequency the lag grew with the pace, and where the text came fast (a code block,
+ * a table, short list items, 300 to 500 px/s) the newest line was drawn up to 145 px under its place,
+ * behind the composer. In proportion, the lag at 500 px/s stays near 57 px, inside the room between
+ * the newest line and the pane (the write head under the pane's edge in 4 of about 1,000 frames of the
+ * showcase, 19 with a square root), and a line of prose still rises at the soft pace.
+ */
+export function endStiffness(from: number): number {
+  const a = Math.abs(from);
+  if (!(a > END_EASY)) return END_W;
+  return Math.min(END_W_MAX, END_W * (a / END_EASY));
+}
+
+/** How far (px) the newest words may have moved in the layout for a change still to read as one at the end. */
+const SHIFT_OK = 2;
+/** How far (px) they may have moved for what grew below them to be followed still: a frame of a fold gathering above, not a block changed above. */
+const SHIFT_FOLD = 32;
+
 /** What a message must be for its arrival at the end to bring the view there (see `sendFollower`). */
 export interface LastMessage {
   type: string;

@@ -233,9 +233,12 @@ describe('a queued message removed leaves in the frame of the click', () => {
     // The tray, the rows that stay, a removed row's copy and what stands above: one clock (stack-glide.ts),
     // from the dock's change of height (`glideMs`: longer for a longer way, the same for all of them).
     expect(glide).toContain('const ms = glideMs(share);');
-    expect(glide).toContain('const edge = glideY(cq, m.tray, t, { ms });');
-    expect(glide).toContain('glideY(g, -m.tray, t, { ms });');
-    expect(glide).toContain('for (const el of aboveTray(clip)) glideY(el, share, t, { ms });');
+    // (`hold`: after a row taken out by hand they all wait for the page on one gate, stack-glide.ts `together`.)
+    expect(glide).toContain('const edge = glideY(cq, m.tray, t, { ms, hold });');
+    expect(glide).toContain('glideY(g, -m.tray, t, { ms, hold });');
+    expect(glide).toContain('for (const el of aboveTray(clip)) glideY(el, share, t, { ms, hold });');
+    // The folding copy carries no clip-path: on a moving box it made the GPU paint a masked layer for 36 to 50 ms.
+    expect(glide).toContain("if (copy) copy.style.clipPath = 'none';");
     // The last row: the tray goes into the pane as one dead copy, the strips come down with it.
     expect(glide).toContain("const ghost = reducedMotion() ? null : ghostOf(clip, { anchor: 'bottom' });");
     expect(glide).toContain("clip.style.display = 'none';");
