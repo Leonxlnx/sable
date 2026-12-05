@@ -806,10 +806,21 @@ textarea.field.ch-commit-field {
   transition: background-color var(--d-1) var(--ease);
 }
 
-/* Opened, the file's row stays flat on the panel and its diff is the one well under it: a filled
-   card round the row, the well in it and a darker gutter in the well were three boxes in each other. */
+/* Opened, the file is one well: its row is the well's first line and its diff the rest, in the well's
+   own ink (the gutter's too, diff.css), with no hairline gap between them. A row as a pill over a
+   separate well read as two shapes stacked; a filled card round the row and the well was three boxes. */
 .ch-item[data-open] {
   margin: 4px 0;
+  background-color: var(--well-solid);
+}
+
+.ch-item[data-open] > .ch-row {
+  border-radius: calc(var(--r-md) - 1px) calc(var(--r-md) - 1px) 0 0;
+}
+
+/* Under the pointer the well's first line lights a half step, so it stays a line of the well. */
+.ch-item[data-open] > .ch-row:hover {
+  background-color: var(--fill-1);
 }
 
 /* A row of a list lights in the frame the pointer is on it and lets go in the frame it moved on:
@@ -898,16 +909,33 @@ textarea.field.ch-commit-field {
 }
 
 .ch-diff {
-  padding: 2px 0 6px;
+  padding: 0 0 2px;
 }
 
 .ch-diff .dv {
   --code-size: 12px;
   --code-lh: 19px;
-  /* A well set into the panel, on the rows' own edge. Its ink is the gutter's own (the sticky
-     gutter is opaque, diff.css): one fill from the line numbers to the code. */
-  border-radius: var(--r-md);
+  /* The rest of the file's well, under its row. Its ink is the gutter's own (the sticky gutter is
+     opaque, diff.css): one fill from the line numbers to the code. No edge of its own. */
+  border: 0;
+  border-radius: 0 0 calc(var(--r-md) - 1px) calc(var(--r-md) - 1px);
   background-color: var(--well-solid);
+}
+
+/* The panel is narrow: a long line wraps inside it (soft wrap, continuing on the code's own edge)
+   instead of running on behind a fade at the panel's edge, where its end could not be read. */
+.ch-diff .dv-lines {
+  width: auto;
+}
+
+.ch-diff .dv-code {
+  flex: 1;
+  min-width: 0;
+  /* A wrapped line goes on 2 characters in, so where a line of the file begins stays plain. */
+  padding-left: 2ch;
+  text-indent: -2ch;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 /* The panel is narrow: one line number, not two (the new file's, a removed line's old one), so the
