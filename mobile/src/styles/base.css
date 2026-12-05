@@ -31,6 +31,9 @@
   --amber: oklch(0.84 0.135 82);
   --red: oklch(0.71 0.175 24);
   --green: oklch(0.8 0.15 150);
+  /* the desktop's two quiet hues (tokens.css), on the phone only mixed into the tones of code (chat.css `.t-*`) */
+  --blue: oklch(0.77 0.115 245);
+  --violet: oklch(0.74 0.14 300);
   --claude: #d97757;
   --mint: oklch(0.84 0.13 160);
   /* a change's lines, as the desktop's diff (src/styles/tokens.css --add-bg …) */

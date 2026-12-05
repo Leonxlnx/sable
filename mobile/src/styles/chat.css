@@ -1762,8 +1762,36 @@ button.bg-line:active .bg-line-text {
   background: none;
   font-size: inherit;
   line-height: inherit;
-  color: var(--text-2);
+  /* the code's own ink, between the names that are called and what frames them (the desktop's --syn-fg) */
+  color: color-mix(in oklab, var(--text) 82%, var(--text-3));
   white-space: pre;
+}
+
+/* code read at a glance (lib/code-tint.ts, 2.34): the desktop's palette (src/components/code.css). Structure
+   by brightness; hue is a faint tint at most (keywords cool, strings warm, constants violet). */
+.md-pre .t-c,
+.md-pre .t-p {
+  color: var(--text-3);
+}
+
+.md-pre .t-f {
+  color: var(--text);
+}
+
+.md-pre .t-k {
+  color: color-mix(in oklab, var(--text-2) 82%, var(--blue));
+}
+
+.md-pre .t-t {
+  color: color-mix(in oklab, var(--text) 88%, var(--blue));
+}
+
+.md-pre .t-s {
+  color: color-mix(in oklab, var(--text-2) 80%, var(--amber));
+}
+
+.md-pre .t-n {
+  color: color-mix(in oklab, var(--text) 80%, var(--violet));
 }
 
 .md-copy {
