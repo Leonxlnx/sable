@@ -32,7 +32,7 @@ describe('the light of every screen lives at its foot (2.36)', () => {
 
   it('the foot band rises from the bottom edge, behind the cards, and brings no ink of its own', () => {
     expect(src('ui/ScreenLight.tsx')).toContain('const FOOT_BAND = { rise: 0, ink: false };');
-    expect(src('styles/base.css')).toMatch(/\.foot-light \{\n  inset: auto 0 0;\n  height: 168px;\n  z-index: 0;\n\}/);
+    expect(src('styles/base.css')).toMatch(/\.foot-light \{\n  inset: auto 0 0;\n  height: 220px;\n  z-index: 0;\n\}/);
     expect(src('web/split.css')).toMatch(/\.wstage \.foot-light \{\n  display: none;\n\}/);
     expect(inkRows({ rise: 0, ink: false }, 2)).toBe(0);
   });
@@ -73,7 +73,8 @@ describe('the chat', () => {
   it('the jump key has its own lane over the foot, above the prompt bar\'s right end', () => {
     const rule = /\.jump \{[^}]*\}/.exec(css)![0];
     expect(rule).toContain('position: absolute;');
-    expect(rule).toContain('bottom: calc(var(--foot-h, 0px) + 10px);');
+    expect(rule).toContain('bottom: calc(var(--foot-h, 0px) + 14px);');
+    expect(rule).toContain('right: 20px;');
     // Outside the scroller: the conversation's ink at the foot does not cover it.
     expect(src('screens/Chat.tsx')).toMatch(/<div className="thread-foot" aria-hidden \/>\s*<\/div>\s*<\/div>\s*\{\/\* The jump key has its own lane/);
   });
@@ -133,8 +134,8 @@ describe('the field', () => {
     const css = src('styles/sheets.css');
     expect(/\.q-steps \{[^}]*\}/.exec(css)![0]).not.toContain('padding');
     expect(/\.q-title \{[^}]*\}/.exec(css)![0]).toContain('padding: 0;');
-    expect(/\.q-choices \{\n  margin-inline: -12px;/.test(css)).toBe(true);
-    expect(/\.q-choices \.choice \{[^}]*\}/.exec(css)![0]).toContain('padding-inline: 12px;');
+    expect(/\.q-choices \{\n  margin-inline: -8px;/.test(css)).toBe(true);
+    expect(/\.q-choices \.choice \{[^}]*\}/.exec(css)![0]).toContain('padding-inline: 8px;');
   });
 });
 
@@ -225,7 +226,7 @@ describe('2.36: one system', () => {
     expect(tsx).not.toContain('q-step-n');
     expect(tsx).toContain('{keyShown && (');
     expect(tsx).not.toContain('q-links');
-    expect(tsx).toContain("{deck ? 'Later' : 'Skip'}");
+    expect(tsx).not.toContain("'Skip'");
   });
   it('the send key is the stop key from the press on', () => {
     const tsx = src('screens/Composer.tsx');
@@ -241,7 +242,10 @@ describe('2.36: one system', () => {
   });
   it('a wide screen keeps one 640 px column and shows a sheet as a dialog', () => {
     expect(base).toContain('--col: 640px;');
-    expect(base).toMatch(/@media \(min-width: 700px\) and \(min-height: 600px\) \{\n  \/\*[^*]*\*\/\n  :root \.sheet-layer \{\n    justify-content: center;/);
-    expect(base).toMatch(/:root \.md > :is\(p, h1, h2, h3, h4, ul, ol, blockquote\) \{\n    max-width: 34em;/);
+    // r06: a sheet stands over the prompt bar on the bar's own column; the model panel at its chip's end
+    expect(base).toContain('    margin-bottom: var(--pane-foot);');
+    expect(base).toMatch(/:root \.sheet\.mp-sheet \{\s+width: 380px;/);
+    // one measure for the message and the answer: the prose has no narrower cap of its own
+    expect(base).not.toContain('max-width: 34em;');
   });
 });

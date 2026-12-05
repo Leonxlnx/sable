@@ -35,7 +35,8 @@
   /* a landscape phone: clear of the side bars and the camera cutout */
   margin: 0 var(--sar) 0 var(--sal);
   border-radius: var(--r-sheet) var(--r-sheet) 0 0;
-  padding-bottom: calc(var(--sab) + 14px);
+  /* r06: a sheet ends: its last control stands 18 px over the inset (2 here, 8 the body's, 8 its row's), no empty tail */
+  padding-bottom: calc(var(--sab) + 2px);
   /* the pane: the ink; the rim, the inner edge and the depth are shadows (base.css) */
   background: var(--sheet-ink);
   /* the rim and the depth; no inner glow (its lower edge read as a seam once the body runs on below) */
@@ -429,7 +430,9 @@
   align-items: center;
   gap: 14px;
   height: 48px;
-  padding: 0 12px;
+  /* r06: one gutter: the row's pill stands 12 px from the sheet's edge, its words on the 20 px text edge */
+  margin-inline: 4px;
+  padding: 0 8px;
   border-radius: calc(var(--r-sheet) - 12px);
   font-size: var(--t-body);
   font-weight: var(--w-medium);
@@ -563,7 +566,8 @@
   height: 62px;
   /* the thumb's edge at rest on the sheet's gutter (12 + 13 inside the body's 8); 2.37: 10 under it, the
      sheet's own foot does the rest */
-  padding: 0 25px 10px;
+  /* r06: the track itself on the 20 px text edge, as the speeds' row and the rows' words (it stood 13 px in) */
+  padding: 0 12px 10px;
   outline: none;
   touch-action: none;
   transition: --u 140ms var(--ease-out);
@@ -689,9 +693,34 @@
 }
 
 .ask-head {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
+  /* r06: the mark, the title and Later on one line (Later on the title's baseline); the description runs
+     under all of it, to the sheet's edge (beside Later it was narrowed to 232 px and wrapped early) */
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  column-gap: 12px;
+  align-items: baseline;
+}
+
+.ask-head > .ask-glyph {
+  grid-area: 1 / 1;
+  align-self: start;
+}
+
+.ask-head > .ask-titles {
+  display: contents;
+}
+
+.ask-head .ask-title {
+  grid-area: 1 / 2;
+}
+
+.ask-head .ask-sub {
+  grid-area: 2 / 2 / 3 / -1;
+}
+
+.ask-head > .ask-count {
+  grid-area: 1 / 3;
+  align-self: start;
 }
 
 /* the tool's mark: an amber icon leading the title's first line (the desktop's card that asks, 2.18; was
@@ -1118,7 +1147,10 @@
 
 /* Later at the head's far end (r05), on the title's first line */
 .ask-head > .ask-head-later {
-  margin-top: -10px;
+  grid-area: 1 / 4;
+  height: 24px;
+  line-height: 24px;
+  --hit: -12px 0;
 }
 
 /* Later: a quiet word under the keys, a full row for the thumb */
@@ -1210,14 +1242,14 @@
   background: var(--text);
 }
 
+/* r06: the bars say it; the figure beside them is a quiet aside, not a second count */
 .q-count {
   flex-shrink: 0;
   align-self: center;
   margin-left: 6px;
   white-space: nowrap;
-  font-size: var(--t-small);
-  font-weight: var(--w-medium);
-  color: var(--text-2);
+  font-size: var(--t-caption);
+  color: var(--text-3);
 }
 
 .q-pane {
@@ -1247,13 +1279,14 @@
   overflow: visible;
 }
 
-/* the rows' pills reach 12 past the text edge each side; their marks stand on it */
+/* the rows' pills reach 8 past the text edge each side (12 from the sheet's own: r06, at 12 past they were cut
+   flat by the pane that holds them); their marks stand on the text edge */
 .q-choices {
-  margin-inline: -12px;
+  margin-inline: -8px;
 }
 
 .q-choices .choice {
-  padding-inline: 12px;
+  padding-inline: 8px;
   border-radius: calc(var(--r-sheet) - 12px);
 }
 
@@ -1300,6 +1333,8 @@
 
 .q-other {
   align-items: center;
+  /* r06: 12 px of air over it, as between two answers with their words */
+  margin-top: 10px;
   padding-top: 6px;
   padding-bottom: 6px;
   cursor: text;
@@ -1308,8 +1343,9 @@
 .q-other-glyph {
   display: grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  /* r06: as wide as a radio, so "Something else" starts on the answers' own edge */
+  width: 20px;
+  height: 20px;
   color: var(--text-3);
   flex-shrink: 0;
 }
@@ -1338,9 +1374,10 @@
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  width: 36px;
-  height: 36px;
-  margin: 4px -4px 4px 0;
+  /* r06: the one ivory key has one size: the prompt bar's 40 px */
+  width: 40px;
+  height: 40px;
+  margin: 2px 0;
   border-radius: var(--r-pill);
   background-color: var(--text);
   box-shadow: var(--key-up);
@@ -1845,7 +1882,15 @@ html[data-away] .sheet-body::before {
   bottom: auto;
   justify-content: center;
   min-width: 104px;
+  /* (the sheet's Stop keeps its filled pill; the Now screen's is a quiet glyph since r06) */
+  height: 36px;
   padding: 0 12px;
+  background-color: var(--fill-2);
+  box-shadow: var(--press-up);
+}
+
+.now-stop.wn-stop:not([data-ask]) .stop-square.sm {
+  background: var(--text);
 }
 
 .now-stop.wn-stop::after {

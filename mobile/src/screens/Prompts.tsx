@@ -431,7 +431,8 @@ export function QuestionBody({ sid, req, onLater, deck = false }: { sid: string;
           </div>
         )}
         <button type="button" className="q-skip" disabled={busy} onClick={() => (deck ? (haptic('tap'), onLater()) : void submit(true))}>
-          {deck ? 'Later' : 'Skip'}
+          {/* r06: one word for the same act in the deck and in the chat's own sheet */}
+          Later
         </button>
       </div>
       <AutoHeight className="q-pane">
