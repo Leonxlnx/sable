@@ -315,7 +315,7 @@ function block(t: Token, live: boolean, key: string, tail = false): ReactNode {
       const align: Tokens.Table['align'] = tb.header.map((_, i) => columnAlign(tb.align[i], figures[i]));
       const tall = tb.rows.length > 12;
       return (
-        <div className="md-tablewrap" key={key}>
+        <div className="md-tablewrap" key={key} data-tall={tall || undefined}>
           <div className="md-table hscroll" data-tall={tall || undefined}>
             <table>
               <thead>

@@ -527,11 +527,20 @@ a.md-file:focus-visible,
 
 /* A long table's header stays while its rows pass beneath it: opaque, the well's tone over the
    sheet. Only there: a sticky header is a layer of its own, and over a table that does not scroll
-   down it sent every wheel step over the header to the main thread for nothing. */
+   down it sent every wheel step over the header to the main thread for nothing.
+   Opaque and square, it must keep clear of the well's round top corners (a wide table puts a middle
+   cell there, or the first once scrolled): the scroller begins 10 px under the well's top, the
+   header's own top padding, where the corner's curve is a sixth of a pixel in, under the hairline. */
+.md-tablewrap[data-tall] {
+  padding-top: 10px;
+}
+
 .md-table[data-tall] thead th {
   position: sticky;
   top: 0;
   z-index: 1;
+  padding-top: 0;
+  border-radius: 0;
   background-color: #0b0b0d;
 }
 
