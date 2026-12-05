@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
@@ -30,6 +31,18 @@ describe('Markdown', () => {
     expect(html('Use [`x`](y) here')).not.toContain('data-hug');
     // Between words it keeps its padding on both sides.
     expect(html('Then `run()` and stop.')).toContain('<code class="md-code" data-short="">run()</code>');
+  });
+
+  it('in a heading, where code has no chip, a hug takes nothing back from the colon or bracket beside it', () => {
+    // The hug is decided from the words alone, so a heading's code carries it too.
+    expect(html('### `session.send`: what changed')).toContain('data-hug="end">session.send</code>');
+    // The heading's rule (no padding, no fill) zeroes the margin, and outranks the hug's rule:
+    // (0,2,1) against (0,2,0), so the colon keeps its own side bearing.
+    const css = readFileSync(new URL('../src/components/markdown.css', import.meta.url), 'utf8');
+    const heading = /\n\.md :is\(h1, h2, h3, h4, h5, h6\) \.md-code \{([^}]*)\}/.exec(css)?.[1] ?? '';
+    expect(heading).toContain('padding: 0;');
+    expect(heading).toContain('margin-inline: 0;');
+    expect(css).toMatch(/\n:is\(\.md-code, \.md-fileref\):is\(\[data-hug='end'\], \[data-hug='both'\]\) \{\s*margin-right: -0\.16em;/);
   });
 
   it('keeps a plain quote a quote', () => {

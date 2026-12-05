@@ -144,11 +144,13 @@
 }
 
 /* In a heading code is mono at the heading's own size and weight, with no chip: a filled chip made
-   the title the heaviest object on the screen. (Mono runs wider and taller than Inter: a step under.) */
+   the title the heaviest object on the screen. (Mono runs wider and taller than Inter: a step under.)
+   With no padding there is nothing for a hug to take back: a colon or bracket beside it stays clear. */
 .md :is(h1, h2, h3, h4, h5, h6) .md-code {
   font-size: 0.92em;
   font-weight: var(--w-medium);
   padding: 0;
+  margin-inline: 0;
   background-color: transparent;
 }
 
