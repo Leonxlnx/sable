@@ -785,7 +785,7 @@ export function Timeline({ sessionId }: { sessionId: string }) {
 
   return (
     <TimelineCtx.Provider value={ctx}>
-      {/* Away from the end the conversation sinks into ink above the dock (`.tl[data-away]::after`, a static layer: an element with an animation of its own there sent every wheel step to the main thread). */}
+      {/* Away from the end the conversation sinks into ink above the dock (`.tl[data-away]::after`, a layer of the timeline's own that fades by a transition: an element with an animation of its own there sent every wheel step to the main thread). */}
       <div className="tl" data-away={away || undefined}>
         <div className="tl-scroll scroll" ref={scroller} tabIndex={-1}>
           <div className="tl-content" ref={content} data-empty={empty || undefined}>
