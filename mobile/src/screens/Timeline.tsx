@@ -17,6 +17,7 @@ import { PLAIN_OFF } from '@m/lib/download-core';
 import { canonicalName, isPackageName } from '@shared/file-name';
 import { conn } from '@m/lib/conn';
 import { closeOpenMarks, diffLines, renderMarkdown, settledCut } from '@m/lib/md';
+import { writeHead } from '@m/lib/write-head';
 import { steadyTail, useSmoothLength } from '@desk/features/timeline/smooth';
 import { haptic, openExternal, shareText } from '@m/lib/native';
 import { turnFiles, turnSummary } from '@m/lib/turn-summary';
@@ -1689,6 +1690,7 @@ function LimitCard({ sid, it, next, went }: { sid: string; it: NoticeItem; next?
  */
 function useStreamed(box: React.RefObject<HTMLDivElement | null>, text: string, on: boolean) {
   const done = useRef<{ el: HTMLElement | null; prefix: string; nodes: number }>({ el: null, prefix: '', nodes: 0 });
+  const head = useRef<Element | null>(null);
   useLayoutEffect(() => {
     const el = box.current;
     if (!el || !on) return;
@@ -1714,6 +1716,12 @@ function useStreamed(box: React.RefObject<HTMLDivElement | null>, text: string, 
       st.nodes = el.childNodes.length;
     }
     put(closeOpenMarks(text.slice(cut)));
+    // The write head stands where the words arrive: at the end of the innermost last block (a list's last
+    // item, a quote's last line). After the answer's last child it stood alone on a line of its own under
+    // every list while the list was written (2.34).
+    head.current?.removeAttribute('data-head');
+    head.current = writeHead(el);
+    head.current?.setAttribute('data-head', '');
   }, [box, text, on]);
 }
 

@@ -1898,7 +1898,7 @@ button.bg-line:active .bg-line-text {
 }
 
 /* the write head: a thin ivory bar where the words arrive (still: the words moving are the motion) */
-.md[data-streaming] > :last-child::after {
+.md[data-streaming] [data-head]::after {
   content: '';
   display: inline-block;
   width: 2px;
