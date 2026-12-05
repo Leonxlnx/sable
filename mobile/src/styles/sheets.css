@@ -1018,7 +1018,8 @@
   display: flex;
   gap: 6px;
   margin: 0 -20px 2px;
-  padding: 0 20px 2px;
+  /* 2.34: the steps start on the question's text edge (the title and the marks of its choices), 16 in */
+  padding: 0 20px 2px 36px;
   overflow-x: auto;
   scrollbar-width: none;
 }

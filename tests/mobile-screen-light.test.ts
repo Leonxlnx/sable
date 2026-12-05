@@ -81,3 +81,14 @@ describe('home', () => {
     expect(/\.wait-chat \{[^}]*\}/.exec(css)![0]).toContain('padding-left: 27px;');
   });
 });
+
+describe('the field', () => {
+  it('a steady share of the light keeps out of the currents (a small light is the same at rest and at work)', () => {
+    const field = src('ui/Field.tsx');
+    expect(field).toContain('const streak = even + (1 - even) * (0.1 + 0.9 * band * band * Math.sqrt(band)) * (0.4 + 1.15 * g);');
+    expect(src('ui/ScreenLight.tsx')).toContain('stage={HEAD_LIGHT} steady={0.5}');
+  });
+  it('the steps of a question start on its text edge', () => {
+    expect(/\.q-steps \{[^}]*\}/.exec(src('styles/sheets.css'))![0]).toContain('padding: 0 20px 2px 36px;');
+  });
+});

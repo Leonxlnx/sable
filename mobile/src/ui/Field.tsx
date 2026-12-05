@@ -119,6 +119,7 @@ export function Field({
   floor = 0,
   alert = false,
   under,
+  steady = 0,
   className,
 }: {
   palette: Palette;
@@ -142,11 +143,16 @@ export function Field({
    * top edge (2.21), so the bar lies over the list with nothing between them; the glass shows it frosted.
    */
   under?: string;
+  /**
+   * How much of the light keeps out of the currents (0: all of it drifts in bands, as everywhere; 1: none).
+   * A small light (a screen's head) would otherwise be dense on a crest and gone in a trough.
+   */
+  steady?: number;
   className?: string;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
-  const live = useRef({ palette, amount, active, focusX, focusY, spread, hidden, waiting, stage, floor, alert, under });
-  live.current = { palette, amount, active, focusX, focusY, spread, hidden, waiting, stage, floor, alert, under };
+  const live = useRef({ palette, amount, active, focusX, focusY, spread, hidden, waiting, stage, floor, alert, under, steady });
+  live.current = { palette, amount, active, focusX, focusY, spread, hidden, waiting, stage, floor, alert, under, steady };
   const stageKey = stage ? `${stage.x}|${stage.y}|${stage.up}|${stage.down}|${stage.spread}|${stage.amount}` : '';
   const api = useRef<{ kick: () => void; reshape: () => void } | null>(null);
 
@@ -278,7 +284,7 @@ export function Field({
     const draw = () => {
       // Hidden: skipped; showing again kicks a fresh frame (the effect on `hidden` below).
       if (!img || live.current.hidden) return;
-      const { amount: amt, waiting, stage, floor, alert, active } = live.current;
+      const { amount: amt, waiting, stage, floor, alert, active, steady: even } = live.current;
       const stops = PALETTES[waiting ? 'amber' : live.current.palette];
       const topStops = alert ? PALETTES.amber : stops;
       const now = performance.now();
@@ -385,7 +391,7 @@ export function Field({
           // low (2.18; the old two crossed sines read as stripes on a blob).
           const g = flow[i];
           const band = 0.5 + 0.5 * Math.sin(u * (stage ? 9 : 12) + g * 5.4 - t * 0.3);
-          const streak = (0.1 + 0.9 * band * band * Math.sqrt(band)) * (0.4 + 1.15 * g);
+          const streak = even + (1 - even) * (0.1 + 0.9 * band * band * Math.sqrt(band)) * (0.4 + 1.15 * g);
           // The horizon leads here: its palette (amber while something waits on you).
           const top = h > b * amt;
           b = (b * amt + h) * streak * swell * breath + floor * (0.35 + streak);

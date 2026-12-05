@@ -15,12 +15,14 @@ import { Field, paletteFor, type Horizon } from '@m/ui/Field';
 /**
  * Shares of the head's canvas (the status bar, the head's row, the fade): its line is the row of the keys.
  * Above it the light falls off quickly, so the system's own marks in the status bar stand on plain ink;
- * sideways it is gone before the title; below it ends inside the canvas.
+ * sideways it is gone before the title; below it ends inside the canvas. Half of it keeps out of the
+ * field's currents (`steady`): at this size a crest was a solid block over the keys and a trough nothing,
+ * so it reads the same at rest and at work, from a few cells to a checker at the edge, never solid.
  */
-export const HEAD_LIGHT: Horizon = { x: 1.08, y: 0.42, up: 0.15, down: 0.17, spread: 0.46, amount: 1.15 };
+export const HEAD_LIGHT: Horizon = { x: 1.06, y: 0.44, up: 0.15, down: 0.17, spread: 0.42, amount: 0.21 };
 
 export function HeadLight({ provider, active, waiting }: { provider?: ProviderId; active?: boolean; waiting?: boolean }) {
-  return <Field className="head-field" palette={paletteFor(provider)} amount={0} stage={HEAD_LIGHT} active={active} waiting={waiting} />;
+  return <Field className="head-field" palette={paletteFor(provider)} amount={0} stage={HEAD_LIGHT} steady={0.5} active={active} waiting={waiting} />;
 }
 
 /** The head's light of a screen that belongs to no chat: the colour of the agent new chats start with. */
