@@ -172,20 +172,60 @@ form.addEventListener('submit', (e) => {
 </script>`;
 
 const SPARK = (() => {
-  // A day of request rate, 96 points (15 minutes each), a calm curve with one incident.
+  // A day of request rate, 96 points (15 minutes each), a calm curve with one incident. The noise is
+  // slow (a few swells over the day), so the line reads as traffic, not as a saw.
+  const n = 96;
   const pts: number[] = [];
-  for (let i = 0; i < 96; i++) {
-    const day = Math.sin(((i - 30) / 96) * Math.PI * 2) * 0.32 + 0.6;
-    const noise = Math.sin(i * 1.7) * 0.03 + Math.sin(i * 0.53) * 0.04;
+  for (let i = 0; i < n; i++) {
+    const t = i / (n - 1);
+    const day = Math.sin((t - 30 / 96) * Math.PI * 2) * 0.32 + 0.6;
+    const noise = Math.sin(t * Math.PI * 2 * 9) * 0.022 + Math.sin(t * Math.PI * 2 * 4.3 + 1) * 0.03;
     const spike = i > 61 && i < 67 ? 0.34 * Math.sin(((i - 61) / 6) * Math.PI) : 0;
-    pts.push(Math.max(0.05, Math.min(0.98, day + noise + spike)));
+    pts.push(Math.max(0.05, day + noise + spike));
   }
   const w = 680;
   const h = 120;
-  const xy = pts.map((v, i) => [Math.round((i / (pts.length - 1)) * w * 10) / 10, Math.round((h - v * h) * 10) / 10]);
-  const line = xy.map(([x, y], i) => `${i ? 'L' : 'M'}${x} ${y}`).join(' ');
+  // 10% headroom over the peak: the line never touches the plot's top edge.
+  const top = Math.max(...pts) / 0.9;
+  const xy = pts.map((v, i) => [(i / (n - 1)) * w, h - (v / top) * h]);
+  const line = monotone(xy);
   return { line, area: `${line} L${w} ${h} L0 ${h} Z`, w, h };
 })();
+
+/**
+ * A smooth path through every point that never overshoots between two of them (monotone cubic,
+ * Fritsch and Carlson): a peak stays the peak, a flat stretch stays flat, no jagged polyline.
+ */
+function monotone(p: number[][]): string {
+  const k = p.length;
+  const d: number[] = [];
+  for (let i = 0; i < k - 1; i++) d.push((p[i + 1][1] - p[i][1]) / (p[i + 1][0] - p[i][0]));
+  const m: number[] = [d[0]];
+  for (let i = 1; i < k - 1; i++) m.push(d[i - 1] * d[i] <= 0 ? 0 : (d[i - 1] + d[i]) / 2);
+  m.push(d[k - 2]);
+  for (let i = 0; i < k - 1; i++) {
+    if (d[i] === 0) {
+      m[i] = 0;
+      m[i + 1] = 0;
+      continue;
+    }
+    const a = m[i] / d[i];
+    const b = m[i + 1] / d[i];
+    const r = a * a + b * b;
+    if (r > 9) {
+      const t = 3 / Math.sqrt(r);
+      m[i] = t * a * d[i];
+      m[i + 1] = t * b * d[i];
+    }
+  }
+  const f = (v: number) => (Math.round(v * 10) / 10).toString();
+  let out = `M${f(p[0][0])} ${f(p[0][1])}`;
+  for (let i = 0; i < k - 1; i++) {
+    const dx = (p[i + 1][0] - p[i][0]) / 3;
+    out += ` C${f(p[i][0] + dx)} ${f(p[i][1] + m[i] * dx)} ${f(p[i + 1][0] - dx)} ${f(p[i + 1][1] - m[i + 1] * dx)} ${f(p[i + 1][0])} ${f(p[i + 1][1])}`;
+  }
+  return out;
+}
 
 export const DASHBOARD_WIDGET = `<style>
 .dw{display:grid;gap:20px}

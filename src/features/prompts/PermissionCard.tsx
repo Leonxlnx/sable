@@ -32,9 +32,11 @@ function Field({ label, value, mono, path }: { label: string; value?: string; mo
 /** Past this many characters an option's own words take the whole button (its hint goes to the tooltip). */
 const HINT_ROOM = 64;
 
-export function FadeScroll({ className, children }: { className: string; children: ReactNode }) {
+export function FadeScroll({ className, children, expand }: { className: string; children: ReactNode; expand?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const [more, setMore] = useState(false);
+  // `expand`: while more is below, "Show all" on the fade lets the well take the card's own height.
+  const [whole, setWhole] = useState(false);
   const measure = useCallback(() => {
     const el = ref.current;
     if (el) setMore(el.scrollHeight - el.clientHeight - el.scrollTop > 2);
@@ -50,9 +52,23 @@ export function FadeScroll({ className, children }: { className: string; childre
     return () => ro.disconnect();
   }, [measure]);
   return (
-    <div ref={ref} className={className} onScroll={measure}>
+    // tabIndex -1: when "Show all" goes, the focus it held moves to the plan it opened, never to the document.
+    <div ref={ref} className={className} onScroll={measure} data-whole={whole || undefined} tabIndex={expand ? -1 : undefined}>
       {children}
       <div className="pc-fade" data-on={more || undefined} aria-hidden />
+      {expand && more && !whole && (
+        <button
+          type="button"
+          className="pc-expand"
+          onClick={() => {
+            setWhole(true);
+            ref.current?.focus({ preventScroll: true });
+          }}
+        >
+          Show all
+          <Icon name="caret-down" size={11} />
+        </button>
+      )}
     </div>
   );
 }
@@ -143,7 +159,7 @@ export function PermissionSubject({ req, input }: { req: PermissionRequest; inpu
       return <Field label="File" value={rel(d.path)} path />;
     case 'plan':
       return d.plan ? (
-        <FadeScroll className="pc-plan scroll">
+        <FadeScroll className="pc-plan scroll" expand>
           <Markdown text={d.plan} />
         </FadeScroll>
       ) : null;

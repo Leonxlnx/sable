@@ -27,10 +27,11 @@ export const GROUND_FOOT_DEPTH = 0.18;
  * A stage with no room beside the column (the side panel open, a tablet) has only what the column
  * lets through: more of the tone there, and a taller foot that takes nothing, so the stage has a
  * field of its own, a glow that rises from under the composer, never a row of cells alone.
- * The foot is 240 px: at 420 the default's light (since the low end was lifted) stood under the last
+ * The foot is 180 px, the roomy stage's (240 until round 8 put the light behind the composer's
+ * placeholder); at 420 the default's light (since the low end was lifted) stood under the last
  * lines above the composer at 12.3:1 for mint (tests/ground-contrast.test.ts holds 14:1).
  */
-export const GROUND_NARROW_FOOT = 240;
+export const GROUND_NARROW_FOOT = 180;
 /** How far into the feather a stage must reach on each side before the ground counts it as having room (a pattern's 88 of 110). */
 export const GROUND_NARROW_SHARE = 0.8;
 export const GROUND_NARROW = READING_COLUMN + 2 * (GROUND_AIR + GROUND_NARROW_SHARE * GROUND_FEATHER);
@@ -58,6 +59,8 @@ export const GROUND_IMAGE_AIR = 40;
  */
 export const GROUND_IMAGE_FOOT = 190;
 export const GROUND_COLUMN_IMAGE: readonly [number, number, number, number, number] = [READING_COLUMN + 2 * GROUND_IMAGE_AIR, GROUND_IMAGE_FEATHER, GROUND_IMAGE_DEPTH, GROUND_IMAGE_FOOT, 0.6];
+/** How much of the bloom's opening a picture gets under a short conversation (round 8: the picture's dark shapes stood in the column). */
+export const GROUND_IMAGE_BLOOM = 0.55;
 /** How much quieter a picture's colour is in a chat than on home (Look.imageSides). */
 export const GROUND_IMAGE_CALM = 0.2;
 /**
@@ -126,6 +129,18 @@ export const GROUND_WAITING = 0.6;
  * text as much and took the last line above the composer under 14:1 (tests/ground-contrast.test.ts).
  */
 export const GROUND_WAITING_CLEAR = 0.6;
+
+/**
+ * The faint field over the rest of a chat's stage (field.ts Look.upper): outside the reading column the
+ * upper stage carries this share of the pattern's light, about a third of the band's under the dock, so
+ * a chat is never a sheet of flat ink above a lit foot (round 8). Behind the text only a share of it, as tone
+ * (field.ts `UPPER_IN`; tests/ground-contrast.test.ts holds 14:1 with it). While the chat waits on the person
+ * the waiting tone keeps to the band's shape alone: faint light in its crisp amber cells was loose specks over the stage.
+ * Of two strengths side by side (0.46 and 0.62, cook stills r10 strength-sheet) this one: at 0.62 the flanks of a wide
+ * stage stood as a lit frame round a dark column again.
+ */
+export const GROUND_UPPER = 0.46;
+export const GROUND_UPPER_WAITING = 0;
 
 /** The Settings miniature: its reading column and the feather beyond it, as shares of its stage's width. */
 export const MINI_COLUMN = 0.64;

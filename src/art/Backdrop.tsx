@@ -4,7 +4,7 @@ import { backdropCell, DIRECTIONAL } from '@shared/backdrop';
 import { backdropImageBlob, selectBackdrop } from '@/state/actions';
 import { useStore } from '@/state/store';
 import { DitherField, type DitherPalette } from './DitherField';
-import { GROUND_BAND, GROUND_CELLS, GROUND_IMAGE_CALM, GROUND_IMAGE_CELLS, GROUND_IMAGE_DEPTH, groundImageGain, GROUND_PACE, GROUND_PACE_WORKING, GROUND_WAITING, GROUND_WAITING_CLEAR, groundAmount, groundColumn, groundReach, HOME_IMAGE_TOP, READING_COLUMN } from './ground';
+import { GROUND_BAND, GROUND_CELLS, GROUND_IMAGE_BLOOM, GROUND_IMAGE_CALM, GROUND_IMAGE_CELLS, GROUND_IMAGE_DEPTH, groundImageGain, GROUND_PACE, GROUND_PACE_WORKING, GROUND_UPPER, GROUND_UPPER_WAITING, GROUND_WAITING, GROUND_WAITING_CLEAR, groundAmount, groundColumn, groundReach, HOME_IMAGE_TOP, READING_COLUMN } from './ground';
 import { bandHidden, homeDefault, HOME_RISE_DEFAULT, homeSpot, fieldHue2, fieldPalette, fieldStrength, SESSION_PALETTE, SESSION_REFERENCE } from './backdrop-look';
 
 /**
@@ -226,7 +226,10 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
     return (
       <DitherField
         {...common}
+        // No screen over a picture's tone; fine cells (no effect) are scaled up smoothly (art.css `.dither-fine`),
+        // a moving effect's cells at the pattern's cap stay crisp.
         {...(tonal ? { grid: false } : null)}
+        {...(fine ? { className: 'dither-fine' } : null)}
         still={cfg.speed === 0 && !wantsImage}
         pointer={false}
         variant={variant}
@@ -243,6 +246,9 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
         // ... and those lit where nothing is read are clearer, so the band reads as amber, never khaki;
         // the canvas keeps its opacity, which would reach the cells behind the text too.
         clear={waiting && !wantsImage ? GROUND_WAITING_CLEAR : 0}
+        // The rest of the stage carries a faint field outside the column (a pattern), the Settings miniature too:
+        // it shows the chat's ground as a chat has it. Glyph styles keep it beside the column (field.ts Field.glyphs).
+        upper={wantsImage ? 0 : waiting ? GROUND_UPPER_WAITING : GROUND_UPPER}
         reactGain={Math.min(2.4, Math.max(1, 0.62 / opacity))}
         speed={moving && !waiting ? (cfg.speed / 50) * (status === 'running' || status === 'starting' ? GROUND_PACE_WORKING : GROUND_PACE) : 0}
         // A picture's light gathers behind the column in a chat (its height stays the person's): at the
@@ -258,7 +264,8 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
         hue2={fieldHue2(palette, wantsImage, waiting)}
         // A picture is let through as a pattern is: in the void it keeps its own drawing (field.ts `image`),
         // at about a quarter of its light; at half that, its trees and water were gone under the column.
-        bloom={waiting || !bloom ? null : bloom}
+        // A picture opens the column there at a share of a pattern's (GROUND_IMAGE_BLOOM): its dark shapes stood in the reading column.
+        bloom={waiting || !bloom ? null : wantsImage ? [bloom[0], bloom[1], bloom[2] * GROUND_IMAGE_BLOOM, bloom[3], bloom[4], bloom[5]] : bloom}
       />
     );
   }
@@ -272,7 +279,7 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
     <DitherField
       {...common}
       {...(homePicture ? { imageTop: HOME_IMAGE_TOP } : null)}
-      {...(homePicture && cfg.style === 'dither' ? { grid: false, cells: GROUND_IMAGE_CELLS } : null)}
+      {...(homePicture && cfg.style === 'dither' ? { grid: false, cells: GROUND_IMAGE_CELLS, className: 'dither-fine' } : null)}
       // A pattern on home reaches up the stage at a low strength (field.ts Look.rise): the upper stage
       // was flat black over the light low on it. A picture has its own light there.
       rise={stage && !wantsImage ? (homeDefault(cfg) ? HOME_RISE_DEFAULT : HOME_RISE) : 0}
