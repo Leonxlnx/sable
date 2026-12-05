@@ -146,7 +146,7 @@ describe('home: a chat at work is a row of the list', () => {
     const home = src('mobile/src/screens/Home.tsx');
     const row = home.slice(home.indexOf('const LiveRow = memo('), home.indexOf('function Checkpoints('));
     expect(row).not.toContain('<ProviderMark');
-    expect(row).toMatch(/<span className="hn-top">\s*\{\/\*[^\n]*\*\/\}\s*<span className="live-state">[^\n]*<Tiles size=\{14\} \/>\}<\/span>\s*<span className="row-title live-title">\{s\.title\}<\/span>/);
+    expect(row).toMatch(/<span className="hn-top">\s*\{\/\*[^\n]*\*\/\}\s*<span className="live-state">[^\n]*<Tiles size=\{12\} \/>\}<\/span>\s*<span className="row-title live-title">\{s\.title\}<\/span>/);
     const css = src('mobile/src/styles/home.css');
     expect(css).not.toMatch(/\.live-mark \{/);
     expect(css).not.toMatch(/\.live-row \.live-line \{\s*padding-left/);

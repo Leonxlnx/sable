@@ -9,6 +9,7 @@ import { SNAP } from '@m/ui/motion';
 import { Icon } from '@m/ui/icons';
 import { LogoMark, Ring } from '@m/ui/marks';
 import { Scanner } from './Scanner';
+import { clockOf, useSecond } from '@m/lib/live-words';
 
 type Step =
   | { kind: 'idle' }
@@ -224,7 +225,13 @@ export function Pair({
         <p className="pair-line pair-strong">
           <i className="pair-dot" /> Click Allow on {name(step.offer)}
         </p>
-        <p className="pair-sub">Shown there as {step.phone}</p>
+        <p className="pair-sub">
+          Shown there as {step.phone}
+          {/* 2.37: how long it has asked, so a wait reads as alive (and a long one as long) */}
+          <span className="pair-wait num">
+            <WaitClock />
+          </span>
+        </p>
       </>
     );
   } else {
@@ -250,10 +257,12 @@ export function Pair({
     <div className="screen pair">
       {/* 2.36: the one screen that is all field. The light gathers under the keys and rises behind them and
           the mark, in the palette's own orange (fine cells, an underlight for depth: dithered, no rings). */}
-      <Field palette="ember" amount={1.5} focusX={0.56} focusY={1.12} spread={1.55} steady={0.3} glow={0.8} fine active={busy} />
+      {/* 2.37: its hottest part lies below the screen's edge, so the keys stand on the warm field, never on its core;
+          on a wide screen it reaches less far up (its distances follow the screen's shape), so the words stand on ink. */}
+      <Field palette="ember" amount={1.7} focusX={0.62} focusY={1.3} spread={WIDE_PAIR() ? 1.3 : 1.95} steady={0.3} glow={0.8} fine active={busy} />
       <div className="pair-main">
         <motion.div ref={mark} className="pair-mark" data-busy={busy || undefined} initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={SNAP}>
-          <LogoMark size={64} cells />
+          <LogoMark size={76} cells />
         </motion.div>
         <motion.h1 className="pair-title" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ ...SNAP, delay: 0.08 }}>
           Sable
@@ -360,4 +369,14 @@ export function Pair({
       </AnimatePresence>
     </div>
   );
+}
+
+/** A wide screen (a tablet, a phone on its side, Android at 820): the welcome's field reaches less far up. */
+const WIDE_PAIR = () => typeof window !== 'undefined' && window.innerWidth >= 700;
+
+/** The time since the computer was asked (from when this line came), counted each second. */
+function WaitClock() {
+  const [from] = useState(() => Date.now());
+  const now = useSecond(true);
+  return <>{clockOf(now - from)}</>;
 }

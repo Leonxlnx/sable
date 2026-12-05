@@ -45,7 +45,7 @@ describe('the light of every screen lives at its foot (2.36)', () => {
   });
 
   it('the welcome is all field: the full light in the palette, fine cells, under the keys', () => {
-    expect(src('screens/Pair.tsx')).toMatch(/<Field palette="ember" amount=\{[\d.]+\} focusX=\{[\d.]+\} focusY=\{1\.\d+\} spread=\{[\d.]+\} steady=\{[\d.]+\} glow=\{[\d.]+\} fine active=\{busy\} \/>/);
+    expect(src('screens/Pair.tsx')).toMatch(/<Field palette="ember" amount=\{[\d.]+\} focusX=\{[\d.]+\} focusY=\{1\.\d+\} spread=\{(?:[\d.]+|WIDE_PAIR\(\) \? [\d.]+ : [\d.]+)\} steady=\{[\d.]+\} glow=\{[\d.]+\} fine active=\{busy\} \/>/);
   });
 
   it('the field works a cell out with no closure of its own', () => {
@@ -84,8 +84,10 @@ describe('the chat', () => {
     expect(rule).toContain('border-radius: var(--r-lg);');
     expect(/\.user-row\[data-steered\] \.user-bubble \{[^}]*\}/.exec(css)![0]).not.toContain('border-radius');
   });
-  it('the heading being written is not balanced', () => {
-    expect(css).toMatch(/\.md\[data-streaming\] > :is\(h1, h2, h3, h4\):last-child \{\n  text-wrap: wrap;/);
+  it('a text written in view keeps plain wrapping from its first word on (2.37: no balance, no re-wrap)', () => {
+    expect(css).toMatch(/\.md\[data-written\] :is\(h1, h2, h3, h4\) \{\n  text-wrap: wrap;/);
+    expect(css).not.toContain('.md[data-streaming] > :is(h1, h2, h3, h4):last-child');
+    expect(src('screens/Timeline.tsx')).toContain('data-written={paced.current || undefined}');
   });
   it('code runs out under a fade in the block\'s ink, never under a mask', () => {
     expect(css).toMatch(/\.md-code::after \{[^}]*linear-gradient\(to right, rgb\(4 4 5 \/ 0\)/);
@@ -126,8 +128,12 @@ describe('the field', () => {
     const field = src('ui/Field.tsx');
     expect(field).toContain('const streak = even + (1 - even) * (0.1 + 0.9 * band * band * Math.sqrt(band)) * (0.4 + 1.15 * g);');
   });
-  it('the steps of a question start on its text edge', () => {
-    expect(/\.q-steps \{[^}]*\}/.exec(src('styles/sheets.css'))![0]).toContain('padding: 0 20px 0 36px;');
+  it('a question stands on the sheet\'s gutter, as a permission and the model sheet do (2.37)', () => {
+    const css = src('styles/sheets.css');
+    expect(/\.q-steps \{[^}]*\}/.exec(css)![0]).not.toContain('padding');
+    expect(/\.q-title \{[^}]*\}/.exec(css)![0]).toContain('padding: 0;');
+    expect(/\.q-choices \{\n  margin-inline: -12px;/.test(css)).toBe(true);
+    expect(/\.q-choices \.choice \{[^}]*\}/.exec(css)![0]).toContain('padding-inline: 12px;');
   });
 });
 
@@ -225,9 +231,11 @@ describe('2.36: one system', () => {
     expect(tsx).toContain('const held = sent && !running && empty;');
     expect(tsx).toContain('const stopping = (running && empty) || held;');
   });
-  it('the live line counts its checkpoint\'s time and stands at the running turn\'s end', () => {
+  it('the live line counts its checkpoint\'s time and stands in flow under the newest (2.37: never pinned over empty ink)', () => {
     expect(src('screens/Timeline.tsx')).toContain('{since !== undefined && <span className="work-meta num">{shortDuration(Math.max(1000, elapsed))}</span>}');
-    expect(src('styles/chat.css')).toMatch(/\.thread-content > \.turn\[data-live\]:last-of-type > \.tp\[data-k='run'\]:last-child \{\n  margin-top: auto;/);
+    const chat = src('styles/chat.css');
+    expect(chat).not.toContain('.turn[data-live]:last-of-type');
+    expect(chat).not.toMatch(/\.thread-content \{\n  min-height: 100%;/);
   });
   it('a wide screen keeps one 640 px column and shows a sheet as a dialog', () => {
     expect(base).toContain('--col: 640px;');

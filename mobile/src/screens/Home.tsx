@@ -86,8 +86,10 @@ function workingKey(s: State): string {
 const horizon = (at: number, h: number, empty: boolean): Horizon =>
   // 2.36: a faint glow behind the title alone. Above its line it is gone within 30 px (the status bar and the
   // tools stand on clean ink); it leans to the title's side and ends before the first card. A tint alone:
-  // no cell is lit behind the words.
-  ({ x: 0.2, y: at / h, up: 16 / h, down: (empty ? 110 : 52) / h, spread: 1.15, amount: empty ? 0.3 : 0.24, cells: false });
+  // no cell is lit behind the words. 2.37: only on an empty home, where the stage is the screen; over a
+  // list it read as a muddy smear behind the title (amber while something waited): the top is clean ink and
+  // home's light lives at its foot, as every screen's.
+  ({ x: 0.2, y: at / h, up: 16 / h, down: (empty ? 110 : 52) / h, spread: 1.15, amount: empty ? 0.3 : 0, cells: false });
 
 /** The foot's light: one band from the bottom edge to this far above the new-chat bar, where the list goes into ink. */
 const FOOT_BAND = { rise: 56 };
@@ -631,7 +633,7 @@ const LiveRow = memo(function LiveRow({ id, done, now }: { id: string; done: boo
             as a hairline along its foot. */}
         <span className="hn-top">
           {/* 2.36: one mark in the gutter, and it is the row's state: the working tiles, then how it ended. */}
-          <span className="live-state">{done ? limited ? <StatusMark tone="awaiting" size={12} /> : failed ? <StatusMark tone="error" size={12} /> : <Icon name="check" size={14} weight="bold" className="live-check" /> : <Tiles size={14} />}</span>
+          <span className="live-state">{done ? limited ? <StatusMark tone="awaiting" size={12} /> : failed ? <StatusMark tone="error" size={12} /> : <Icon name="check" size={12} weight="bold" className="live-check" /> : <Tiles size={12} />}</span>
           <span className="row-title live-title">{s.title}</span>
           <span className="live-time num">{clockOf((done ? end.current : now) - since)}</span>
         </span>
@@ -1027,7 +1029,8 @@ export const Row = memo(function Row({ id, onMenu, swipe: swipeAsked = true, sea
   const tone = toneOf(s);
   const folder = showFolder ? folderName(s, projects) : '';
   // Under a minute old says nothing new.
-  const ago = tone === 'working' ? '' : timeAgo(s.updatedAt, now);
+  // 2.37: every row says its age, a working one too (a row without it read as a gap in the column).
+  const ago = timeAgo(s.updatedAt, now);
   // A row with nothing under its title (a browser is not told a chat's folder): one line, its mark and time on the title's line.
   const one = tone !== 'awaiting' && !(hasWork(s) && tone === 'working') && !folder;
   return (
@@ -1086,7 +1089,7 @@ export const Row = memo(function Row({ id, onMenu, swipe: swipeAsked = true, sea
           )}
         </span>
         <span className="row-end">
-          <span className="row-time num">{ago === 'now' ? '' : ago}</span>
+          <span className="row-time num">{ago}</span>
           <span className="row-state">
             {openRace(s) && <RaceMark />}
             {s.pinned && !swipe && <Icon name="pin" size={12} className="row-pin" />}

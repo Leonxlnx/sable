@@ -100,10 +100,11 @@ export function Settings() {
           </div>
         )}
 
+        {/* 2.37: one header system: none. Each card is its rows' own (their icons and words say what they are);
+            a heading over some cards and not others read as two systems. */}
         {isNative && (
           <>
-            <h3 className="set-title">This phone</h3>
-            <div className="group-card">
+            <div className="group-card set-group">
               <button type="button" className="set-row switch-row" role="switch" disabled={notify === undefined || allowed === null} aria-checked={!!notify && !!allowed} onClick={() => void toggleNotify()}>
                 <Icon name="bell" size={20} />
                 <span className="set-label">Notifications</span>
@@ -160,8 +161,7 @@ export function Settings() {
         </>
         )}
 
-        <h3 className="set-title">About</h3>
-        <div className="group-card">
+        <div className="group-card set-group">
           <div className="set-row">
             <LogoMark size={20} className="set-mark" />
             <span className="set-label">Sable on {name}</span>
@@ -176,8 +176,9 @@ export function Settings() {
           )}
         </div>
 
-        {/* The one row that takes something away: a card of its own at the page's foot, in the red that means it, and it asks first. */}
-        <div className="group-card set-danger">
+        {/* The one row that takes something away: a plain row at the page's foot with air above it, in the red
+            that means it, and it asks first (2.37: no card of its own; a card made it a peer of the others). */}
+        <div className="set-danger">
           <button type="button" className="set-row" onClick={() => (haptic('tap'), setConfirm(true))}>
             <Icon name="unlink" size={20} />
             <span className="set-label">Forget this computer</span>

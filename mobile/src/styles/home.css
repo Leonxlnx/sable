@@ -328,11 +328,15 @@
   box-shadow: inset 0 1px 0 var(--line);
 }
 
-/* the mark's column (15) and the words' edge are the same in both lines of every card */
+/* the mark's column (15) and the words' edge are the same in both lines of every card; the line spans the
+   card (2.37: in a WebView the title did not grow and the chevron and the clock stood beside the words: the
+   end of the line is held by its own auto margin, whatever grows) */
 .hn-top {
   display: flex;
   align-items: center;
+  align-self: stretch;
   gap: 10px;
+  width: 100%;
   min-width: 0;
 }
 
@@ -355,7 +359,8 @@
 
 .wait-go {
   flex-shrink: 0;
-  color: var(--text-4);
+  margin-left: auto;
+  color: var(--text-3);
 }
 
 .wait-chat {
@@ -1277,6 +1282,7 @@
 
 .live-time {
   flex-shrink: 0;
+  margin-left: auto;
   font-size: var(--t-small);
   line-height: 16px;
   color: var(--text-2);
