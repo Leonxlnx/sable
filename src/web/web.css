@@ -141,6 +141,42 @@ html[data-web][data-touch] .srow-pill {
 html[data-web][data-touch] .side-list::after {
   height: 44px;
 }
+/* While rows pass under that fade (more of the list below), a hairline ends the list above the footer,
+   at the rows' inset: the footer's account row, the agent's mark and a name, read as one more chat
+   under a half-faded one (a short tablet, the keyboard up). Driven by the list's own scroll, as a
+   table's edge fade is (markdown.css): a list that fits has no scroll timeline and no rule; it fades
+   over the list's last 44 px. Static paint on the footer, outside the scroller: never a mask. */
+html[data-web][data-touch] .side {
+  timeline-scope: --side-list-y;
+}
+html[data-web][data-touch] .side-list {
+  scroll-timeline: --side-list-y block;
+}
+html[data-web][data-touch] .side-foot {
+  position: relative;
+}
+html[data-web][data-touch] .side-foot::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: var(--side-inset);
+  right: var(--side-inset);
+  height: 1px;
+  background-color: var(--line-2);
+  pointer-events: none;
+  opacity: 0;
+  animation: side-list-end linear both;
+  animation-timeline: --side-list-y;
+  animation-range: calc(100% - 44px) 100%;
+}
+@keyframes side-list-end {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
 html[data-web][data-touch] :is(.menu-item, .cm-row, .mm-row) {
   min-height: 44px;
 }
