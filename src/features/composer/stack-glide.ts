@@ -451,11 +451,13 @@ export function glideY(el: Element | null | undefined, d: number, now = performa
     if (!h) continue;
     a.cancel();
     if (run.beside.length) continue;
-    const y = -h.share * prevLeft;
+    // Its own remainder: its scale of the run it rides, never a share of the host's remainder (a glide that replaced
+    // a glide held the line by a hold made from the follow alone, and the line jumped by the first glide's part).
+    const y = h.scale * prevLeft;
     if (Math.abs(y) < 0.5) continue;
     const b = play(h.el, [{ translate: `0 ${y.toFixed(2)}px` }, { translate: '0 0' }], { duration: ms, easing: opts.ease?.css ?? STACK_EASE });
     if (!b) continue;
-    riding.set(b, h);
+    riding.set(b, { el: h.el, scale: y / from });
     h.el.setAttribute('data-riding', '');
     const off = () => {
       if (!h.el.getAnimations().some((x) => x !== b && riding.has(x) && x.playState === 'running')) h.el.removeAttribute('data-riding');
@@ -632,7 +634,7 @@ export function followY(el: Element | null | undefined, d: number, now = frameTi
     if (h) {
       if (onFrame) h.startTime = now;
       hold.el.setAttribute('data-riding', '');
-      riding.set(h, { el: hold.el, share: hold.share });
+      riding.set(h, { el: hold.el, scale: -hold.share });
       // The mark stays only while another follow's hold rides the same row: never for another animation
       // that happens to be on it (the dock's glide puts the live line's own hold there, and the line kept
       // the riding row's opaque ink after both were over).
@@ -683,8 +685,8 @@ export function followOwed(el: Element | null | undefined, now = frameTime()): F
   };
 }
 
-/** The holds a follow put on a row it keeps in place (`followY`, `data-riding`): the row and the share of the follow it takes back. */
-const riding = new WeakMap<Animation, { el: Element; share: number }>();
+/** The holds a follow put on a row it keeps in place (`followY`, `data-riding`): the row, and the hold as a scale of the run it rides (its value is that times the run's remainder). */
+const riding = new WeakMap<Animation, { el: Element; scale: number }>();
 
 /** Something inside a follow that keeps its place on screen (`followY`): `share` of the follow is taken back on it (1: all). */
 export interface FollowHold {

@@ -130,4 +130,23 @@ describe("the follow's first frame and its whole way (review of round 5, finding
     expect(hold.opts.duration).toBe(300);
     expect(hold.opts.easing).toBe(conv.made[1].opts.easing);
   });
+
+  it("a second dock glide takes the line's hold from the hold's own remainder: the line does not jump", () => {
+    const conv = fakeEl();
+    const live = fakeEl();
+    Object.assign(live.el, { setAttribute() {}, removeAttribute() {}, getAnimations: () => [] });
+    followY(conv.el, 40, 0, endStiffness, { max: 200, easy: 32 }, { el: live.el, share: 1 });
+    conv.at(50);
+    live.at(50);
+    glideY(conv.el, 120, 50, { ms: 300 });
+    const first = live.made[1];
+    const run = conv.made[1];
+    // Where the line's hold stands at 200 ms: its own start, on the glide's clock and curve.
+    const from = ys(run.frames)[0];
+    const holdAt200 = ys(first.frames)[0] * (drawnY(conv.el, 200) / from);
+    conv.at(200);
+    live.at(200);
+    glideY(conv.el, 40, 200, { ms: 300 });
+    expect(ys(live.made[2].frames)[0]).toBeCloseTo(holdAt200, 1);
+  });
 });

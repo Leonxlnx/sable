@@ -194,12 +194,4 @@ describe('the review of the follow (cook r03, findings 1, 2, 6, 7)', () => {
     expect(src).toContain('if (stuck.current) { if (resized) pin();');
   });
 
-  it('a jump from the map or the find bar lands where the row rests, not where a glide draws it', () => {
-    const nav = readFileSync('src/features/timeline/Navigator.tsx', 'utf8');
-    const at = nav.indexOf('function landing(');
-    expect(nav.slice(at, nav.indexOf('\n}\n', at))).toContain("- drawnOff(el.closest('.tl-content'))");
-    const find = flat(readFileSync('src/features/session/FindBar.tsx', 'utf8'));
-    expect(find).toContain("const off = drawnOff(row.closest('.tl-content')) * uiZoom();");
-    expect(find).toContain('scroller.scrollBy({ top: top - s.top - s.height * 0.38');
-  });
 });

@@ -1,5 +1,5 @@
 import { play, reducedMotion, uiZoom } from '@/lib/motion';
-import { drawnY, gliding, glideLeft, glideY, rideAgainst, RISE, RISE_MIN_MS, RISE_SPEED, riseMs } from '@/features/composer/stack-glide';
+import { drawnY, glideLeft, glideY, RISE, RISE_MIN_MS, RISE_SPEED, riseMs } from '@/features/composer/stack-glide';
 
 /**
  * A turn's end while the view keeps its end: its pieces gather into one line (TurnView). Laid out
@@ -47,8 +47,18 @@ export function gatherMs(travel: number): number {
  * error card and all, and a turn with no reply closed in one frame with nothing gliding.
  */
 export function anchorAt(kids: readonly { fold: boolean; open: boolean }[]): number {
+  const closing = (i: number) => kids[i].fold && !kids[i].open;
+  let first = -1;
   let last = -1;
-  for (let i = 0; i < kids.length; i++) if (kids[i].fold && !kids[i].open) last = i;
+  for (let i = 0; i < kids.length; i++) {
+    if (!closing(i)) continue;
+    if (first < 0) first = i;
+    last = i;
+  }
+  // A piece that never folds between two that close (a file card, a widget, a plan, output, a warning, a
+  // steered message and its reply) moves up by the folds above it and down by those below: drawn with the
+  // conversation it jumped up by the first and slid down. No gather then: the pieces close on their own transitions.
+  for (let i = first + 1; i < last; i++) if (!closing(i)) return -1;
   return last >= 0 && last + 1 < kids.length ? last + 1 : -1;
 }
 
@@ -126,6 +136,8 @@ interface Gathering {
   done: boolean;
   timers: number[];
   ro: ResizeObserver | null;
+  /** Rows that mount while it glides are held with the rest (`holdWithGather`). */
+  mo: MutationObserver | null;
   inner: HTMLElement | null;
   glide: Glide | null;
 }
@@ -138,7 +150,7 @@ interface Gathering {
 export function startGather(tg: HTMLElement, kept: { current: boolean } = { current: true }): () => void {
   if (reducedMotion()) return () => {};
   tg.setAttribute('data-gather', '');
-  const g: Gathering = { done: false, timers: [], ro: null, inner: null, glide: null };
+  const g: Gathering = { done: false, timers: [], ro: null, mo: null, inner: null, glide: null };
   const end = () => {
     if (g.done) return;
     g.done = true;
@@ -150,6 +162,11 @@ export function startGather(tg: HTMLElement, kept: { current: boolean } = { curr
       for (const a of g.glide.holds) a.cancel();
       if (g.inner && gathers.get(g.inner) === g.glide) gathers.delete(g.inner);
     }
+    g.mo?.disconnect();
+    // What it held goes with it (the closure lives as long as the turn's view).
+    g.glide = null;
+    g.inner = null;
+    g.mo = null;
     tg.removeAttribute('data-gather');
     tg.removeAttribute('data-gathered');
   };
@@ -180,6 +197,10 @@ function close(tg: HTMLElement, g: Gathering, end: () => void, kept: { current: 
   const stay = inner ? staying(tg, inner) : null;
   if (!inner || !scroller || !tg.isConnected || !stay) return end();
   g.inner = inner;
+  // A send's lift already moves the conversation (a send in the first moments after the turn's end): the
+  // property is the send's, and the pieces close on their own transitions. Given up after the layout had
+  // closed, everything above the anchor dropped by the fold in one frame.
+  if (liftedBySend(inner)) return end();
   const at0 = layoutTop(stay.words, inner) - layoutTop(tg, inner);
   const pad0 = parseFloat(getComputedStyle(inner).paddingBottom) || 0;
   tg.setAttribute('data-gathered', '');
@@ -198,6 +219,16 @@ function close(tg: HTMLElement, g: Gathering, end: () => void, kept: { current: 
     const glide = plan.glide ? glideGather(inner, now.rows, plan.glide, plan.hold) : null;
     if (!glide) return end();
     g.glide = gathers.get(inner) ?? null;
+    // Rows that come while it glides (a queued message's turn, a notice, the last line) are held by what
+    // it has left: drawn with the conversation they stood its remainder above their place, over the answer.
+    if (typeof MutationObserver === 'function') {
+      const mo = new MutationObserver((recs) => {
+        for (const r of recs) for (const n of r.addedNodes) if (n instanceof HTMLElement) holdWithGather(inner, n);
+      });
+      mo.observe(inner, { childList: true });
+      mo.observe(tg, { childList: true });
+      g.mo = mo;
+    }
     // The marks go when the glide is home (the held rows stand below the turn's shrunken box until then).
     const off = () => {
       const mine = g.glide;
@@ -268,32 +299,50 @@ export function glideGather(inner: Element, rows: Element[], glide: number, hold
 /**
  * A send takes the conversation's motion over (composer/flight.ts: its room-making `transform`, the
  * stand-in's rise): what is left of a gather under way goes on as the dock's glide (`translate`, which
- * every later glide carries on from where it stands) and each row it held rides against that glide
- * (`rideAgainst`), so nothing jumps and the gather's `transform` is free. Two animations of one
- * property on one element: the later one replaced the gather at once, the conversation above the
- * answer jumped by what the gather had left and the answer dropped by its hold, then jumped back when
- * the send's lift ended. With another glide still under way on the conversation the gather simply ends.
+ * every later glide carries on from where it stands, together with a follow or glide already under
+ * way) and each row it held keeps its own remainder of the hold on that glide's clock, so nothing jumps
+ * and the gather's `transform` is free. Two animations of one property on one element: the later one
+ * replaced the gather at once, the conversation above the answer jumped by what the gather had left and
+ * the answer dropped by its hold, then jumped back when the send's lift ended.
  */
 export function handGather(inner: Element | null | undefined, now = performance.now()): void {
   const g = inner ? gathers.get(inner) : undefined;
   if (!inner || !g) return;
   const left = gatherDrawn(inner, now);
   const share = Math.abs(g.from) > 0.5 ? left / g.from : 0;
-  const free = !gliding(inner);
-  if (free && Math.abs(left) >= 0.5) g.handed = riseMs(left);
+  const ms = riseMs(left);
+  if (Math.abs(left) >= 0.5) g.handed = ms;
   g.anim.cancel();
   for (const a of g.holds) a.cancel();
   gathers.delete(inner);
-  if (!free || Math.abs(left) < 0.5) return;
-  if (!glideY(inner, left, now, { ms: riseMs(left), ease: RISE })) return;
-  // A row held by exactly what the conversation has left rides against the glide; any other (two gathers
-  // folded together) keeps its own remainder on the glide's clock.
+  if (Math.abs(left) < 0.5) return;
+  // Carried on with whatever already moves the conversation (the acts row's follow lives some 0.7 s after a
+  // turn's end, the whole of a usual gather): `glideY` takes a run under way on from where it stands.
+  // Waiting for none, the hand-over dropped the gather in the frame of the press (73 px).
+  if (!glideY(inner, left, now, { ms, ease: RISE })) return;
+  // Each held row by the gather's own part only, on the new run's clock: ridden against the whole run, it
+  // would also take back the follow's part and jump by it.
   for (const [row, h] of g.rows) {
     if (!(row as { isConnected?: boolean }).isConnected) continue;
     const rest = h * share;
-    if (Math.abs(rest + left) < 0.5) rideAgainst(inner, row);
-    else if (Math.abs(rest) >= 0.5) play(row, [{ translate: `0 ${rest.toFixed(2)}px` }, { translate: '0 0' }], { duration: riseMs(left), easing: RISE.css });
+    if (Math.abs(rest) >= 0.5) play(row, [{ translate: `0 ${rest.toFixed(2)}px` }, { translate: '0 0' }], { duration: ms, easing: RISE.css });
   }
+}
+
+/**
+ * Holds a row that mounted in the conversation while a gather glides (a queued message's turn draining at
+ * the turn's end, a notice, the conversation's last line): the gather's whole hold on its own clock and
+ * start, so the row stands at its place from its first frame, as the rows held when the glide began.
+ */
+export function holdWithGather(inner: Element, row: Element): Animation | null {
+  const g = gathers.get(inner);
+  if (!g || g.anim.playState !== 'running' || g.rows.has(row)) return null;
+  const a = play(row, [{ translate: `0 ${(-g.from).toFixed(2)}px` }, { translate: '0 0' }], { duration: g.ms, easing: RISE.css });
+  if (!a) return null;
+  if (g.anim.startTime !== null) a.startTime = g.anim.startTime;
+  g.holds.push(a);
+  g.rows.set(row, -g.from);
+  return a;
 }
 
 /** Whether a gather's glide is under way on the conversation. */
