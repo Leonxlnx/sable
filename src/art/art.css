@@ -234,6 +234,13 @@
   image-rendering: auto;
 }
 
+/* A picture in the Dither style is tone in fine cells with no screen (Backdrop.tsx `grid: false`, its only
+   user): scaled up smoothly it reads as the picture. Scaled up hard, its 4 px cells were stair-stepped
+   blocks along every ridge, and a soft gradient beside the column was a row of 4 px columns (round 8). */
+.dither[data-texture='dither']:not(.dither-grid) canvas {
+  image-rendering: auto;
+}
+
 /* Over a picture (Backdrop.tsx usePictureMark) the glass's frost does not lift the colour behind it:
    saturated half again, a tinted photo browned the composer into an olive slab. */
 :root[data-picture] {
