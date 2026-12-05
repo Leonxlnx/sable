@@ -126,12 +126,10 @@
   font-weight: 450;
 }
 
-/* In a table's cell the cell is already the frame: code and paths stand plain, in their own face,
-   a step back from the cell's words. A column of filled chips read as a column of buttons. */
+/* In a table's cell code keeps its chip and its full ink, one fill step quieter: a column of the
+   conversation's chips read as a column of buttons, and with no chip it was the least legible text of the table. */
 .md-table td .md-code {
-  padding: 0;
-  background-color: transparent;
-  color: var(--text-2);
+  background-color: var(--fill-1);
 }
 
 .md-link {

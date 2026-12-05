@@ -1,4 +1,5 @@
 import { memo, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCut } from './cut';
 import type { FileDiff } from '@shared/protocol';
 import { Icon } from '@/icons';
 import { langFromPath } from '@/lib/format';
@@ -207,6 +208,7 @@ export const DiffView = memo(function DiffView({ diff, defaultOpen = true, maxLi
   // Far from the viewport the lines are not mounted: a box of the same height stands in.
   const shownLines = hidden > 0 ? maxLines! : model.lines;
   const seps = lineNumbers ? model.rows.slice(0, limit).filter((r) => r.t === 'sep').length : 0;
+  useCut(root, '.dv-body', visible && near && !empty);
   const placeholder = 10 + shownLines * 20 + seps * 34 + (hidden > 0 ? 31 : 0);
 
   const body = empty ? (

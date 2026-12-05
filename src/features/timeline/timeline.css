@@ -3038,7 +3038,8 @@ button:hover > .row-caret {
   translate: -50% 0;
   z-index: 1;
   width: min(calc(var(--column) + 24px), 100%);
-  height: 96px;
-  background: linear-gradient(to top, var(--sheet) 46%, transparent);
+  /* 30px of it stand above the dock: a short fade, never a band that hides two lines. */
+  height: 60px;
+  background: linear-gradient(to top, var(--sheet), color-mix(in srgb, var(--sheet) 72%, transparent) 30px, transparent);
   pointer-events: none;
 }

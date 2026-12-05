@@ -203,7 +203,7 @@
 }
 
 /* A diff fence: the Changes tab's language (diff.css). Each line is a row out to the well's edges,
-   an added or removed one tinted with a 3px bar at its edge; the text stays ink. */
+   an added or removed one tinted at one low strength with a 1px rule at its edge; the text stays ink. */
 .cb-dline {
   display: block;
   margin: 0 -15px;
@@ -212,12 +212,12 @@
 
 .cb-dline[data-t='+'] {
   background: var(--add-bg);
-  box-shadow: inset 3px 0 0 var(--add);
+  box-shadow: inset 1px 0 0 var(--add-edge);
 }
 
 .cb-dline[data-t='-'] {
   background: var(--del-bg);
-  box-shadow: inset 3px 0 0 var(--del);
+  box-shadow: inset 1px 0 0 var(--del-edge);
 }
 
 .cb-more {
@@ -254,18 +254,11 @@
   transform: rotate(180deg);
 }
 
-/* A line cut at the well's right edge fades out there instead of ending mid-glyph. The fade is the
-   well's own colour over the scroller's edge (an overlay, never a mask), and it follows the scroll
-   by the scroller's own timeline: nothing shows where no line is cut, and it is gone at the lines' end. */
-.cb {
-  timeline-scope: --cb-x;
-}
-
-.cb-body {
-  scroll-timeline: --cb-x x;
-}
-
-.cb::after {
+/* A line cut at the well's right edge fades out there instead of ending mid-glyph: a static overlay
+   in the well's own colour (never a mask, no animation, no scroll timeline), there only while lines
+   are cut (`data-cut`, components/cut.ts). The lines get its width as room at their end, so scrolled
+   to the end the longest line stands clear of it. */
+.cb[data-cut]::after {
   content: '';
   position: absolute;
   inset: 0 0 0 auto;
@@ -273,9 +266,10 @@
   background: linear-gradient(to right, transparent, var(--well-solid));
   border-radius: 0 calc(var(--r-lg) - 1px) calc(var(--r-lg) - 1px) 0;
   pointer-events: none;
-  opacity: 0;
-  animation: cut-fade linear both;
-  animation-timeline: --cb-x;
+}
+
+.cb[data-cut] .cb-pre {
+  padding-right: 36px;
 }
 
 /* The head stands over the fade. */
@@ -284,16 +278,3 @@
   z-index: 1;
 }
 
-@keyframes cut-fade {
-  0%,
-  88% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-  }
-}
-
-.cb[data-wrap]::after {
-  content: none;
-}

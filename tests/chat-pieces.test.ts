@@ -18,11 +18,12 @@ describe('a diff fence', () => {
     expect(diffRow('  const a = 1;')).toBeUndefined();
   });
 
-  it('speaks the Changes tab’s language: ink text, a tinted row with a 3px bar, colour only in the sign', () => {
+  it('speaks the Changes tab’s language: ink text, a tinted row with a 1px rule, colour only in the sign', () => {
     const css = read('src/components/code.css');
     expect(rule(css, ".cb-dline[data-t='+']")).toContain('background: var(--add-bg)');
-    expect(rule(css, ".cb-dline[data-t='+']")).toContain('inset 3px 0 0 var(--add)');
-    expect(rule(css, ".cb-dline[data-t='-']")).toContain('inset 3px 0 0 var(--del)');
+    expect(rule(css, ".cb-dline[data-t='+']")).toContain('inset 1px 0 0 var(--add-edge)');
+    expect(rule(css, ".cb-dline[data-t='-']")).toContain('inset 1px 0 0 var(--del-edge)');
+    expect(read('src/components/diff.css')).toContain('box-shadow: inset 1px 0 0 var(--row-edge);');
     const theme = read('src/lib/shiki.ts');
     expect(theme).toContain("{ scope: ['markup.inserted', 'markup.deleted'], settings: { foreground: 'var(--syn-fg)' } }");
     expect(theme).toContain("{ scope: ['punctuation.definition.inserted'], settings: { foreground: 'var(--add)' } }");
@@ -30,18 +31,20 @@ describe('a diff fence', () => {
 });
 
 describe('fades', () => {
-  it('a cut line fades at the well’s right edge by an overlay on the scroller’s own timeline', () => {
+  it('a cut line fades at the well’s right edge by a static overlay, there only while lines are cut', () => {
     for (const [file, holder, name] of [
       ['src/components/code.css', '.cb', 'cb-x'],
       ['src/components/diff.css', '.dv', 'dv-x'],
     ]) {
       const css = read(file);
-      const fade = rule(css, `${holder}::after`);
+      const fade = rule(css, `${holder}[data-cut]::after`);
       expect(fade).toContain('linear-gradient(to right, transparent, var(--well-solid))');
-      expect(fade).toContain(`animation-timeline: --${name}`);
-      expect(fade).toContain('opacity: 0');
       expect(fade).toContain('pointer-events: none');
-      expect(fade).not.toContain('mask');
+      expect(fade).not.toMatch(/mask|animation|opacity/);
+      // It costs nothing: no scroll timeline, no keyframes, and nothing at all on a block whose lines fit.
+      expect(css).not.toContain(name);
+      expect(css).not.toContain('cut-fade');
+      expect(rule(css, `${holder}::after`)).toBe('');
     }
   });
 

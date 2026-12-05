@@ -1,4 +1,5 @@
 import { Fragment, memo, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCut } from './cut';
 import { hashCode } from '@/features/genui/partial';
 import { WidgetFrame } from '@/features/genui/WidgetFrame';
 import { Icon } from '@/icons';
@@ -75,6 +76,8 @@ export const CodeBlock = memo(function CodeBlock({ code, lang, title, maxHeight 
   const [preview, setPreview] = useState(false);
   const showPreview = canPreview && preview;
   const previewKey = useMemo(() => (canPreview ? `cb:${hashCode(text)}` : ''), [canPreview, text]);
+  // Lines cut at the well's right edge fade there (code.css); wrapped lines are never cut.
+  useCut(root, '.cb-body', !showPreview && !wrapped);
 
   const full = lineCount * LINE_H + PAD;
   const long = Number.isFinite(maxHeight) && full > maxHeight + 120 && !watched.current && !streaming;
