@@ -41,6 +41,40 @@ const FIRST_CHUNK = 64;
 const FIRST_RATE = 0.12;
 /** A word is shown whole if it ends within this many characters; longer runs grow in place. */
 const WORD_AHEAD = 24;
+/**
+ * The longest the text stands still, counted from its last visible change, before a wait for the follow
+ * gives way (ms). A text that stands still for more than 100 ms is a pause the reader sees: round 5
+ * waited up to 160 ms from the start of each wait and doubled them (8 to 16 per answer), and a wait
+ * counted from its own start still added to the stillness before it (12 to 15).
+ */
+const STILL_MAX_MS = 90;
+/** It waits at all only when the follow's own path says the line fits within this (ms); else it opens now. */
+const WAIT_FIT_MS = 80;
+/** At most one wait begins within this long (ms): the waits never add up to a slow stretch. */
+const HOLD_GAP_MS = 600;
+/**
+ * How far past the room a line may open (px): the follow takes the cut in its first frame and leaves
+ * no faster than keeps that frame within its bound (stack-glide.ts `followStart`), so up to 12 px is
+ * one frame of the follow's own pace. Waited for to the last pixel, a critically damped follow's slow
+ * tail held the reveal at most block breaks (22 pauses over 100 ms in an answer, 8 before).
+ */
+const CUT_OK = 12;
+
+/** What the reveal asks before it opens a line: how far the conversation still owes its follow, its room, and when its path is down to a way (none: no wait). */
+export type RoomOf = () => { owed: number; room: number; until?: (x: number) => number } | null;
+/** Each conversation's own room, by the follow flag its texts are given (Timeline.tsx `stuck`). */
+const rooms = new WeakMap<object, RoomOf>();
+
+/**
+ * Where the reveals of one conversation learn how far it still owes its follow (Timeline.tsx gives
+ * stack-glide.ts `followOwed` for its own content), keyed by the flag its texts follow with (`stuck`):
+ * in a race each conversation waits for its own room only. The phone, which reveals with this hook
+ * too, gives none: it never waits. `null` forgets it.
+ */
+export function waitForRoom(key: object, of: RoomOf | null): void {
+  if (of) rooms.set(key, of);
+  else rooms.delete(key);
+}
 
 /**
  * Evens out streamed text. Chunks arrive in bursts at uneven intervals; this reveals them at the
@@ -74,6 +108,12 @@ export function useSmoothLength(text: string, streaming: boolean, follow: { curr
   const last = useRef(0);
   // A first chunk's reveal leaves at its pace in its first frame (`fresh`).
   const kick = useRef(fresh);
+  // Since when the reveal waits at a line break for the follow to make room (0: it does not), and when the last wait began.
+  const holdFrom = useRef(0);
+  const lastHold = useRef(-Infinity);
+  // Whether the wait under way began at a word (it lasts one frame), and when the text last changed on screen.
+  const wordHold = useRef(false);
+  const lastShown = useRef(0);
   // Arrival statistics: the average rate (chars/ms) and interval (ms) of the chunks.
   const arrival = useRef(carried?.arrival ?? { at: 0, size: fresh ? 0 : text.length, rate: 0, interval: 120, pause: 0 });
 
@@ -111,6 +151,8 @@ export function useSmoothLength(text: string, streaming: boolean, follow: { curr
     }
     if (raf.current || pos.current >= text.length) return;
     last.current = now;
+    // The text as it stands now is its last visible change, for the stillness bound (a first wait counts from here).
+    if (!lastShown.current) lastShown.current = now;
     const tick = (t: number) => {
       raf.current = 0;
       const txt = target.current;
@@ -156,8 +198,75 @@ export function useSmoothLength(text: string, streaming: boolean, follow: { curr
       let e = n;
       while (e < full && e - n < WORD_AHEAD && txt.charCodeAt(e) > 32) e++;
       if (e - n < WORD_AHEAD) n = e;
+      // The next line or block opens only once it fits under the newest words: while the conversation
+      // still rises after the last one (stack-glide.ts `followOwed`), a block of 60 to 78 px that
+      // opened at once did not fit the room above the dock, and the follow took the excess in one
+      // frame. The reveal waits at the line break, but only where the follow's own path says the line
+      // fits within `WAIT_FIT_MS`, never once the text has stood still `STILL_MAX_MS`,
+      // at most one wait per `HOLD_GAP_MS`, and never once the stream has ended (the rest drains, as
+      // designed). A word that may wrap onto a new line (no break crossed) waits one frame at most.
+      // Whitespace alone shows nothing (a blank line before a block, a code line's indent): it waits for the
+      // words after it, so it neither starts a wait nor ends one, and the break before those words is still
+      // seen as one. Shown at once, the blank line spent the wait's budget and the block opened unwaited.
+      if (n > shown.current && pos.current < full && !txt.slice(shown.current, n).trim()) {
+        // On to the end of the word after it when that word is here (the break before it decides as any
+        // would); else nothing new this frame. Never a frame of whitespace alone, never a frame that stalls on it.
+        let s0 = n;
+        while (s0 < full && txt.charCodeAt(s0) <= 32) s0++;
+        let w = s0;
+        while (w < full && w - s0 < WORD_AHEAD && txt.charCodeAt(w) > 32) w++;
+        n = w > s0 ? w : shown.current;
+      }
+      if (!lastShown.current) lastShown.current = t;
+      const roomOf = n > shown.current && live.current ? rooms.get(follow) : undefined;
+      const f = roomOf ? roomOf() : null;
+      let released = false;
+      if (n > shown.current && !f) {
+        released = holdFrom.current > 0;
+        holdFrom.current = 0;
+      } else if (f) {
+        const nl = opensLine(txt, shown.current, n);
+        const need = nl >= 0 ? lineGrowth(txt, nl) : LINE_PX;
+        // What the follow may still owe when the line opens (a block taller than the room: once it has arrived).
+        const owe = Math.max(0, f.room + CUT_OK - need);
+        const fits = f.owed <= owe + 0.5;
+        // Never still for longer than `STILL_MAX_MS` since the text last changed, whatever made it still.
+        const still = t - lastShown.current < STILL_MAX_MS;
+        let wait = false;
+        if (!fits && still) {
+          // A wait keeps the kind it began as: a word's lasts one frame, a break's while it may.
+          if (holdFrom.current) wait = !wordHold.current || t - holdFrom.current < 1;
+          else wait = (nl < 0 || t - lastHold.current >= HOLD_GAP_MS) && (f.until ? f.until(owe + 0.5) : Infinity) <= WAIT_FIT_MS;
+        }
+        if (wait) {
+          if (!holdFrom.current) {
+            holdFrom.current = t;
+            wordHold.current = nl < 0;
+            // Only a break's wait spends the budget: a word's one frame never keeps the next block from its own.
+            if (nl >= 0) lastHold.current = t;
+          }
+          n = nl >= 0 ? nl : shown.current;
+          pos.current = Math.min(pos.current, Math.max(n, shown.current));
+        } else {
+          released = holdFrom.current > 0;
+          holdFrom.current = 0;
+        }
+      }
+      // Let go after a wait, the position ran on meanwhile: one line opens in this frame, never several.
+      if (released) {
+        const b1 = opensLine(txt, shown.current, n);
+        // The next break after the words the first one opens (a blank line's own break opens nothing).
+        let s1 = b1 + 1;
+        while (b1 >= 0 && s1 < n && txt.charCodeAt(s1) <= 32) s1++;
+        const b2 = b1 >= 0 ? opensLine(txt, s1, n) : -1;
+        if (b2 >= 0) {
+          n = b2;
+          pos.current = Math.min(pos.current, n);
+        }
+      }
       if (n > shown.current) {
         shown.current = n;
+        lastShown.current = t;
         setLen(n);
       }
       // Dev builds expose the pacing so the lag behind the stream can be measured (scripts, console).
@@ -195,6 +304,46 @@ export function firstWord(text: string): number {
   let e = i;
   while (e < text.length && e - i < WORD_AHEAD && text.charCodeAt(e) > 32) e++;
   return e;
+}
+
+/**
+ * Where the reveal from `from` to `to` crosses a line break after which it shows words (pure): the
+ * index of that break, else -1. Blank lines alone open nothing.
+ */
+export function opensLine(text: string, from: number, to: number): number {
+  for (let i = text.indexOf('\n', from); i >= 0 && i < to; i = text.indexOf('\n', i + 1)) {
+    for (let k = i + 1; k < to; k++) if (text.charCodeAt(k) > 32) return i;
+  }
+  return -1;
+}
+
+/** What a line break opens, as the room it takes under the newest words (px): a line of a list, a table, code or prose. */
+export const LINE_PX = 30;
+/** A block: a paragraph after a blank line, a heading, a quote, a list or a table that begins (with the air above it). */
+export const BLOCK_PX = 64;
+/** A code block that begins (its frame, its padding and its first line). */
+export const FENCE_PX = 80;
+
+/** How much the line after the break at `nl` will take (pure, by its marks): `LINE_PX`, `BLOCK_PX` or `FENCE_PX`. */
+export function lineGrowth(text: string, nl: number): number {
+  let i = nl + 1;
+  let blank = false;
+  while (i < text.length && text.charCodeAt(i) === 10) {
+    blank = true;
+    i++;
+  }
+  const end = text.indexOf('\n', i);
+  const line = text.slice(i, end < 0 ? text.length : end);
+  // The line before the break: empty when the blank line was shown already (the reveal may show a bare break).
+  const prev = text.slice(text.lastIndexOf('\n', nl - 1) + 1, nl);
+  if (/^ {0,3}(```|~~~)/.test(line)) return FENCE_PX;
+  if (blank || !prev.trim() || /^ {0,3}(#{1,6}\s|>)/.test(line)) return BLOCK_PX;
+  const item = /^\s*([-*+]|\d{1,3}[.)])\s/;
+  if (item.test(line) && !item.test(prev)) return BLOCK_PX;
+  if (line.trimStart().startsWith('|') && !prev.trimStart().startsWith('|')) return BLOCK_PX;
+  // A table's divider: the table shows once it is in, header and all (`steadyTail`).
+  if (/^\s*\|?\s*:?-{3,}/.test(line) && prev.trimStart().startsWith('|')) return BLOCK_PX;
+  return LINE_PX;
 }
 
 interface Carry {

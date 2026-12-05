@@ -17,8 +17,9 @@ import { StandInCards } from './StandIn';
 import { standInRising, standInRose, useStandIns } from './stand-in';
 import { keptAt } from './build-window';
 import { DOCK_GLIDE_EASE, takeCardLeft, takeTrayMoved } from '@/features/session/dock-glide';
-import { drawnY, followY, frameTime, glideMs, glideY, RISE, riseMs, type FollowLimit } from '@/features/composer/stack-glide';
+import { drawnY, followOwed, followY, frameTime, glideMs, glideY, RISE, riseMs, type FollowLimit } from '@/features/composer/stack-glide';
 import { END_EASY, endFollow, endSnap, endStiffness, glideFrame, sendFollower, tailGlide, tailPlace } from './follow';
+import { waitForRoom } from './smooth';
 import { drawnOff } from './gather';
 import { useStaged } from '@/features/session/staged';
 import { useTellVoid } from '@/features/session/void';
@@ -140,7 +141,11 @@ function followRoom(scroller: HTMLElement, inner: HTMLElement, words: HTMLElemen
   // drawn off, and a turn's gather (gather.ts: its own transform, the newest words held against it).
   const top = inner.getBoundingClientRect().top / z - drawnOff(inner, frameTime());
   const rest = top + layoutTop(words, inner) + words.offsetHeight;
-  const edge = body.getBoundingClientRect().bottom / z - cut;
+  // The dock's top as the eye sees it: the composer's own edge where it stands below the dock's box (its
+  // stack's top, which the cut names, lay a few px under the pane's edge, and a block opened into that
+  // stood behind the pane's top for a frame or two).
+  const card = body.querySelector<HTMLElement>('.cmp-card');
+  const edge = Math.min(body.getBoundingClientRect().bottom / z - cut, card ? card.getBoundingClientRect().top / z : Infinity);
   return { max: Math.max(0, edge - rest - 2), easy: END_EASY };
 }
 
@@ -220,6 +225,12 @@ export function Timeline({ sessionId }: { sessionId: string }) {
   const chat = useRef(sessionId);
   chat.current = sessionId;
   const stuck = useRef(true);
+  // A streamed text of this conversation opens its next line or block once it fits the room under the
+  // newest words (smooth.ts): this conversation's own follow, keyed by the flag its texts follow with.
+  useEffect(() => {
+    waitForRoom(stuck, () => followOwed(content.current));
+    return () => waitForRoom(stuck, null);
+  }, []);
   const lastTop = useRef(0);
   /** How far the view is from the end, as last measured (by a scroll or a resize): read by input handlers instead of the layout. */
   const room = useRef(0);
