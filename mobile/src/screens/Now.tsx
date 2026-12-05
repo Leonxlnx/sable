@@ -34,11 +34,13 @@ export function NowScreen() {
   const key = useStore((st) => nowKey(st.sessions));
   const ids = key ? key.split(',') : [];
   const now = useSecond(ids.length > 0);
+  // (the waiting ones lead the list: the first of them, if any, has the ivory key)
+  const firstWaiting = useStore((st) => (ids[0] && st.sessions[ids[0]]?.status === 'awaiting' ? ids[0] : ''));
   const connState = useStore((s) => s.conn);
   const desktop = useStore((s) => s.desktop);
   return (
     <div className="screen now">
-      <ScreenFootLight seed="now" />
+      <ScreenFootLight seed="now" room=".now-scroll" />
       <header className="sub-head">
         <button type="button" className="icon-btn back-btn" aria-label="Back" onClick={() => (haptic('tap'), veilFirst(() => nav.pop()))}>
           <Icon name="back" size={22} />
@@ -52,7 +54,7 @@ export function NowScreen() {
         ) : (
           <ul className="now-list">
             {ids.map((id) => (
-              <NowCard key={id} id={id} now={now} />
+              <NowCard key={id} id={id} now={now} first={id === firstWaiting} />
             ))}
           </ul>
         )}
@@ -61,7 +63,7 @@ export function NowScreen() {
   );
 }
 
-function NowCard({ id, now }: { id: string; now: number }) {
+function NowCard({ id, now, first: lead }: { id: string; now: number; /** The first card that waits: its Answer is the screen's one ivory key. */ first: boolean }) {
   const s = useStore((st) => st.sessions[id]);
   const online = useStore((st) => st.conn === 'open');
   const [ask, setAsk] = useState(false);
@@ -97,10 +99,12 @@ function NowCard({ id, now }: { id: string; now: number }) {
         {!waiting && own && s.activity && <span className="now-last">{s.activity}</span>}
         {!waiting && w.steps > 0 && (
           <span className="now-cps" aria-hidden>
-            {Array.from({ length: Math.min(w.done, 11) }, (_, i) => (
+            {/* r08: a meter on its track, with a solid head before the dithered end (home's, Home.tsx Checkpoints) */}
+            {w.done === 0 && <i className="cp-head" />}
+            {Array.from({ length: Math.min(w.done, 7) }, (_, i) => (
               <i key={i} />
             ))}
-            <i className="cp-open" style={{ width: `${Math.min(28, 8 + w.open * 3)}px` }} />
+            <i className="cp-open" style={{ width: `${Math.min(56, 14 + w.open * 6)}px` }} />
           </span>
         )}
       </button>
@@ -111,7 +115,7 @@ function NowCard({ id, now }: { id: string; now: number }) {
       <span className="now-side">
         <span className="now-side-top">
           {waiting && !ask ? (
-            <button type="button" className="now-answer" onClick={() => (haptic('tap'), veilFirst(() => nav.chat(id)))} aria-label={`Answer ${s.title}`}>
+            <button type="button" className="now-answer" data-lead={lead || undefined} onClick={() => (haptic('tap'), veilFirst(() => nav.chat(id)))} aria-label={`Answer ${s.title}`}>
               Answer
             </button>
           ) : time ? (

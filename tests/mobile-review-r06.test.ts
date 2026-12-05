@@ -359,7 +359,7 @@ describe('#2 a question\'s head acts do what their words say', () => {
       return null;
     }
     const el = node as El;
-    if (el.type === 'button' && el.props?.className === cls) return el;
+    if (el.type === 'button' && cls.split(' ').every((c) => (el.props?.className ?? '').split(' ').includes(c))) return el;
     return find(el.props?.children, cls);
   };
   const words = (el: El) => [el.props.children].flat(3).filter((c) => typeof c === 'string').join('').trim();
@@ -407,7 +407,7 @@ describe("review r07 #6: a question only the desktop can answer is still dismiss
       return null;
     }
     const el = node as El;
-    if (el.props?.className === cls) return el;
+    if (cls.split(' ').every((c) => (el.props?.className ?? '').split(' ').includes(c))) return el;
     return find(el.props?.children, cls);
   };
   const req = { id: 'q2', sessionId: 's', incomplete: true, questions: [{ id: 'a', question: 'Which logger?', header: 'Logger', multiSelect: false, options: [{ id: 'o1', label: 'pino' }] }] };

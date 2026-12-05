@@ -642,6 +642,8 @@ function RunLine({ sid, run, from, until, cap, open, onToggle, landed }: { sid: 
     const items = sessionData(getState(), sid).items;
     return { span: runSpan(items, run, from ?? run.ids[0], until, cap), thought: !run.count && run.ids.some((id) => items[id]?.type === 'thinking') };
   }, [sid, run, from, until, cap]);
+  // The desktop's rule (TurnView.tsx): a stretch of a second or more says its time; under a second, or not known, none
+  // (review r08 #8: "Worked 1s" for 200 ms was the phone's alone).
   const took = span && span >= 1000 ? shortDuration(span) : '';
   return (
     <div className="work" data-landed={landed || undefined} data-open={open || undefined}>
@@ -672,6 +674,8 @@ function TotalLine({ sid, turn, open, onToggle, landed }: { sid: string; turn: T
     return { span: turnSpan(items, turn), add: c.add, del: c.del, thought: !n && thinking, edits: c.edits, files: c.files, steps: n };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sid, turn, children, fileSteps]);
+  // The desktop's rule (TurnView.tsx): a stretch of a second or more says its time; under a second, or not known, none
+  // (review r08 #8: "Worked 1s" for 200 ms was the phone's alone).
   const took = span && span >= 1000 ? shortDuration(span) : '';
   const lead = turn.segments[0]?.lead;
   return (

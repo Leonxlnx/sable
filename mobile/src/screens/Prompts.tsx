@@ -7,7 +7,7 @@ import { fromRoot } from '@m/lib/from-root';
 import { questionHop } from '@m/lib/question-hop';
 import { conn } from '@m/lib/conn';
 import { diffRows, renderMarkdown } from '@m/lib/md';
-import { answerCall, changeLabels, fileLabel, keysInRow, optionKey, patchLines, peekLines, permissionKeys, questionKey, questionsDesktopOnly, scopeOf } from '@m/lib/asks';
+import { answerCall, changeLabels, fileLabel, keysInRow, keysInWideRow, optionKey, patchLines, peekLines, permissionKeys, questionKey, questionsDesktopOnly, scopeOf } from '@m/lib/asks';
 import { haptic } from '@m/lib/native';
 import { sessionData, setState, useStore } from '@m/lib/store';
 import { permissionShown } from '@m/lib/shown';
@@ -330,12 +330,20 @@ export function PermissionBody({ sid, req, more, onLater, laterLabel = 'Later' }
                 // r07: the row is equal parts, so each answer's words must fit its part (lib/asks.ts `keysInRow`).
                 const rest = [...grants.slice(1), ...denials.map((o) => ({ ...o, deny: true }))];
                 const row = keysInRow(rest.map((o) => o.label));
+                // r08: a tablet's card has its own rule: every key in one row when their words fit it, else the
+                // grants in one row and the denials in the next (base.css; the phone's stacking is not asked there).
+                const wide = keysInWideRow(grants[0]?.label, rest.map((o) => o.label), denials.length);
+                const more = grants.slice(1);
                 return (
                   <>
                     {grants[0] && key(grants[0], 'btn-block btn-primary')}
                     {rest.length > 0 && (
-                      <div className="ask-split" data-stack={!row || undefined}>
-                        {rest.map((o) => key(o, 'deny' in o ? 'ask-deny ask-more' : 'ask-more'))}
+                      <div className="ask-split" data-stack={!row || undefined} data-wide={wide || undefined}>
+                        {more.map((o) => key(o, 'ask-more'))}
+                        {/* (a tablet's row ends here when the keys take two) */}
+                        {denials.length > 0 && <i className="ask-break" aria-hidden />}
+                        {/* the last of several denials is the heavier act ("Decline and stop"): a quiet word, no key's edge */}
+                        {denials.map((o, i) => key(o, `ask-deny ask-more${i === 0 ? ' ask-deny-first' : ''}${denials.length > 1 && i === denials.length - 1 ? ' ask-quiet' : ''}`))}
                       </div>
                     )}
                   </>
@@ -528,7 +536,7 @@ export function QuestionBody({ sid, req, onLater, deck = false }: { sid: string;
         {/* review r07 #6: Skip in the chat's own sheet whatever the phone can show: a question only the desktop can
             answer is still dismissed from here (answered with none) */}
         {!deck && (
-          <button type="button" className="q-skip" disabled={busy} onClick={() => void submit(true)}>
+          <button type="button" className="btn ask-btn ask-more q-skip" disabled={busy} onClick={() => void submit(true)}>
             Skip
           </button>
         )}

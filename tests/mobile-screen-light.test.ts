@@ -18,7 +18,7 @@ describe('the light of every screen lives at its foot (2.36)', () => {
       for (const m of text.matchAll(/\n([^\n]*)\n\s*<header className="sub-head[^"]*">\n\s*(\S[^\n]*)/g)) {
         screens++;
         // (a list on the ink names itself, so no cell of the foot stands under its rows: review r06 #3)
-        expect(m[1].trim(), f).toMatch(/^<ScreenFootLight( clear="[.\w-]+")? seed="\w+" \/>$/);
+        expect(m[1].trim(), f).toMatch(/^<ScreenFootLight( clear="[.\w-]+")? seed="\w+"( room="[.\w-]+")? \/>$/);
         expect(m[2], f).not.toContain('Light');
       }
     }
@@ -33,7 +33,8 @@ describe('the light of every screen lives at its foot (2.36)', () => {
 
   it('the foot rises from the bottom edge, behind the cards, and brings no ink of its own (r07: a ridge seeded per screen)', () => {
     expect(src('ui/ScreenLight.tsx')).toContain('ridge={seed}');
-    expect(src('styles/base.css')).toMatch(/\.foot-light \{\n  inset: auto 0 0;\n  height: 296px;\n  z-index: 0;\n\}/);
+    // (r08: tall enough for a ridge raised into a third of the screen, lib/ridge.ts `ridgeCanvas`)
+    expect(src('styles/base.css')).toMatch(/\.foot-light \{\n  inset: auto 0 0;\n  height: max\(296px, calc\(53\.4vh \+ 14px\)\);\n  z-index: 0;\n\}/);
     expect(src('web/split.css')).toMatch(/\.wstage \.foot-light \{\n  display: none;\n\}/);
     expect(inkRows({ rise: 0, ink: false }, 2)).toBe(0);
   });
@@ -47,7 +48,7 @@ describe('the light of every screen lives at its foot (2.36)', () => {
   });
 
   it('the welcome is all field: the full light in the palette, fine cells, under the keys', () => {
-    expect(src('screens/Pair.tsx')).toMatch(/<Field palette="ember" amount=\{[\d.]+\} focusX=\{[\d.]+\} focusY=\{1\.\d+\} spread=\{(?:[\d.]+|WIDE_PAIR\(\) \? [\d.]+ : [\d.]+)\} steady=\{[\d.]+\} glow=\{[\d.]+\} fine indicator active=\{busy\} \/>/);
+    expect(src('screens/Pair.tsx')).toMatch(/<Field key="up" palette="ember" amount=\{[\d.]+\} focusX=\{[\d.]+\} focusY=\{1\.\d+\} spread=\{(?:[\d.]+|shape === 'wide' \? [\d.]+ : [\d.]+)\} steady=\{[\d.]+\} glow=\{[\d.]+\} fine indicator active=\{busy\} \/>/);
   });
 
   it('the field works a cell out with no closure of its own', () => {
@@ -75,7 +76,9 @@ describe('the chat', () => {
     const rule = /\.jump \{[^}]*\}/.exec(css)![0];
     expect(rule).toContain('position: absolute;');
     expect(rule).toContain('bottom: calc(var(--foot-h, 0px) + 12px);');
-    expect(rule).toContain('right: 20px;');
+    // r08: over the bar's middle, inside any card (at the column's right edge it crossed a card's round edge)
+    expect(rule).toContain('left: calc(50% - 18px);');
+    expect(rule).not.toContain('right:');
     // Outside the scroller: the conversation's ink at the foot does not cover it.
     expect(src('screens/Chat.tsx')).toMatch(/<div className="thread-foot" aria-hidden \/>\s*<\/div>\s*<\/div>\s*\{\/\* The jump key has its own lane/);
   });

@@ -142,3 +142,18 @@ export function keysInRow(labels: string[]): boolean {
   const part = Math.floor(36 / labels.length);
   return labels.every((l) => l.length <= part);
 }
+
+/**
+ * r08: a tablet's own rule (the sheet there is a card as wide as the prompt bar, `WIDE_ROW` px of keys): whether
+ * the ivory key and every quieter answer stand in ONE row, each key as wide as its words. Reckoned from the words
+ * (about 8 px a character on the ivory key, 7.6 on a quiet one, the keys' own padding, 8 px between, and a gap
+ * that parts the denials from the grants), generously, so a row that is said to fit never wraps or pushes a key
+ * out. When it does not fit (Codex's five answers) the grants take one row and the denials the next.
+ */
+export const WIDE_ROW = 560;
+export const WIDE_APART = 24;
+export function keysInWideRow(first: string | undefined, rest: string[], denials = 0): boolean {
+  const keys = (first ? first.length * 8 + 44 : 0) + rest.reduce((a, l) => a + l.length * 7.6 + 36, 0);
+  const n = rest.length + (first ? 1 : 0);
+  return keys + Math.max(0, n - 1) * 8 + (denials > 0 && n > denials ? WIDE_APART : 0) <= WIDE_ROW;
+}

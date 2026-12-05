@@ -93,7 +93,7 @@ export function AccountsScreen() {
   const chat = moving ? sessions[moving] : undefined;
   return (
     <div className="screen accounts">
-      <ScreenFootLight seed="accounts" />
+      <ScreenFootLight seed="accounts" room=".lm-scroll" />
       <header className="sub-head">
         <button type="button" className="icon-btn back-btn" aria-label="Back" onClick={() => (haptic('tap'), veilFirst(() => nav.pop()))}>
           <Icon name="back" size={22} />
@@ -178,7 +178,7 @@ export function AccountsScreen() {
                               <span className="lm-fill" style={{ '--p': Math.max(pct, pct > 0 ? 1.5 : 0) / 100 } as CSSProperties} />
                             </span>
                           </span>
-                          {resetsText(top.resetsAt, now) && <div className="lm-note num">{capital(resetsText(top.resetsAt, now)!)}{windows.length > 1 ? ` · ${windows.length - 1} more ${windows.length === 2 ? 'window' : 'windows'} in Limits` : ''}</div>}
+                          {resetsText(top.resetsAt, now) && <div className="lm-note num">{capital(resetsText(top.resetsAt, now)!)}</div>}
                         </div>
                       ) : a.auth.loggedIn ? (
                         <p className="lm-none">{tightestUse(windows, now) < 0 && windows.length ? 'No plan limits' : 'Limits not read yet'}</p>
