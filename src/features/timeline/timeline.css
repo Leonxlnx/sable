@@ -2989,11 +2989,11 @@ button:hover > .row-caret {
   flex-shrink: 1;
 }
 
-/* The address a tone under "Preview" (the act is the word, the page its detail), lighting with the
-   chip; in one tone the act, the page and the figures after them read as one string. */
+/* The address is real information (which page), so it reads at the chip's own --text-3 (at --text-4 it was
+   2.5:1); the act and the page stay two things by the gap between them, the figures by their 20 px. */
 .preview-host {
   min-width: 0;
-  color: var(--text-4);
+  color: var(--text-3);
   transition: color var(--d-1) var(--ease);
 }
 
