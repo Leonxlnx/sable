@@ -80,6 +80,30 @@ function standsAtEnd(inner: HTMLElement): boolean {
   return !!inner.querySelector('.tl-work[data-live] > .work-head:not([data-quiet]), :scope > .tail:not([data-quiet])');
 }
 
+/**
+ * The glide a steered row just began from where its card stood (User.tsx, the take: a `transform`
+ * from its old place, made in this frame's commit), or null. Reads only.
+ */
+function takeGlide(words: HTMLElement): Animation | null {
+  const row = words.closest<HTMLElement>('.user[data-steered]');
+  if (!row) return null;
+  for (const a of row.getAnimations()) {
+    if (a.playState !== 'running' || (Number(a.currentTime) || 0) > 1) continue;
+    const k = (a.effect as KeyframeEffect | null)?.getKeyframes?.();
+    if (k && /^translate\(/.test(String(k[0]?.transform ?? ''))) return a;
+  }
+  return null;
+}
+
+/** Moves the start of a `translate(x, y)` glide by `dy` (its end stays home). */
+function shiftGlide(a: Animation, dy: number) {
+  const effect = a.effect as KeyframeEffect | null;
+  const k = effect?.getKeyframes?.();
+  const m = k && /^translate\(\s*(-?[\d.]+)px,\s*(-?[\d.]+)px\)/.exec(String(k[0]?.transform ?? ''));
+  if (!effect || !k || !m) return;
+  effect.setKeyframes([{ transform: `translate(${m[1]}px, ${(Number(m[2]) + dy).toFixed(1)}px)` }, { transform: String(k[k.length - 1].transform) }]);
+}
+
 /** The live line stands held at the top of the view (sticky): a transform on the content would carry it off. Reads only. */
 function heldLive(inner: HTMLElement, el: HTMLElement): boolean {
   const head = inner.querySelector<HTMLElement>('.tl-work[data-live]');
@@ -369,9 +393,22 @@ export function Timeline({ sessionId }: { sessionId: string }) {
       if (glide.current.raf) return;
       const was = lastTop.current;
       pin();
-      const mark = prevWords.find((m) => m.el.isConnected) ?? null;
+      let mark = prevWords.find((m) => m.el.isConnected) ?? null;
+      // The agent took the waiting steer: its row moved into the turn and glides there from where it
+      // stood (User.tsx), so the newest words say nothing of where the change was. The turn before
+      // does: unchanged, everything grew inside the last turn (the checkpoint it closed, the reply),
+      // and the conversation above follows instead of stepping up 69 px in the frame of the take.
+      let held: Animation | null = null;
+      if (mark && mark === prevWords[0] && prevWords[1]?.el.isConnected && Math.abs(layoutTop(mark.el, inner) - mark.at) > 2) {
+        held = takeGlide(mark.el);
+        if (held) mark = prevWords[1];
+      }
       const d = endFollow(el.scrollTop - was, mark?.at ?? null, mark ? layoutTop(mark.el, inner) : null, el.clientHeight);
-      if (d && live.current && !reducedMotion() && !standsAtEnd(inner) && !heldLive(inner, el)) followY(inner, d, undefined, endStiffness);
+      if (d && live.current && !reducedMotion() && !standsAtEnd(inner) && !heldLive(inner, el)) {
+        followY(inner, d, undefined, endStiffness);
+        // The row's own glide starts where the eye saw it: the conversation now draws it `d` lower.
+        if (held) shiftGlide(held, -d);
+      }
     };
     const ro = new ResizeObserver(() => {
       // The view itself got another width (the window resized, the side panel moving): every line
