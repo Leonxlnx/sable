@@ -34,7 +34,7 @@ vi.mock('@/features/timeline/items', () => ({
 vi.mock('@/features/timeline/fold', async original => ({ ...await original<object>(), useFold: () => [state.open, () => {}] }));
 vi.mock('@/features/timeline/util', async original => ({ ...await original<object>(), useTick: () => 158_000 }));
 vi.mock('@/features/timeline/Tail', () => ({ Tail: () => null }));
-vi.mock('@/features/compare/BeforeAfter', () => ({ BeforeAfter: () => null }));
+vi.mock('@/features/compare/BeforeAfter', () => ({ BeforeAfter: () => null, compareOffered: () => false }));
 vi.mock('@/components/LazyTip', () => ({ LazyTip: ({ children }: { children: ReactNode }) => children }));
 
 it('renders the reply before the live and Worked lines, and offers previews from the closing answer', () => {

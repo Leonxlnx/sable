@@ -25,6 +25,20 @@ export function noteSendBegan(submitId: string, lastRoot: string | null) {
 export const sendBegan = (submitId: string): string | null | undefined => began.get(submitId);
 
 /**
+ * How to read a chat's last root, handed over by the store (lib/store.ts) when it loads, so the outbox records a
+ * press without importing the store and its connection hooks. Until then a press records nothing (and the row is
+ * found by its submission id, or by its words from the start).
+ */
+let lastRootOf: ((sid: string) => string | null) | undefined;
+export function readLastRootWith(read: (sid: string) => string | null) {
+  lastRootOf = read;
+}
+/** Records where chat `sid` stood at the press of send `submitId` (lib/phone-send.ts `sendPress`). */
+export function notePress(submitId: string, sid: string) {
+  if (lastRootOf) noteSendBegan(submitId, lastRootOf(sid));
+}
+
+/**
  * The entry of this phone's outbox that stands in for its message in chat `sid`: one still on its way
  * (`sending`), not a steer, sent while the chat was not at work (a message sent while a turn runs is
  * queued: it lands in the tray, never in the conversation).

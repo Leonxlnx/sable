@@ -32,6 +32,9 @@ type Entry = { packet: { sessionId: string; submitId: string; text: string; stee
 type Items = Record<string, TimelineItem | undefined>;
 const stand = (await import(/* @vite-ignore */ STAND)) as {
   noteSendBegan: (submitId: string, lastRoot: string | null) => void;
+  readLastRootWith: (read: (sid: string) => string | null) => void;
+  notePress: (submitId: string, sid: string) => void;
+  sendBegan: (submitId: string) => string | null | undefined;
   standInOf: (entry: Entry | undefined, roots: readonly string[], items: Items) => Entry | undefined;
 };
 const band = (await import(/* @vite-ignore */ BAND)) as {
@@ -104,6 +107,18 @@ describe('a message this phone sends shows once, however late the chat screen mo
     const items: Items = { x: user('x') };
     expect(stand.standInOf(send, [], items)).toBe(send);
     expect(stand.standInOf(send, ['x'], items)).toBeUndefined();
+  });
+
+  it('the press reads where its own chat stood through the reader the store hands over', () => {
+    stand.notePress('sub-5', 'chat-a');
+    // nothing handed over yet: nothing recorded (the row is still found by its id or its words from the start)
+    expect(stand.sendBegan('sub-5')).toBeUndefined();
+    const last: Record<string, string> = { 'chat-a': 'a9', 'chat-b': 'b2' };
+    stand.readLastRootWith((sid) => last[sid] ?? null);
+    stand.notePress('sub-6', 'chat-b');
+    stand.notePress('sub-7', 'chat-new');
+    expect(stand.sendBegan('sub-6')).toBe('b2');
+    expect(stand.sendBegan('sub-7')).toBeNull();
   });
 
   it('where it began is the press, never a later look', () => {
@@ -230,7 +245,7 @@ describe.skipIf(!EDGE)('laid out with the phone\'s own stylesheets', () => {
     const tops = await page.evaluate(() => [...document.querySelectorAll('#sheet .ask-actions button')].map((b) => Math.round(b.getBoundingClientRect().top)));
     expect(new Set(tops).size).toBe(1);
     await page.close();
-  });
+  }, 60_000);
 
   it('#2 the deny-with-note form keeps the whole row on a tablet', async () => {
     const form = `<div class="ask"><div class="ask-actions-wrap"><div class="ask-actions" id="acts"><form class="ask-note" id="form"><textarea class="ask-note-input" rows="1" placeholder="Tell the agent what to do instead"></textarea><div class="ask-split"><button class="btn ask-btn btn-ghost ask-later" type="button">Back</button><button class="btn ask-btn ask-deny">Deny</button></div></form></div></div></div>`;

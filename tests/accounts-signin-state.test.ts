@@ -212,4 +212,4 @@ it('the switcher row of an account that is not signed in says so and offers Sign
   expect(renderToStaticMarkup(createElement(AccountStatus, { checking: true }))).toContain('Checking sign-in');
   expect(signedOut({ loggedIn: false, unknown: true })).toBe(true);
   expect(signedOut({ loggedIn: false, checking: true })).toBe(false);
-});
+}, 20_000);

@@ -32,6 +32,7 @@ import { onForget } from './forget';
 import { epoch, still } from './epoch';
 import { onScreen } from './screen';
 import { mayCall } from '../web/allow';
+import { readLastRootWith } from './stand-in';
 
 /**
  * The phone's view of the desktop: sessions, folders, accounts and the open conversations, kept
@@ -947,6 +948,8 @@ export function closeSessionData(id: string) {
 }
 
 export const sessionData = (s: State, id: string): SessionData => s.data[id] ?? EMPTY;
+// where a chat stood at a send's press (lib/stand-in.ts): the outbox asks through this, never importing the store
+readLastRootWith((sid) => sessionData(state, sid).roots.at(-1) ?? null);
 
 conn.on(applyEventSoon);
 // Forgotten, or replaced by another computer: what is in memory of the old one goes too (lib/erase.ts sweeps the storage).

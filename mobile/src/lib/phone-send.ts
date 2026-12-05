@@ -6,8 +6,7 @@ import { isTransport } from './errors';
 import { onForget } from './forget';
 import { durable, readPref } from './native';
 import { receipt, transition, type Press, type SendEvent, type Submission } from './submit';
-import { noteSendBegan } from './stand-in';
-import { getState, sessionData } from './store';
+import { notePress } from './stand-in';
 
 const KEY = 'sable.outgoing';
 let entries: Submission[] = [];
@@ -137,8 +136,7 @@ export async function sendPress(press: Press, e: number, staged?: () => void) {
   }
   if (cleared[press.source] >= press.revision) throw new Error('This composition was already submitted. Check its status before sending again.');
   // where the conversation stood at the press: its stand-in looks for the desktop's row after it (lib/stand-in.ts)
-  const sid = press.packet.sessionId;
-  noteSendBegan(press.packet.submitId, sessionData(getState(), sid).roots.at(-1) ?? null);
+  notePress(press.packet.submitId, press.packet.sessionId);
   const entry = await change(e, undefined, { type: 'press', press });
   if (!entry) throw new Error('That message is already pending.');
   current(e);
