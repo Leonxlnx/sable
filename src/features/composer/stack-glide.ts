@@ -150,7 +150,7 @@ export function rowMoves(before: ReadonlyMap<string, number>, after: ReadonlyMap
  * packaged app, two frames came, then none for 75 ms, and the conversation stood 58 px from its end in
  * one frame and 5 px from it in the next. So a glide that follows a card waits, drawn where it stood,
  * until `need` frames in a row came no more than `late` ms after the one before; after `max` ms one
- * frame on time is enough.
+ * frame within twice that is enough.
  */
 export function frameGate(need = 2, late = 24, max = 240): (now: number) => boolean {
   let first = -1;
@@ -164,11 +164,12 @@ export function frameGate(need = 2, late = 24, max = 240): (now: number) => bool
     const gap = now - last;
     last = now;
     ok = gap <= late ? ok + 1 : 0;
-    // Past the limit it still wants the frame before to have come on time: the first frame after a long
-    // task (300 ms of script right after a queue row was removed) is the one that draws what the task
-    // left behind, and a fold let go into it showed 8 px and then 28 px in the next 7 ms. `whenFlowing`
-    // has the last word (its timer).
-    return ok >= need || (now - first >= max && ok >= 1);
+    // Past the limit it still wants this frame to follow the one before within a frame of a slow screen:
+    // the first frame after a long task (300 ms of script right after a queue row was removed) is the one
+    // that draws what the task left behind, and a fold let go into it showed 8 px and then 28 px in the
+    // next 7 ms. A screen that draws every 33 ms (30 Hz, a remote desktop) has no frame within `late` and
+    // goes there. `whenFlowing` has the last word (its timer).
+    return ok >= need || (now - first >= max && gap <= late * 2);
   };
 }
 
@@ -353,10 +354,18 @@ export function glideY(el: Element | null | undefined, d: number, now = performa
   if (!el || reducedMotion()) return null;
   const prev = runs.get(el);
   let from = d;
+  // What keeps its place against the run (a row's ride, a follow's hold on the live line) goes on on the
+  // run's own clock unless this glide waits for the page: the thing then stays where it is drawn and moves
+  // with this glide less what the old run had left. Cancelled, it jumped by that remainder (several px, up
+  // to a line, on most steers while text streams). A held glide stands still, so its holds go with it.
+  const kept: Animation[] = [];
   if (alive(prev)) {
     from += leftOf(prev, now);
     prev.anim.cancel();
-    for (const a of prev.beside) a.cancel();
+    for (const a of prev.beside) {
+      if (rides.has(a) || (!opts.hold && riding.has(a))) kept.push(a);
+      else a.cancel();
+    }
   }
   runs.delete(el);
   if (Math.abs(from) < 0.5) return null;
@@ -364,6 +373,8 @@ export function glideY(el: Element | null | undefined, d: number, now = performa
   const anim = play(el, [{ translate: `0 ${from.toFixed(2)}px` }, { translate: '0 0' }], { duration: ms, easing: opts.ease?.css ?? STACK_EASE });
   if (!anim) return null;
   const run: Run = { from, t0: now, ms, anim, held: !!opts.hold, ease: opts.ease, beside: (opts.beside?.() ?? []).filter((a): a is Animation => !!a) };
+  // A glide that holds the live line itself (the dock's, Timeline.tsx) takes over from the follow's hold.
+  if (run.beside.length) for (const a of kept) if (riding.has(a)) a.cancel();
   runs.set(el, run);
   if (run.held) {
     // Paused at its first frame: the thing is drawn where it stood.
@@ -402,7 +413,32 @@ export function rideAgainst(host: Element | null | undefined, el: Element | null
   if (!a) return null;
   // Its start is the host's: one clock (a host still pending starts with it, in the frame that first draws both).
   if (r.anim.startTime !== null) a.startTime = r.anim.startTime;
+  rides.add(a);
   r.beside.push(a);
+  return a;
+}
+
+/**
+ * Rides (`rideAgainst`): never cancelled by the glide or follow that replaces the run they ride. The
+ * host carries on from where it is drawn and the ride keeps the old run's path to its end, so the row
+ * stays continuous (on screen: the host's new path less what the old one had left) and ends at 0 with
+ * the old run. Cancelled with it, the row stepped down by the old run's remainder in that frame.
+ */
+const rides = new WeakSet<Animation>();
+
+/**
+ * A ride goes on on `el`, from where it stands on its own clock: for a sent card's real row that takes
+ * the place of the stand-in it rode on (timeline/stand-in.ts) while the conversation still rises. Null
+ * when the ride is over.
+ */
+export function rideOn(ride: Animation | null | undefined, el: Element | null | undefined): Animation | null {
+  const effect = ride?.effect as KeyframeEffect | null | undefined;
+  if (!ride || !el || !effect || ride.playState !== 'running' || ride.startTime === null || effect.getComputedTiming?.().progress == null) return null;
+  const timing = effect.getTiming();
+  const a = play(el, effect.getKeyframes().map((k) => ({ offset: k.offset, translate: k.translate })), { duration: Number(timing.duration) || 0, easing: timing.easing ?? 'linear' });
+  if (!a) return null;
+  a.startTime = ride.startTime;
+  rides.add(a);
   return a;
 }
 
@@ -458,7 +494,8 @@ export function followY(el: Element | null | undefined, d: number, now = frameTi
     from += leftOf(prev, now);
     v0 = speedOf(prev, now);
     prev.anim.cancel();
-    for (const a of prev.beside) a.cancel();
+    // A row's ride goes on on its own clock (`rideAgainst`); a hold on the live line is this follow's to make again.
+    for (const a of prev.beside) if (!rides.has(a)) a.cancel();
   }
   runs.delete(el);
   const stiffAt = (x: number) => (typeof stiff === 'number' ? stiff : stiff(x));

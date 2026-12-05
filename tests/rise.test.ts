@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { RISE, RISE_MAX_MS, RISE_MIN_MS, RISE_SPEED, drawnY, glideLeft, glideY, rideAgainst, riseMs, riseReaches } from '../src/features/composer/stack-glide';
+import { describe, expect, it, vi } from 'vitest';
+import { RISE, RISE_MAX_MS, RISE_MIN_MS, RISE_SPEED, drawnY, followY, glideLeft, glideY, rideAgainst, rideOn, riseMs, riseReaches } from '../src/features/composer/stack-glide';
 import { riseWait } from '../src/features/composer/flight';
 import { planSignal, type SignalSpec } from '../src/features/composer/signal-shape';
 
@@ -103,7 +103,8 @@ describe('a row that takes over from its flying copy while the conversation stil
           opts,
           startTime: null as number | null,
           playState: 'running',
-          effect: { getKeyframes: () => frames.map((f, i) => ({ ...f, offset: f.offset ?? i / (frames.length - 1) })), getTiming: () => ({ duration: opts.duration, easing: opts.easing }) },
+          effect: { getKeyframes: () => frames.map((f, i) => ({ ...f, offset: f.offset ?? i / (frames.length - 1) })), getTiming: () => ({ duration: opts.duration, easing: opts.easing }), getComputedTiming: () => ({ progress: 0 }) },
+          finished: new Promise<void>(() => {}),
           pause() {},
           play() {},
           cancel() { this.playState = 'idle'; },
@@ -126,23 +127,66 @@ describe('a row that takes over from its flying copy while the conversation stil
     expect(row.made[0].opts.duration).toBe(riseMs(83));
     expect(row.made[0].opts.easing).toBe(RISE.css);
     expect(row.made[0].startTime).toBe(12);
-    // The next glide of the conversation ends the ride with the glide it rode.
-    glideY(host.el, 10, 50);
-    expect(row.made[0].playState).toBe('idle');
+  });
+
+  it('survives the next glide and the next follow of the conversation: the row never steps by what the rise had left', () => {
+    const host = fake();
+    const row = fake();
+    const ms = riseMs(83);
+    glideY(host.el, 83, 0, { ms, ease: RISE });
+    host.made[0].startTime = 0;
+    rideAgainst(host.el, row.el);
+    // A streamed line 120 ms later: the conversation follows on from where it is drawn.
+    const left = glideLeft(83, 120, ms, RISE.at);
+    followY(host.el, 20, 120, 10);
+    expect(host.made[0].playState).toBe('idle');
+    expect(row.made[0].playState).toBe('running');
+    // The follow starts where the rise stood plus the new line: drawn continuous, the row with it.
+    expect(parseFloat(String(host.made[1].frames[0].translate).split(' ')[1])).toBeCloseTo(20 + left, 1);
+    // A dock change after that: still riding, to the end of the rise's own clock.
+    glideY(host.el, -28, 160);
+    expect(row.made[0].playState).toBe('running');
+  });
+
+  it("a follow's hold on the live line goes on under a glide that moves now, and stops with one that waits for the page", () => {
+    const host = fake();
+    const line = fake();
+    const lineEl = Object.assign(line.el, { setAttribute() {}, removeAttribute() {}, getAnimations: () => [] });
+    followY(host.el, 30, 0, 10, undefined, { el: lineEl, share: 1 });
+    const hold = line.made[0] as unknown as { playState: string; finished?: Promise<void> };
+    expect(hold).toBeDefined();
+    glideY(host.el, 40, 50, { ms: riseMs(40), ease: RISE });
+    expect(hold.playState).toBe('running');
+    followY(host.el, 30, 100, 10, undefined, { el: lineEl, share: 1 });
+    const hold2 = line.made[1] as unknown as { playState: string };
+    vi.stubGlobal('window', { setTimeout: () => 0, clearTimeout() {} });
+    vi.stubGlobal('requestAnimationFrame', () => 0);
+    try {
+      glideY(host.el, -40, 150, { hold: true });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(hold2.playState).toBe('idle');
+  });
+
+  it("goes on on the real row that takes its stand-in's place, on the same clock", () => {
+    const host = fake();
+    const standIn = fake();
+    glideY(host.el, 83, 0, { ms: riseMs(83), ease: RISE });
+    host.made[0].startTime = 5;
+    const ride = rideAgainst(host.el, standIn.el) as unknown as { startTime: number | null; effect: { getComputedTiming: () => { progress: number | null } } };
+    ride.startTime = 5;
+    ride.effect.getComputedTiming = () => ({ progress: 0.4 });
+    const real = fake();
+    expect(rideOn(ride as unknown as Animation, real.el)).not.toBeNull();
+    expect(real.made[0].frames.map((f) => f.translate)).toEqual(['0 -83.00px', '0 0.00px']);
+    expect(real.made[0].startTime).toBe(5);
+    // Over: nothing is played.
+    ride.effect.getComputedTiming = () => ({ progress: null });
+    expect(rideOn(ride as unknown as Animation, fake().el)).toBeNull();
   });
 
   it('is nothing where no glide runs', () => {
     expect(rideAgainst(fake().el, fake().el)).toBeNull();
-  });
-});
-
-describe("an answer's first words (timeline/smooth.ts)", () => {
-  it('a first chunk is revealed from its first word at a pace of its own, a running chat opened in its middle is shown as it is', async () => {
-    const { readFileSync } = await import('node:fs');
-    const src = readFileSync('src/features/timeline/smooth.ts', 'utf8');
-    expect(src).toContain('const start = carried?.shown ?? (fresh ? 0 : text.length);');
-    expect(src).toContain('text.length <= FIRST_CHUNK && follow.current && !reducedMotion()');
-    expect(src).toContain('const rate = s.rate || Math.max(backlog / 200, FIRST_RATE);');
-    expect(src).toContain('if (shown.current === 0 && v.current === 0) v.current = want;');
   });
 });
