@@ -18,7 +18,7 @@ describe('the light of every screen lives at its foot (2.36)', () => {
       for (const m of text.matchAll(/\n([^\n]*)\n\s*<header className="sub-head[^"]*">\n\s*(\S[^\n]*)/g)) {
         screens++;
         // (a list on the ink names itself, so no cell of the foot stands under its rows: review r06 #3)
-        expect(m[1].trim(), f).toMatch(/^<ScreenFootLight( clear="[.\w-]+")? \/>$/);
+        expect(m[1].trim(), f).toMatch(/^<ScreenFootLight( clear="[.\w-]+")? seed="\w+" \/>$/);
         expect(m[2], f).not.toContain('Light');
       }
     }
@@ -31,9 +31,9 @@ describe('the light of every screen lives at its foot (2.36)', () => {
     expect(chat).toContain('under=".composer, .ro-foot" band={FOOT_BAND}');
   });
 
-  it('the foot band rises from the bottom edge, behind the cards, and brings no ink of its own', () => {
-    expect(src('ui/ScreenLight.tsx')).toContain('const FOOT_BAND = { rise: 0, ink: false };');
-    expect(src('styles/base.css')).toMatch(/\.foot-light \{\n  inset: auto 0 0;\n  height: 220px;\n  z-index: 0;\n\}/);
+  it('the foot rises from the bottom edge, behind the cards, and brings no ink of its own (r07: a ridge seeded per screen)', () => {
+    expect(src('ui/ScreenLight.tsx')).toContain('ridge={seed}');
+    expect(src('styles/base.css')).toMatch(/\.foot-light \{\n  inset: auto 0 0;\n  height: 296px;\n  z-index: 0;\n\}/);
     expect(src('web/split.css')).toMatch(/\.wstage \.foot-light \{\n  display: none;\n\}/);
     expect(inkRows({ rise: 0, ink: false }, 2)).toBe(0);
   });
@@ -47,7 +47,7 @@ describe('the light of every screen lives at its foot (2.36)', () => {
   });
 
   it('the welcome is all field: the full light in the palette, fine cells, under the keys', () => {
-    expect(src('screens/Pair.tsx')).toMatch(/<Field palette="ember" amount=\{[\d.]+\} focusX=\{[\d.]+\} focusY=\{1\.\d+\} spread=\{(?:[\d.]+|WIDE_PAIR\(\) \? [\d.]+ : [\d.]+)\} steady=\{[\d.]+\} glow=\{[\d.]+\} fine active=\{busy\} \/>/);
+    expect(src('screens/Pair.tsx')).toMatch(/<Field palette="ember" amount=\{[\d.]+\} focusX=\{[\d.]+\} focusY=\{1\.\d+\} spread=\{(?:[\d.]+|WIDE_PAIR\(\) \? [\d.]+ : [\d.]+)\} steady=\{[\d.]+\} glow=\{[\d.]+\} fine indicator active=\{busy\} \/>/);
   });
 
   it('the field works a cell out with no closure of its own', () => {
@@ -67,14 +67,14 @@ describe('the chat', () => {
     // 2.35: one band over the conversation (it brings the page's ink), under the foot.
     expect(rule).toContain('z-index: 2;');
     expect(src('screens/Chat.tsx')).toContain('under=".composer, .ro-foot" band={FOOT_BAND}');
-    // its ink comes in from the band's first row, a tenth at a time (review r05: it began a third in)
-    expect(bandInk(10, 10, 10)).toBeCloseTo(0.1, 9);
-    expect(bandInk(19, 10, 10)).toBe(1);
+    // its ink comes in from the band's first row, a tenth at a time or less (review r05: it began a third in; r07 an ease-out)
+    expect(bandInk(10, 10, 24)).toBeLessThanOrEqual(0.1);
+    expect(bandInk(33, 10, 24)).toBe(1);
   });
   it('the jump key has its own lane over the foot, above the prompt bar\'s right end', () => {
     const rule = /\.jump \{[^}]*\}/.exec(css)![0];
     expect(rule).toContain('position: absolute;');
-    expect(rule).toContain('bottom: calc(var(--foot-h, 0px) + 14px);');
+    expect(rule).toContain('bottom: calc(var(--foot-h, 0px) + 12px);');
     expect(rule).toContain('right: 20px;');
     // Outside the scroller: the conversation's ink at the foot does not cover it.
     expect(src('screens/Chat.tsx')).toMatch(/<div className="thread-foot" aria-hidden \/>\s*<\/div>\s*<\/div>\s*\{\/\* The jump key has its own lane/);

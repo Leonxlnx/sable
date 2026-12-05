@@ -11,10 +11,16 @@
  */
 import { BAND_FULL } from './haze';
 
-/** How many rows the band's ink takes to come in: over 80% of its rise, 32 px at the most (0: a band with no ink). r06: long enough that a line is readable or gone, never half a glyph. */
+/** The band's ink is whole for this many px over the bar's top edge (r07). */
+export const INK_SOLID = 10;
+/**
+ * How many rows the band's ink takes to come in: its rise less `INK_SOLID`, 48 px at the most (0: a band with no
+ * ink). r07: a whole line's height and more, on an ease (`bandInk`), so a line cut by the solid ink stands there at
+ * a tenth or less and a line above it fades whole, never half a glyph at half strength.
+ */
 export function inkRows(band: { rise: number; ink?: boolean } | undefined, cell: number): number {
   if (!band || band.ink === false) return 0;
-  return Math.max(1, Math.min(32, band.rise * 0.8) / cell);
+  return Math.max(1, Math.min(48, band.rise - INK_SOLID) / cell);
 }
 
 /**
@@ -30,9 +36,15 @@ export function bandLight(y: number, cutRow: number, rows: number, top: number, 
   return Math.min(BAND_FULL, v ** 1.25) * (t * t * (3 - 2 * t)) * side;
 }
 
-/** The ink's share at row `y`: a tenth or less on the band's first row, whole after `inkRise` rows (0: no ink). */
+/**
+ * The ink's share at row `y`: a tenth or less on the band's first row, whole after `inkRise` rows (0: no ink). r07:
+ * on an ease-out, so the last 12 px over the solid ink are nine tenths ink and more: a glyph the solid ink cuts
+ * shows at about a twentieth, a line higher in the fade fades whole.
+ */
 export function bandInk(y: number, cutRow: number, inkRise: number): number {
-  return inkRise ? Math.min(1, Math.max(0, y - cutRow + 1) / inkRise) : 0;
+  if (!inkRise) return 0;
+  const t = Math.min(1, Math.max(0, y - cutRow + 1) / inkRise);
+  return 1 - (1 - t) ** 2.2;
 }
 
 /**
@@ -93,4 +105,47 @@ export function litRows(base: ArrayLike<number>, cols: number, rows: number, ink
     else lit.push([y, y + 1]);
   }
   return lit;
+}
+
+/**
+ * r07 of the design run: where the band's cells may stand against the prompt bar's pane, as a share (0..1) of the
+ * light's cells at a point (`px`, `py`, CSS px in the field's own box, `width` x `height`, whose bottom is the
+ * screen's). The tint under them is not touched: this shapes the grain only.
+ *
+ * - Beside the pane (outside its left and right edge) the cells climb from its lower corners no higher than its
+ *   mid height, thinning as they rise: a dotted column up a narrow margin read as a border drawn round the pane.
+ *   The farther from the pane, the lower they reach (`SIDE_FALL` px out, only under it), so a tablet's wide
+ *   margins fall off toward the screen's edges instead of standing as two flat-topped blocks.
+ * - Under the home indicator (the last `INDICATOR_H` px, the middle of the width) at most `INDICATOR_KEEP` of the
+ *   cells remain: the field's fullest cells never lie under the system's bar; the light peaks off the middle.
+ * - With the keyboard up (`keyboard`) the keyboard cuts the field just under the pane: no cell under the pane's
+ *   lower edge, and beside it the cells end `KB_CLEAR` px over that edge (never a strip cut flat by the keys).
+ */
+export const INDICATOR_H = 48;
+export const INDICATOR_HALF = 92;
+export const INDICATOR_KEEP = 0.55;
+export const SIDE_FALL = 170;
+export const KB_CLEAR = 10;
+const sm = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
+export type PaneBox = { left: number; right: number; top: number; bottom: number };
+export function paneCells(px: number, py: number, pane: PaneBox | null, width: number, height: number, keyboard = false): number {
+  let k = 1;
+  if (!keyboard) {
+    const up = height - py;
+    const dx = Math.abs(px - width / 2) / INDICATOR_HALF;
+    const low = 1 - sm((up - INDICATOR_H) / 24);
+    k *= 1 - (1 - INDICATOR_KEEP) * sm(1 - dx) * low;
+  }
+  if (!pane || pane.right <= pane.left || pane.bottom <= pane.top) return k;
+  const out = px < pane.left ? pane.left - px : px > pane.right ? px - pane.right : 0;
+  const end = keyboard ? pane.bottom - KB_CLEAR : pane.bottom;
+  if (out > 0) {
+    const mid = (pane.top + pane.bottom) / 2;
+    // how high the cells reach here: the pane's mid height beside it, its lower edge SIDE_FALL px out
+    const reachTop = mid + (pane.bottom - mid) * Math.min(1, out / SIDE_FALL);
+    const span = Math.max(8, pane.bottom + (keyboard ? 0 : 28) - reachTop);
+    k *= sm((py - reachTop) / span);
+  }
+  if (keyboard) k *= 1 - sm((py - (end - 12)) / 12);
+  return k;
 }

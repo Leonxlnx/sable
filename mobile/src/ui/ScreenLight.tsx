@@ -2,6 +2,7 @@ import type { ProviderId } from '@shared/protocol';
 import { useStore } from '@m/lib/store';
 import { Field, paletteFor } from '@m/ui/Field';
 import { useCovered } from '@m/ui/covered';
+import { RIDGE_CANVAS } from '@m/lib/ridge';
 
 /**
  * The light every screen stands in (2.36). One place for it on every screen: the foot. A chat and home
@@ -11,20 +12,21 @@ import { useCovered } from '@m/ui/covered';
  * there ran under the system's marks and through the icons, 2.35). One still frame at rest, as every field.
  */
 
-/** How far the band reaches up from the bottom edge (the canvas is this tall: base.css `.foot-light`). */
-export const FOOT_LIGHT_H = 220;
-const FOOT_BAND = { rise: 0, ink: false };
+/** How far the light reaches up from the bottom edge (the canvas is this tall: base.css `.foot-light`). */
+export const FOOT_LIGHT_H = RIDGE_CANVAS;
 
-export function FootLight({ provider, active, waiting, clear }: { provider?: ProviderId; active?: boolean; waiting?: boolean; /** A list on the ink over the foot: no cell under its rows (ui/Field.tsx `clear`). */ clear?: string }) {
+/**
+ * r07: a ridge of light (lib/ridge.ts), not the bar screens' band: with no bar over it the band read as a slab with
+ * a ruled top and the same cells on every screen. `seed` names the screen, so each has its own ridge.
+ */
+export function FootLight({ provider, waiting, clear, seed }: { provider?: ProviderId; waiting?: boolean; /** A list on the ink over the foot: no cell under its rows (ui/Field.tsx `clear`). */ clear?: string; seed: string }) {
   // Under a newer screen it rests (ui/covered.ts).
   const covered = useCovered();
-  // r06: the same foot as under a prompt bar, edge to edge (lib/haze.ts `across`), its light more level
-  // (`steady`): with no bar over it the currents stood as two pools
-  return <Field className="foot-light" palette={paletteFor(provider)} amount={0.8} focusX={0.5} spread={0.9} band={FOOT_BAND} steady={0.72} glow={0.8} active={active && !covered} waiting={waiting} hidden={covered} clear={clear} />;
+  return <Field className="foot-light" palette={paletteFor(provider)} ridge={seed} waiting={waiting} hidden={covered} clear={clear} />;
 }
 
 /** The foot's light of a screen that belongs to no chat: the colour of the agent new chats start with. */
-export function ScreenFootLight({ clear }: { clear?: string } = {}) {
+export function ScreenFootLight({ clear, seed }: { clear?: string; seed: string }) {
   const provider = useStore((s) => s.settings?.defaultProvider);
-  return <FootLight provider={provider} clear={clear} />;
+  return <FootLight provider={provider} clear={clear} seed={seed} />;
 }

@@ -93,7 +93,7 @@ export function AccountsScreen() {
   const chat = moving ? sessions[moving] : undefined;
   return (
     <div className="screen accounts">
-      <ScreenFootLight />
+      <ScreenFootLight seed="accounts" />
       <header className="sub-head">
         <button type="button" className="icon-btn back-btn" aria-label="Back" onClick={() => (haptic('tap'), veilFirst(() => nav.pop()))}>
           <Icon name="back" size={22} />

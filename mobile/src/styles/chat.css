@@ -58,9 +58,10 @@
   left: 0;
   right: 0;
   top: 100%;
-  /* r06: 20 px, so a line under the head is readable or gone (at 14 px half a row of code glyphs stood there) */
-  height: 20px;
-  background: linear-gradient(var(--bg), rgb(7 7 8 / 0.9) 30%, rgb(7 7 8 / 0.55) 62%, rgb(7 7 8 / 0));
+  /* r07: 34 px, whole ink (nine tenths) for the first 12 under the edge, then out on an ease: a line the edge cuts
+     shows a tenth of itself at the most, a line below it fades whole (at 20 px a code line stood at a third) */
+  height: 34px;
+  background: linear-gradient(var(--bg), rgb(7 7 8 / 0.92) 35%, rgb(7 7 8 / 0.62) 58%, rgb(7 7 8 / 0.26) 80%, rgb(7 7 8 / 0));
   opacity: 0;
   pointer-events: none;
   transition: opacity 160ms var(--ease-out);
@@ -2092,9 +2093,9 @@ button.bg-line:active .bg-line-text {
   /* its own lane (2.35): over the foot's light, above the prompt bar's right end, off the words being read */
   position: absolute;
   z-index: 3;
-  /* r06: on the column's right edge, 14 px over the bar */
+  /* r06: on the column's right edge; r07: 12 px over the bar, where the band's ink is nine tenths or more */
   right: 20px;
-  bottom: calc(var(--foot-h, 0px) + 14px);
+  bottom: calc(var(--foot-h, 0px) + 12px);
   translate: 0 calc(-1 * var(--pane-lift));
   display: grid;
   place-items: center;

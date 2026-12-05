@@ -83,15 +83,15 @@ describe('the band under the bar', () => {
   const CUT = Math.floor((915 - 116 - RISE) / CELL);
   const INK = band.inkRows({ rise: RISE }, CELL);
 
-  it('the conversation goes into ink over 32 px and is gone 9 px above the bar', () => {
-    expect(INK * CELL).toBe(32);
+  it('the conversation goes into ink over 31 px (r07: the rise less 10 px of whole ink) and is gone 9 px above the bar', () => {
+    expect(INK * CELL).toBe(31);
     expect(band.bandInk(CUT - 1, CUT, INK)).toBe(0);
     const whole = CUT + INK - 1;
     expect(band.bandInk(whole, CUT, INK)).toBe(1);
     expect((BAR - whole) * CELL).toBeGreaterThanOrEqual(8);
-    // half-way through, a line is half gone: never a hard cut
-    expect(band.bandInk(CUT + INK / 2, CUT, INK)).toBeGreaterThan(0.4);
-    expect(band.bandInk(CUT + INK / 2, CUT, INK)).toBeLessThan(0.6);
+    // half-way through, most of a line is gone (r07: an ease-out, so a glyph the solid ink cuts stands at a twentieth): never a hard cut
+    expect(band.bandInk(CUT + INK / 2, CUT, INK)).toBeGreaterThan(0.6);
+    expect(band.bandInk(CUT + INK / 2, CUT, INK)).toBeLessThan(0.9);
   });
 
   it('the light comes in softly at its top and is level at the foot', () => {

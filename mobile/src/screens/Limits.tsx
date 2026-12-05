@@ -131,7 +131,7 @@ export function LimitsScreen() {
 
   return (
     <div className="screen limits">
-      <ScreenFootLight />
+      <ScreenFootLight seed="limits" />
       <header className="sub-head">
         <button type="button" className="icon-btn back-btn" aria-label="Back" onClick={() => (haptic('tap'), veilFirst(() => nav.pop()))}>
           <Icon name="back" size={22} />

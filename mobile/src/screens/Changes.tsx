@@ -118,7 +118,7 @@ export function ChangesScreen({ id, items, lead }: { id: string; items?: string[
   return (
     <div className="screen changes">
       {/* review r06 #3: the rows lie on the ink, so no cell of the foot stands under them */}
-      <ScreenFootLight clear=".changes-scroll" />
+      <ScreenFootLight clear=".changes-scroll" seed="changes" />
       <header className="sub-head">
         <Back />
         <span className="sub-head-title">Changes</span>
@@ -629,7 +629,7 @@ export function DiffScreen({ id, path, items }: { id: string; path: string; item
 
   return (
     <div className="screen diff" data-picking={picking || undefined}>
-      <ScreenFootLight clear=".diff-scroll" />
+      <ScreenFootLight clear=".diff-scroll" seed="diff" />
       <header className="sub-head dhead">
         <Back />
         <div className="dhead-titles">

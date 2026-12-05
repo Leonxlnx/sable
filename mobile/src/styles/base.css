@@ -371,11 +371,12 @@ p {
   pointer-events: none;
 }
 
-/* a screen's light (ui/ScreenLight.tsx, 2.36): one band rising from the bottom edge, behind the screen's
-   cards. Never at the top: the status bar and the head's keys stand on clean ink. */
+/* a screen's light (ui/ScreenLight.tsx, 2.36): rising from the bottom edge, behind the screen's cards; r07 a ridge
+   (lib/ridge.ts RIDGE_CANVAS: its peak and the tint leading into it). Never at the top: the status bar and the
+   head's keys stand on clean ink. */
 .foot-light {
   inset: auto 0 0;
-  height: 220px;
+  height: 296px;
   z-index: 0;
 }
 

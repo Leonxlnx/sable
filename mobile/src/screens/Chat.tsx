@@ -38,7 +38,8 @@ import { mayCall } from '../web/allow';
 
 /** The foot's light: one band from the bottom edge to this far above the prompt bar, where the conversation goes into ink. */
 /* r06: the conversation goes into ink over 32 px ending 9 px above the bar; the cells start at the bar (none over the words). */
-const FOOT_BAND = { rise: 41, haze: true };
+// r07: the ink over the bar fades over 48 px and is whole for the last 10 (lib/band.ts inkRows)
+const FOOT_BAND = { rise: 58, haze: true };
 
 const PAGE = 24;
 const FIRST = 5;

@@ -3,7 +3,9 @@ import type { ProviderId } from '@shared/protocol';
 import { onScreen, onScreenChange } from '@m/lib/screen';
 import { onSaver, saver } from '@m/lib/saver';
 import { across, acrossTint, BEAT_OVER_WORDS, hazeAt, hazeRise, hazeRiseUp, reach, side } from '@m/lib/haze';
-import { bandCell, bandInk, bandLight, beatCell, groundCover, groundMix, inkRows, litRows, underlight } from '@m/lib/band';
+import { bandCell, bandInk, bandLight, beatCell, groundCover, groundMix, inkRows, litRows, paneCells, underlight, type PaneBox } from '@m/lib/band';
+import { keyboardLift, onKeyboard } from '@m/lib/keyboard';
+import { ridgeImage, ridgeStep, ridgeThreshold, seedOf, type RidgeImage } from '@m/lib/ridge';
 
 /**
  * The dither field behind home and chats, as on the desktop: light that gathers at the lower edge,
@@ -56,6 +58,15 @@ function spanOf(bar: HTMLElement | null, host: HTMLElement | null): { left: numb
   let left = 0;
   for (let el: HTMLElement | null = bar; el && el !== host; el = el.offsetParent as HTMLElement | null) left += el.offsetLeft;
   return { left, right: left + bar.offsetWidth };
+}
+
+/** The bar's box in its screen's layout (CSS px; a lift by the keyboard is a transform and does not count). */
+function boxOf(bar: HTMLElement | null, host: HTMLElement | null): PaneBox | null {
+  const span = spanOf(bar, host);
+  if (!span || !bar) return null;
+  let top = 0;
+  for (let el: HTMLElement | null = bar; el && el !== host; el = el.offsetParent as HTMLElement | null) top += el.offsetTop;
+  return { ...span, top, bottom: top + bar.offsetHeight };
 }
 
 /**
@@ -150,6 +161,8 @@ export function Field({
   clear,
   glow = 0,
   fine = false,
+  ridge,
+  indicator = false,
   className,
 }: {
   palette: Palette;
@@ -202,11 +215,18 @@ export function Field({
    * step, its strength dithered per cell (no rings at 8 bits). The cells are the light's grain, this is its depth.
    */
   glow?: number;
+  /**
+   * r07: the foot of a screen without a prompt bar as a ridge of light (lib/ridge.ts), seeded by this name (each
+   * screen its own): one still frame, no currents, no beat. `clear` still keeps its cells under a list's rows.
+   */
+  ridge?: string;
+  /** r07: a field whose light reaches the screen's foot keeps its fullest cells out from under the home indicator (lib/band.ts `paneCells`). */
+  indicator?: boolean;
   className?: string;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
-  const live = useRef({ palette, amount, active, focusX, focusY, spread, hidden, waiting, stage, floor, alert, under, steady, band, glow, fine, lift, clear });
-  live.current = { palette, amount, active, focusX, focusY, spread, hidden, waiting, stage, floor, alert, under, steady, band, glow, fine, lift, clear };
+  const live = useRef({ palette, amount, active, focusX, focusY, spread, hidden, waiting, stage, floor, alert, under, steady, band, glow, fine, lift, clear, ridge, indicator });
+  live.current = { palette, amount, active, focusX, focusY, spread, hidden, waiting, stage, floor, alert, under, steady, band, glow, fine, lift, clear, ridge, indicator };
   const stageKey = stage ? `${stage.x}|${stage.y}|${stage.up}|${stage.down}|${stage.spread}|${stage.amount}` : '';
   const api = useRef<{ kick: () => void; reshape: () => void; lift: () => void } | null>(null);
 
@@ -217,7 +237,7 @@ export function Field({
     if (!ctx) return;
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
     // The stage is seen whole, so its cells are finer; it draws only the rows its light reaches (`lit`).
-    const CELL = live.current.stage || live.current.band || live.current.fine ? 2 : 3;
+    const CELL = live.current.stage || live.current.band || live.current.fine || live.current.ridge ? 2 : 3;
     // Rows that can show light, as [from, to) ranges: the rest of the canvas is never touched.
     let lit: [number, number][] = [];
     // The whole image goes to the canvas once after the shape changed (rows that went dark are cleared).
@@ -260,8 +280,14 @@ export function Field({
     // cells thin out along an uneven edge (one straight edge for every row read as a block with ruled sides).
     let sideCells = new Float32Array(0);
     let topOff = new Float32Array(0);
+    // r07: the share of the band's cells each cell keeps against the pane (lib/band.ts `paneCells`): beside it only
+    // up to its mid height, little under the home indicator, nothing under it with the keyboard up.
+    let paneK = new Float32Array(0);
+    let kbUp = keyboardLift() > 0;
 
     let tintCols = new Float32Array(0);
+    // The ridge (`ridge`): its cells' density, bright share and tint per cell, worked out once per shape.
+    let rg: RidgeImage | null = null;
     // How far the haze stands lifted (0 at rest, 1 while a turn runs), eased over LIFT_MS from `liftFrom` at `liftAt`.
     let liftNow = live.current.lift ? 1 : 0;
     let liftFrom = liftNow;
@@ -303,6 +329,15 @@ export function Field({
       const { focusX: fx, focusY: fy, spread: sp } = live.current;
       cutRow = cutOf();
       clearRow = clearOf();
+      if (live.current.ridge) {
+        rg = ridgeImage(box.width, box.height, CELL, seedOf(live.current.ridge), window.innerHeight || box.height);
+        const any = new Float32Array(cols * rows);
+        for (let i = 0; i < any.length; i++) any[i] = rg.density[i] + rg.tint[i];
+        lit = litRows(any, cols, rows);
+        whole = true;
+        img?.data.fill(0);
+        return;
+      }
       const aspect = rows / Math.max(1, cols);
       // A phone on its side: the light stays a pool at the foot, as tall as in portrait, never a wash
       // over the whole conversation (its distances were measured against the short height).
@@ -319,14 +354,19 @@ export function Field({
         }
         topOff = Float32Array.from({ length: cols }, (_, x) => noise2((x * CELL) / 52 + 2.2, 4.4) * ((2 * TOP_WANDER) / CELL));
         sideCells = new Float32Array(cols * rows);
+        paneK = new Float32Array(cols * rows);
+        const pane = boxOf(barOf(), canvas.parentElement);
+        kbUp = keyboardLift() > 0;
         const mid = box.width / 2;
         for (let y = 0; y < rows; y++) {
           const yy = (y * CELL) / 46;
-          const wl = (noise2(yy + 5.1, 1.3) - 0.5) * 2 * SIDE_WANDER;
-          const wr = (noise2(yy + 9.4, 7.7) - 0.5) * 2 * SIDE_WANDER;
+          // r07: one wander for both sides, mirrored (the left fell off along another edge than the right: dots on
+          // one side of the pane and barely any on the other)
+          const w = (noise2(yy + 5.1, 1.3) - 0.5) * 2 * SIDE_WANDER;
           for (let x = 0; x < cols; x++) {
             const px = (x + 0.5) * CELL;
-            sideCells[y * cols + x] = across(px < mid ? Math.max(0, px - wl) : Math.min(box.width, px - wr), box.width);
+            sideCells[y * cols + x] = across(px < mid ? Math.max(0, px - w) : Math.min(box.width, px + w), box.width);
+            paneK[y * cols + x] = paneCells(px, (y + 0.5) * CELL, pane, box.width, box.height, kbUp);
           }
         }
         hz = new Float32Array(live.current.band.haze ? cols * rows : 0);
@@ -346,7 +386,10 @@ export function Field({
             // sides fade out well inside the screen (no cell beside the pane or in a margin).
             // (its top wanders a little along the width too, never above its first row: no ruled top edge)
             base[i] = bandLight(y, cutRow, rows, topOff[x], sideCells[i]);
-          } else base[i] = y < cutRow ? 0 : Math.max(0, 1 - d) ** 1.6;
+          } else {
+            base[i] = y < cutRow ? 0 : Math.max(0, 1 - d) ** 1.6;
+            if (live.current.indicator) base[i] *= paneCells((x + 0.5) * CELL, (y + 0.5) * CELL, null, box.width, box.height);
+          }
           // two octaves of the grain, in square units (the bands keep their shape on any screen)
           const u = x / cols;
           const v = ny * aspect;
@@ -411,6 +454,10 @@ export function Field({
       if (!img || live.current.hidden) return;
       const { amount: amt, waiting, stage, floor, alert, active, steady: even, glow } = live.current;
       const stops = PALETTES[waiting ? 'amber' : live.current.palette];
+      if (rg) {
+        drawRidge(rg, stops);
+        return;
+      }
       const topStops = alert ? PALETTES.amber : stops;
       const now = performance.now();
       // The stage's drift has its own clock (it does not jump after a rest); a turn at work quickens it.
@@ -475,6 +522,7 @@ export function Field({
       const tail = !glow ? 0 : live.current.band ? 0.1 : 0.045;
       const cellRow = live.current.band ? cutRow + Math.round((live.current.band.rise - (live.current.band.cells ?? 0)) / CELL) : 0;
       const clearIn = CLEAR_RAMP / CELL;
+      const dissolve = !!live.current.band || live.current.fine;
       for (const [y0, y1] of all ? [[0, rows] as [number, number]] : lit)
       for (let y = y0; y < y1; y++) {
         const ny = y / rows;
@@ -513,14 +561,18 @@ export function Field({
           let b = b0;
           const h = hasHigh ? high[i] : 0;
           const bay = BAYER[(y & 3) * 4 + (x & 3)];
+          // r07: a band's and the welcome's cells dissolve on the R2 threshold (lib/ridge.ts): the ordered one lit
+          // their sparsest cells on a lattice, shelves and towers along the axes where the light thins
+          const thr = dissolve ? ridgeThreshold(x, y) : bay;
           // Too dark to light this cell whatever the streaks do: nothing to work out (most of the page).
           // (On the stage a wave only moves the light that is there, so this holds during a beat too.)
           const lightAt = b * amt + h;
           let k = 0;
           let top = false;
-          if (!((!wave || stage) && (lightAt + floor) * (wave ? 7.5 : 4.8) + bay < 1)) {
+          if (!((!wave || stage) && (lightAt + floor) * (wave ? 7.5 : 4.8) + thr < 1)) {
             const nx = x / cols;
-            const u = nx * ca + ny * sa;
+            // r07: a band's currents are mirrored about the middle, so its two sides match (the pane hides the seam)
+            const u = (live.current.band ? 0.5 - Math.abs(nx - 0.5) : nx) * ca + ny * sa;
             // (the stage's streaks are softer: it is looked at, not only glimpsed under a list)
             // Slow currents, as the desktop's field: diagonal bands bent by the grain, thin where the grain is
             // low (2.18; the old two crossed sines read as stripes on a blob).
@@ -548,7 +600,7 @@ export function Field({
             // tail they stopped within some 30 px: a block of cells with straight sides)
             // Under a list on the ink no cell stands above its lowest row; below, they come in by density (its edge wanders as the band's top).
             const gate = clearRow ? Math.min(1, Math.max(0, (y - clearRow - (topOff.length ? topOff[x] : 0)) / clearIn)) : 1;
-            const level = Math.max(0, b - (sideCells.length ? tail * sideCells[i] : tail)) * 3 * gate + bay - 0.5;
+            const level = Math.max(0, b * (paneK.length ? paneK[i] : 1) - (sideCells.length ? tail * sideCells[i] : tail)) * 3 * gate + thr - 0.5;
             // r05: a band's light lights no cell above the bar's top edge (over the words it is ink and tint alone);
             // a beat's crest passes there with its own cells, as over the conversation above (review r05: its ring
             // was cut for the 56 px over the bar).
@@ -590,6 +642,41 @@ export function Field({
       }
       if (whole || all) ctx.putImageData(img, 0, 0);
       else for (const [y0, y1] of lit) ctx.putImageData(img, 0, 0, 0, y0, cols, y1 - y0);
+      whole = false;
+    };
+
+    // The ridge (`ridge`): every lit row from the still rule, a list's clearance laid over it (`clear`).
+    const drawRidge = (r: RidgeImage, stops: [RGB, RGB, RGB]) => {
+      if (!img) return;
+      const data = img.data;
+      const clearIn = CLEAR_RAMP / CELL;
+      const tint = stops[0];
+      for (const [y0, y1] of lit)
+        for (let y = y0; y < y1; y++)
+          for (let x = 0; x < cols; x++) {
+            const i = y * cols + x;
+            const bay = BAYER[(y & 3) * 4 + (x & 3)];
+            const gate = clearRow ? Math.min(1, Math.max(0, (y - clearRow) / clearIn)) : 1;
+            const k = ridgeStep(r.density[i] * gate, r.bright[i] * gate, ridgeThreshold(x + r.ox, y + r.oy));
+            if (k) {
+              const c = stops[k - 1];
+              data[i * 4] = c[0];
+              data[i * 4 + 1] = c[1];
+              data[i * 4 + 2] = c[2];
+              data[i * 4 + 3] = 255;
+              continue;
+            }
+            const a = r.tint[i] * 255 + bay - 0.5;
+            if (a < 1) {
+              data[i * 4 + 3] = 0;
+              continue;
+            }
+            data[i * 4] = tint[0];
+            data[i * 4 + 1] = tint[1];
+            data[i * 4 + 2] = tint[2];
+            data[i * 4 + 3] = a;
+          }
+      ctx.putImageData(img, 0, 0);
       whole = false;
     };
 
@@ -695,7 +782,7 @@ export function Field({
       : null;
     if (list) listMo!.observe(list, { childList: true });
     const onBeat = (b: Beat) => {
-      if (reduced || live.current.hidden || saver() || dark()) return;
+      if (reduced || live.current.hidden || saver() || dark() || rg) return;
       const r = canvas.getBoundingClientRect();
       box = { left: r.left, top: r.top, width: Math.max(1, r.width), height: Math.max(1, r.height) };
       const nx = b.x === undefined ? 0.5 : (b.x - box.left) / box.width;
@@ -720,6 +807,14 @@ export function Field({
     host?.addEventListener('pointercancel', onUp, { passive: true });
     if (live.current.stage) awakeUntil = performance.now() + AWAKE_MS;
     const offScreen = onScreenChange((on) => on && kick());
+    // The keyboard came or went: a band's cells under and beside the pane follow (lib/band.ts `paneCells`).
+    const offKb = live.current.band
+      ? onKeyboard((l) => {
+          if ((l > 0) === kbUp) return;
+          shape();
+          kick();
+        })
+      : () => {};
     // The saver switched on: a beat under way ends on the still frame; switched off: the drift resumes.
     const offSaver = onSaver((on) => {
       if (on && beat) {
@@ -731,6 +826,7 @@ export function Field({
     });
     return () => {
       offSaver();
+      offKb();
       ro.disconnect();
       barRo?.disconnect();
       listRo?.disconnect();

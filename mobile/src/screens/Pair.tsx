@@ -267,10 +267,12 @@ export function Pair({
       {/* 2.37: its hottest part lies below the screen's edge, so the keys stand on the warm field, never on its core;
           on a wide screen it reaches less far up (its distances follow the screen's shape), so the words stand on ink. */}
       {/* r05: calmer (1.7 was loud for a calm welcome), its hottest light low at the right edge, off the keys */}
-      <Field palette="ember" amount={1.15} focusX={0.94} focusY={1.34} spread={WIDE_PAIR() ? 1.3 : 1.95} steady={0.3} glow={0.8} fine active={busy} />
+      {/* r07: the light leans less to the right (a fifth of it reaches the left edge at the foot) and keeps its fullest
+          cells out from under the home indicator; its thin top dissolves (ui/Field.tsx, the R2 threshold) */}
+      <Field palette="ember" amount={1.15} focusX={0.74} focusY={1.34} spread={WIDE_PAIR() ? 1.4 : 2.15} steady={0.3} glow={0.8} fine indicator active={busy} />
       <div className="pair-main">
         <motion.div ref={mark} className="pair-mark" data-busy={busy || undefined} initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={SNAP}>
-          <LogoMark size={76} cells />
+          <LogoMark size={76} cells seamless />
         </motion.div>
         <motion.h1 className="pair-title" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ ...SNAP, delay: 0.08 }}>
           Sable

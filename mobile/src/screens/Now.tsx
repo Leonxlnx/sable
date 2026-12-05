@@ -38,7 +38,7 @@ export function NowScreen() {
   const desktop = useStore((s) => s.desktop);
   return (
     <div className="screen now">
-      <ScreenFootLight />
+      <ScreenFootLight seed="now" />
       <header className="sub-head">
         <button type="button" className="icon-btn back-btn" aria-label="Back" onClick={() => (haptic('tap'), veilFirst(() => nav.pop()))}>
           <Icon name="back" size={22} />

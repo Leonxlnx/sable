@@ -56,6 +56,8 @@ vi.mock('@m/lib/screen', () => ({ onScreen: () => true, onScreenChange: () => ()
 vi.mock('@m/lib/saver', () => ({ saver: () => R.saver, onSaver: () => () => {} }));
 vi.mock('@m/lib/haze', async () => await import('../mobile/src/lib/haze'));
 vi.mock('@m/lib/band', async () => await import('../mobile/src/lib/band'));
+vi.mock('@m/lib/ridge', async () => await import('../mobile/src/lib/ridge'));
+vi.mock('@m/lib/keyboard', () => ({ keyboardLift: () => 0, onKeyboard: () => () => {} }));
 
 const conn = vi.hoisted(() => ({ call: vi.fn(async () => ({})) }));
 vi.mock('motion/react', () => ({ AnimatePresence: () => null, motion: new Proxy({}, { get: () => () => null }) }));
