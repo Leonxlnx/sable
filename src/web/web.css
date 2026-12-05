@@ -86,7 +86,7 @@ html[data-web][data-drawer] .app-side {
      the list scrolls between the head and the foot, clear of the corners. */
   overflow: visible;
   background-color: var(--shell);
-  box-shadow: var(--rim-inner), var(--shadow-glass), 0 0 0 100vmax rgb(0 0 0 / 0.54);
+  box-shadow: var(--rim-inner), var(--shadow-glass), 0 0 0 100vmax rgb(0 0 0 / 0.45);
   transition: translate calc(var(--d-3) * 1.3) var(--ease-out), opacity var(--d-2) var(--ease);
 }
 /* The rim: one hairline of one strength all the way round (the ring every pane has). */
@@ -334,4 +334,37 @@ html[data-reach='lost'] .offline {
 
 .reach-lost .btn {
   border-radius: 99px;
+}
+
+/* ── touch: the composer's last line and the acts under an answer, for a finger ──
+   The chips and the attach disc are 36 px (the desktop's 28): 2 px from the pane's edges, so the disc
+   nests in its corner of 20 as the desktop's does in it at 6 (18 = 20 - 2), and on the key's centre
+   line (20 up). The line takes the 4 px from the pane's padding, not from the field above it. The acts
+   under an answer answer a finger over 40 px each, the glyphs at their size. */
+html[data-web][data-touch] .cmp-bar {
+  height: 36px;
+  margin: 10px -4px -4px;
+}
+html[data-web][data-touch] .cmp-side {
+  height: 36px;
+}
+html[data-web][data-touch] :is(.tb-chip, .chip-skel) {
+  height: 36px;
+}
+html[data-web][data-touch] .tb-chip {
+  padding: 0 13px;
+}
+html[data-web][data-touch] .cmp-attach {
+  width: 36px;
+  height: 36px;
+}
+html[data-web][data-touch] .turn-line {
+  min-height: 40px;
+}
+html[data-web][data-touch] :is(.turn-copy, .turn-fork) {
+  --ib: 40px;
+}
+html[data-web][data-touch] .preview-btn {
+  height: 40px;
+  padding: 0 12px 0 11px;
 }

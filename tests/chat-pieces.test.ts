@@ -144,3 +144,15 @@ describe('the side panel’s diff', () => {
     expect(sep).toContain('border-block: 0');
   });
 });
+
+describe('touch', () => {
+  it('the composer’s chips are 36 px and the acts under an answer 40 px for a finger, the desktop unchanged', () => {
+    const web = read('src/web/web.css');
+    expect(web).toMatch(/html\[data-web\]\[data-touch\] :is\(\.tb-chip, \.chip-skel\) \{\s*height: 36px;/);
+    expect(web).toMatch(/html\[data-web\]\[data-touch\] \.cmp-attach \{\s*width: 36px;\s*height: 36px;/);
+    expect(web).toMatch(/html\[data-web\]\[data-touch\] :is\(\.turn-copy, \.turn-fork\) \{\s*--ib: 40px;/);
+    // The drawer's scrim about 45% ink, the drawer with the depth of glass.
+    expect(web).toContain('var(--shadow-glass), 0 0 0 100vmax rgb(0 0 0 / 0.45)');
+    expect(rule(read('src/features/composer/composer.css'), '.tb-chip')).toContain('height: 28px');
+  });
+});
