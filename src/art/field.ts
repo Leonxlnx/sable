@@ -199,6 +199,11 @@ function blurred(lum: Float32Array, w: number, h: number, r: number): Float32Arr
 
 /** How far up its ramp a cell of the second hue takes its colour (Look.hue2), in 255ths. */
 export const HUE2_STEP = 84;
+/**
+ * The ramp's light stop: the second hue goes no further up (past it the ramp turns pale, and a pale tone
+ * brought down to a cell's brightness is a greyer one, not a clearer one), and a cell already there keeps its own.
+ */
+export const HUE2_TOP = 170;
 
 /** How much further home's light reaches at its low strength (Look.rise). */
 export const RISE_REACH = 1.7;
@@ -1832,8 +1837,9 @@ export class Field {
       // pools, and no noise is read twice); other patterns read the same drift here.
       const n = this.pool >= 0 ? this.pool : sample(B, px * 0.16 + sd * 1.7 + t * 0.0016, py * 0.16 - t * 0.0011);
       const p = n <= 0.36 ? 0 : (n >= 0.7 ? 1 : sstep(0.36, 0.7, n)) * this.hue2;
-      if (p > 0.01) {
-        const vj = (vi / 3 + HUE2_STEP > 255 ? 255 : vi / 3 + HUE2_STEP) * 3;
+      const i0 = vi / 3;
+      if (p > 0.01 && i0 < HUE2_TOP) {
+        const vj = (i0 + HUE2_STEP > HUE2_TOP ? HUE2_TOP : i0 + HUE2_STEP) * 3;
         const l0 = lut[0] * 0.2126 + lut[1] * 0.7152 + lut[2] * 0.0722;
         const l1 = r * 0.2126 + g * 0.7152 + b * 0.0722 - l0;
         const l2 = lut[vj] * 0.2126 + lut[vj + 1] * 0.7152 + lut[vj + 2] * 0.0722 - l0;

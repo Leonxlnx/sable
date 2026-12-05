@@ -6,6 +6,7 @@ import { PromptDock } from '@/features/prompts/PromptDock';
 import { Timeline } from '@/features/timeline/Timeline';
 import { afterSend } from '@/features/composer/settle';
 import { useStore } from '@/state/store';
+import { selectBackdrop } from '@/state/actions';
 import { HistoryStatus } from './HistoryStatus';
 import { ConversationFind } from './FindBar';
 import { useStaged } from './staged';
@@ -73,6 +74,11 @@ export function SessionLight({ sessionId }: { sessionId: string }) {
   // changes the token (web/touch.ts).
   const [reading, setReading] = useState(READING_COLUMN);
   const there = !!provider && !!status;
+  // A picture keeps more air and a wider feather beside the column, so it needs a wider stage (art/ground.ts).
+  const picture = useStore((s) => {
+    const b = selectBackdrop(s);
+    return b.source === 'image' && !!b.image;
+  });
   useEffect(() => {
     const el = ground.current;
     if (!el || typeof ResizeObserver !== 'function') return;
@@ -80,7 +86,7 @@ export function SessionLight({ sessionId }: { sessionId: string }) {
     const read = () => {
       const col = parseFloat(getComputedStyle(el).getPropertyValue('--column')) || READING_COLUMN;
       setReading(col);
-      if (width > 0) setNarrow(width < groundNarrow(col));
+      if (width > 0) setNarrow(width < groundNarrow(col, picture));
     };
     const ro = new ResizeObserver((entries) => {
       width = entries[entries.length - 1]?.contentRect.width ?? 0;
@@ -95,7 +101,7 @@ export function SessionLight({ sessionId }: { sessionId: string }) {
       ro.disconnect();
       coarse?.removeEventListener('change', later);
     };
-  }, [there]);
+  }, [there, picture]);
 
   // A short conversation leaves the stage empty under it: a low light of the ground's own cells there.
   const empty = useVoid(sessionId);
