@@ -17,9 +17,12 @@ import { existsSync, mkdtempSync, readFileSync, rmdirSync, unlinkSync, writeFile
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import type { TimelineItem } from '@shared/protocol';
+
+vi.mock('@desk/features/review/model', async () => await import('../src/features/review/model'));
+vi.mock('@desk/lib/word-diff', async () => await import('../src/lib/word-diff'));
 
 const STAND = '../mobile/src/lib/stand-in';
 const BAND = '../mobile/src/lib/band';
