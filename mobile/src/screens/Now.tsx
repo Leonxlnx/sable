@@ -105,12 +105,21 @@ function NowCard({ id, now }: { id: string; now: number }) {
           </span>
         )}
       </button>
-      {canStop(s.status) && (
-        <button type="button" className="now-stop" data-ask={ask || undefined} disabled={!online} onClick={stop} aria-label={ask ? 'Stop now' : 'Stop'}>
-          <span className="stop-square sm" aria-hidden />
-          <span>{ask ? 'Stop now' : 'Stop'}</span>
-        </button>
-      )}
+      {/* r06: what the card wants is its key: "Answer" on a card that waits. Stop is a quiet glyph (three filled
+          Stop pills were the heaviest things on the screen); pressed once it asks, as before. */}
+      <span className="now-acts">
+        {canStop(s.status) && (
+          <button type="button" className="now-stop" data-ask={ask || undefined} disabled={!online} onClick={stop} aria-label={ask ? 'Stop now' : 'Stop'}>
+            <span className="stop-square sm" aria-hidden />
+            {ask && <span>Stop now</span>}
+          </button>
+        )}
+        {waiting && (
+          <button type="button" className="now-answer" onClick={() => (haptic('tap'), veilFirst(() => nav.chat(id)))}>
+            Answer
+          </button>
+        )}
+      </span>
     </li>
   );
 }

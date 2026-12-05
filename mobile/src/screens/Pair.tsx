@@ -289,7 +289,7 @@ export function Pair({
                 void start(text);
               }}
             >
-              <div className="pair-field">
+              <div className="pair-field" data-long={text.length > 30 || undefined}>
                 <Icon name="link" size={18} />
                 <input
                   className="pair-input"
@@ -338,7 +338,8 @@ export function Pair({
             </motion.div>
           ) : (
             import.meta.env.SABLE_WEB ? null : <motion.div key="go" className="pair-buttons" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 12 }} transition={SNAP}>
-              <button type="button" className="btn btn-primary btn-lg" onClick={() => (haptic('tap'), setScan(true))}>
+              {/* r06: once a link is written its own ivory key is the way on; Scan code steps down beside it */}
+              <button type="button" className={paste && text.trim() ? 'btn btn-lg pair-alt' : 'btn btn-primary btn-lg'} onClick={() => (haptic('tap'), setScan(true))}>
                 <Icon name="scan" size={20} /> Scan code
               </button>
               <button type="button" className="btn btn-lg pair-alt" onClick={() => void openPaste()} aria-expanded={paste}>

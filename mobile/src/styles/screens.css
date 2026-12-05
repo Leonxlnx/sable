@@ -444,8 +444,10 @@ button.set-row:active {
 
 /* ── pairing ── */
 .pair {
-  inset: 0 var(--sar) 0 var(--sal);
-  padding: calc(var(--sat) + 24px) 22px calc(var(--sab) + 22px);
+  /* r06: the screen and its field run under a camera cutout (inset by it, a black band stood beside the ink on
+     a phone on its side); what it holds keeps clear of the cutout on both sides alike, so it is centred on the screen */
+  inset: 0;
+  padding: calc(var(--sat) + 24px) calc(22px + max(var(--sal), var(--sar))) calc(var(--sab) + 22px);
 }
 
 .pair > .field {
@@ -481,14 +483,22 @@ button.set-row:active {
   animation-delay: calc(var(--d) * 110ms);
 }
 
+/* r06: a cell dips and comes back over a quarter of the loop, so three or four cells stand in different
+   steps at any moment (one grey cell in a still read as a fault) */
 @keyframes pair-glint {
   0%,
-  16%,
+  28%,
   100% {
     opacity: 1;
   }
   5% {
-    opacity: 0.42;
+    opacity: 0.3;
+  }
+  13% {
+    opacity: 0.55;
+  }
+  21% {
+    opacity: 0.8;
   }
 }
 
@@ -544,7 +554,8 @@ button.set-row:active {
 .pair-sub {
   font-size: var(--t-small);
   line-height: 1.45;
-  color: var(--text-3);
+  /* r06: read over the field's ink at 4.5:1 */
+  color: var(--text-2);
 }
 
 .pair-dot {
@@ -600,9 +611,9 @@ button.set-row:active {
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  gap: 10px;
+  gap: 12px;
   /* the two keys' height, kept while they give way to Cancel: the mark does not jump */
-  min-height: 106px;
+  min-height: 108px;
   translate: 0 calc(-1 * var(--kb));
   transition: translate var(--kb-ms) var(--ease-ime);
 }
@@ -610,20 +621,25 @@ button.set-row:active {
 .pair-buttons {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  /* r06: one gap in the stack (the field, the two keys): 12 px */
+  gap: 12px;
 }
 
 /* the second way in: a pane of glass like the prompt bar (frosted, the rim a shadow), quiet beside the ivory key */
 .pair-alt {
   position: relative;
   isolation: isolate;
-  /* a flat key on plain ink (2.35): one fill step, one even hairline */
-  background: var(--ink-3);
-  box-shadow: var(--press-up);
+  /* r06: one recipe for a second key over the field (Paste link, Cancel, Scan code once a link is written):
+     frosted ink with one even hairline that reads on the field's dark and bright parts alike */
+  background: rgb(7 7 8 / 0.56);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.14);
+  color: var(--text);
 }
 
 .pair-alt:active {
-  background: var(--ink-4);
+  background: rgb(7 7 8 / 0.78);
 }
 
 /* Cancel while the computer is reached or asked: a quiet key as wide as its word, centred where the second
@@ -633,13 +649,10 @@ button.set-row:active {
   align-self: center;
   min-width: 132px;
   padding: 0 30px;
-  background: rgb(7 7 8 / 0.62);
-  box-shadow: inset 0 0 0 1px var(--line-2);
   font-weight: var(--w-medium);
 }
 
 .pair-cancel:active {
-  background: rgb(7 7 8 / 0.8);
   scale: 0.97;
 }
 
@@ -754,6 +767,18 @@ button.set-row:active {
   :root[data-kb] .pair-actions {
     min-height: 0;
   }
+
+  /* r06: with the mark, the name and the welcome gone, one line still says what the field is for */
+  :root[data-kb] .pair-paste::before {
+    content: 'Paste the link from Settings › Phone on your computer';
+    display: block;
+    margin: 0 0 8px 18px;
+    font-size: var(--t-small);
+    color: var(--text-2);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 }
 
 /* pairing again from an older pairing: leaving keeps that one */
@@ -777,16 +802,18 @@ button.set-row:active {
   right: 0;
   bottom: 100%;
   overflow: hidden;
-  padding: 2px 0 10px;
+  padding: 2px 0 12px;
 }
 
 .pair-field {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 56px;
-  padding: 0 7px 0 18px;
-  border-radius: var(--r-lg);
+  /* r06: one height in the stack: the keys' 48 px, fully round as they are */
+  height: 48px;
+  padding: 0 4px 0 18px;
+  border-radius: var(--r-pill);
   background: rgb(10 10 12 / 0.86);
   box-shadow: inset 0 0 0 1px var(--line-2);
   color: var(--text-3);
@@ -811,11 +838,23 @@ button.set-row:active {
   color: var(--text-4);
 }
 
+/* a long link shows its end; its start fades into the field (it stood cut mid-glyph) */
+.pair-field[data-long]::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 44px;
+  width: 22px;
+  background: linear-gradient(90deg, rgb(10 10 12), rgb(10 10 12 / 0));
+  pointer-events: none;
+}
+
 .pair-go {
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: 40px;
+  height: 40px;
   border-radius: 50%;
   /* the ivory key, as the prompt bar's send (base.css --key-*) */
   background-color: var(--text);
@@ -1544,7 +1583,8 @@ button.set-row:active {
   flex-direction: column;
   gap: 10px;
   margin: var(--s-2) 0 0;
-  padding: 0 12px;
+  /* r06: the cards stand on the gutter, as every screen's */
+  padding: 0 var(--gutter);
   list-style: none;
 }
 
@@ -1558,8 +1598,9 @@ button.set-row:active {
   box-shadow: inset 0 0 0 1px var(--line);
 }
 
-.now-card[data-waiting] {
-  box-shadow: inset 0 0 0 1px rgb(224 168 56 / 0.28);
+/* r06: a card that waits wears no amber rim (colour on a container): its dot and its words say it */
+.now-card[data-waiting] .now-open {
+  padding-right: 136px;
 }
 
 .now-open {
@@ -1683,18 +1724,31 @@ button.set-row:active {
 }
 
 /* Stop: a quiet key at the card's top right corner; a first tap asks ("Stop now"), the second stops */
-.now-stop {
+.now-acts {
   position: absolute;
-  right: 10px;
-  bottom: 10px;
+  right: 8px;
+  bottom: 8px;
   display: flex;
   align-items: center;
+  gap: 2px;
+}
+
+/* a card that waits: its two acts stand in the middle of its height */
+.now-card[data-waiting] .now-acts {
+  top: 0;
+  bottom: 0;
+  right: 12px;
+}
+
+.now-stop {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   gap: 8px;
-  height: 36px;
-  padding: 0 14px 0 12px;
+  min-width: 40px;
+  height: 40px;
+  padding: 0 12px;
   border-radius: var(--r-pill);
-  background-color: var(--fill-2);
-  box-shadow: var(--press-up);
   font-size: var(--t-small);
   font-weight: var(--w-medium);
   color: var(--text);
@@ -1702,7 +1756,28 @@ button.set-row:active {
 }
 
 .now-stop .stop-square.sm {
-  background: var(--text);
+  background: var(--text-3);
+}
+
+.now-stop:active {
+  background-color: var(--fill-2);
+}
+
+.now-answer {
+  height: 36px;
+  padding: 0 16px;
+  border-radius: var(--r-pill);
+  background-color: var(--text);
+  box-shadow: var(--key-up);
+  font-size: var(--t-small);
+  font-weight: var(--w-strong);
+  color: var(--ink);
+  transition: scale 120ms var(--ease-out);
+}
+
+.now-answer:active {
+  box-shadow: var(--key-down);
+  scale: 0.96;
 }
 
 .now-stop[data-ask] {
