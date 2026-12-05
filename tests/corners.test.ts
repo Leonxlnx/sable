@@ -121,12 +121,14 @@ describe('one family of corners', () => {
     const find = read('src/features/session/find.css');
     expect(rule(find, '.cfind {')).toContain('border-radius: var(--r-xl);');
     expect(rule(find, '.cfind-field {')).toContain('border-radius: calc(var(--r-xl) - 6px);');
-    // A changed file's row, and its diff: a well set into the side panel (no card round the two).
+    // A changed file, opened: one well set into the side panel, its row the well's first line (the row's
+    // top corners and the diff's bottom ones are the item's less its 1 px edge).
     const rail = read('src/features/rail/rail.css');
     expect(rule(rail, '.ch-item {')).toContain('border-radius: var(--r-md);');
     expect(rule(rail, '.ch-row {')).toContain('border-radius: calc(var(--r-md) - 1px);');
-    expect(rule(rail, '.ch-diff .dv {')).toContain('border-radius: var(--r-md);');
-    expect(rule(rail, '.ch-item[data-open] {')).not.toContain('background');
+    expect(rule(rail, '.ch-item[data-open] > .ch-row {')).toContain('border-radius: calc(var(--r-md) - 1px) calc(var(--r-md) - 1px) 0 0;');
+    expect(rule(rail, '.ch-diff .dv {')).toContain('border-radius: 0 0 calc(var(--r-md) - 1px) calc(var(--r-md) - 1px);');
+    expect(rule(rail, '.ch-item[data-open] {')).toContain('background-color: var(--well-solid)');
   });
 
   it('what stands in the conversation’s column has one corner', () => {

@@ -72,17 +72,13 @@ describe('fades', () => {
     // It comes and goes by a short fade of its opacity (a transition on the compositor), hidden once gone.
     expect(shade).toContain('opacity: 0');
     expect(shade).toMatch(/transition:\s*opacity 140ms var\(--ease\),\s*visibility 0s linear 140ms;/);
-    // The same fade across the whole column (a radial one was weak at the column's edges, where lines begin): solid at the pane, gone 66 px up.
-    expect(shade).toContain('linear-gradient(to top, var(--sheet) 24px');
-    expect(shade).toContain('transparent 66px) 50% 100% / min(var(--column), calc(100% - 240px)) 66px no-repeat');
-    // The pill (16 to 46 px up, its middle 31) stands on ink: a solid ellipse covers it and 10 px round it.
-    const pill = /radial-gradient\(ellipse (\d+)px (\d+)px at 50% calc\(100% - (\d+)px\), var\(--sheet\) (\d+)%/.exec(shade);
-    expect(pill).not.toBeNull();
-    const [rx, ry, mid, solid] = pill!.slice(1).map(Number);
-    expect(mid).toBe(31);
-    const r = (x: number, y: number) => Math.sqrt((x / rx) ** 2 + (y / ry) ** 2);
-    // The pill's corner (about 60 x 15 from its middle) with 10 px of air.
-    expect(r(70, 25)).toBeLessThan(solid / 100);
+    // The same fade across the whole column (a radial one was weak at the column's edges, where lines begin):
+    // solid from the pane to 4 px over the pill's top (the pill stands 16 to 46 px up), gone 90 px up, so no
+    // line stands half lit at the pill's height and no ring of ink lies round the pill.
+    const solid = Number(/linear-gradient\(to top, var\(--sheet\) (\d+)px/.exec(shade)?.[1]);
+    expect(solid).toBeGreaterThanOrEqual(46 + 4);
+    expect(shade).toContain('transparent 90px) 50% 100% / min(var(--column), calc(100% - 240px)) 92px no-repeat');
+    expect(shade).not.toMatch(/ellipse \d+px \d+px at 50%/);
     // Only away from the end, and no element with an animation of its own over the scroller.
     expect(rule(css, '.tl[data-away]::after')).toContain('visibility: visible');
     // No clip of its own away from the end: the resting cut (--dock-cut) already ends what scrolls.
@@ -199,9 +195,9 @@ describe('touch', () => {
     // Every control answers a finger over 44 px round it, whatever its paint.
     expect(web).toContain('width: max(100%, 44px);');
     expect(rule(composer, '.tb-chip')).toContain('height: 28px');
-    // The drawer's scrim leaves the stage about two thirds of its light; the drawer has the depth of glass
+    // The drawer's scrim leaves the stage about three fifths of its light (40% ink); the drawer has the depth of glass
     // and a shadow on the stage's side.
-    expect(web).toContain('var(--shadow-glass), 14px 0 36px -10px rgb(0 0 0 / 0.62), 0 0 0 100vmax rgb(0 0 0 / 0.3)');
+    expect(web).toContain('var(--shadow-glass), 14px 0 36px -10px rgb(0 0 0 / 0.62), 0 0 0 100vmax rgb(0 0 0 / 0.4)');
   });
 
   it('ultracode is a disc of 32 off and keeps its mark’s centre at 16 on; the narrow pane’s discs are 32', () => {

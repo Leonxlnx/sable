@@ -18,18 +18,33 @@ const rule = (css: string, sel: string) => new RegExp(`(?:^|\\n)${esc(sel)} \\{(
 
 describe('the Worked line', () => {
   const css = read('src/features/timeline/timeline.css');
-  it('the files mark follows the steps with the line’s own dot, 8 px either side', () => {
+  it('the files mark follows the steps with the line’s own dot, 8 px either side, and the caret ends the line', () => {
     const line = rule(css, '.work-line');
     const changes = rule(css, '.work-changes');
     const dot = rule(css, '.work-changes::before');
     expect(dot).toContain("content: '·'");
-    // After the caret: the line's right padding plus the mark's own margin.
+    // After the steps (the caret is not there when files follow): the line's right padding plus the mark's own margin.
     const pad = Number(/padding: 0 (\d+)px 0 8px/.exec(line)?.[1]);
     const pull = Number(/margin-left: (-?\d+)px/.exec(changes)?.[1]);
     const gap = Number(/gap: (\d+)px/.exec(rule(css, '.work-head'))?.[1]);
     expect(pad + gap + pull).toBe(8);
     // Before the mark: the dot's margin and the flex gap.
     expect(Number(/margin-right: (\d+)px/.exec(dot)?.[1]) + Number(/gap: (\d+)px/.exec(changes)?.[1])).toBe(8);
+    // The caret after the figures: the files' right padding, the head's gap and its pull make 8.
+    const end = rule(css, '.work-end-caret');
+    const filesPad = Number(/padding: 0 (\d+)px 0 0/.exec(changes)?.[1]);
+    expect(filesPad + gap + Number(/margin-left: (-?\d+)px/.exec(end)?.[1])).toBe(8);
+    const view = read('src/features/timeline/TurnView.tsx');
+    expect(view).toContain('{!files && <Icon name="caret-right" size={10} className="row-caret" />}');
+    expect(view.indexOf('className="work-end-caret"')).toBeGreaterThan(view.indexOf('className="work-changes num"'));
+  });
+
+  it('one bracket per checkpoint: a note ends its guide at its words, the next checkpoint starts at its line', () => {
+    expect(rule(css, '.tg > .fold-text.nest::before')).toContain('bottom: 12px');
+    expect(rule(css, '.tg > .fold-text.nest + .fold-run.nest::before')).toContain('top: 19px');
+    const first = rule(css, '.tg > .fold-run > .collapse-inner > .seg-work > .tl-fold.nest::before');
+    expect(first).toContain("content: ''");
+    expect(first).toContain('left: calc(var(--gutter) + 5px)');
   });
 
   it('one guide per level: the head run’s line lies on the guide’s x, and inside a nested fold only the fold draws it', () => {
@@ -42,8 +57,8 @@ describe('the Worked line', () => {
     expect(rule(css, '.tl-fold.nest .tl-steps[data-settled] > .collapse-inner > .story::before')).toContain('content: none');
   });
 
-  it('a heading that opens the answer under the work line has its air', () => {
-    expect(css).toContain(".tg > :is(.fold-line, .fold-run) ~ .fold-text:not(.nest) > .collapse-inner > .tl-item[data-t='text'] .md > :is(h1, h2, h3):first-child {\n  margin-top: 10px;");
+  it('a heading that opens the answer under the work line stands near it, no hole between', () => {
+    expect(css).toContain(".tg > :is(.fold-line, .fold-run) ~ .fold-text:not(.nest) > .collapse-inner > .tl-item[data-t='text'] .md > :is(h1, h2, h3):first-child {\n  margin-top: 4px;");
   });
 
   it('a failed command says so right after its words, and a thought is the quietest row', () => {
@@ -87,19 +102,29 @@ describe('markdown', () => {
 
 describe('cards that ask', () => {
   const css = read('src/features/prompts/prompts.css');
-  it('Next is a ghost until a choice is made; the pager’s dead end is the dimmest ink', () => {
-    const next = rule(css, '.qc-foot .btn-primary:disabled:not([data-busy])');
-    expect(next).toContain('--btn-bg: transparent');
-    expect(next).toContain('box-shadow: none');
+  it('Next is the quiet filled key until a choice is made (the primitive’s own state); the pager’s dead end is the dimmest ink', () => {
+    // No override in the card: the primitive's not-ready key (one fill step, its hairline, dim words).
+    expect(css).not.toContain('.qc-foot .btn-primary:disabled');
+    const ui = read('src/styles/ui.css');
+    const ready = rule(ui, ".btn-primary:disabled:not([data-busy]),\n.btn-primary[aria-disabled='true']:not([data-busy])");
+    expect(ready).toContain('--btn-bg: var(--fill-2)');
+    expect(ready).toContain('box-shadow: inset 0 0 0 1px var(--line)');
+    expect(read('src/features/prompts/QuestionCard.tsx')).toMatch(/className="btn btn-primary" disabled=\{!x\.ready\}/);
     expect(rule(css, '.qc-step:disabled')).toContain('color: var(--text-4)');
   });
 
-  it('a plan’s second approval is a ghost, the card’s inset is even, and its title stands once while it waits', () => {
-    expect(rule(css, ".pc[data-kind='plan'] .pc-foot-yes .btn:not(.btn-primary)")).toContain('--btn-bg: transparent');
+  it('a plan’s second approval is the plain filled key, the card’s inset is even, and the folded plan keeps its title while it waits', () => {
+    expect(css).not.toContain(".pc[data-kind='plan'] .pc-foot-yes .btn:not(.btn-primary)");
     expect(rule(css, '.pc')).toContain('padding: 14px;');
     const tool = read('src/features/timeline/Tool.tsx');
-    expect(tool).toContain("(open || waiting ? '' : planTitle(plan))");
-    expect(rule(read('src/features/timeline/timeline.css'), '.plan[data-quiet]')).toContain('background-color: transparent');
+    expect(tool).toContain("(open ? '' : planTitle(plan))");
+    const tl = read('src/features/timeline/timeline.css');
+    expect(rule(tl, '.plan[data-quiet]')).toContain('background-color: transparent');
+    expect(rule(tl, '.plan-about')).toContain('color: var(--text-2)');
+    expect(rule(tl, '.plan-about::before')).toContain("content: '·'");
+    // A plan cut by its fade offers to show the rest.
+    expect(read('src/features/prompts/PermissionCard.tsx')).toContain('<FadeScroll className="pc-plan scroll" expand>');
+    expect(rule(css, '.pc-plan[data-whole]')).toContain('max-height: none');
   });
 
   it('the task strip is the pane’s glass, cut round the pane’s corners with its layers overlapping', () => {
@@ -126,6 +151,19 @@ describe('widgets, the side panel and the sidebar’s foot', () => {
     expect(rule(css, '.gw-frame:has(> .gw-more)')).toContain('margin-bottom: 40px');
   });
 
+  it('the Demo dashboard’s request rate is one smooth curve with headroom over its peak', async () => {
+    const { DASHBOARD_WIDGET: w } = await import('../server/providers/demo-widgets');
+    const line = /<path d="(M[^"]+)" fill="none"/.exec(w)?.[1] ?? '';
+    // Cubic segments through the points, no straight polyline.
+    expect(line).toContain(' C');
+    expect(line).not.toMatch(/ L\d/);
+    // Every y on the line (points and control points of a monotone curve stay within the points' range):
+    // the highest stands 10% of the plot under its top edge (120 high: y >= 12).
+    const ys = [...line.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map((m) => Number(m[2]));
+    expect(Math.min(...ys)).toBeGreaterThanOrEqual(11.9);
+    expect(Math.min(...ys)).toBeLessThan(13);
+  });
+
   it('the Demo dashboard’s peak band stands at rest; its label comes on hover or focus, outside the heading', async () => {
     const { DASHBOARD_WIDGET: w } = await import('../server/providers/demo-widgets');
     // The band is drawn at rest: nothing hides it.
@@ -137,10 +175,16 @@ describe('widgets, the side panel and the sidebar’s foot', () => {
     expect(w).toContain('.dw-chart:is(:hover,:focus-within) .dw-peak{opacity:1}');
   });
 
-  it('the side panel’s diff is one well: no card round it, the gutter’s own ink', () => {
+  it('the side panel’s file is one well: its row the well’s first line, the diff the rest in the same ink, lines wrapped', () => {
     const rail = read('src/features/rail/rail.css');
-    expect(rule(rail, '.ch-item[data-open]')).not.toContain('background');
-    expect(rule(rail, '.ch-diff .dv')).toContain('background-color: var(--well-solid)');
+    expect(rule(rail, '.ch-item[data-open]')).toContain('background-color: var(--well-solid)');
+    const dv = rule(rail, '.ch-diff .dv');
+    expect(dv).toContain('background-color: var(--well-solid)');
+    expect(dv).toContain('border: 0');
+    // Square on top, where the row is: no gap and no second shape between the row and the diff.
+    expect(dv).toContain('border-radius: 0 0 ');
+    expect(rule(rail, '.ch-diff')).toContain('padding: 0 0 2px');
+    expect(rule(rail, '.ch-diff .dv-code')).toContain('white-space: pre-wrap');
     expect(read('src/components/diff.css')).toContain('var(--well-solid);\n  box-shadow: inset 1px 0 0 var(--row-edge);');
   });
 
