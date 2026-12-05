@@ -402,6 +402,10 @@ html[data-web][data-touch] .tb-chip.cm-mode {
 html[data-web][data-touch] .ux {
   width: 32px;
 }
+/* Off, 8 px from the phrase's words as on the desktop: the disc's 9 of air, the gap, the phrase's 12. */
+html[data-web][data-touch] .ux:not([data-on]) {
+  margin-right: -17px;
+}
 html[data-web][data-touch] .ux[data-on] {
   width: auto;
   padding: 0 12px 0 9px;
