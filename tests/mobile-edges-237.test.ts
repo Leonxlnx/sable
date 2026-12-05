@@ -83,9 +83,9 @@ describe('sheets on one edge', () => {
   });
   it('a question: its quiet action at the head\'s end, and "Something else" has its own key once written', () => {
     const tsx = src('screens/Prompts.tsx');
-    // r06: one word for the act in the deck and in the chat's own sheet
-    expect(tsx).toMatch(/<div className="q-head">[\s\S]*className="q-skip"[\s\S]*?\s+Later\s+<\/button>/);
-    expect(tsx).not.toContain("'Skip'");
+    // its quiet acts at the head's end (what each does is run in tests/mobile-review-r06.test.ts: Later puts the
+    // question aside, Skip answers it with none; the source's words are not the test)
+    expect(tsx).toMatch(/<div className="q-head">[\s\S]*className="q-later"/);
     expect(tsx).toContain('className="q-other-go"');
     expect(tsx).not.toContain('btn ask-btn btn-ghost btn-block ask-later" disabled={busy} onClick={() => (deck ?');
   });

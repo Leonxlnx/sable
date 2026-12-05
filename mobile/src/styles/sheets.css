@@ -169,7 +169,8 @@
   position: sticky;
   bottom: -8px;
   margin: 12px -12px -8px;
-  padding: 14px 12px 8px;
+  /* (16 under: it takes the body's 8 for its own bottom, so its keys still end 18 px over the inset, review r06 #9) */
+  padding: 14px 12px 16px;
   background: linear-gradient(rgb(21 21 24 / 0), var(--sheet-ink) 18px);
 }
 
@@ -1064,7 +1065,8 @@
   z-index: 2;
   bottom: -8px;
   margin: 0 -19px -8px;
-  padding: 12px 19px 8px;
+  /* (16 under: 18 px over the inset, stuck or not, review r06 #9) */
+  padding: 12px 19px 16px;
   background: linear-gradient(rgb(21 21 24 / 0), var(--sheet-ink) 12px);
 }
 
@@ -1145,12 +1147,13 @@
   background-color: var(--fill-2);
 }
 
-/* Later at the head's far end (r05), on the title's first line */
+/* Later at the head's far end (r05), on the title's first line. Its reach is 48 px tall upward only: the
+   description runs under it on the next row (review r06 #10: a tap on its first line put the sheet aside) */
 .ask-head > .ask-head-later {
   grid-area: 1 / 4;
   height: 24px;
   line-height: 24px;
-  --hit: -12px 0;
+  --hit: -24px 0 0;
 }
 
 /* Later: a quiet word under the keys, a full row for the thumb */
@@ -1194,10 +1197,10 @@
   margin-bottom: -6px;
 }
 
-.q-skip {
+.q-skip,
+.q-later {
   flex-shrink: 0;
   height: 44px;
-  margin: 0 -12px 0 auto;
   padding: 0 12px;
   border-radius: var(--r-pill);
   font-size: var(--t-small);
@@ -1206,7 +1209,22 @@
   transition: background-color 100ms, color 100ms;
 }
 
-.q-skip:active {
+/* Later at the far end; in the chat's own sheet Skip stands before it, a step quieter (review r06 #2) */
+.q-later {
+  margin: 0 -12px 0 auto;
+}
+
+.q-skip {
+  margin-left: auto;
+  color: var(--text-3);
+}
+
+.q-skip + .q-later {
+  margin-left: -8px;
+}
+
+.q-skip:active,
+.q-later:active {
   background: var(--fill-2);
   color: var(--text);
 }
@@ -1416,7 +1434,8 @@
   position: sticky;
   bottom: -8px;
   margin: 0 -20px;
-  padding: 22px 20px 4px;
+  /* (16 under: 18 px over the inset when it is held, review r06 #9) */
+  padding: 22px 20px 16px;
   background: linear-gradient(rgb(21 21 24 / 0), var(--sheet-ink) 24px);
 }
 

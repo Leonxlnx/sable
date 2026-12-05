@@ -166,7 +166,7 @@ export function PermissionBody({ sid, req, more, onLater, laterLabel = 'Later' }
         </div>
         {more > 0 && <span className="ask-count num">+{more}</span>}
         {/* r05: the one quiet action at the head's far end, as the question's Skip: the foot holds the answers alone */}
-        <button type="button" className="q-skip ask-head-later" disabled={!!busy} onClick={() => (haptic('tap'), onLater())}>
+        <button type="button" className="q-later ask-head-later" disabled={!!busy} onClick={() => (haptic('tap'), onLater())}>
           {laterLabel}
         </button>
       </div>
@@ -415,8 +415,8 @@ export function QuestionBody({ sid, req, onLater, deck = false }: { sid: string;
   return (
     <div className="ask ask-q">
       {/* 2.36: where it stands, said once: a bar per question (lit up to this one; a tap goes there) and
-          "1 of 2". No numbered tabs. 2.37: its one quiet action at the head's far end (Skip; in the deck,
-          Later), so nothing stands alone over an empty foot. */}
+          "1 of 2". No numbered tabs. 2.37: its quiet actions at the head's far end (Later; in the chat's own
+          sheet Skip before it), so nothing stands alone over an empty foot. */}
       <div className="q-head">
         {n > 1 && (
           <div className="q-steps no-drag" role="tablist" aria-label="Questions">
@@ -430,8 +430,15 @@ export function QuestionBody({ sid, req, onLater, deck = false }: { sid: string;
             </span>
           </div>
         )}
-        <button type="button" className="q-skip" disabled={busy} onClick={() => (deck ? (haptic('tap'), onLater()) : void submit(true))}>
-          {/* r06: one word for the same act in the deck and in the chat's own sheet */}
+        {/* review r06 #2: each word does what it says. Later puts the question aside (it keeps waiting, the line
+            above the composer brings it back), in the deck and in the chat's own sheet alike. Skip answers it with
+            none, as the desktop's Skip: only in the chat's own sheet, a step quieter, never under Later's word. */}
+        {!deck && (
+          <button type="button" className="q-skip" disabled={busy} onClick={() => void submit(true)}>
+            Skip
+          </button>
+        )}
+        <button type="button" className="q-later" disabled={busy} onClick={() => (haptic('tap'), onLater())}>
           Later
         </button>
       </div>
