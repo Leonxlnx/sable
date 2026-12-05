@@ -69,14 +69,21 @@ export const HAZE_MAX_UP = 380;
 export const HAZE_FULL = 0.28;
 
 /** How high the haze rises on a screen `height` tall (CSS px). */
-export const hazeRise = (height: number) => Math.min(HAZE_MAX_UP, height * HAZE_UP);
+/**
+ * r07: on a wide screen (a tablet, 700 px and more) the haze stays low: there the conversation's empty ink above the
+ * band read as a murky green wash, and the dithered band alone carries the colour (`HAZE_MAX_UP_WIDE`).
+ */
+export const HAZE_WIDE = 700;
+export const HAZE_MAX_UP_WIDE = 170;
+export const HAZE_MAX_UP_WIDE_LIVE = 260;
+export const hazeRise = (height: number, width = 0) => Math.min(width >= HAZE_WIDE ? HAZE_MAX_UP_WIDE : HAZE_MAX_UP, height * HAZE_UP);
 
 /**
  * The haze's cover at a point `up` px above the screen's bottom edge, on a screen `height` tall, `s` the
  * side factor there (`side`): fullest at the foot, thinning to nothing with no edge where it ends.
  */
-export function hazeAt(up: number, height: number, s: number, lift = 0): number {
-  const rise = hazeRise(height) + lift * (hazeRiseUp(height) - hazeRise(height));
+export function hazeAt(up: number, height: number, s: number, lift = 0, width = 0): number {
+  const rise = hazeRise(height, width) + lift * (hazeRiseUp(height, width) - hazeRise(height, width));
   if (s <= 0 || up >= rise) return 0;
   const k = 1 - Math.max(0, up) / rise;
   return (HAZE_FULL + lift * (HAZE_FULL_UP - HAZE_FULL)) * s * k * k * (1.6 - 0.6 * k);
@@ -89,7 +96,7 @@ export function hazeAt(up: number, height: number, s: number, lift = 0): number 
 export const HAZE_UP_SHARE = 0.56;
 export const HAZE_MAX_UP_LIVE = 560;
 export const HAZE_FULL_UP = 0.4;
-export const hazeRiseUp = (height: number) => Math.min(HAZE_MAX_UP_LIVE, height * HAZE_UP_SHARE);
+export const hazeRiseUp = (height: number, width = 0) => Math.min(width >= HAZE_WIDE ? HAZE_MAX_UP_WIDE_LIVE : HAZE_MAX_UP_LIVE, height * HAZE_UP_SHARE);
 
 /** How full the band gets at its fullest (its last rows, under the bar): held level there, 40% under 2.37's 0.72. */
 export const BAND_FULL = 0.44;

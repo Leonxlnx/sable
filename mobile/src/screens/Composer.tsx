@@ -369,7 +369,7 @@ export function Composer({ sid }: { sid: string }) {
           className="composer-input"
           rows={1}
           value={text}
-          placeholder={running ? 'Queue a follow-up' : 'Message'}
+          placeholder={running || held ? 'Queue a follow-up' : 'Message'}
           onChange={(e) => edit(e.target.value)}
           onKeyDown={(e) => {
             // Enter sends (the keyboard shows a send key); Shift+Enter, or Enter with "Send with Enter" off on the desktop, is a new line.

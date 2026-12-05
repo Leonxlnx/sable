@@ -7,7 +7,7 @@ import { fromRoot } from '@m/lib/from-root';
 import { questionHop } from '@m/lib/question-hop';
 import { conn } from '@m/lib/conn';
 import { diffRows, renderMarkdown } from '@m/lib/md';
-import { answerCall, changeLabels, fileLabel, optionKey, patchLines, peekLines, permissionKeys, questionKey, questionsDesktopOnly, scopeOf } from '@m/lib/asks';
+import { answerCall, changeLabels, fileLabel, keysInRow, optionKey, patchLines, peekLines, permissionKeys, questionKey, questionsDesktopOnly, scopeOf } from '@m/lib/asks';
 import { haptic } from '@m/lib/native';
 import { sessionData, setState, useStore } from '@m/lib/store';
 import { permissionShown } from '@m/lib/shown';
@@ -314,12 +314,22 @@ export function PermissionBody({ sid, req, more, onLater, laterLabel = 'Later' }
               {(() => {
                 const key = (o: (typeof grants)[number], cls: string) => (
                   <button key={o.id} type="button" className={`btn ask-btn ${cls}`} disabled={!!busy && busy !== o.id} data-busy={busy === o.id || undefined} onClick={() => choose(o)}>
-                    {busy === o.id ? <span className="dots" /> : o.label}
+                    {/* the word stays, unseen, under the dots: a key as wide as its words (a tablet's row) keeps its
+                        width while it answers, so the keys beside it do not shift (review r07) */}
+                    {busy === o.id ? (
+                      <>
+                        <span className="ask-busy-word">{o.label}</span>
+                        <span className="dots" />
+                      </>
+                    ) : (
+                      o.label
+                    )}
                   </button>
                 );
                 // One ivory key; every other answer in one compact row under it (2.35), stacked only when their words do not fit a row.
+                // r07: the row is equal parts, so each answer's words must fit its part (lib/asks.ts `keysInRow`).
                 const rest = [...grants.slice(1), ...denials.map((o) => ({ ...o, deny: true }))];
-                const row = rest.reduce((n, o) => n + o.label.length, 0) <= 38 && rest.length <= 3;
+                const row = keysInRow(rest.map((o) => o.label));
                 return (
                   <>
                     {grants[0] && key(grants[0], 'btn-block btn-primary')}
@@ -431,13 +441,8 @@ export function QuestionBody({ sid, req, onLater, deck = false }: { sid: string;
           </div>
         )}
         {/* review r06 #2: each word does what it says. Later puts the question aside (it keeps waiting, the line
-            above the composer brings it back), in the deck and in the chat's own sheet alike. Skip answers it with
-            none, as the desktop's Skip: only in the chat's own sheet, a step quieter, never under Later's word. */}
-        {!deck && (
-          <button type="button" className="q-skip" disabled={busy} onClick={() => void submit(true)}>
-            Skip
-          </button>
-        )}
+            above the composer brings it back), in the deck and in the chat's own sheet alike. r07: Skip (answered
+            with none, as the desktop's Skip, only in the chat's own sheet) is a quiet row at the foot. */}
         <button type="button" className="q-later" disabled={busy} onClick={() => (haptic('tap'), onLater())}>
           Later
         </button>
@@ -519,6 +524,13 @@ export function QuestionBody({ sid, req, onLater, deck = false }: { sid: string;
               </motion.div>
             )}
           </AnimatePresence>
+        )}
+        {/* review r07 #6: Skip in the chat's own sheet whatever the phone can show: a question only the desktop can
+            answer is still dismissed from here (answered with none) */}
+        {!deck && (
+          <button type="button" className="q-skip" disabled={busy} onClick={() => void submit(true)}>
+            Skip
+          </button>
         )}
       </div>
     </div>

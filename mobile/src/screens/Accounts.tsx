@@ -93,7 +93,7 @@ export function AccountsScreen() {
   const chat = moving ? sessions[moving] : undefined;
   return (
     <div className="screen accounts">
-      <ScreenFootLight />
+      <ScreenFootLight seed="accounts" />
       <header className="sub-head">
         <button type="button" className="icon-btn back-btn" aria-label="Back" onClick={() => (haptic('tap'), veilFirst(() => nav.pop()))}>
           <Icon name="back" size={22} />
@@ -133,9 +133,13 @@ export function AccountsScreen() {
                       <div className="ac-head">
                         <div className="ac-names">
                           <span className="ac-name">{several ? a.label : (plan ?? a.label)}</span>
-                          <span className="ac-plan">{!a.auth.loggedIn ? 'Signed out' : several ? plan : undefined}</span>
+                          {a.auth.loggedIn && several && plan && <span className="ac-plan">{plan}</span>}
                         </div>
-                        {several ? (
+                        {/* r07: signed out, the row's end says what to do (an empty ring there read as a radio that could not be
+                            chosen); a sign-in needs the agent's own CLI, so it is done on the computer */}
+                        {!a.auth.loggedIn ? (
+                          <span className="ac-signin">Sign in on {desktop ?? 'the computer'}</span>
+                        ) : several ? (
                           <button
                             type="button"
                             className="ac-start"

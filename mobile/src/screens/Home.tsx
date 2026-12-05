@@ -92,7 +92,8 @@ const horizon = (at: number, h: number, empty: boolean): Horizon =>
   ({ x: 0.2, y: at / h, up: 16 / h, down: (empty ? 110 : 52) / h, spread: 1.15, amount: empty ? 0.3 : 0, cells: false });
 
 /** The foot's light: one band from the bottom edge to this far above the new-chat bar, where the list goes into ink. */
-const FOOT_BAND = { rise: 41, haze: true };
+// r07: the ink over the bar fades over 48 px and is whole for the last 10 (lib/band.ts inkRows)
+const FOOT_BAND = { rise: 58, haze: true };
 
 /** The folder a chat belongs to on home: its own (a lane's chat: the folder it came from), or "Chats" for chats without one. */
 export const folderKey = (s: SessionMeta) => (s.chat ? '::chats' : norm(homeFolder(s)));
@@ -375,9 +376,12 @@ export function Home({ under }: { under: boolean }) {
           <LogoMark size={20} cells className="home-mark" />
           <span className="home-bar-title">{name}</span>
           <div className="home-tools">
-            <button type="button" className="icon-btn" aria-label="Search" aria-pressed={searching} onClick={() => (haptic('tap'), searching ? closeSearch() : setSearching(true))}>
-              <Icon name="search" size={22} />
-            </button>
+            {/* r07: not shown while the search field is open (the same control twice, 60 px apart); Cancel closes it */}
+            {!searching && (
+              <button type="button" className="icon-btn" aria-label="Search" onClick={() => (haptic('tap'), setSearching(true))}>
+                <Icon name="search" size={22} />
+              </button>
+            )}
             {mayCall('provider.limits') && (
               <button type="button" className="icon-btn" aria-label="Limits" onClick={() => (haptic('tap'), nav.push({ name: 'limits' }))}>
                 <Icon name="gauge" size={22} />
@@ -409,7 +413,7 @@ export function Home({ under }: { under: boolean }) {
                     </button>
                   )}
                 </label>
-                <button type="button" className="link-btn" onClick={closeSearch}>
+                <button type="button" className="link-btn home-search-cancel" onClick={closeSearch}>
                   Cancel
                 </button>
               </motion.div>

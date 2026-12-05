@@ -14,7 +14,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 type Hook = { current?: unknown; v?: unknown; deps?: unknown[]; cleanup?: () => void };
-const R = vi.hoisted(() => ({ hooks: [] as Hook[], slot: 0, queue: [] as (() => void)[], saver: false }));
+const R = vi.hoisted(() => ({ hooks: [] as Hook[], slot: 0, queue: [] as (() => void)[], saver: false, kb: 0, kbFns: new Set<(l: number) => void>(), pane: 0, light: 0 }));
 
 vi.mock('react', () => {
   const useRef = (v: unknown) => {
@@ -55,7 +55,21 @@ vi.mock('../mobile/node_modules/react', async () => await import('react'));
 vi.mock('@m/lib/screen', () => ({ onScreen: () => true, onScreenChange: () => () => {} }));
 vi.mock('@m/lib/saver', () => ({ saver: () => R.saver, onSaver: () => () => {} }));
 vi.mock('@m/lib/haze', async () => await import('../mobile/src/lib/haze'));
-vi.mock('@m/lib/band', async () => await import('../mobile/src/lib/band'));
+// (review r07 #9: the cells' pane share and the band's light counted, to tell a pane-only update from a whole reshape)
+vi.mock('@m/lib/band', async () => {
+  const m = await import('../mobile/src/lib/band');
+  return { ...m, paneCells: (...a: Parameters<typeof m.paneCells>) => (R.pane++, m.paneCells(...a)), bandLight: (...a: Parameters<typeof m.bandLight>) => (R.light++, m.bandLight(...a)) };
+});
+vi.mock('@m/lib/ridge', async () => await import('../mobile/src/lib/ridge'));
+vi.mock('@m/lib/keyboard', () => ({
+  keyboardLift: () => R.kb,
+  onKeyboard: (fn: (l: number) => void) => (R.kbFns.add(fn), () => R.kbFns.delete(fn)),
+}));
+/** The keyboard comes (`lift` px) or goes (0), as lib/keyboard.ts tells its listeners. */
+const keyboard = (lift: number) => {
+  R.kb = lift;
+  for (const fn of R.kbFns) fn(lift);
+};
 
 const conn = vi.hoisted(() => ({ call: vi.fn(async () => ({})) }));
 vi.mock('motion/react', () => ({ AnimatePresence: () => null, motion: new Proxy({}, { get: () => () => null }) }));
@@ -166,6 +180,8 @@ function mount<P>(C: (p: P) => unknown, canvas?: unknown) {
 afterEach(() => {
   frames.clear();
   R.saver = false;
+  R.kb = 0;
+  R.kbFns.clear();
 });
 
 const BAND = { rise: 41, haze: true };
@@ -376,6 +392,88 @@ describe('#2 a question\'s head acts do what their words say', () => {
     await Promise.resolve();
     expect(onLater).toHaveBeenCalledTimes(1);
     expect(conn.call).not.toHaveBeenCalled();
+  });
+});
+
+describe("review r07 #6: a question only the desktop can answer is still dismissed from the chat's sheet", () => {
+  type El = { type: unknown; props: { className?: string; children?: unknown; onClick?: () => unknown } };
+  const find = (node: unknown, cls: string): El | null => {
+    if (!node || typeof node !== 'object') return null;
+    if (Array.isArray(node)) {
+      for (const n of node) {
+        const f = find(n, cls);
+        if (f) return f;
+      }
+      return null;
+    }
+    const el = node as El;
+    if (el.props?.className === cls) return el;
+    return find(el.props?.children, cls);
+  };
+  const req = { id: 'q2', sessionId: 's', incomplete: true, questions: [{ id: 'a', question: 'Which logger?', header: 'Logger', multiSelect: false, options: [{ id: 'o1', label: 'pino' }] }] };
+
+  it('says so, and Skip answers it with none; the deck has no Skip', async () => {
+    conn.call.mockClear();
+    const tree = mount(QuestionBody)({ sid: 's', req: req as never, onLater: vi.fn() });
+    expect(find(tree, 'ask-desk q-desk')).not.toBeNull();
+    const skip = find(tree, 'q-skip')!;
+    expect(skip).not.toBeNull();
+    skip.props.onClick!();
+    await Promise.resolve();
+    expect(conn.call).toHaveBeenCalledWith('question.respond', { sessionId: 's', requestId: 'q2', answers: null });
+    expect(find(mount(QuestionBody)({ sid: 's', req: req as never, onLater: vi.fn(), deck: true }), 'q-skip')).toBeNull();
+  });
+});
+
+describe('review r07 #9: the keyboard reshapes only the pane share, and a covered field not until it shows', () => {
+  const base = { palette: 'mint' as const, amount: 0.82, focusX: 0.5, spread: 0.8, under: '.composer', band: BAND, glow: 0.9, steady: 0.5 };
+  const withBar = () => {
+    const made = fakeCanvas();
+    const host = made.canvas.parentElement as unknown as { querySelector: (s: string) => unknown };
+    host.querySelector = (sel: string) => (sel === '.composer' ? { offsetTop: 120, offsetLeft: 10, offsetWidth: 100, offsetParent: host } : null);
+    return made;
+  };
+  // the fake canvas is 120 x 200 CSS px: 60 x 100 cells of 2 px
+  const CELLS = 60 * 100;
+
+  it('on screen: one pass of the pane share per flip, no band light worked out again, and a frame drawn', () => {
+    const { canvas } = withBar();
+    const render = mount(Field, canvas);
+    render({ ...base });
+    drain();
+    R.pane = 0;
+    R.light = 0;
+    keyboard(300);
+    expect(R.pane).toBe(CELLS);
+    expect(R.light).toBe(0);
+    expect(frames.size).toBeGreaterThan(0);
+    drain();
+    // another height of the same keyboard is no flip
+    R.pane = 0;
+    keyboard(310);
+    expect(R.pane).toBe(0);
+    keyboard(0);
+    expect(R.pane).toBe(CELLS);
+    expect(R.light).toBe(0);
+  });
+
+  it('covered: nothing on the flips; the share is worked out once when it shows', () => {
+    const { canvas } = withBar();
+    const render = mount(Field, canvas);
+    render({ ...base, hidden: true });
+    drain();
+    R.pane = 0;
+    R.light = 0;
+    keyboard(300);
+    keyboard(0);
+    keyboard(300);
+    drain();
+    expect(R.pane).toBe(0);
+    expect(R.light).toBe(0);
+    render({ ...base, hidden: false });
+    drain();
+    expect(R.pane).toBe(CELLS);
+    expect(R.light).toBe(0);
   });
 });
 

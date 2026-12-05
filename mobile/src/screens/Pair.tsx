@@ -194,7 +194,11 @@ export function Pair({
         <p className="pair-sub">On your computer, open {WHERE} and scan the code.</p>
       </>
     ) : (
-      <p className="pair-line">On your computer, open {WHERE} and scan the code.</p>
+      // r07: the line breaks after the place (a 400 px head over a 600 px foot, centred, read as a wedge)
+      <p className="pair-line">
+        On your computer, open {WHERE} <br className="pair-br" />
+        and scan the code.
+      </p>
     );
   else if (step.kind === 'confirm')
     status =
@@ -267,10 +271,12 @@ export function Pair({
       {/* 2.37: its hottest part lies below the screen's edge, so the keys stand on the warm field, never on its core;
           on a wide screen it reaches less far up (its distances follow the screen's shape), so the words stand on ink. */}
       {/* r05: calmer (1.7 was loud for a calm welcome), its hottest light low at the right edge, off the keys */}
-      <Field palette="ember" amount={1.15} focusX={0.94} focusY={1.34} spread={WIDE_PAIR() ? 1.3 : 1.95} steady={0.3} glow={0.8} fine active={busy} />
+      {/* r07: the light leans less to the right (a fifth of it reaches the left edge at the foot) and keeps its fullest
+          cells out from under the home indicator; its thin top dissolves (ui/Field.tsx, the R2 threshold) */}
+      <Field palette="ember" amount={1.15} focusX={0.74} focusY={1.34} spread={WIDE_PAIR() ? 1.4 : 2.15} steady={0.3} glow={0.8} fine indicator active={busy} />
       <div className="pair-main">
         <motion.div ref={mark} className="pair-mark" data-busy={busy || undefined} initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={SNAP}>
-          <LogoMark size={76} cells />
+          <LogoMark size={76} cells seamless />
         </motion.div>
         <motion.h1 className="pair-title" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ ...SNAP, delay: 0.08 }}>
           Sable
@@ -350,13 +356,22 @@ export function Pair({
             </motion.div>
           ) : (
             import.meta.env.SABLE_WEB ? null : <motion.div key="go" className="pair-buttons" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 12 }} transition={SNAP}>
-              {/* r06: once a link is written its own ivory key is the way on; Scan code steps down beside it */}
-              <button type="button" className={paste && text.trim() ? 'btn btn-lg pair-alt' : 'btn btn-primary btn-lg'} onClick={() => (haptic('tap'), setScan(true))}>
-                <Icon name="scan" size={20} /> Scan code
-              </button>
-              <button type="button" className="btn btn-lg pair-alt" onClick={() => void openPaste()} aria-expanded={paste}>
-                <Icon name="clipboard" size={20} /> Paste link
-              </button>
+              {/* r06: once a link is written its own ivory key is the way on. r07: then Paste link has done its part and
+                  goes, and Scan code is a text link under the field (three look-alike round bars stood stacked) */}
+              {paste && text.trim() ? (
+                <button type="button" className="link-btn pair-scan-link" onClick={() => (haptic('tap'), setScan(true))}>
+                  Scan code instead
+                </button>
+              ) : (
+                <>
+                  <button type="button" className="btn btn-primary btn-lg" onClick={() => (haptic('tap'), setScan(true))}>
+                    <Icon name="scan" size={20} /> Scan code
+                  </button>
+                  <button type="button" className="btn btn-lg pair-alt" onClick={() => void openPaste()} aria-expanded={paste}>
+                    <Icon name="clipboard" size={20} /> Paste link
+                  </button>
+                </>
+              )}
             </motion.div>
           )}
         </AnimatePresence>

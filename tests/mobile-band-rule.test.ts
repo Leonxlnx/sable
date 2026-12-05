@@ -43,10 +43,11 @@ function baseOf(top: (x: number) => number): Float32Array {
 const drawn = (lit: [number, number][], y: number) => lit.some(([a, b]) => y >= a && y < b);
 
 describe('the band ink comes in evenly from its first row', () => {
-  it('takes 80% of the rise, 32 px at the most; a band with no ink has none', () => {
-    expect(INK_RISE).toBe(16);
-    expect(band.inkRows({ rise: 25 }, CELL)).toBe(10);
-    expect(band.inkRows({ rise: 10 }, CELL)).toBe(4);
+  it('takes the rise less the 10 px of whole ink, 48 px at the most (r07); a band with no ink has none', () => {
+    expect(INK_RISE).toBe(23);
+    expect(band.inkRows({ rise: 58 }, CELL)).toBe(24);
+    expect(band.inkRows({ rise: 25 }, CELL)).toBe(7.5);
+    expect(band.inkRows({ rise: 10 }, CELL)).toBe(1);
     expect(band.inkRows({ rise: 0, ink: false }, CELL)).toBe(0);
     expect(band.inkRows(undefined, CELL)).toBe(0);
   });

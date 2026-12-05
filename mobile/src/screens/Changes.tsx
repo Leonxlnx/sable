@@ -9,7 +9,7 @@ import { fit } from '@m/lib/fit';
 import { pushBack } from '@m/lib/back';
 import { reloadChanges, reloadDiff, useChanges, useDiff, type ChangesScope } from '@m/lib/changes';
 import { dropComment, putComment, rewordComment, useComments } from '@m/lib/comments';
-import { diffRows, hunkIndex, rowNumber, type DiffRow, type LineRow } from '@m/lib/diff-rows';
+import { diffRows, hangOf, hunkIndex, rowNumber, type DiffRow, type LineRow } from '@m/lib/diff-rows';
 import { onKeyboard } from '@m/lib/keyboard';
 import { haptic } from '@m/lib/native';
 import { nav } from '@m/lib/nav';
@@ -118,7 +118,7 @@ export function ChangesScreen({ id, items, lead }: { id: string; items?: string[
   return (
     <div className="screen changes">
       {/* review r06 #3: the rows lie on the ink, so no cell of the foot stands under them */}
-      <ScreenFootLight clear=".changes-scroll" />
+      <ScreenFootLight clear=".changes-scroll" seed="changes" />
       <header className="sub-head">
         <Back />
         <span className="sub-head-title">Changes</span>
@@ -626,10 +626,14 @@ export function DiffScreen({ id, path, items }: { id: string; path: string; item
 
   const commentsHere = all.length;
   const mode: 'form' | 'review' | 'hint' | null = sel || editing ? 'form' : commentsHere ? 'review' : lineCount > 0 && !hinted ? 'hint' : null;
+  // review r07 #4: the caption, once shown, keeps its box for the screen's life and is only hidden outside the hint
+  // (unmounted from above the lines, it moved every line 33 px under the finger on the first tap)
+  const [captioned, setCaptioned] = useState(false);
+  if (mode === 'hint' && !captioned) setCaptioned(true);
 
   return (
     <div className="screen diff" data-picking={picking || undefined}>
-      <ScreenFootLight clear=".diff-scroll" />
+      <ScreenFootLight clear=".diff-scroll" seed="diff" />
       <header className="sub-head dhead">
         <Back />
         <div className="dhead-titles">
@@ -666,10 +670,18 @@ export function DiffScreen({ id, path, items }: { id: string; path: string; item
         )}
       </header>
       <div className="diff-scroll" data-head-scroller ref={scroller}>
+        {/* r07: the first hint is a caption under the head that scrolls with the lines (as a pane at the foot it lay
+            over the lines it hinted at) */}
+        {captioned && (
+          <p className="dl-caption" data-off={mode !== 'hint' || undefined} aria-hidden={mode !== 'hint' || undefined}>
+            <Icon name="comment" size={15} />
+            <span>Tap a line to comment</span>
+          </p>
+        )}
         {body}
       </div>
       <AnimatePresence initial={false}>
-        {mode && (
+        {mode && mode !== 'hint' && (
           <motion.div key="foot" ref={footRef} className="rfoot" initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 24 }} transition={SNAP}>
             <div className="rpane" data-focus={(mode === 'form' && focused) || undefined}>
               <AutoHeight>
@@ -700,13 +712,8 @@ export function DiffScreen({ id, path, items }: { id: string; path: string; item
                         </button>
                       </div>
                     </div>
-                  ) : mode === 'review' ? (
-                    <ReviewBar sid={id} onOpen={() => setSheet(true)} />
                   ) : (
-                    <div className="rp-hint">
-                      <Icon name="comment" size={16} />
-                      <span>Tap a line to comment</span>
-                    </div>
+                    <ReviewBar sid={id} onOpen={() => setSheet(true)} />
                   )}
                 </motion.div>
               </AutoHeight>
@@ -721,11 +728,14 @@ export function DiffScreen({ id, path, items }: { id: string; path: string; item
 
 /** One line: its number (after the change; before it for a removed line), its sign, its code with the changed words marked. */
 const Line = memo(function Line({ r, i, numbered, noted }: { r: LineRow; i: number; numbered: boolean; noted: boolean }) {
+  // r07: a wrapped line hangs 2 ch in from its own indent (its continuation started at the gutter, left of the
+  // code's indent, and read as a new statement); the first line keeps its own leading spaces
+  const ind = hangOf(r.text);
   return (
     <div className="dl-row" data-t={r.t === ' ' ? undefined : r.t} data-i={i} data-noted={noted || undefined}>
       <span className="dl-n">{numbered ? rowNumber(r) : ''}</span>
       <span className="dl-s">{r.t === ' ' ? '' : r.t === '+' ? '+' : '−'}</span>
-      <span className="dl-c">{marked(r)}</span>
+      <span className="dl-c" style={ind ? ({ '--hang': ind } as CSSProperties) : undefined}>{marked(r)}</span>
     </div>
   );
 });

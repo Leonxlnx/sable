@@ -46,6 +46,7 @@
 
 /* a figure is a key: it leads to what it counts; each stands in the middle of its third (2.37) */
 .computer-stat {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -60,6 +61,17 @@
   background-color: var(--fill-2);
 }
 
+/* r07: thirds parted by a hairline, so the three figures fill the card as one row of a table */
+.computer-stat + .computer-stat::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 12px;
+  bottom: 12px;
+  width: 1px;
+  background: var(--line);
+}
+
 .computer-fig {
   font-size: var(--t-title);
   font-weight: var(--w-strong);
@@ -70,7 +82,8 @@
 
 .computer-word {
   font-size: var(--t-caption);
-  color: var(--text-3);
+  /* r07: the second tone (at the third the labels sat under the floor of legibility on ink) */
+  color: var(--text-2);
 }
 
 /* what waits on you: the figure and its word in one tone, the amber that means it (r05: an amber word under
@@ -476,29 +489,33 @@ button.set-row:active {
   animation-delay: calc(120ms + var(--d) * 22ms);
 }
 
+/* r07: the whole mark lies under its cells once they are in (no seam between two cells at any scale); while the
+   cells glint it is out of the way */
+.pair-mark .logo-whole {
+  opacity: 0;
+  animation: cell-in 80ms steps(1, end) 720ms both;
+}
+
+.pair-mark[data-busy] .logo-whole {
+  display: none;
+}
+
 /* while the desktop is reached or asked, the mark stands whole and a glint runs through it in dither order:
-   one or two cells dip at a time and come back (r05: half the cells grey at any moment read as a broken mark) */
+   a few cells dip at a time and come back (r05: half the cells grey at any moment read as a broken mark).
+   r07: two tones only, ivory and one 40% step (three greys read as smudges at this size) */
 .pair-mark[data-busy] rect {
-  animation: pair-glint 1.8s var(--ease-out) infinite;
+  animation: pair-glint 1.8s steps(1, end) infinite;
   animation-delay: calc(var(--d) * 110ms);
 }
 
-/* r06: a cell dips and comes back over a quarter of the loop, so three or four cells stand in different
-   steps at any moment (one grey cell in a still read as a fault) */
 @keyframes pair-glint {
   0%,
-  28%,
+  24%,
   100% {
     opacity: 1;
   }
-  5% {
-    opacity: 0.3;
-  }
-  13% {
-    opacity: 0.55;
-  }
-  21% {
-    opacity: 0.8;
+  4% {
+    opacity: 0.4;
   }
 }
 
@@ -564,6 +581,11 @@ button.set-row:active {
   border-radius: 50%;
   background: var(--text-2);
   flex-shrink: 0;
+}
+
+/* r07: the dot hangs in the margin, so the words stand centred on the mark's axis */
+.pair-strong > .pair-dot {
+  margin-left: -17px;
 }
 
 .pair-status[data-tone='waiting'] .pair-dot {
@@ -634,9 +656,20 @@ button.set-row:active {
   background: rgb(7 7 8 / 0.56);
   -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(14px);
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.14);
+  /* r07: the hairline holds over the field's brightest cells too: the even light line inside, a dark contact line
+     outside it (at 14% alone its lower half went into the red cells) */
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.17), 0 0 0 1px rgb(7 7 8 / 0.42);
   color: var(--text);
 }
+
+/* r07: with a link written, scanning instead is a quiet text link under the field */
+.pair-scan-link {
+  align-self: center;
+  height: 44px;
+  font-size: var(--t-small);
+  color: var(--text-2);
+}
+
 
 .pair-alt:active {
   background: rgb(7 7 8 / 0.78);
@@ -646,9 +679,8 @@ button.set-row:active {
    way in stood (2.37: the full-width key outweighed the wait it ends). A thin pane of ink with one hairline,
    so the word reads on the field's cells (2.36: as a bare word it could hardly be read); 48 px tall. */
 .pair-cancel {
-  align-self: center;
-  min-width: 132px;
-  padding: 0 30px;
+  /* r07: the key Paste link was, in its place and at its width (a narrow pill over the field's densest part lost
+     its outline, and the two pairing screens did not match) */
   font-weight: var(--w-medium);
 }
 
@@ -690,9 +722,10 @@ button.set-row:active {
 @media (max-height: 560px) {
   /* r05, seen on the emulator: a phone on its side (about 410 px tall) cut "Paste link" off at its foot. The
      welcome tightens (a smaller mark and title, less air) and the two keys stand side by side. */
+  /* r07: the block stands 16 px higher (85 px under its keys against 265 over its mark read as sunk) */
   .pair {
     padding-top: calc(var(--sat) + 10px);
-    padding-bottom: calc(var(--sab) + 12px);
+    padding-bottom: calc(var(--sab) + 28px);
   }
 
   .pair-main {
@@ -768,9 +801,22 @@ button.set-row:active {
     min-height: 0;
   }
 
-  /* r06: with the mark, the name and the welcome gone, one line still says what the field is for */
+  /* r07: the field rides up with the keyboard at half strength, so a low haze of the welcome's colour stands over
+     the keys behind the link's field (the one screen that showed nothing of the app's colour) */
+  :root[data-kb] .pair > .field {
+    translate: 0 calc(-1 * var(--kb));
+    opacity: 0.5;
+  }
+
+  /* it rides on the keyboard's own clock both ways (review r07 #10: it leapt up in one frame while the keys slid) */
+  :root .pair > .field {
+    transition: translate var(--kb-ms) var(--ease-ime), opacity 360ms var(--ease-out);
+  }
+
+  /* r06: with the mark, the name and the welcome gone, one line still says what the field is for (r07: short
+     enough to stand whole over the field) */
   :root[data-kb] .pair-paste::before {
-    content: 'Paste the link from Settings › Phone on your computer';
+    content: 'Paste the link from Settings › Phone';
     display: block;
     margin: 0 0 8px 18px;
     font-size: var(--t-small);
@@ -845,7 +891,8 @@ button.set-row:active {
   top: 4px;
   bottom: 4px;
   left: 44px;
-  width: 22px;
+  /* r07: 16 px */
+  width: 16px;
   background: linear-gradient(90deg, rgb(10 10 12), rgb(10 10 12 / 0));
   pointer-events: none;
 }
@@ -1108,7 +1155,13 @@ button.set-row:active {
 }
 
 /* a signed-out account: the same card, one row that leads to Accounts */
-.lm-acct.lm-out {
+.lm-acct.lm-outs {
+  padding: 0;
+  overflow: hidden;
+}
+
+.lm-out {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1119,7 +1172,18 @@ button.set-row:active {
   transition: background-color 100ms;
 }
 
-.lm-acct.lm-out:active {
+/* one hairline between two rows, on the text edge */
+.lm-out + .lm-out::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: var(--s-4);
+  right: var(--s-3);
+  height: 1px;
+  background: var(--line);
+}
+
+.lm-out:active {
   background-color: var(--ink-3);
 }
 
@@ -1319,10 +1383,11 @@ button.set-row:active {
   position: absolute;
   top: -4px;
   bottom: -4px;
-  width: 2px;
-  margin-left: -1px;
-  border-radius: 1px;
-  background: var(--text);
+  /* r07: a 1 px line in the second tone: it comments on the fill and never outweighs it */
+  width: 1px;
+  margin-left: -0.5px;
+  border-radius: 0.5px;
+  background: var(--text-2);
   /* parted from the fill it may stand in by the card's own ink */
   box-shadow: 0 0 0 1.5px var(--ink-2);
 }
@@ -1413,6 +1478,13 @@ button.set-row:active {
   font-size: var(--t-small);
 }
 
+/* a signed-out account: where to sign in, at the row's end in the second tone */
+.ac-signin {
+  flex-shrink: 0;
+  color: var(--text-2);
+  font-size: var(--t-small);
+}
+
 /* where new chats start: a round mark at the row's end (the check on the one), its word beside it */
 .ac-start {
   display: flex;
@@ -1496,7 +1568,10 @@ button.set-row:active {
 .ac-chat-mark {
   display: grid;
   place-items: center;
-  width: 14px;
+  /* r07: every leading mark centred in one 22 px box (working tiles, the amber dot, the quiet dot) */
+  width: 22px;
+  height: 22px;
+  margin-left: -4px;
   flex-shrink: 0;
 }
 
@@ -1598,20 +1673,33 @@ button.set-row:active {
   box-shadow: inset 0 0 0 1px var(--line);
 }
 
-/* r06: a card that waits wears no amber rim (colour on a container): its dot and its words say it. Its words
-   end at Stop's box: Stop (40) + 8 + Answer (about 84) + 12 from the edge; the glyph stands 15 px inside its box
-   (review r06 #7; while Stop asks, "Stop now" stands alone in that room) */
-.now-card[data-waiting] .now-open {
-  padding-right: 144px;
+/* r06: a card that waits wears no amber rim (colour on a container): its dot and its words say it.
+   r07: the right-edge column (.now-side) takes its own room from each line: the title's line the clock's or
+   Answer's, the status line Stop's ("Stop now" while it asks); the activity line runs under both. */
+.now-head {
+  padding-right: 52px;
 }
 
-/* a running card: the activity line ends before the Stop glyph at the corner, and before "Stop now" while it asks */
-.now-card .now-last {
-  padding-right: 48px;
+.now-card[data-waiting] .now-head {
+  padding-right: 92px;
 }
 
-.now-card[data-ask]:not([data-waiting]) .now-last {
-  padding-right: 120px;
+.now-line {
+  padding-right: 64px;
+}
+
+.now-card[data-ask] .now-line {
+  padding-right: 96px;
+}
+
+/* review r07 #3: the step line under them keeps Stop's column clear too, since Stop's reach runs down over its end
+   (a tap on the step's last words stopped the turn) */
+.now-last {
+  padding-right: 64px;
+}
+
+.now-card[data-ask] .now-last {
+  padding-right: 96px;
 }
 
 .now-open {
@@ -1619,6 +1707,9 @@ button.set-row:active {
   flex-direction: column;
   gap: 8px;
   width: 100%;
+  /* 86 at least: a card of two lines holds Answer's and Stop's 48 px reaches with 4 and 6 px of the 10 px gap
+     between cards (review r07 #3) */
+  min-height: 86px;
   padding: 16px 18px 16px;
   text-align: left;
   border-radius: inherit;
@@ -1652,16 +1743,11 @@ button.set-row:active {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  line-height: 24px;
   font-size: var(--t-body);
   /* r05: as home's Now card (510): the screen's title leads, a card's name is one step under it */
   font-weight: var(--w-medium);
   color: var(--text);
-}
-
-.now-time {
-  flex-shrink: 0;
-  font-size: var(--t-small);
-  color: var(--text-2);
 }
 
 .now-line {
@@ -1734,74 +1820,94 @@ button.set-row:active {
   transition: width 240ms var(--ease-out);
 }
 
-/* Stop: a quiet key at the card's top right corner; a first tap asks ("Stop now"), the second stops */
-.now-acts {
+/* r07: the right-edge column: on the title's line (24 px) the clock or Answer, on the status line (20 px, 8 under
+   it) Stop; the same y on every card */
+.now-side {
   position: absolute;
-  right: 8px;
-  bottom: 8px;
+  top: 16px;
+  right: 18px;
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: flex-end;
   gap: 8px;
+  pointer-events: none;
 }
 
-/* a card that waits: its two acts stand in the middle of its height */
-.now-card[data-waiting] .now-acts {
-  top: 0;
-  bottom: 0;
-  right: 12px;
+.now-side > * {
+  pointer-events: auto;
 }
 
-.now-stop {
+/* the clock is no target: a tap on it opens the chat, as on the rest of the card (review r07 #3) */
+.now-side > .now-side-top {
+  pointer-events: none;
+}
+
+.now-side-top > .now-answer {
+  pointer-events: auto;
+}
+
+.now-side-top {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-width: 40px;
-  height: 40px;
-  padding: 0 12px;
+  height: 24px;
+}
+
+.now-time {
+  font-size: var(--t-small);
+  line-height: 24px;
+  color: var(--text-2);
+}
+
+/* Answer: the quiet filled key (one fill step and an even hairline), centred on the title's line, 48 px to the finger */
+.now-answer {
+  position: relative;
+  height: 32px;
+  padding: 0 14px;
   border-radius: var(--r-pill);
+  background-color: var(--fill-3);
+  box-shadow: var(--press-up, inset 0 0 0 1px var(--line-2));
   font-size: var(--t-small);
   font-weight: var(--w-medium);
   color: var(--text);
   transition: background-color 100ms, scale 120ms var(--ease-out);
 }
 
-.now-stop .stop-square.sm {
-  background: var(--text-3);
-}
-
-.now-stop:active {
-  background-color: var(--fill-2);
-}
-
-.now-answer {
-  height: 36px;
-  padding: 0 16px;
-  border-radius: var(--r-pill);
-  background-color: var(--text);
-  box-shadow: var(--key-up);
-  font-size: var(--t-small);
-  font-weight: var(--w-strong);
-  color: var(--ink);
-  transition: scale 120ms var(--ease-out);
-}
-
 .now-answer:active {
-  box-shadow: var(--key-down);
+  background-color: var(--fill-4, rgb(255 255 255 / 0.14));
   scale: 0.96;
+}
+
+/* Stop: its glyph and its word in the head's tone on the status line; a first tap asks ("Stop now", ivory), the
+   second stops. 44 px to the finger. */
+.now-stop {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 20px;
+  margin-right: -2px;
+  padding: 0 2px;
+  font-size: var(--t-small);
+  font-weight: var(--w-regular, 400);
+  color: var(--text-2);
+  transition: color 100ms, scale 120ms var(--ease-out);
+}
+
+.now-stop .stop-square.sm {
+  background: currentColor;
 }
 
 .now-stop[data-ask] {
-  background-color: var(--text);
-  color: var(--ink);
-}
-
-.now-stop[data-ask] .stop-square.sm {
-  background: var(--ink);
+  color: var(--text);
+  font-weight: var(--w-medium);
 }
 
 .now-stop:active {
   scale: 0.96;
+}
+
+.now-stop:disabled {
+  opacity: 0.5;
 }
 
 .now-key .tiles {

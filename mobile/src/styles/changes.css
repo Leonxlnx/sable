@@ -817,3 +817,29 @@ button.chg-row:active {
 .work-changes .diffstat {
   font-size: inherit;
 }
+
+/* r07: a wrapped line hangs 2 ch in from its indent (Changes.tsx `hangOf`): its first line starts where it always
+   did, its continuation under the code, never at the gutter */
+.dl[data-wrap] .dl-c {
+  padding-left: calc(var(--hang, 2) * 1ch);
+  text-indent: calc(var(--hang, 2) * -1ch);
+}
+
+/* r07: the first hint, a caption under the head in the second tone (it scrolls away with the lines) */
+.dl-caption {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 6px var(--gutter) 10px;
+  font-size: var(--t-small);
+  color: var(--text-2);
+  transition: opacity 160ms var(--ease-out), visibility 0s;
+}
+
+/* outside the hint it keeps its box, unseen (review r07 #4: the lines never move under the finger) */
+.dl-caption[data-off] {
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 120ms var(--ease-out), visibility 0s 120ms;
+}

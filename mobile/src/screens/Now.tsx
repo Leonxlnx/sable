@@ -38,7 +38,7 @@ export function NowScreen() {
   const desktop = useStore((s) => s.desktop);
   return (
     <div className="screen now">
-      <ScreenFootLight />
+      <ScreenFootLight seed="now" />
       <header className="sub-head">
         <button type="button" className="icon-btn back-btn" aria-label="Back" onClick={() => (haptic('tap'), veilFirst(() => nav.pop()))}>
           <Icon name="back" size={22} />
@@ -81,14 +81,13 @@ function NowCard({ id, now }: { id: string; now: number }) {
     setAsk(false);
     void conn.call('session.interrupt', { sessionId: id }).catch((err: Error) => toast(err.message, 'error'));
   };
+  const time = !waiting && (own || w.since) ? clockOf(now - (w.since ?? first)) : null;
   return (
     <li className="now-card" data-waiting={waiting || undefined} data-ask={ask || undefined}>
-      <button type="button" className="now-open" onClick={() => (haptic('tap'), veilFirst(() => nav.chat(id)))} aria-label={`${s.title}, ${PROVIDER_NAME[s.provider]}. ${waiting ? 'Waiting for you' : w.line}`}>
+      <button type="button" className="now-open" onClick={() => (haptic('tap'), veilFirst(() => nav.chat(id)))} aria-label={`${s.title}, ${PROVIDER_NAME[s.provider]}. ${waiting ? 'Waiting for you' : w.line}${time ? `, ${time}` : ''}`}>
         <span className="now-head">
           <ProviderMark provider={s.provider} size={14} />
           <span className="now-title">{s.title}</span>
-          {/* Its turn's clock; with the turn over, the tracked job's own (lib/live-words.ts: only where the bridge says when it began). */}
-          {!waiting && (own || w.since) && <span className="now-time num">{clockOf(now - (w.since ?? first))}</span>}
         </span>
         <span className="now-line">
           <span className="now-mark">{waiting ? <StatusMark tone="awaiting" size={12} /> : <Tiles size={14} />}</span>
@@ -105,20 +104,27 @@ function NowCard({ id, now }: { id: string; now: number }) {
           </span>
         )}
       </button>
-      {/* r06: what the card wants is its key: "Answer" on a card that waits. Stop is a quiet glyph (three filled
-          Stop pills were the heaviest things on the screen); pressed once it asks, as before. */}
-      <span className="now-acts">
+      {/* r07: one column at the card's right edge, the same on every card: on the title's line the turn's clock or,
+          on a card that waits, Answer (a quiet filled key: one primary per view, and the amber dot already says it
+          waits); on the status line Stop, a word with its glyph in the head's tone (a bare grey square read as a
+          smudge and took the title's room), which asks once. */}
+      <span className="now-side">
+        <span className="now-side-top">
+          {waiting && !ask ? (
+            <button type="button" className="now-answer" onClick={() => (haptic('tap'), veilFirst(() => nav.chat(id)))} aria-label={`Answer ${s.title}`}>
+              Answer
+            </button>
+          ) : time ? (
+            // (said by the card's own name: outside the button it read as loose text, review r07)
+            <span className="now-time num" aria-hidden>
+              {time}
+            </span>
+          ) : null}
+        </span>
         {canStop(s.status) && (
           <button type="button" className="now-stop" data-ask={ask || undefined} disabled={!online} onClick={stop} aria-label={ask ? `Stop ${s.title} now` : `Stop ${s.title}`}>
             <span className="stop-square sm" aria-hidden />
-            {ask && <span>Stop now</span>}
-          </button>
-        )}
-        {/* review r06 #7: while Stop asks, its word takes the place Answer had (the pill never grows over the
-            title, and never stands beside the other ivory key, where a near miss would stop the turn) */}
-        {waiting && !ask && (
-          <button type="button" className="now-answer" onClick={() => (haptic('tap'), veilFirst(() => nav.chat(id)))} aria-label={`Answer ${s.title}`}>
-            Answer
+            <span>{ask ? 'Stop now' : 'Stop'}</span>
           </button>
         )}
       </span>

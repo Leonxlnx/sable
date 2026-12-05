@@ -371,11 +371,12 @@ p {
   pointer-events: none;
 }
 
-/* a screen's light (ui/ScreenLight.tsx, 2.36): one band rising from the bottom edge, behind the screen's
-   cards. Never at the top: the status bar and the head's keys stand on clean ink. */
+/* a screen's light (ui/ScreenLight.tsx, 2.36): rising from the bottom edge, behind the screen's cards; r07 a ridge
+   (lib/ridge.ts RIDGE_CANVAS: its peak and the tint leading into it). Never at the top: the status bar and the
+   head's keys stand on clean ink. */
 .foot-light {
   inset: auto 0 0;
-  height: 220px;
+  height: 296px;
   z-index: 0;
 }
 
@@ -952,7 +953,8 @@ html[data-saver] .shimmer {
 .q-later,
 .now-stop,
 .now-answer,
-.pair-go {
+.pair-go,
+.pair-scan-link {
   position: relative;
 }
 
@@ -979,7 +981,8 @@ html[data-saver] .shimmer {
 .q-later::after,
 .now-stop::after,
 .now-answer::after,
-.pair-go::after {
+.pair-go::after,
+.pair-scan-link::after {
   content: '';
   position: absolute;
   inset: var(--hit, -4px 0);
@@ -1029,21 +1032,29 @@ html[data-saver] .shimmer {
   --hit: -8px 0;
 }
 
-/* a question's Skip and Later at the head (sheets.css): 44 px drawn, 48 px to the finger */
+/* a question's Skip and Later at the head (sheets.css), and the welcome's "Scan code instead" (review r07 #11): 44 px
+   drawn, 48 px to the finger */
 .q-skip,
-.q-later {
+.q-later,
+.pair-scan-link {
   --hit: -2px 0;
 }
 
-/* review r06 #10: Now's Stop (40 px) and Answer (36 px), the pairing key (40 px): drawn as they are, 48 px to the
-   finger (Stop and Answer stand 8 px apart, so their reaches meet and never overlap) */
-.now-stop,
+/* review r06 #10: the pairing key (40 px) drawn as it is, 48 px to the finger */
 .pair-go {
   --hit: -4px;
 }
 
+/* review r07 #3: Now's Answer (32 px, centred on the title's line, 12 px under the card's top) and Stop (a 20 px
+   word on the status line, 48 px under it) are 48 px each to the finger, meeting at Answer's lower edge (44):
+   Answer from 4 px over the card (of the 10 px gap between cards), Stop down to 92, over the step line's end, which
+   keeps that column clear (screens.css), and 6 px past a card of two lines (86 tall at least) */
 .now-answer {
-  --hit: -6px -4px;
+  --hit: -16px -6px 0;
+}
+
+.now-stop {
+  --hit: -4px -10px -24px;
 }
 
 /* ── a wide screen (2.35: a foldable opened, an Android tablet; the phone's own build, no split) ──
@@ -1071,10 +1082,12 @@ html[data-saver] .shimmer {
     margin-inline: auto;
   }
 
-  /* the three figures stand together at the card's start, not spread over its width as a table with gaps */
-  :root .computer-now {
-    grid-template-columns: repeat(3, 112px);
-    justify-content: start;
+  /* r07: the three figures fill the card in thirds parted by hairlines (packed at its start they left half of it
+     empty) */
+
+  /* r07: the meters 8 px tall at this length (at 5 the dithered head was lost along 690 px) */
+  :root .lm-meter {
+    height: 8px;
   }
 
   :root .home-bar {
@@ -1102,13 +1115,15 @@ html[data-saver] .shimmer {
     right: max(10px, calc(var(--col-pad) + 10px));
   }
 
+  /* r07: in the gutter right of the column, 12 px clear of the words' edge (over the text it hid a line's end) */
   :root .jump {
-    right: max(20px, calc(var(--col-pad) + 20px));
+    right: max(20px, calc(var(--col-pad) - 28px));
   }
 
+  /* r07: the keys 360 px at the most (510 px keys under a 330 px block of words) */
   :root .pair-main,
   :root .pair-actions {
-    width: min(420px, 100%);
+    width: min(360px, 100%);
     margin-inline: auto;
   }
 }
@@ -1146,12 +1161,57 @@ html[data-saver] .shimmer {
   :root:not([data-split]) .sheet.mp-sheet {
     width: 380px;
     margin-inline: auto max(10px, calc((100% - var(--col)) / 2 + 10px));
-    margin-bottom: calc(var(--pane-foot) + 56px);
+    /* r07: its foot 8 px over the pane's top (the pane at rest is 96 px tall: at 56 it hid half the draft) */
+    margin-bottom: calc(var(--pane-foot) + 104px);
     transform-origin: 100% 100%;
   }
 
+  /* r07: what floats is glass: the even rim all round (over the dimmed screen the ink and a shadow alone read as a
+     flat slab) */
   :root .sheet::before {
     inset: 0;
+    box-shadow: var(--rim-ring);
+  }
+
+  /* r07: a permission or a question floats 16 px clear of the screen's edge (a card with four round corners standing
+     12 px over the foot read as neither a sheet nor a card) */
+  /* (review r07 #7: the deck too, whatever card it holds and once it says nothing waits, so it never steps; and 8 px
+     clear of a navigation bar's own inset, which a three-button bar's 48 px swallowed whole) */
+  :root .sheet:has(.ask, .deck) {
+    margin-bottom: max(16px, calc(var(--sab) + 8px));
+  }
+
+  /* a question reads at about 520 px (the column's 725 held 40 characters of answer and the chat went from view).
+     Not the deck: it holds a permission and a question in turn and keeps one width (review r07 #7) */
+  :root .sheet:has(.ask-q):not(:has(.deck)) {
+    width: min(520px, calc(100% - var(--sal) - var(--sar) - 48px));
+  }
+
+  /* a permission's keys stand in one row at the right, each as wide as its words: Deny, the wider grants, then the
+     ivory key (an 870 px ivory slab over two unequal outlined keys). Only where the phone's own rule already lays
+     the quieter keys in a row (`keysInRow`: words that always fit the sheet's row): stacked keys stay stacked, or
+     the denials went out past the sheet's left edge (review r07 #1). Never the deny-with-note form, which keeps the
+     whole row (review r07 #2). It wraps rather than overflow, should an ivory key's words be long. */
+  :root .ask-actions:not(.q-actions):not(:has(> .ask-split[data-stack], > .ask-note)) {
+    flex-direction: row-reverse;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    align-items: center;
+  }
+
+  :root .ask-actions:not(.q-actions):not(:has(> .ask-split[data-stack], > .ask-note)) > .btn-block {
+    width: auto;
+    flex: none;
+    padding-inline: 22px;
+  }
+
+  :root .ask-actions:not(.q-actions):not(:has(> .ask-split[data-stack], > .ask-note)) > .ask-split {
+    flex-direction: row-reverse;
+  }
+
+  :root .ask-actions:not(.q-actions):not(:has(> .ask-split[data-stack], > .ask-note)) > .ask-split > .btn {
+    flex: none;
+    padding-inline: 18px;
   }
 
   :root .sheet-grip {
