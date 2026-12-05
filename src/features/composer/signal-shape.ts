@@ -47,6 +47,12 @@ export interface SignalSpec {
   bar?: { dx: number; dy: number };
   /** The card's tone (a steer lands at the waiting tone, 0.6); 1 when absent. */
   tone?: number;
+  /**
+   * The line takes this much longer to reach the card (ms): the conversation is still rising out of
+   * the card's place (flight.ts `riseWait`). It leaves the key with the press as always and travels
+   * slower; everything after its arrival keeps its own times.
+   */
+  wait?: number;
 }
 
 /** A late correction of the landing: what is still to come moves by (dx, dy), eased in from `at` over `dur` ms. */
@@ -256,7 +262,7 @@ export function planSignal(spec: SignalSpec, shifts: Shift[] = []): SignalPlan {
   const path = tracePath(from, to);
   const reach = lengthOf(path);
   const row = spec.kind === 'row';
-  const trip = tripMs(reach);
+  const trip = tripMs(reach) + Math.max(0, spec.wait ?? 0);
   const tail = tailMs(reach);
   const rmax = farthest(to, path[path.length - 1]) + EDGE_ROOM;
   const opening = openMs(rmax - EDGE_ROOM);

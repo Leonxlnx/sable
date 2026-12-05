@@ -25,3 +25,22 @@ export function takeCardLeft(now = performance.now(), within = 1000): boolean {
   cardLeft = 0;
   return hit;
 }
+
+let trayMoved = 0;
+
+/**
+ * The queue tray changes the dock's height now (QueueTray: a row came, left, the tray folds). Everything
+ * the tray moves glides on the rise's curve and clock (composer/stack-glide.ts `RISE`, `riseMs`), and
+ * the conversation's end, which follows the dock a frame later (Timeline.tsx), must take the same: on
+ * the dock's own curve it ran ahead of the tray's edge. A prompt card keeps the dock's curve.
+ */
+export function cueTrayMoved(now = performance.now()): void {
+  trayMoved = now;
+}
+
+/** Whether the dock's change being handled now is the queue tray's (true once per cue, and only for 400 ms after it). */
+export function takeTrayMoved(now = performance.now(), within = 400): boolean {
+  const hit = trayMoved > 0 && now - trayMoved <= within;
+  trayMoved = 0;
+  return hit;
+}

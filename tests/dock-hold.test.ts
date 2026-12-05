@@ -24,12 +24,15 @@ describe('frames flow again (composer/stack-glide.ts frameGate)', () => {
     expect([0, 16, 80, 96, 160, 176, 192].map(flows)).toEqual([false, false, false, false, false, false, true]);
   });
 
-  it('never waits longer than its limit, however the frames come', () => {
+  it('past its limit one frame on time is enough, and never the first frame after a long task', () => {
+    // A 300 ms task right after the click: the frame that follows it draws what the task left behind.
     const flows = frameGate(2, 24, 240);
+    expect([0, 7, 325, 332, 339].map(flows)).toEqual([false, false, false, true, true]);
+    // Frames that keep coming late: it waits on (whenFlowing's timer has the last word).
+    const slow = frameGate(2, 24, 240);
     const out: boolean[] = [];
-    for (let t = 0; t <= 300; t += 60) out.push(flows(t));
-    // 0, 60, 120, 180 wait; 240 is the limit.
-    expect(out).toEqual([false, false, false, false, true, true]);
+    for (let t = 0; t <= 300; t += 60) out.push(slow(t));
+    expect(out).toEqual([false, false, false, false, false, false]);
   });
 });
 

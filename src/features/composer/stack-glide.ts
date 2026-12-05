@@ -37,11 +37,54 @@ export function glideMs(travel: number): number {
   return Math.min(GLIDE_MAX_MS, Math.round(STACK_MS * Math.sqrt(a / GLIDE_NEAR)));
 }
 
-/** How far a glide that started `from` px away still has to go `elapsed` ms after it started. */
-export function glideLeft(from: number, elapsed: number, ms = STACK_MS): number {
+/** A glide's curve: what the compositor is given, and the same worked out (where a glide stands is never read from a computed style). */
+export interface GlideEase {
+  css: string;
+  at: (u: number) => number;
+}
+
+/**
+ * The curve a conversation rises on to make room for a sent message's card (Timeline.tsx). The dock's
+ * own curve does most of its way in its first 80 ms (its steepest stretch runs at 4.2 times its mean
+ * speed): right for a row of 28 px, but the 121 px a one-line message needs went by at up to 1,950 px/s,
+ * 26 to 66 px between two presented frames, on every send. This one leaves at its mean speed (so the
+ * press is answered in the first frame), peaks at 1.82 times it a quarter of the way in and lands
+ * softly; with `riseMs` no frame of a 60 Hz screen moves the conversation by more than 12 px.
+ */
+export const RISE: GlideEase = { css: 'cubic-bezier(0.3, 0.3, 0.4, 1)', at: bezier(0.3, 0.3, 0.4, 1) };
+/** `RISE`'s steepest slope (times its mean speed). */
+const RISE_PEAK = 1.82;
+/** The fastest a rise goes (px/ms): 12 px in a frame of 16.7 ms. */
+export const RISE_SPEED = 0.72;
+/** A rise never takes less, nor more (ms): a card of many lines goes faster than `RISE_SPEED` instead of dragging. */
+export const RISE_MIN_MS = 240;
+export const RISE_MAX_MS = 520;
+
+/** The clock of a rise of `travel` px (ms): as long as keeps its fastest frame at `RISE_SPEED`. */
+export function riseMs(travel: number): number {
+  return Math.round(Math.min(RISE_MAX_MS, Math.max(RISE_MIN_MS, (Math.abs(travel) * RISE_PEAK) / RISE_SPEED)));
+}
+
+/** When (ms after its start) a rise of `travel` px on `ms` has covered `way` px of it (pure). */
+export function riseReaches(travel: number, way: number, ms = riseMs(travel)): number {
+  if (!(way > 0)) return 0;
+  const share = Math.abs(travel) > 0 ? way / Math.abs(travel) : 1;
+  if (share >= 1) return ms;
+  let lo = 0;
+  let hi = 1;
+  for (let i = 0; i < 24; i++) {
+    const mid = (lo + hi) / 2;
+    if (RISE.at(mid) < share) lo = mid;
+    else hi = mid;
+  }
+  return lo * ms;
+}
+
+/** How far a glide that started `from` px away still has to go `elapsed` ms after it started (on the dock's curve, or `ease`). */
+export function glideLeft(from: number, elapsed: number, ms = STACK_MS, ease: (u: number) => number = curve): number {
   if (elapsed <= 0) return from;
   if (elapsed >= ms) return 0;
-  return from * (1 - curve(elapsed / ms));
+  return from * (1 - ease(elapsed / ms));
 }
 
 /**
@@ -106,8 +149,8 @@ export function rowMoves(before: ReadonlyMap<string, number>, after: ReadonlyMap
  * working line, the step and the task strip, each a burst of new tiles for the GPU): measured in the
  * packaged app, two frames came, then none for 75 ms, and the conversation stood 58 px from its end in
  * one frame and 5 px from it in the next. So a glide that follows a card waits, drawn where it stood,
- * until `need` frames in a row came no more than `late` ms after the one before, and never longer
- * than `max` ms.
+ * until `need` frames in a row came no more than `late` ms after the one before; after `max` ms one
+ * frame on time is enough.
  */
 export function frameGate(need = 2, late = 24, max = 240): (now: number) => boolean {
   let first = -1;
@@ -121,7 +164,11 @@ export function frameGate(need = 2, late = 24, max = 240): (now: number) => bool
     const gap = now - last;
     last = now;
     ok = gap <= late ? ok + 1 : 0;
-    return ok >= need || now - first >= max;
+    // Past the limit it still wants the frame before to have come on time: the first frame after a long
+    // task (300 ms of script right after a queue row was removed) is the one that draws what the task
+    // left behind, and a fold let go into it showed 8 px and then 28 px in the next 7 ms. `whenFlowing`
+    // has the last word (its timer).
+    return ok >= need || (now - first >= max && ok >= 1);
   };
 }
 
@@ -192,6 +239,8 @@ interface Run {
   held: boolean;
   /** What is held and let go with it (the live line's hold while the conversation comes down). */
   beside: Animation[];
+  /** Its curve when it is not the dock's (`GlideOpts.ease`). */
+  ease?: GlideEase;
   /** A follow (`followY`): a critically damped spring of frequency `w` (rad/s) from `from` at `v0` px/s, in place of the dock's curve. */
   spring?: { w: number; v0: number };
 }
@@ -250,7 +299,7 @@ function leftOf(r: Run, now: number): number {
   if (start === null) return r.from;
   const elapsed = now - (typeof start === 'number' ? start : r.t0);
   if (r.spring) return elapsed >= r.ms ? 0 : springAt(r.from, r.spring.v0, r.spring.w, elapsed / 1000).x;
-  return glideLeft(r.from, elapsed, r.ms);
+  return glideLeft(r.from, elapsed, r.ms, r.ease?.at);
 }
 
 /** How fast a run moves at `now` (px/s, toward its place negative when it is drawn lower): a follow carries it on. */
@@ -262,7 +311,7 @@ function speedOf(r: Run, now: number): number {
   if (elapsed >= r.ms) return 0;
   if (r.spring) return springAt(r.from, r.spring.v0, r.spring.w, Math.max(0, elapsed) / 1000).v;
   // The dock's curve, by its slope over two milliseconds.
-  return (glideLeft(r.from, elapsed + 1, r.ms) - glideLeft(r.from, Math.max(0, elapsed - 1), r.ms)) / (elapsed >= 1 ? 2 : 1) * 1000;
+  return (glideLeft(r.from, elapsed + 1, r.ms, r.ease?.at) - glideLeft(r.from, Math.max(0, elapsed - 1), r.ms, r.ease?.at)) / (elapsed >= 1 ? 2 : 1) * 1000;
 }
 
 /**
@@ -287,6 +336,8 @@ export interface GlideOpts {
    * (`glideMs(change)`); left out, the glide's own way decides (`glideMs(from)`).
    */
   ms?: number;
+  /** Its curve, when it is not the dock's (a conversation rising for a sent card: `RISE`). */
+  ease?: GlideEase;
   /** Wait, drawn where it stood, until frames flow again (`whenFlowing`): for a glide that follows a prompt card leaving. */
   hold?: boolean;
   /** Animations that share the glide's start: held with it, let go with it, cancelled with it. */
@@ -310,9 +361,9 @@ export function glideY(el: Element | null | undefined, d: number, now = performa
   runs.delete(el);
   if (Math.abs(from) < 0.5) return null;
   const ms = opts.ms ?? glideMs(from);
-  const anim = play(el, [{ translate: `0 ${from.toFixed(2)}px` }, { translate: '0 0' }], { duration: ms, easing: STACK_EASE });
+  const anim = play(el, [{ translate: `0 ${from.toFixed(2)}px` }, { translate: '0 0' }], { duration: ms, easing: opts.ease?.css ?? STACK_EASE });
   if (!anim) return null;
-  const run: Run = { from, t0: now, ms, anim, held: !!opts.hold, beside: (opts.beside?.() ?? []).filter((a): a is Animation => !!a) };
+  const run: Run = { from, t0: now, ms, anim, held: !!opts.hold, ease: opts.ease, beside: (opts.beside?.() ?? []).filter((a): a is Animation => !!a) };
   runs.set(el, run);
   if (run.held) {
     // Paused at its first frame: the thing is drawn where it stood.
@@ -326,6 +377,33 @@ export function glideY(el: Element | null | undefined, d: number, now = performa
     });
   }
   return anim;
+}
+
+/**
+ * Keeps `el`, which stands inside `host`, still on screen for the rest of the glide or follow under way
+ * on `host`: the host's own path the other way, on the host's own clock, both on the compositor. For a
+ * sent card's row that takes over from its flying copy while the conversation still rises (flight.ts
+ * `land`): the copy stood where the row rests, and a row brought there by a glide of its own (200 ms on
+ * another curve, against a conversation still moving) dipped 1 to 3 px and came back. Null when no
+ * glide runs on `host`, or it still waits (`hold`).
+ */
+export function rideAgainst(host: Element | null | undefined, el: Element | null | undefined): Animation | null {
+  const r = host ? runs.get(host) : undefined;
+  if (!el || !alive(r) || r.held) return null;
+  const effect = r.anim.effect as KeyframeEffect | null;
+  const keys = effect?.getKeyframes?.();
+  const timing = effect?.getTiming?.();
+  if (!effect || !keys?.length || !timing) return null;
+  const back: Keyframe[] = keys.map((k) => {
+    const y = parseFloat(String(k.translate ?? '0 0').trim().split(/\s+/)[1] ?? '0') || 0;
+    return { offset: k.offset, translate: `0 ${(-y).toFixed(2)}px` };
+  });
+  const a = play(el, back, { duration: Number(timing.duration) || r.ms, easing: timing.easing ?? 'linear' });
+  if (!a) return null;
+  // Its start is the host's: one clock (a host still pending starts with it, in the frame that first draws both).
+  if (r.anim.startTime !== null) a.startTime = r.anim.startTime;
+  r.beside.push(a);
+  return a;
 }
 
 /** The time of the frame being made (the document timeline's), else now: where every animation of this frame is read. */

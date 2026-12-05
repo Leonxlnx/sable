@@ -8,8 +8,8 @@ import { dissolve, ghostOf } from '@/lib/dissolve';
 import { play, reducedMotion } from '@/lib/motion';
 import { PAUSED_WORDS, acknowledgedOrder, bindRow, keepByHandWord, keptByHand, keyOf, trayActs, withExpected, type ExpectedRow, type TrayAct } from './queue-rows';
 import { landInTray, launchFromTray } from './flight';
-import { STACK_EASE, aboveTray, clearFor, glideMs, glideY, gliding, holdTogether, rowMoves, trayShare } from './stack-glide';
-import { cueCardLeft } from '@/features/session/dock-glide';
+import { RISE, aboveTray, clearFor, glideY, gliding, holdTogether, riseMs, rowMoves, trayShare } from './stack-glide';
+import { cueCardLeft, cueTrayMoved } from '@/features/session/dock-glide';
 import { removeQueued, reorderQueue, resumeQueue, sendQueuedNow } from '@/state/actions';
 import { useStore } from '@/state/store';
 
@@ -177,27 +177,35 @@ function glideTray(clip: HTMLElement, was: { height: number; rows: Map<string, n
   const share = trayShare(now.height) - trayShare(was.height);
   if (Math.abs(m.tray) < 0.5 && !m.rows.size) return;
   const t = performance.now();
-  // One clock for the whole change, from what it does to the dock's height (the conversation's end follows by the same).
-  const ms = glideMs(share);
+  // One clock and one curve for the whole change, from what it does to the dock's height (the
+  // conversation's end follows by the same, `cueTrayMoved`): the rise's (stack-glide.ts `RISE`), whose
+  // fastest frame is under half the dock's. The first row lifts the dock by 64 px: on the dock's curve
+  // that was 13 to 32 px between two presented frames, and 37 px across one late frame of a fold.
+  const ms = riseMs(share);
+  const ease = RISE;
+  // A row that came waits for the page as one taken out by hand does: the press is followed by the
+  // send's own layers and the row's render, and what moves sets off together once frames are on time.
+  if (share > 0.5) hold = true;
   const list = cq.querySelector<HTMLElement>('.cq-list');
   const open = list && list.scrollHeight <= list.clientHeight + 1;
   if (open) list.style.overflow = 'visible';
+  if (Math.abs(share) > 0.5) cueTrayMoved();
   // By hand and shorter: the conversation's end, which follows the dock, waits with it (Timeline.tsx).
   if (hold && share < -0.5) cueCardLeft();
-  const edge = glideY(cq, m.tray, t, { ms, hold });
+  const edge = glideY(cq, m.tray, t, { ms, ease, hold });
   for (const r of rowsOf(clip)) {
     const own = m.rows.get(r.getAttribute('data-qid') ?? '');
-    if (own) glideY(r, own, t, { ms, hold });
+    if (own) glideY(r, own, t, { ms, ease, hold });
   }
   // A removed row's copy stands still where the row was: against the tray's glide.
   for (const g of clip.querySelectorAll<HTMLElement>('[data-qghost]')) {
     g.removeAttribute('data-qghost');
-    glideY(g, -m.tray, t, { ms, hold });
+    glideY(g, -m.tray, t, { ms, ease, hold });
     // Its words are gone before the row coming down into its place reaches them (the rows have no
     // fill of their own: the two lines read over each other for a few frames).
     play(g.firstElementChild, [{ opacity: 1 }, { opacity: 0 }], { duration: WORDS_GONE, easing: 'ease-out', fill: 'forwards' });
   }
-  if (Math.abs(share) > 0.5) for (const el of aboveTray(clip)) glideY(el, share, t, { ms, hold });
+  if (Math.abs(share) > 0.5) for (const el of aboveTray(clip)) glideY(el, share, t, { ms, ease, hold });
   if (edge && open && list) {
     // Not while a later glide of the tray goes on, also one that still waits for the page (`hold`,
     // paused at its first frame): a second removal right after the first cancelled this glide, and its
@@ -228,16 +236,17 @@ function foldTray(clip: HTMLElement, height: number, fade: boolean, hold = false
   // 45 px. The ghost's own box (`overflow: hidden`) cuts it as the pane does.
   if (copy) copy.style.clipPath = 'none';
   const t = performance.now();
-  const ms = glideMs(share);
+  const ms = riseMs(share);
+  cueTrayMoved();
   // (Words that already flew out of the row are hidden in it, and stay so in the copy.)
   if (fade) for (const w of ghost.querySelectorAll<HTMLElement>('.cq-text')) if (w.style.opacity !== '0') play(w, [{ opacity: 1 }, { opacity: 0 }], { duration: WORDS_OUT, easing: 'ease-out', fill: 'forwards' });
-  const slide = copy ? play(copy, [{ translate: '0 0' }, { translate: `0 ${share}px` }], { duration: ms, easing: STACK_EASE, fill: 'forwards' }) : null;
+  const slide = copy ? play(copy, [{ translate: '0 0' }, { translate: `0 ${share}px` }], { duration: ms, easing: RISE.css, fill: 'forwards' }) : null;
   // Folded by hand: it waits for the page with the conversation's end (`takeByHand`); its words go at once.
   if (hold) {
     if (share > 0.5) cueCardLeft();
     holdTogether([slide]);
   }
-  for (const el of aboveTray(clip)) glideY(el, -share, t, { ms, hold });
+  for (const el of aboveTray(clip)) glideY(el, -share, t, { ms, ease: RISE, hold });
   const off = () => ghost.remove();
   if (slide) slide.finished.then(off, off);
   else off();
