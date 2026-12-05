@@ -165,6 +165,10 @@ export function PermissionBody({ sid, req, more, onLater, laterLabel = 'Later' }
           {req.description && req.description !== req.title && <p className="ask-sub">{req.description}</p>}
         </div>
         {more > 0 && <span className="ask-count num">+{more}</span>}
+        {/* r05: the one quiet action at the head's far end, as the question's Skip: the foot holds the answers alone */}
+        <button type="button" className="q-skip ask-head-later" disabled={!!busy} onClick={() => (haptic('tap'), onLater())}>
+          {laterLabel}
+        </button>
       </div>
 
       {command && (
@@ -306,7 +310,7 @@ export function PermissionBody({ sid, req, more, onLater, laterLabel = 'Later' }
           ) : (
             <motion.div key="keys" className="ask-actions" initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} transition={SNAP}>
               {/* The first grant is the one key of ivory; a second short grant and the denials share one row of
-                  equal keys; Later is a quiet word under them, never a key of the same weight as Deny. */}
+                  equal quiet keys (r05: a hairline, no fill); Later stands at the head's far end. */}
               {(() => {
                 const key = (o: (typeof grants)[number], cls: string) => (
                   <button key={o.id} type="button" className={`btn ask-btn ${cls}`} disabled={!!busy && busy !== o.id} data-busy={busy === o.id || undefined} onClick={() => choose(o)}>
@@ -327,9 +331,6 @@ export function PermissionBody({ sid, req, more, onLater, laterLabel = 'Later' }
                   </>
                 );
               })()}
-              <button type="button" className="btn ask-btn btn-ghost btn-block ask-later" disabled={!!busy} onClick={() => (haptic('tap'), onLater())}>
-                {laterLabel}
-              </button>
             </motion.div>
           )}
         </AnimatePresence>

@@ -18,7 +18,9 @@ const FOOT_BAND = { rise: 0, ink: false };
 export function FootLight({ provider, active, waiting }: { provider?: ProviderId; active?: boolean; waiting?: boolean }) {
   // Under a newer screen it rests (ui/covered.ts).
   const covered = useCovered();
-  return <Field className="foot-light" palette={paletteFor(provider)} amount={0.5} focusX={0.5} spread={0.9} band={FOOT_BAND} steady={0.5} glow={0.8} active={active && !covered} waiting={waiting} hidden={covered} />;
+  // r05: 0.8 over the band's lower fullest (lib/haze.ts BAND_FULL), so its cells thin out over the side fade
+  // instead of standing as an island in the middle
+  return <Field className="foot-light" palette={paletteFor(provider)} amount={0.8} focusX={0.5} spread={0.9} band={FOOT_BAND} steady={0.5} glow={0.8} active={active && !covered} waiting={waiting} hidden={covered} />;
 }
 
 /** The foot's light of a screen that belongs to no chat: the colour of the agent new chats start with. */

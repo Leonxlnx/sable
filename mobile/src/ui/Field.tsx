@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { ProviderId } from '@shared/protocol';
 import { onScreen, onScreenChange } from '@m/lib/screen';
 import { onSaver, saver } from '@m/lib/saver';
+import { BAND_FULL, hazeAt, reach, side } from '@m/lib/haze';
 
 /**
  * The dither field behind home and chats, as on the desktop: light that gathers at the lower edge,
@@ -35,10 +36,20 @@ export const paletteRgb = (p: Palette) => PALETTES[p];
 
 /** The page's ink (base.css --bg), for a band's ground. */
 const INK: RGB = [7, 7, 8];
-/** How full a foot band gets at its fullest (its last rows, under the bar): held level there, no hot core. */
-export const BAND_FULL = 0.72;
 
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);
+/** How far a band's side edge wanders from row to row (CSS px each way). */
+const SIDE_WANDER = 30;
+/** How far down a band's top edge wanders along its width (CSS px, up to twice this). */
+const TOP_WANDER = 10;
+
+/** The bar's left and right edge in its screen's layout (CSS px; a lift by the keyboard is a transform and does not count). */
+function spanOf(bar: HTMLElement | null, host: HTMLElement | null): { left: number; right: number } | null {
+  if (!bar || !host) return null;
+  let left = 0;
+  for (let el: HTMLElement | null = bar; el && el !== host; el = el.offsetParent as HTMLElement | null) left += el.offsetLeft;
+  return { left, right: left + bar.offsetWidth };
+}
 
 /**
  * The grain of the light (2.18): smooth value noise over a fixed lattice, the same on every start, so
@@ -162,8 +173,11 @@ export function Field({
    * The foot's light as one band (2.35): it rises from the screen's bottom edge, the same across the whole
    * width (a little fuller round `focusX`), and ends `rise` px above the bar's top edge (`under`), so the
    * bar floats on a lit ground and the glass over it is tinted evenly, never a pool inside the pane.
+   * r05: it ends well inside the screen's sides (lib/haze.ts `reach`: under the bar less 28 px at each end,
+   * never within 40 px of a side), level across its middle, 40% under 2.37's strength. `haze`: a Haze lies
+   * behind the conversation, and the band's ink is the haze's own ground, so the two meet with no edge.
    */
-  band?: { rise: number; ink?: boolean };
+  band?: { rise: number; ink?: boolean; haze?: boolean };
   /** Finer cells (2 px): a field that is looked at whole (the welcome). */
   fine?: boolean;
   /**
@@ -222,6 +236,13 @@ export function Field({
       for (let el: HTMLElement | null = bar; el && el !== host; el = el.offsetParent as HTMLElement | null) top += el.offsetTop;
       return Math.max(0, Math.floor((top + (live.current.band ? -live.current.band.rise : 20)) / CELL));
     };
+    // The band's reach across the screen (lib/haze.ts), per column; and the haze's cover under it, per cell.
+    let sideCols = new Float32Array(0);
+    let hz = new Float32Array(0);
+    // The cells' own side fade, per cell: the reach's ends wander a little from row to row (the grain), so the
+    // cells thin out along an uneven edge (one straight edge for every row read as a block with ruled sides).
+    let sideCells = new Float32Array(0);
+    let topOff = new Float32Array(0);
 
     const shape = () => {
       const { focusX: fx, focusY: fy, spread: sp } = live.current;
@@ -230,6 +251,30 @@ export function Field({
       // A phone on its side: the light stays a pool at the foot, as tall as in portrait, never a wash
       // over the whole conversation (its distances were measured against the short height).
       const wide = cols > rows ? (cols / rows) ** 1.5 : 1;
+      if (live.current.band) {
+        const span = spanOf(barOf(), canvas.parentElement);
+        const rc = reach(box.width, span);
+        sideCols = new Float32Array(cols);
+        for (let x = 0; x < cols; x++) sideCols[x] = side((x + 0.5) * CELL, rc);
+        topOff = Float32Array.from({ length: cols }, (_, x) => noise2((x * CELL) / 52 + 2.2, 4.4) * ((2 * TOP_WANDER) / CELL));
+        sideCells = new Float32Array(cols * rows);
+        const mid = (rc[0] + rc[1]) / 2;
+        for (let y = 0; y < rows; y++) {
+          const yy = (y * CELL) / 46;
+          const wl = (noise2(yy + 5.1, 1.3) - 0.5) * 2 * SIDE_WANDER;
+          const wr = (noise2(yy + 9.4, 7.7) - 0.5) * 2 * SIDE_WANDER;
+          for (let x = 0; x < cols; x++) {
+            const px = (x + 0.5) * CELL;
+            sideCells[y * cols + x] = side(px - (px < mid ? wl : wr), rc);
+          }
+        }
+        hz = new Float32Array(live.current.band.haze ? cols * rows : 0);
+        if (hz.length)
+          for (let y = cutRow; y < rows; y++) {
+            const up = (rows - y - 0.5) * CELL;
+            for (let x = 0; x < cols; x++) hz[y * cols + x] = hazeAt(up, box.height, sideCols[x]);
+          }
+      }
       for (let y = 0; y < rows; y++) {
         const ny = y / rows;
         for (let x = 0; x < cols; x++) {
@@ -239,10 +284,12 @@ export function Field({
           const i = y * cols + x;
           if (live.current.band) {
             // One band from the bottom edge: fullest there, thinning to nothing at its top; a hair fuller round the focus.
-            // 2.37: its foot is held level (BAND_FULL) and the focus barely leans, so the light under the bar glows
-            // evenly across the width instead of gathering into one bright core under the pane.
-            const v = y < cutRow ? 0 : (y - cutRow + 1) / Math.max(1, rows - cutRow);
-            base[i] = Math.min(BAND_FULL, v ** 1.7) * (1 - 0.12 * Math.min(1, Math.abs(x / cols - fx) / sp));
+            // 2.37: its foot is held level (BAND_FULL), so the light under the bar glows evenly across the width
+            // instead of gathering into one bright core under the pane; r05: no lean to the focus at all, and the
+            // sides fade out well inside the screen (no cell beside the pane or in a margin).
+            // (its top wanders a little along the width too, never above its first row: no ruled top edge)
+            const v = y < cutRow ? 0 : Math.max(0, y - cutRow + 1 - topOff[x]) / Math.max(1, rows - cutRow);
+            base[i] = Math.min(BAND_FULL, v ** 1.7) * sideCells[i];
           } else base[i] = y < cutRow ? 0 : Math.max(0, 1 - d) ** 1.6;
           // two octaves of the grain, in square units (the bands keep their shape on any screen)
           const u = x / cols;
@@ -377,6 +424,7 @@ export function Field({
       const inkRise = live.current.band && live.current.band.ink !== false ? Math.max(1, Math.min(20, live.current.band.rise * 0.8) / CELL) : 0;
       // Where the light thins out no cell is lit (a band's tail is longer: more of it is tint alone).
       const tail = !glow ? 0 : live.current.band ? 0.1 : 0.045;
+      const cellRow = live.current.band ? cutRow + Math.round(live.current.band.rise / CELL) : 0;
       for (const [y0, y1] of all ? [[0, rows] as [number, number]] : lit)
       for (let y = y0; y < y1; y++) {
         const ny = y / rows;
@@ -394,7 +442,8 @@ export function Field({
           for (let x = 0, i = y * cols; x < cols; x++, i++) {
             const dx = x / cols - bx;
             const crest = Math.exp(-(((Math.sqrt(dx * dx + dy * dy) - waveR) / 0.05) ** 2));
-            const level = crest * wave * 0.46 * low * low * 3 + BAYER[(y & 3) * 4 + (x & 3)] - 0.5;
+            // r05: within the band's reach (no cell of a beat in the side margins beside the words either)
+            const level = crest * wave * 0.46 * low * low * 3 * (sideCols.length ? sideCols[x] : 1) + BAYER[(y & 3) * 4 + (x & 3)] - 0.5;
             if (level < 0.5) {
               data[i * 4 + 3] = 0;
               continue;
@@ -443,8 +492,11 @@ export function Field({
               b += (crest - trough) * wave * (stage ? lightAt * 1.7 : 0.25 + base[i]) * low * low;
             }
             // With an underlight the far tail is the tint alone: no lonely cells, no dotted rows where the light ends.
-            const level = Math.max(0, b - tail) * 3 + bay - 0.5;
-            k = top && stage && stage.cells === false ? 0 : Math.min(3, Math.floor(level + 0.5));
+            // r05: in a band the tail follows the side fade, so the cells thin out evenly across it (with the full
+            // tail they stopped within some 30 px: a block of cells with straight sides)
+            const level = Math.max(0, b - (sideCells.length ? tail * sideCells[i] : tail)) * 3 + bay - 0.5;
+            // r05: a band lights no cell above the bar's top edge (over the words it is ink and tint alone).
+            k = (top && stage && stage.cells === false) || y < cellRow ? 0 : Math.min(3, Math.floor(level + 0.5));
           }
           if (k <= 0) {
             // No cell here (too dark, or between the streaks): the underlight alone. The same light before its
@@ -460,10 +512,12 @@ export function Field({
               continue;
             }
             const tint = (hasHigh && h > b0 * amt ? topStops : stops)[0];
-            const mix = under / Math.max(0.004, cover);
-            data[i * 4] = INK[0] + (tint[0] - INK[0]) * mix;
-            data[i * 4 + 1] = INK[1] + (tint[1] - INK[1]) * mix;
-            data[i * 4 + 2] = INK[2] + (tint[2] - INK[2]) * mix;
+            // The ink is the haze's own ground where a haze lies behind (no edge where the two meet).
+            const ground = ink && hz.length ? hz[i] * ink : 0;
+            const mix = (ground + under * (1 - ink)) / Math.max(0.004, cover);
+            data[i * 4] = INK[0] + (tint[0] - INK[0]) * mix + bay - 0.5;
+            data[i * 4 + 1] = INK[1] + (tint[1] - INK[1]) * mix + bay - 0.5;
+            data[i * 4 + 2] = INK[2] + (tint[2] - INK[2]) * mix + bay - 0.5;
             data[i * 4 + 3] = a;
             continue;
           }
@@ -602,4 +656,81 @@ export function Field({
   }, [focusX, focusY, spread, stageKey, band?.rise]);
 
   return <canvas ref={ref} className={`field ${className ?? ''}`} aria-hidden />;
+}
+
+/**
+ * The haze (r05 of the design run): a low, even light of the agent's colour behind the conversation, rising a
+ * little from the foot (lib/haze.ts), so the prompt bar never floats over a black void and the band over the
+ * conversation (`Field` with `band.haze`) has no top edge: the band's ink is this haze's own ground. Tint
+ * alone, no cell, out of the margins; dithered per cell (no rings at 8 bits). One still frame: drawn when its
+ * size, its bar's width, its palette or waiting changes, never per frame.
+ */
+export function Haze({ palette, waiting = false, hidden = false, under, className }: { palette: Palette; waiting?: boolean; hidden?: boolean; under?: string; className?: string }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const live = useRef({ palette, waiting, hidden, under });
+  live.current = { palette, waiting, hidden, under };
+  const api = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    const canvas = ref.current;
+    const ctx = canvas?.getContext('2d', { alpha: true });
+    if (!canvas || !ctx) return;
+    const CELL = 2;
+    let key = '';
+    let raf = 0;
+    const draw = () => {
+      raf = 0;
+      if (live.current.hidden) return;
+      const host = canvas.parentElement;
+      const bar = live.current.under && host ? host.querySelector<HTMLElement>(live.current.under) : null;
+      const r = canvas.getBoundingClientRect();
+      const width = Math.max(1, r.width);
+      const height = Math.max(1, r.height);
+      const span = spanOf(bar, host);
+      const tint = PALETTES[live.current.waiting ? 'amber' : live.current.palette][0];
+      const k = `${Math.ceil(width / CELL)}|${Math.ceil(height / CELL)}|${span?.left}|${span?.right}|${tint.join()}`;
+      if (k === key) return;
+      key = k;
+      const cols = Math.ceil(width / CELL);
+      const rows = Math.ceil(height / CELL);
+      canvas.width = cols;
+      canvas.height = rows;
+      const img = ctx.createImageData(cols, rows);
+      const d = img.data;
+      const rc = reach(width, span);
+      const sides = Float32Array.from({ length: cols }, (_, x) => side((x + 0.5) * CELL, rc));
+      for (let y = 0; y < rows; y++) {
+        const up = (rows - y - 0.5) * CELL;
+        for (let x = 0; x < cols; x++) {
+          const c = hazeAt(up, height, sides[x]);
+          if (c <= 0) continue;
+          const bay = BAYER[(y & 3) * 4 + (x & 3)] - 0.5;
+          const i = (y * cols + x) * 4;
+          d[i] = INK[0] + (tint[0] - INK[0]) * c + bay;
+          d[i + 1] = INK[1] + (tint[1] - INK[1]) * c + bay;
+          d[i + 2] = INK[2] + (tint[2] - INK[2]) * c + bay;
+          d[i + 3] = 255;
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+    };
+    const ask = () => {
+      if (!raf) raf = requestAnimationFrame(draw);
+    };
+    api.current = ask;
+    draw();
+    const ro = new ResizeObserver(ask);
+    ro.observe(canvas);
+    const host = canvas.parentElement;
+    const bar = live.current.under && host ? host.querySelector<HTMLElement>(live.current.under) : null;
+    if (bar) ro.observe(bar);
+    return () => {
+      ro.disconnect();
+      cancelAnimationFrame(raf);
+      api.current = null;
+    };
+  }, []);
+  useEffect(() => {
+    api.current?.();
+  }, [palette, waiting, hidden]);
+  return <canvas ref={ref} className={`haze ${className ?? ''}`} aria-hidden />;
 }

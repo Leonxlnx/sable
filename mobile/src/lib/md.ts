@@ -40,6 +40,9 @@ export function keepHyphens(html: string): string {
     .join('');
 }
 
+/** The longest code chip kept whole on its line, in characters (the desktop's rule, 0.2.73: 28). */
+export const CHIP_WHOLE = 28;
+
 const md = new Marked({
   gfm: true,
   breaks: false,
@@ -62,7 +65,8 @@ const md = new Marked({
     codespan({ text }: Tokens.Codespan) {
       // Marked 16 hands the span's raw text (`<b>x</b>` stays a tag): the file test reads it as it is,
       // and what shows is escaped, so an answer can never put markup in the app.
-      return fileChip(text) ?? `<code>${esc(text)}</code>`;
+      // r05: a short chip never splits across two lines (base: nowrap); a long one may break inside (`md-long`).
+      return fileChip(text) ?? (CHIP_WHOLE < [...text].length ? `<code class="md-long">${esc(text)}</code>` : `<code>${esc(text)}</code>`);
     },
     code({ text, lang }: Tokens.Code) {
       const l = (lang ?? '').trim().split(/\s+/)[0].toLowerCase();
@@ -149,6 +153,16 @@ const BRACKETED_FILE = /\((<span class="md-file"[^>]*>(?:(?!<\/span>)[\s\S])*?<s
  */
 export const unbracketFiles = (html: string) => (html.includes('(<span class="md-file"') ? html.replace(BRACKETED_FILE, '$1') : html);
 
+/** A file chip after an opening parenthesis at the very end of what is written so far (its closer not yet come). */
+const OPEN_FILE_AT_END = /\((<span class="md-file"[^>]*>(?:(?!<\/span>)[\s\S])*?<span class="md-file-name">[^<]*<\/span>(?:<span class="md-file-line">[^<]*<\/span>)?<\/span>)((?:<\/[a-z0-9]+>\s*)*)$/;
+
+/**
+ * While an answer streams, "(`session.ts`" stands for a few frames before its ")" comes, and the "(" showed
+ * until the pair went (unbracketFiles): the chip stepped one character left mid-stream (r05). The opening
+ * parenthesis of a chip at the end of a streaming text waits unseen, as its closer will take it away.
+ */
+export const unbracketOpenFile = (html: string) => (html.includes('(<span class="md-file"') ? html.replace(OPEN_FILE_AT_END, '$1$2') : html);
+
 export function renderMarkdown(text: string, streaming = false): string {
   if (!streaming) {
     const hit = cache.get(text);
@@ -158,6 +172,7 @@ export function renderMarkdown(text: string, streaming = false): string {
   try {
     // Tables scroll sideways inside a card of their own.
     html = unbracketFiles((md.parse(text, { async: false }) as string).replace(/<table>/g, '<div class="md-table"><table>').replace(/<\/table>/g, '</table></div>'));
+    if (streaming) html = unbracketOpenFile(html);
   } catch {
     html = `<p>${esc(text)}</p>`;
   }

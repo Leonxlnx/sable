@@ -169,7 +169,10 @@ export function AccountsScreen() {
                             <span className="lm-used num">{usedWords(pct)}</span>
                           </div>
                           <span className="lm-meter" data-level={windowLevel(top, now)} role="progressbar" aria-label={top.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
-                            <span className="lm-fill" style={{ '--p': Math.max(pct, pct > 0 ? 1.5 : 0) / 100 } as CSSProperties} />
+                            {/* r05: inside its track, as on Limits (bare, the fill slid out past the screen's left edge) */}
+                            <span className="lm-track">
+                              <span className="lm-fill" style={{ '--p': Math.max(pct, pct > 0 ? 1.5 : 0) / 100 } as CSSProperties} />
+                            </span>
                           </span>
                           {resetsText(top.resetsAt, now) && <div className="lm-note num">{capital(resetsText(top.resetsAt, now)!)}{windows.length > 1 ? ` · ${windows.length - 1} more ${windows.length === 2 ? 'window' : 'windows'} in Limits` : ''}</div>}
                         </div>

@@ -9,7 +9,7 @@ import { SNAP } from '@m/ui/motion';
 import { Icon } from '@m/ui/icons';
 import { LogoMark, Ring } from '@m/ui/marks';
 import { Scanner } from './Scanner';
-import { clockOf, useSecond } from '@m/lib/live-words';
+import { useSecond, waitClock } from '@m/lib/live-words';
 
 type Step =
   | { kind: 'idle' }
@@ -228,9 +228,7 @@ export function Pair({
         <p className="pair-sub">
           Shown there as {step.phone}
           {/* 2.37: how long it has asked, so a wait reads as alive (and a long one as long) */}
-          <span className="pair-wait num">
-            <WaitClock />
-          </span>
+          <WaitClock />
         </p>
       </>
     );
@@ -259,7 +257,8 @@ export function Pair({
           the mark, in the palette's own orange (fine cells, an underlight for depth: dithered, no rings). */}
       {/* 2.37: its hottest part lies below the screen's edge, so the keys stand on the warm field, never on its core;
           on a wide screen it reaches less far up (its distances follow the screen's shape), so the words stand on ink. */}
-      <Field palette="ember" amount={1.7} focusX={0.62} focusY={1.3} spread={WIDE_PAIR() ? 1.3 : 1.95} steady={0.3} glow={0.8} fine active={busy} />
+      {/* r05: calmer (1.7 was loud for a calm welcome), its hottest light low at the right edge, off the keys */}
+      <Field palette="ember" amount={1.15} focusX={0.94} focusY={1.34} spread={WIDE_PAIR() ? 1.3 : 1.95} steady={0.3} glow={0.8} fine active={busy} />
       <div className="pair-main">
         <motion.div ref={mark} className="pair-mark" data-busy={busy || undefined} initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={SNAP}>
           <LogoMark size={76} cells />
@@ -378,5 +377,6 @@ const WIDE_PAIR = () => typeof window !== 'undefined' && window.innerWidth >= 70
 function WaitClock() {
   const [from] = useState(() => Date.now());
   const now = useSecond(true);
-  return <>{clockOf(now - from)}</>;
+  const words = waitClock(now - from);
+  return words ? <span className="pair-wait num">{words}</span> : null;
 }

@@ -23,7 +23,7 @@ import { servingLabel, tailLabel, waited, workCounts } from '@shared/work-label'
 import { backgroundSince, runningMonitors } from '@m/lib/work-now';
 import { openWorkSheet, WorkSheet } from './WorkSheet';
 import { veilFirst } from '@m/ui/screen-veil';
-import { Field, paletteFor } from '@m/ui/Field';
+import { Field, Haze, paletteFor } from '@m/ui/Field';
 import { Icon } from '@m/ui/icons';
 import { PROVIDER_NAME, ProviderMark, RaceGlyph, Ring, StatusMark, Tiles } from '@m/ui/marks';
 import { IME_EASE, reduced, SNAP } from '@m/ui/motion';
@@ -37,7 +37,7 @@ import { ItemRow, StandIn, TurnGuard, TurnView } from './Timeline';
 import { mayCall } from '../web/allow';
 
 /** The foot's light: one band from the bottom edge to this far above the prompt bar, where the conversation goes into ink. */
-const FOOT_BAND = { rise: 56 };
+const FOOT_BAND = { rise: 56, haze: true };
 
 const PAGE = 24;
 const FIRST = 5;
@@ -108,6 +108,7 @@ export function Chat({ id, at, seq, find }: { id: string; at?: string; seq?: num
 
   return (
     <div className="screen chat" data-live={live || undefined} data-waiting={waiting || undefined}>
+      <Haze palette={paletteFor(s.provider)} waiting={waiting} under=".composer, .ro-foot" hidden={covered} />
       <Field palette={paletteFor(s.provider)} amount={0.82} focusX={0.5} spread={0.8} active={live && !covered} waiting={waiting} under=".composer, .ro-foot" band={FOOT_BAND} glow={0.9} steady={0.5} hidden={covered} />
       <ChatHead
         title={s.title}

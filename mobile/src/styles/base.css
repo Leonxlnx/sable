@@ -617,31 +617,34 @@ p {
   display: inline-grid;
   grid-template-columns: repeat(4, 1fr);
   grid-template-rows: repeat(4, 1fr);
+  /* r05: the desktop's mark (art.css): cells with a hair between them, a pass of light through them */
+  gap: calc(var(--s) * 0.07);
   width: var(--s);
   height: var(--s);
   flex-shrink: 0;
 }
 
 .tiles i {
+  border-radius: 16%;
   background: var(--text);
-  opacity: 0.16;
-  /* 2.21: the mark builds itself cell by cell in dither order, stands whole a moment, and lets go in
-     the same order (the launch's build at hand size); the only loop of the app's own marks */
-  animation: tile 2.2s linear infinite;
-  animation-delay: calc(var(--d) * 64ms);
+  opacity: 0.2;
+  /* r05: one weight lighter, the desktop's: a pass of light runs through the cells in dither order, each
+     lights, holds a beat and settles back (2.21 held every cell lit for half the loop: a white block);
+     the only loop of the app's own marks */
+  animation: tile 1.6s cubic-bezier(0.32, 0.72, 0, 1) infinite;
+  animation-delay: calc(var(--d) * 62ms);
 }
 
 @keyframes tile {
-  0% {
-    opacity: 0.16;
+  0%,
+  100% {
+    opacity: 0.2;
   }
-  3%,
-  52% {
+  14% {
     opacity: 1;
   }
-  58%,
-  100% {
-    opacity: 0.16;
+  42% {
+    opacity: 0.5;
   }
 }
 

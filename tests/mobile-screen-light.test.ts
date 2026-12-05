@@ -51,7 +51,7 @@ describe('the light of every screen lives at its foot (2.36)', () => {
   it('the field works a cell out with no closure of its own', () => {
     const field = src('ui/Field.tsx');
     expect(field).not.toMatch(/const dim = \(\) =>/);
-    expect(field).toContain('const level = Math.max(0, b - tail) * 3 + bay - 0.5;');
+    expect(field).toContain('const level = Math.max(0, b - (sideCells.length ? tail * sideCells[i] : tail)) * 3 + bay - 0.5;');
   });
 });
 
@@ -179,7 +179,7 @@ describe('2.35: small pure pieces', () => {
   });
   it('a sheet\'s rim lies over what it holds, and the screen behind steps far back', () => {
     const css = src('styles/sheets.css');
-    expect(/\.sheet::before \{[^}]*\}/.exec(css)![0]).toContain('box-shadow: var(--rim-ring);');
+    expect(/\.sheet::before \{[^}]*\}/.exec(css)![0]).toContain('box-shadow: none;'); // r05: no rim, the ink and shadow make the edge
     expect(/\.sheet-scrim \{[^}]*\}/.exec(css)![0]).toContain('background: rgb(0 0 0 / 0.74);');
     expect(/\.slider-fill \{[^}]*\}/.exec(css)![0]).toContain('width: calc(var(--u) * 100%);');
     expect(css).not.toMatch(/\.slider-fill::after/);
