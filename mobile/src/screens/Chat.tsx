@@ -36,6 +36,9 @@ import { ReviewLine } from './Review';
 import { ItemRow, StandIn, TurnGuard, TurnView } from './Timeline';
 import { mayCall } from '../web/allow';
 
+/** The foot's light: one band from the bottom edge to this far above the prompt bar, where the conversation goes into ink. */
+const FOOT_BAND = { rise: 44 };
+
 const PAGE = 24;
 const FIRST = 5;
 /** Frames a search hit that was folded away is waited for once its folds were told to open. */
@@ -103,7 +106,7 @@ export function Chat({ id, at, seq, find }: { id: string; at?: string; seq?: num
 
   return (
     <div className="screen chat" data-live={live || undefined} data-waiting={waiting || undefined}>
-      <Field palette={paletteFor(s.provider)} amount={0.7} focusX={0.62} focusY={0.985} spread={0.6} active={live} waiting={waiting} under=".composer, .ro-foot" />
+      <Field palette={paletteFor(s.provider)} amount={0.46} focusX={0.5} spread={0.8} active={live} waiting={waiting} under=".composer, .ro-foot" band={FOOT_BAND} glow={0.9} steady={0.55} />
       <ChatHead
         title={s.title}
         sub={connState === 'open' ? [s.chat ? undefined : baseName(homeFolder(s)), accountWord].filter(Boolean).join(' · ') || undefined : undefined}
@@ -754,6 +757,7 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
   }, [aim, fresh, id]);
 
   return (
+    <>
     <div
       className="thread"
       ref={scroller}
@@ -801,6 +805,8 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
         {/* The prompt bar lies over the conversation (2.21): this much room after the last line, so it can scroll out from under the glass. */}
         <div className="thread-foot" aria-hidden />
       </div>
+    </div>
+      {/* The jump key has its own lane: over the foot's light, above the prompt bar's right end (2.35). */}
       <AnimatePresence>
         {showJump && (
           <motion.button
@@ -828,7 +834,7 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
           </motion.button>
         )}
       </AnimatePresence>
-    </div>
+    </>
   );
 }
 

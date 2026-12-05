@@ -33,6 +33,9 @@ export const paletteFor = (p: ProviderId | undefined): Palette => (p === 'codex'
 /** The palette's middle colour, for pieces of the field drawn elsewhere (CSS). */
 export const paletteRgb = (p: Palette) => PALETTES[p];
 
+/** The page's ink (base.css --bg), for a band's ground. */
+const INK: RGB = [7, 7, 8];
+
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);
 
 /**
@@ -120,6 +123,8 @@ export function Field({
   alert = false,
   under,
   steady = 0,
+  band,
+  glow = 0,
   className,
 }: {
   palette: Palette;
@@ -148,11 +153,22 @@ export function Field({
    * A small light (a screen's head) would otherwise be dense on a crest and gone in a trough.
    */
   steady?: number;
+  /**
+   * The foot's light as one band (2.35): it rises from the screen's bottom edge, the same across the whole
+   * width (a little fuller round `focusX`), and ends `rise` px above the bar's top edge (`under`), so the
+   * bar floats on a lit ground and the glass over it is tinted evenly, never a pool inside the pane.
+   */
+  band?: { rise: number };
+  /**
+   * An underlight (2.35): under the cells the light is also there as a soft tint of the palette's deepest
+   * step, its strength dithered per cell (no rings at 8 bits). The cells are the light's grain, this is its depth.
+   */
+  glow?: number;
   className?: string;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
-  const live = useRef({ palette, amount, active, focusX, focusY, spread, hidden, waiting, stage, floor, alert, under, steady });
-  live.current = { palette, amount, active, focusX, focusY, spread, hidden, waiting, stage, floor, alert, under, steady };
+  const live = useRef({ palette, amount, active, focusX, focusY, spread, hidden, waiting, stage, floor, alert, under, steady, band, glow });
+  live.current = { palette, amount, active, focusX, focusY, spread, hidden, waiting, stage, floor, alert, under, steady, band, glow };
   const stageKey = stage ? `${stage.x}|${stage.y}|${stage.up}|${stage.down}|${stage.spread}|${stage.amount}` : '';
   const api = useRef<{ kick: () => void; reshape: () => void } | null>(null);
 
@@ -163,7 +179,7 @@ export function Field({
     if (!ctx) return;
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
     // The stage is seen whole, so its cells are finer; it draws only the rows its light reaches (`lit`).
-    const CELL = live.current.stage ? 2 : 3;
+    const CELL = live.current.stage || live.current.band ? 2 : 3;
     // Rows that can show light, as [from, to) ranges: the rest of the canvas is never touched.
     let lit: [number, number][] = [];
     // The whole image goes to the canvas once after the shape changed (rows that went dark are cleared).
@@ -197,7 +213,7 @@ export function Field({
       // Its place in the layout (a lift by the keyboard is a transform and does not count).
       let top = 0;
       for (let el: HTMLElement | null = bar; el && el !== host; el = el.offsetParent as HTMLElement | null) top += el.offsetTop;
-      return Math.max(0, Math.floor((top + 20) / CELL));
+      return Math.max(0, Math.floor((top + (live.current.band ? -live.current.band.rise : 20)) / CELL));
     };
 
     const shape = () => {
@@ -214,7 +230,11 @@ export function Field({
           const dy = (ny - fy) * aspect;
           const d = (Math.sqrt(dx * dx + dy * dy) / sp) * wide;
           const i = y * cols + x;
-          base[i] = y < cutRow ? 0 : Math.max(0, 1 - d) ** 1.6;
+          if (live.current.band) {
+            // One band from the bottom edge: fullest there, thinning to nothing at its top; a little fuller round the focus.
+            const v = y < cutRow ? 0 : (y - cutRow + 1) / Math.max(1, rows - cutRow);
+            base[i] = v ** 1.7 * (1 - 0.3 * Math.min(1, Math.abs(x / cols - fx) / sp));
+          } else base[i] = y < cutRow ? 0 : Math.max(0, 1 - d) ** 1.6;
           // two octaves of the grain, in square units (the bands keep their shape on any screen)
           const u = x / cols;
           const v = ny * aspect;
@@ -284,7 +304,7 @@ export function Field({
     const draw = () => {
       // Hidden: skipped; showing again kicks a fresh frame (the effect on `hidden` below).
       if (!img || live.current.hidden) return;
-      const { amount: amt, waiting, stage, floor, alert, active, steady: even } = live.current;
+      const { amount: amt, waiting, stage, floor, alert, active, steady: even, glow } = live.current;
       const stops = PALETTES[waiting ? 'amber' : live.current.palette];
       const topStops = alert ? PALETTES.amber : stops;
       const now = performance.now();
@@ -343,6 +363,8 @@ export function Field({
       }
       // A chat's beat may reach any row; otherwise only the rows the light reaches.
       const all = !!wave && !stage;
+      // How many rows the band's ink takes to come in (0: no band).
+      const inkRise = live.current.band ? Math.max(1, (live.current.band.rise * 0.8) / CELL) : 0;
       for (const [y0, y1] of all ? [[0, rows] as [number, number]] : lit)
       for (let y = y0; y < y1; y++) {
         const ny = y / rows;
@@ -380,8 +402,23 @@ export function Field({
           const bay = BAYER[(y & 3) * 4 + (x & 3)];
           // Too dark to light this cell whatever the streaks do: nothing to work out (most of the page).
           // (On the stage a wave only moves the light that is there, so this holds during a beat too.)
+          // The underlight: the same light before its currents, as a tint of the deepest step (dithered per
+          // cell). In a band the ground under it is the page's ink, coming in over the first rows, so what
+          // scrolls there goes into ink and the bar stands on the lit ground alone.
+          const under = glow ? Math.min(0.5, Math.sqrt(b * amt + h) * glow * 0.5 * swell * breath) : 0;
+          const ink = inkRise ? Math.min(1, (y - cutRow + 1) / inkRise) : 0;
+          const tint = (hasHigh && h > b * amt ? topStops : stops)[0];
+          const dim = () => {
+            const a = (ink + under * (1 - ink)) * 255 + bay - 0.5;
+            if (a < 1) return void (data[i * 4 + 3] = 0);
+            const k = under / Math.max(0.004, ink + under * (1 - ink));
+            data[i * 4] = INK[0] + (tint[0] - INK[0]) * k;
+            data[i * 4 + 1] = INK[1] + (tint[1] - INK[1]) * k;
+            data[i * 4 + 2] = INK[2] + (tint[2] - INK[2]) * k;
+            data[i * 4 + 3] = a;
+          };
           if ((!wave || stage) && (b * amt + h + floor) * (wave ? 7.5 : 4.8) + bay < 1) {
-            data[i * 4 + 3] = 0;
+            dim();
             continue;
           }
           const nx = x / cols;
@@ -407,10 +444,11 @@ export function Field({
             const low = stage ? 0.78 : kind === 'pulse' ? 1 - ny * 0.6 : Math.max(0, (ny - 0.4) / 0.6);
             b += (crest - trough) * wave * (stage ? (base[i] * amt + h) * 1.7 : 0.25 + base[i]) * low * low;
           }
-          const level = b * 3 + bay - 0.5;
+          // With an underlight the far tail is the tint alone: no lonely cells, no dotted rows where the light ends.
+          const level = (glow ? Math.max(0, b - 0.045) : b) * 3 + bay - 0.5;
           const k = Math.min(3, Math.floor(level + 0.5));
           if (k <= 0) {
-            data[i * 4 + 3] = 0;
+            dim();
             continue;
           }
           const c = (top ? topStops : stops)[k - 1];
@@ -539,10 +577,10 @@ export function Field({
 
   useEffect(() => {
     api.current?.kick();
-  }, [palette, amount, active, hidden, waiting, floor, alert]);
+  }, [palette, amount, active, hidden, waiting, floor, alert, glow]);
   useEffect(() => {
     api.current?.reshape();
-  }, [focusX, focusY, spread, stageKey]);
+  }, [focusX, focusY, spread, stageKey, band?.rise]);
 
   return <canvas ref={ref} className={`field ${className ?? ''}`} aria-hidden />;
 }

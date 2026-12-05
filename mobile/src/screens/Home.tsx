@@ -57,6 +57,9 @@ export const toneOf = (s: SessionMeta): Tone =>
 /** At work (its turn, or sub-agents it left working: lib/chat-rules.ts `worksNow`) or waiting on you. */
 const isLive = (s: SessionMeta) => !s.archived && (worksNow(s) || s.status === 'awaiting');
 
+/** How many prompts stand as cards in Now; the rest are a line that opens the deck. */
+const NOW_WAITS = 3;
+
 /** One predicate for the row, the count of chats at work and the moment a chat is done. */
 const isWorking = worksNow;
 
@@ -81,8 +84,11 @@ function workingKey(s: State): string {
  * down: the stage is the screen.
  */
 const horizon = (at: number, h: number, empty: boolean): Horizon =>
-  // 2.18: a quiet wash in the upper right, off the title (never light at full strength under words).
-  empty ? { x: 0.96, y: (at - 30) / h, up: 60 / h, down: 120 / h, spread: 0.62, amount: 0.34 } : { x: 0.98, y: (at - 40) / h, up: 46 / h, down: 58 / h, spread: 0.55, amount: 0.3 };
+  // 2.35: one band along the whole top edge, fullest behind the status bar and thinning out before the title's line.
+  ({ x: 0.5, y: -0.012, up: 0.05, down: ((empty ? at + 60 : at) * 0.5) / h, spread: 2.6, amount: empty ? 0.34 : 0.3 });
+
+/** The foot's light: one band from the bottom edge to this far above the new-chat bar, where the list goes into ink. */
+const FOOT_BAND = { rise: 40 };
 
 /** The folder a chat belongs to on home: its own (a lane's chat: the folder it came from), or "Chats" for chats without one. */
 export const folderKey = (s: SessionMeta) => (s.chat ? '::chats' : norm(homeFolder(s)));
@@ -114,9 +120,12 @@ function listKey(s: State, filter: string, skip = ''): string {
   const pinned: SessionMeta[] = [];
   const rest: SessionMeta[] = [];
   const out = skip ? new Set(skip.split(',')) : null;
+  // A chat whose prompt stands as a card in Now is not a row too (2.35).
+  const asked = new Set<string>();
+  if (!filter) for (const r of [...s.pending.permissions, ...s.pending.questions].sort((a, b) => a.createdAt - b.createdAt).slice(0, NOW_WAITS)) asked.add(r.sessionId);
   for (const m of Object.values(s.sessions)) {
     // What works now is at the top of home (and stays there a moment once it is done), not in the list too.
-    if (m.archived || isWorking(m) || out?.has(m.id)) continue;
+    if (m.archived || isWorking(m) || out?.has(m.id) || asked.has(m.id)) continue;
     const k = folderKey(m);
     if (hidden.has(k) || (filter && k !== filter)) continue;
     (m.pinned ? pinned : rest).push(m);
@@ -347,13 +356,10 @@ export function Home({ under }: { under: boolean }) {
       <div className="screen home" ref={root} data-under={under || undefined} data-enter={entering || undefined} data-offline={connState === 'offline' || undefined}>
         <Field
           palette={paletteFor(defaultProvider)}
-          amount={0.5}
-          focusX={0.72}
-          focusY={1.08}
-          spread={1.12}
+          amount={0}
           stage={stage}
-          floor={0}
-          under=".home-dock"
+          glow={1}
+          steady={0.45}
           alert={waitingNow}
           active={working > 0 && !under}
           hidden={under}
@@ -364,12 +370,6 @@ export function Home({ under }: { under: boolean }) {
           <LogoMark size={20} cells className="home-mark" />
           <span className="home-bar-title">{name}</span>
           <div className="home-tools">
-            {/* Something at work or waiting: Now, everything running on one screen (2.21) */}
-            {(working > 0 || pending.length > 0) && (
-              <button type="button" className="icon-btn now-key" aria-label="Now" onClick={() => (haptic('tap'), nav.push({ name: 'now' }))}>
-                <Tiles size={17} />
-              </button>
-            )}
             <button type="button" className="icon-btn" aria-label="Search" aria-pressed={searching} onClick={() => (haptic('tap'), searching ? closeSearch() : setSearching(true))}>
               <Icon name="search" size={22} />
             </button>
@@ -444,10 +444,19 @@ export function Home({ under }: { under: boolean }) {
             <SearchResults query={q} onMenu={(id, rect) => setPeek({ id, rect })} />
           ) : (
             <>
+              <AwaySlot />
+              {/* Now: what waits on you and what works, as cards (2.35). Its name opens everything running on one screen. */}
               <AnimatePresence initial={false}>
+                {(hasStrip || now.order.length > 0) && (
+                  <motion.div key="now" className="now-head" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} transition={REVEAL}>
+                    <button type="button" className="group-name now-name" onClick={() => (haptic('tap'), nav.push({ name: 'now' }))}>
+                      Now
+                      <Icon name="next" size={12} weight="bold" />
+                    </button>
+                  </motion.div>
+                )}
                 {hasStrip && <WaitingStrip key="strip" ref={stripRef} onOpen={() => setDeck(true)} />}
               </AnimatePresence>
-              <AwaySlot />
               <LiveNow ids={now.order} done={now.done} />
               <Filters value={filter} onChange={setFilter} />
               <HomeList filter={filter} skip={doneKey} quiet={now.order.length > 0} onMenu={(id, rect) => setPeek({ id, rect })} onClearFilter={() => setFilter('')} />
@@ -481,6 +490,8 @@ export function Home({ under }: { under: boolean }) {
         </AnimatePresence>
 
         {/* A new chat is the desktop's to start (a browser may not create one: web/allow.ts). */}
+        {/* The foot's light: one band the bar floats on, over the list (its ink takes the rows before the bar). */}
+        {mayCall('session.create') && <Field className="foot-field" palette={paletteFor(defaultProvider)} amount={0.46} focusX={0.5} spread={0.8} under=".home-dock" band={FOOT_BAND} glow={0.9} steady={0.55} active={working > 0 && !under} hidden={under} />}
         {mayCall('session.create') && <HomeDock covered={false} />}
 
         {(deckUsed || deck) && (
@@ -599,39 +610,34 @@ const LiveRow = memo(function LiveRow({ id, done, now }: { id: string; done: boo
     <motion.li layout="position" className="rrow" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0, transition: { duration: 0.22 } }} transition={SNAP}>
       <button
         type="button"
-        className="row live-row"
+        className="now-card live-row"
         data-chat={id}
         data-live={id}
-        data-radius="17"
+        data-radius="20"
         data-done={done ? (limited ? 'wait' : failed ? 'error' : 'ok') : undefined}
         aria-label={`${s.title}. ${line}${!done && w.steps ? `, ${w.steps} steps` : ''}`}
         onClick={(e) => {
           haptic('tap');
-          openFrom(id, e.currentTarget, 17);
+          openFrom(id, e.currentTarget, 20);
           veilFirst(() => nav.chat(id));
         }}
       >
-        {/* 2.21: the working mark itself leads the row (the mark's cells building and letting go), the agent's mark beside the title */}
-        {/* 2.34: a live row is a row of the list: the agent's mark at the gutter and the title on the list's one
-            column; what lives is its line, led by the working mark (as under a chat's title). */}
-        <span className="row-mark">
+        {/* 2.35: a card of Now. Its name and its clock, what it does this moment, and how far it has come
+            as a hairline along its foot. */}
+        <span className="now-top">
           <ProviderMark provider={s.provider} size={15} />
-        </span>
-        <span className="row-main">
           <span className="row-title live-title">{s.title}</span>
-          <span className="row-sub live-line">
-            <span className="live-state">{done ? limited ? <StatusMark tone="awaiting" size={12} /> : failed ? <StatusMark tone="error" size={12} /> : <Icon name="check" size={13} weight="bold" className="live-check" /> : <Tiles size={12} />}</span>
-            {/* The words change in place: the new line rises in (CSS, once per line). */}
-            <span key={line} className="live-text">
-              {line}
-            </span>
-            {!done && w.steps > 0 && <span className="live-steps num">{w.steps} {w.steps === 1 ? 'step' : 'steps'}</span>}
-          </span>
-        </span>
-        <span className="row-end live-end">
           <span className="live-time num">{clockOf((done ? end.current : now) - since)}</span>
-          {!done && w.steps > 0 && <Checkpoints done={w.done} open={w.open} />}
         </span>
+        <span className="row-sub live-line">
+          <span className="live-state">{done ? limited ? <StatusMark tone="awaiting" size={12} /> : failed ? <StatusMark tone="error" size={12} /> : <Icon name="check" size={13} weight="bold" className="live-check" /> : <Tiles size={12} />}</span>
+          {/* The words change in place: the new line rises in (CSS, once per line). */}
+          <span key={line} className="live-text">
+            {line}
+          </span>
+          {!done && w.steps > 0 && <span className="live-steps num">{w.steps} {w.steps === 1 ? 'step' : 'steps'}</span>}
+        </span>
+        <Checkpoints done={done ? w.done + 1 : w.done} open={done ? -1 : w.steps > 0 ? w.open : 0} />
       </button>
     </motion.li>
   );
@@ -649,7 +655,7 @@ function Checkpoints({ done, open }: { done: number; open: number }) {
       {Array.from({ length: n }, (_, i) => (
         <i key={i} />
       ))}
-      <i className="cp-open" style={{ width: `${Math.min(18, 6 + open * 2)}px` }} />
+      {open >= 0 && <i className="cp-open" style={{ width: `${Math.min(56, 14 + open * 6)}px` }} />}
     </span>
   );
 }
@@ -660,9 +666,8 @@ function Checkpoints({ done, open }: { done: number; open: number }) {
  */
 const WaitingStrip = memo(function WaitingStrip({ onOpen, ref }: { onOpen: () => void; ref: React.Ref<HTMLElement> }) {
   const pending = usePending();
-  const first = pending[0];
-  const s = useStore((st) => (first ? st.sessions[first.sessionId] : undefined));
-  if (!first) return null;
+  if (!pending.length) return null;
+  const more = pending.length - NOW_WAITS;
   return (
     <motion.section
       ref={ref as React.Ref<HTMLElement>}
@@ -673,21 +678,35 @@ const WaitingStrip = memo(function WaitingStrip({ onOpen, ref }: { onOpen: () =>
       exit={{ opacity: 0, height: 0 }}
       transition={REVEAL}
     >
-      <button type="button" className="wait-strip" onClick={() => (haptic('tap'), onOpen())}>
-        <span className="wait-head">
-          <StatusMark tone="awaiting" size={12} />
-          <span className="wait-count">{pending.length === 1 ? 'Waiting for you' : `${pending.length} waiting for you`}</span>
-          <span className="wait-go">Review</span>
-        </span>
-        <span className="wait-line">
-          {s && <ProviderMark provider={s.provider} size={15} />}
-          <span className="wait-ask">{first.title}</span>
-        </span>
-        <span className="wait-chat">{s?.title ?? ''}</span>
-      </button>
+      {pending.slice(0, NOW_WAITS).map((c) => (
+        <WaitCard key={c.key} sessionId={c.sessionId} title={c.title} kind={c.question ? 'Question' : 'Permission'} onOpen={onOpen} />
+      ))}
+      {more > 0 && (
+        <button type="button" className="more-row" onClick={() => (haptic('tap'), onOpen())}>
+          {more} more waiting
+        </button>
+      )}
     </motion.section>
   );
 });
+
+/** One thing that waits on you: what is asked, and the chat that asks. A tap opens the deck. */
+function WaitCard({ sessionId, title, kind, onOpen }: { sessionId: string; title: string; kind: string; onOpen: () => void }) {
+  const s = useStore((st) => st.sessions[sessionId]);
+  return (
+    <button type="button" className="now-card wait-strip" aria-label={`${kind} waiting: ${title}`} onClick={() => (haptic('tap'), onOpen())}>
+      <span className="now-top">
+        <StatusMark tone="awaiting" size={12} />
+        <span className="row-title wait-ask">{title}</span>
+        <Icon name="next" size={14} className="wait-go" />
+      </span>
+      <span className="row-sub wait-chat">
+        <span className="wait-kind">{kind}</span>
+        <span className="wait-name">{s?.title ?? ''}</span>
+      </span>
+    </button>
+  );
+}
 
 /** The folders as a row of chips: all chats, or one folder's. */
 function Filters({ value, onChange }: { value: string; onChange: (k: string) => void }) {
@@ -728,6 +747,31 @@ function HomeList({ filter, skip, quiet, onMenu, onClearFilter }: { filter: stri
   const pinned = useMemo(() => (pinnedKey ? pinnedKey.split(',') : []), [pinnedKey]);
   const rest = useMemo(() => (restKey ? restKey.split(',') : []), [restKey]);
   const shown = rest.slice(0, Math.max(0, limit - pinned.length));
+  // Each line says one new thing (2.35): the agent's mark only where chats of more than one agent are listed,
+  // the folder only as the name of its own section (the rest by folder, the most recently active first)
+  // or, among the pinned, where there is more than one.
+  const shape = useMemo(() => {
+    const st = getState();
+    const agents = new Set<string>();
+    const groups: { key: string; name: string; ids: string[] }[] = [];
+    const folders = new Set<string>();
+    for (const id of [...pinned, ...rest]) {
+      const m = st.sessions[id];
+      if (!m) continue;
+      agents.add(m.provider);
+      folders.add(folderKey(m));
+    }
+    for (const id of shown) {
+      const m = st.sessions[id];
+      if (!m) continue;
+      const k = folders.size > 1 && !filter ? folderKey(m) : '';
+      const g = groups.find((x) => x.key === k);
+      if (g) g.ids.push(id);
+      else groups.push({ key: k, name: k ? folderName(m, st.projects) : 'Recent', ids: [id] });
+    }
+    return { marks: agents.size > 1, folders: folders.size > 1 && !filter, groups };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, limit, filter]);
   // For start-up timing (DevTools: performance.getEntriesByName('sable:list')).
   useEffect(() => {
     if ((pinned.length || rest.length) && !performance.getEntriesByName('sable:list').length) performance.mark('sable:list');
@@ -749,31 +793,31 @@ function HomeList({ filter, skip, quiet, onMenu, onClearFilter }: { filter: stri
         {pinned.length > 0 && (
           <motion.section key="pinned" className="group" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} transition={SNAP}>
             <h2 className="group-name">Pinned</h2>
-            <Rows ids={pinned} onMenu={onMenu} />
+            <Rows ids={pinned} onMenu={onMenu} marks={shape.marks} folder={shape.folders} />
           </motion.section>
         )}
       </AnimatePresence>
-      {rest.length > 0 && (
-        <section className="group">
-          {pinned.length > 0 && <h2 className="group-name">Recent</h2>}
-          <Rows ids={shown} onMenu={onMenu} />
-          {rest.length > shown.length && (
+      {shape.groups.map((g, i) => (
+        <section className="group" key={g.key}>
+          {(g.key || pinned.length > 0 || quiet) && <h2 className="group-name">{g.name}</h2>}
+          <Rows ids={g.ids} onMenu={onMenu} marks={shape.marks} />
+          {i === shape.groups.length - 1 && rest.length > shown.length && (
             <button type="button" className="more-row" onClick={() => (haptic('tap'), setLimit((n) => n + FIRST_ROWS))}>
               Show more
             </button>
           )}
         </section>
-      )}
+      ))}
     </>
   );
 }
 
-export function Rows({ ids, onMenu, swipe = true }: { ids: string[]; onMenu: (id: string, rect: DOMRect) => void; swipe?: boolean }) {
+export function Rows({ ids, onMenu, swipe = true, marks = true, folder = !swipe }: { ids: string[]; onMenu: (id: string, rect: DOMRect) => void; swipe?: boolean; marks?: boolean; folder?: boolean }) {
   return (
     <ul className="rows">
       <AnimatePresence initial={false}>
         {ids.map((id) => (
-          <Row key={id} id={id} onMenu={onMenu} swipe={swipe} search={!swipe} />
+          <Row key={id} id={id} onMenu={onMenu} swipe={swipe} search={!swipe} marks={marks} folder={folder} />
         ))}
       </AnimatePresence>
     </ul>
@@ -831,7 +875,7 @@ const SWIPE_MAX = 132;
  * right (the working tiles, amber while it waits on you, a dot when unread). Swiped left it archives,
  * swiped right it pins (or unpins); held, its actions.
  */
-export const Row = memo(function Row({ id, onMenu, swipe: swipeAsked = true, search }: { id: string; onMenu: (id: string, rect: DOMRect) => void; swipe?: boolean; search?: boolean }) {
+export const Row = memo(function Row({ id, onMenu, swipe: swipeAsked = true, search, marks = true, folder: showFolder = true }: { id: string; onMenu: (id: string, rect: DOMRect) => void; swipe?: boolean; search?: boolean; marks?: boolean; folder?: boolean }) {
   // Pin, archive and rename are the desktop's own in a browser (web/allow.ts): no swipe, no menu there.
   const actions = mayCall('session.update');
   const swipe = swipeAsked && actions;
@@ -976,7 +1020,9 @@ export const Row = memo(function Row({ id, onMenu, swipe: swipeAsked = true, sea
 
   if (!s) return null;
   const tone = toneOf(s);
-  const folder = folderName(s, projects);
+  const folder = showFolder ? folderName(s, projects) : '';
+  // Under a minute old says nothing new.
+  const ago = tone === 'working' ? '' : timeAgo(s.updatedAt, now);
   // A row with nothing under its title (a browser is not told a chat's folder): one line, its mark and time on the title's line.
   const one = tone !== 'awaiting' && !(hasWork(s) && tone === 'working') && !folder;
   return (
@@ -1021,9 +1067,11 @@ export const Row = memo(function Row({ id, onMenu, swipe: swipeAsked = true, sea
           veilFirst(() => nav.chat(id));
         }}
       >
-        <span className="row-mark">
-          <ProviderMark provider={s.provider} size={15} />
-        </span>
+        {marks && (
+          <span className="row-mark">
+            <ProviderMark provider={s.provider} size={15} />
+          </span>
+        )}
         <span className="row-main">
           <span className="row-title">{s.title}</span>
           {!one && (
@@ -1033,7 +1081,7 @@ export const Row = memo(function Row({ id, onMenu, swipe: swipeAsked = true, sea
           )}
         </span>
         <span className="row-end">
-          <span className="row-time num">{tone === 'working' ? '' : timeAgo(s.updatedAt, now)}</span>
+          <span className="row-time num">{ago === 'now' ? '' : ago}</span>
           <span className="row-state">
             {openRace(s) && <RaceMark />}
             {s.pinned && !swipe && <Icon name="pin" size={12} className="row-pin" />}

@@ -244,25 +244,14 @@ export function ModelSheet({ open, onClose, s }: { open: boolean; onClose: () =>
   const hasEffort = s.efforts.length > 1;
   if (open) shown.current.speed ||= hasSpeed;
   const speedRow = hasSpeed || shown.current.speed;
-  const [preview, setPreview] = useState<string | null>(null);
-  const name = sheetModelName(s.modelName, s.models, s.model);
-  const levels = s.efforts.map((e) => effortName(e));
-  const level = hasEffort ? (preview ?? (s.effort ? effortName(s.effort) : undefined)) : undefined;
+  // 2.35: no head (it repeated the checked row and the slider's own word); the level under the thumb rides over it.
+  const setPreview = (_: string | null) => {};
   return (
     <Sheet
       open={open}
       onClose={onClose}
       label="Model"
       className="mp-sheet"
-      title={
-        name ? (
-          <span className="mp-title" data-preview={preview ? '' : undefined}>
-            <PhraseWords model={name} effort={level} levels={levels} anchor="left" />
-          </span>
-        ) : (
-          <span className="mp-title">Model</span>
-        )
-      }
     >
       <div className="mp">
         <div className="mp-models" role="radiogroup" aria-label="Model">

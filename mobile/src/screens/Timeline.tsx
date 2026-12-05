@@ -802,7 +802,7 @@ function LiveLine({ sid, seg, run, from, open, onToggle }: { sid: string; seg: S
   const title = useHeld(rest.join('|'), TITLE_HOLD_MS);
   const elapsed = since === undefined ? 0 : now - since;
   const steps = run?.count ?? 0;
-  const tiles = useMemo(() => <Tiles size={13} />, []);
+  const tiles = useMemo(() => <Tiles size={16} />, []);
   return (
     <div className="work" data-live data-waiting={waiting || undefined} data-quiet={(quiet && !waiting) || undefined} data-open={open || undefined} role="status" aria-live="off">
       <button type="button" className="work-line" aria-expanded={onToggle ? open : undefined} onClick={onToggle} disabled={!onToggle || quiet}>

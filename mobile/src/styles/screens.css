@@ -26,27 +26,50 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  justify-content: flex-end;
-  min-height: 176px;
-  padding: 18px 20px 20px;
-  border-radius: var(--r-pane);
+  /* 2.35: a card as every card (no field of its own: the screen's light is the head's band); the state
+     in its top row, the name, how it is reached, and what it does now along its foot */
+  padding: 62px 20px 0;
+  border-radius: var(--r-xl);
   overflow: hidden;
   isolation: isolate;
-  background: var(--ink-1);
-  box-shadow: var(--edge-2), var(--lift-2);
+  background: var(--ink-2);
+  box-shadow: var(--edge);
 }
 
-.computer-field {
-  z-index: -2;
+.computer-now {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  margin: 14px -20px 0;
+  padding: 14px 20px 16px;
+  box-shadow: inset 0 1px 0 var(--line);
 }
 
-.computer::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: linear-gradient(100deg, rgb(10 10 12 / 0.9) 0%, rgb(10 10 12 / 0.55) 55%, rgb(10 10 12 / 0) 100%);
-  pointer-events: none;
+.computer-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.computer-stat dt {
+  font-size: var(--t-title);
+  font-weight: var(--w-strong);
+  letter-spacing: -0.02em;
+  line-height: 28px;
+  color: var(--text);
+}
+
+.computer-stat dd {
+  margin: 0;
+  font-size: var(--t-caption);
+  color: var(--text-3);
+}
+
+.computer-stat[data-tone='wait'] dd {
+  color: var(--amber);
+}
+
+.computer:not(:has(.computer-now)) {
+  padding-bottom: 16px;
 }
 
 .computer-top {
@@ -72,7 +95,7 @@
   height: 30px;
   padding: 0 12px;
   border-radius: var(--r-pill);
-  background: rgb(8 8 10 / 0.72);
+  background: var(--fill-1);
   box-shadow: var(--edge);
   font-size: var(--t-small);
   font-weight: var(--w-medium);
@@ -155,7 +178,7 @@
 }
 
 .set-title {
-  margin: 28px 10px 9px;
+  margin: 24px 0 8px;
   font-size: var(--t-small);
   font-weight: var(--w-medium);
   color: var(--text-3);
@@ -164,13 +187,30 @@
 .group-card {
   position: relative;
   border-radius: var(--r-xl);
-  background: var(--card);
-  box-shadow: var(--edge), var(--lift);
+  background: var(--ink-2);
+  box-shadow: var(--edge);
   overflow: hidden;
 }
 
-.set-danger {
-  margin-top: 30px;
+/* forgetting the computer: a quiet word of its own at the page's foot, no card (2.35) */
+.set-forget {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  height: 48px;
+  margin-top: 28px;
+  border-radius: var(--r-md);
+  font-size: var(--t-small);
+  font-weight: var(--w-medium);
+  color: var(--text-3);
+  transition: background-color 100ms, color 100ms;
+}
+
+.set-forget:active {
+  background-color: var(--fill-1);
+  color: var(--text);
 }
 
 /* an older pairing: one row under the computer to make it secure */
@@ -373,13 +413,6 @@ button.set-row:active {
   opacity: 0.95;
 }
 
-.pair-veil {
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(120% 64% at 50% 34%, rgb(7 7 8 / 0.94) 32%, rgb(7 7 8 / 0) 76%);
-  pointer-events: none;
-}
-
 .pair-main {
   position: relative;
   flex: 1;
@@ -475,8 +508,9 @@ button.set-row:active {
   white-space: nowrap;
 }
 
+/* one tone (2.35: dim and bright in one name read as a fault) */
 .pair-where-dir {
-  color: var(--text-3);
+  color: inherit;
 }
 
 .pair-retry {
@@ -523,18 +557,29 @@ button.set-row:active {
 .pair-alt {
   position: relative;
   isolation: isolate;
-  background: rgb(22 22 25 / 0.72);
-  -webkit-backdrop-filter: var(--blur-pane);
-  backdrop-filter: var(--blur-pane);
-  box-shadow: var(--rim-ring), var(--rim-inner), 0 0 0 1px rgb(0 0 0 / 0.42), 0 2px 5px -1px rgb(0 0 0 / 0.38);
+  /* a flat key on plain ink (2.35): one fill step, one even hairline */
+  background: var(--ink-3);
+  box-shadow: var(--press-up);
 }
 
 .pair-alt:active {
-  background: rgb(34 34 38 / 0.8);
+  background: var(--ink-4);
 }
 
+/* Cancel while the computer is reached or asked: a quiet word, never a slab */
 .pair-cancel {
+  align-self: center;
+  height: 44px;
+  padding: 0 24px;
+  background: none;
+  box-shadow: none;
+  font-size: var(--t-small);
+  font-weight: var(--w-medium);
   color: var(--text-2);
+}
+
+.pair-cancel:active {
+  background: var(--fill-1);
 }
 
 /* pairing again from an older pairing: leaving keeps that one */
@@ -806,12 +851,13 @@ button.set-row:active {
 .lm-agent-head {
   display: flex;
   align-items: center;
-  gap: 10px;
-  height: 52px;
+  gap: 8px;
+  height: 40px;
   margin: 0;
-  color: var(--text);
-  font-size: var(--t-body);
-  font-weight: var(--w-strong);
+  /* a section's name, as on home: quiet, its mark the one colour */
+  color: var(--text-2);
+  font-size: var(--t-small);
+  font-weight: var(--w-medium);
 }
 
 .lm-agent-name {
@@ -835,8 +881,10 @@ button.set-row:active {
   align-items: baseline;
   gap: 8px;
   min-height: 52px;
-  padding: var(--s-4) 0;
-  box-shadow: inset 0 1px 0 var(--line);
+  margin-top: var(--s-2);
+  padding: var(--s-4);
+  border-radius: var(--r-lg);
+  box-shadow: var(--edge-2);
 }
 
 .lm-out .lm-acct-name {
@@ -850,22 +898,24 @@ button.set-row:active {
   font-size: var(--t-small);
 }
 
+/* 2.35: a card per account (home's Now cards, Settings' cards): a panel a step over the ink, one even hairline */
 .lm-acct {
-  padding: var(--s-1) 0 var(--s-6);
+  padding: var(--s-4) var(--s-4) var(--s-5);
+  border-radius: var(--r-lg);
+  background-color: var(--ink-2);
+  box-shadow: var(--edge);
 }
 
-/* accounts of one agent part by a hairline, the page's own */
 .lm-acct + .lm-acct {
-  padding-top: var(--s-5);
-  box-shadow: inset 0 1px 0 var(--line);
+  margin-top: var(--s-2);
 }
 
 .lm-acct-head {
   display: flex;
   align-items: baseline;
   gap: 8px;
-  min-height: 28px;
-  margin-bottom: var(--s-3);
+  min-height: 24px;
+  margin-bottom: var(--s-4);
 }
 
 .lm-acct-name {
@@ -874,7 +924,7 @@ button.set-row:active {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--t-body);
-  font-weight: var(--w-medium);
+  font-weight: var(--w-strong);
 }
 
 .lm-acct-plan {
@@ -897,11 +947,12 @@ button.set-row:active {
   color: var(--text-2);
 }
 
+/* the account the next chat starts on, in a word (a lone check said nothing) */
 .lm-in-use {
-  display: grid;
-  place-items: center;
-  align-self: center;
-  color: var(--text);
+  flex-shrink: 0;
+  color: var(--text-2);
+  font-size: var(--t-caption);
+  font-weight: var(--w-medium);
 }
 
 .lm-none {
@@ -932,7 +983,9 @@ button.set-row:active {
 }
 
 .lm-win + .lm-win {
-  margin-top: var(--s-5);
+  margin-top: var(--s-4);
+  padding-top: var(--s-4);
+  box-shadow: inset 0 1px 0 var(--line);
 }
 
 .lm-line {
@@ -953,9 +1006,17 @@ button.set-row:active {
 
 .lm-used {
   flex-shrink: 0;
-  color: var(--text);
+  color: var(--text-3);
   font-size: var(--t-small);
-  font-weight: var(--w-medium);
+}
+
+.lm-fig {
+  margin-right: 2px;
+  color: var(--text);
+  font-size: var(--t-title);
+  font-weight: var(--w-strong);
+  letter-spacing: -0.02em;
+  line-height: 26px;
 }
 
 .lm-of {
@@ -967,11 +1028,18 @@ button.set-row:active {
   margin-top: var(--s-5);
 }
 
-/* the meter: a 4 px track, an ivory fill that slides in (transform only) with a dithered head */
+/* the meter: a 6 px track, an ivory fill that slides in (transform only) with a dithered head; the pace
+   notch stands over it, taller than the track */
 .lm-meter {
   position: relative;
   display: block;
-  height: 4px;
+  height: 6px;
+  margin: 2px 0;
+}
+
+.lm-track {
+  position: absolute;
+  inset: 0;
   border-radius: var(--r-pill);
   background-color: rgb(255 255 255 / 0.07);
   overflow: hidden;
@@ -1027,11 +1095,14 @@ button.set-row:active {
 /* where an even pace would stand now: a hairline across the track */
 .lm-tick {
   position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 1.5px;
-  margin-left: -0.75px;
-  background: rgb(255 255 255 / 0.34);
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--text-2);
+  /* parted from the fill it may stand in by the card's own ink */
+  box-shadow: 0 0 0 1.5px var(--ink-2);
 }
 
 .lm-note {

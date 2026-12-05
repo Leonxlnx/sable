@@ -22,7 +22,8 @@
 .sheet-scrim {
   position: absolute;
   inset: 0;
-  background: rgb(0 0 0 / 0.56);
+  /* 2.35: the screen behind a sheet steps far back (to about a third), so the sheet is the one thing lit */
+  background: rgb(0 0 0 / 0.74);
   will-change: opacity;
 }
 
@@ -38,7 +39,7 @@
   /* the pane: the ink; the rim, the inner edge and the depth are shadows (base.css) */
   background: var(--sheet-ink);
   /* the rim and the depth; no inner glow (its lower edge read as a seam once the body runs on below) */
-  box-shadow: var(--rim-ring), var(--shadow-glass);
+  box-shadow: var(--shadow-glass);
   isolation: isolate;
   will-change: transform;
   transition: translate var(--kb-ms) var(--ease-ime);
@@ -60,6 +61,18 @@
   box-shadow:
     inset 1px 0 0 rgb(255 255 255 / 0.095),
     inset -1px 0 0 rgb(255 255 255 / 0.095);
+  pointer-events: none;
+}
+
+/* 2.35: the rim is drawn over what the sheet holds (a ring of its own, the same strength all the way
+   round): as the sheet's own inset shadow it ran under the sticky keys and was gone along both sides. */
+.sheet::before {
+  content: '';
+  position: absolute;
+  z-index: 5;
+  inset: 0 0 -2px;
+  border-radius: inherit;
+  box-shadow: var(--rim-ring);
   pointer-events: none;
 }
 
@@ -90,7 +103,7 @@
 }
 
 .sheet-head {
-  padding: 2px 24px 12px;
+  padding: 2px var(--gutter) 12px;
   touch-action: none;
 }
 
@@ -113,7 +126,8 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 0 12px 8px;
+  /* one gutter (2.35): what a sheet holds starts 20 px in (a row's own 12 px inside this 8) */
+  padding: 0 8px 8px;
 }
 
 /* a landscape phone: a sheet is a column of a readable width over the middle, not a strip edge to edge */
@@ -497,7 +511,13 @@
 
 /* the speeds: one row of choices, a darker track and a flat pill (the sheet's corner less their insets) */
 .mp-foot .seg {
+  margin: 0 12px;
   border-radius: calc(var(--r-sheet) - 12px);
+}
+
+/* a sheet with no head: its first row keeps a little air under the grip */
+.mp-sheet .mp {
+  padding-top: 4px;
 }
 
 .mp-foot .seg-thumb {
@@ -519,7 +539,8 @@
   display: flex;
   align-items: flex-end;
   height: 70px;
-  padding: 0 14px 18px;
+  /* the thumb's edge at rest on the sheet's gutter (12 + 13 inside the body's 8) */
+  padding: 0 25px 18px;
   outline: none;
   touch-action: none;
   transition: --u 140ms var(--ease-out);
@@ -532,33 +553,21 @@
 .slider-track {
   position: relative;
   flex: 1;
-  height: 4px;
+  height: 5px;
   border-radius: var(--r-pill);
   background-color: rgb(255 255 255 / 0.08);
 }
 
 .slider-fill {
   position: absolute;
+  z-index: 1;
   top: 0;
   bottom: 0;
   left: 0;
-  /* the dithered head stands just before the thumb, not under it */
-  width: max(0px, calc(var(--u) * 100% - 10px));
-  padding-right: 8px;
+  /* flat to its thumb (2.35: no dithered head; dither ends belong to meters), over the stops it has passed */
+  width: calc(var(--u) * 100%);
   border-radius: inherit;
-  background: rgb(242 241 238 / 0.82) content-box;
-}
-
-.slider-fill::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: 8px;
-  background-color: rgb(242 241 238 / 0.82);
-  -webkit-mask: var(--checker) 0 0 / 4px 4px;
-  mask: var(--checker) 0 0 / 4px 4px;
+  background: rgb(242 241 238 / 0.86);
 }
 
 .slider-stop {
@@ -572,11 +581,12 @@
 }
 
 .slider-stop[data-on] {
-  background: rgb(10 10 11 / 0.5);
+  background: none;
 }
 
 .slider-thumb {
   position: absolute;
+  z-index: 2;
   top: 50%;
   left: calc(var(--u) * 100%);
   width: 26px;
@@ -652,7 +662,7 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding: 12px 8px 0;
+  padding: 12px 12px 0;
 }
 
 .ask-head {
@@ -747,6 +757,42 @@
   min-width: 0;
   /* breaks after a folder (PathLabel), inside a name only when one name is longer than the line */
   overflow-wrap: anywhere;
+  /* a path's hyphens and digits are text (tabular figures set them apart: "ck - phone") */
+  font-variant-numeric: normal;
+}
+
+/* inside the chat's folder: one line, the folders cut from their start, the name whole (2.35) */
+.ask-path[data-inside] {
+  display: flex;
+  flex: 1;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+.ask-path[data-inside] .ask-path-dir {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  direction: rtl;
+}
+
+.ask-path[data-inside] .ask-path-name {
+  flex-shrink: 0;
+}
+
+/* its counts stand at the line's end, before the caret */
+.ask-diff:not([data-whole]) .ask-path[data-inside] ~ .add {
+  margin-left: auto;
+}
+
+.ask-diff:not([data-whole]) .ask-diff-name:has(.ask-path[data-inside]) {
+  flex: 1;
+  display: flex;
+}
+
+.ask-diff:not([data-whole]) .ask-diff-name:has(.ask-path[data-inside]) ~ .ask-diff-caret {
+  margin-left: 4px;
 }
 
 .ask-path-dir {
@@ -935,8 +981,8 @@
   position: sticky;
   z-index: 2;
   bottom: -8px;
-  margin: 0 -20px -8px;
-  padding: 12px 20px 8px;
+  margin: 0 -19px -8px;
+  padding: 12px 19px 8px;
   background: linear-gradient(rgb(21 21 24 / 0), var(--sheet-ink) 12px);
 }
 
@@ -990,15 +1036,32 @@
 }
 
 .ask-split {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: 1fr;
+  display: flex;
   gap: 8px;
+}
+
+.ask-split[data-stack] {
+  flex-direction: column;
+}
+
+.ask-split > .btn {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* every answer but the first: a compact key, one row of them (2.35) */
+.ask-more {
+  height: 44px;
+  padding: 0 14px;
+  border-radius: var(--r-md);
+  font-size: var(--t-small);
 }
 
 /* Later: a quiet word under the keys, a full row for the thumb */
 .ask-later {
-  height: 44px;
+  height: 40px;
+  margin-top: -2px;
+  font-size: var(--t-small);
   color: var(--text-3);
 }
 

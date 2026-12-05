@@ -106,7 +106,7 @@
   /* light gathered under the top edge: part of --rim-inner on the phone (a gradient would repaint as it moves) */
   --glass-sheen: none;
   /* the prompt bar's pane over the field (its light gathers at the rim: an inner glow, base.css "the panes") */
-  --glass-pane: rgb(15 15 18 / 0.52);
+  --glass-pane: rgb(17 17 20 / 0.86);
   --glass-pane-lift: rgb(255 255 255 / 0.03);
   --glass-solid: rgb(22 22 25);
   --blur-pane: blur(22px) saturate(150%);
@@ -363,7 +363,7 @@ p {
    and its fade. */
 .head-field {
   inset: 0 0 auto;
-  height: calc(100% + 44px);
+  height: calc(100% + 28px);
   z-index: -1;
 }
 

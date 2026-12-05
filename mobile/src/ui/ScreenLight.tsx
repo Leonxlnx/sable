@@ -19,10 +19,10 @@ import { Field, paletteFor, type Horizon } from '@m/ui/Field';
  * field's currents (`steady`): at this size a crest was a solid block over the keys and a trough nothing,
  * so it reads the same at rest and at work, from a few cells to a checker at the edge, never solid.
  */
-export const HEAD_LIGHT: Horizon = { x: 1.06, y: 0.44, up: 0.15, down: 0.17, spread: 0.42, amount: 0.21 };
+export const HEAD_LIGHT: Horizon = { x: 0.5, y: -0.05, up: 0.2, down: 0.33, spread: 2.6, amount: 0.2 };
 
 export function HeadLight({ provider, active, waiting }: { provider?: ProviderId; active?: boolean; waiting?: boolean }) {
-  return <Field className="head-field" palette={paletteFor(provider)} amount={0} stage={HEAD_LIGHT} steady={0.5} active={active} waiting={waiting} />;
+  return <Field className="head-field" palette={paletteFor(provider)} amount={0} stage={HEAD_LIGHT} steady={0.5} glow={1} active={active} waiting={waiting} />;
 }
 
 /** The head's light of a screen that belongs to no chat: the colour of the agent new chats start with. */

@@ -239,93 +239,102 @@
   animation-delay: calc(var(--d) * 75ms);
 }
 
-/* ── waiting on you: one calm card at the top, its amber light along its foot ── */
-.wait-strip-wrap {
-  /* the card stands 12 px in, its marks at the gutter */
-  padding: 0 var(--s-3) var(--s-1);
+/* ── Now (2.35): what waits on you and what works, as cards on the gutter; a quieter list follows ── */
+.now-head {
   overflow: hidden;
 }
 
-.wait-strip {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  width: 100%;
-  padding: var(--s-3) var(--s-3) 14px var(--s-2);
-  border-radius: var(--r-lg);
-  text-align: left;
-  overflow: hidden;
-  isolation: isolate;
-  background: var(--card);
-  box-shadow: var(--edge), var(--lift);
-  transition: background-color 100ms, scale 140ms var(--ease-out);
+.now-name {
+  padding-top: var(--s-1);
+  padding-bottom: var(--s-2);
+  gap: 5px;
 }
 
-.wait-strip:active {
-  background-color: rgb(25 25 29 / 0.95);
-  scale: 0.985;
+.now-name > svg {
+  color: var(--text-4);
 }
 
-.wait-head {
-  display: flex;
-  align-items: center;
-  /* 2.34: the card's words stand on the list's title column (20 + 15 + 12), as every row under it */
-  gap: var(--s-3);
-}
-
-/* the waiting mark takes the agent mark's width, so both lines' words start on one edge */
-.wait-head > .smark {
-  width: 15px;
-}
-
-.wait-count {
-  flex: 1;
-  font-size: var(--t-small);
-  font-weight: var(--w-strong);
-  color: var(--amber);
-}
-
-.wait-go {
-  height: 32px;
-  padding: 0 14px;
-  border-radius: var(--r-pill);
-  background-color: var(--fill-2);
-  box-shadow: var(--press-up);
-  font-size: var(--t-small);
-  font-weight: var(--w-strong);
-  line-height: 32px;
+.now-name:active {
   color: var(--text);
 }
 
-.wait-strip:active .wait-go {
-  background-color: var(--fill-3);
-  box-shadow: var(--press-down);
+.wait-strip-wrap,
+.rows.live-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  padding: 0 var(--gutter) var(--s-2);
+  overflow: hidden;
 }
 
-.wait-line {
+/* one card: a panel a step over the ink, one even hairline; the name's line, then what it says now */
+.now-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  padding: 14px var(--s-4) 15px;
+  border-radius: var(--r-lg);
+  background-color: var(--ink-2);
+  box-shadow: var(--edge);
+  text-align: left;
+  transition: background-color 100ms, scale 140ms var(--ease-out);
+}
+
+.now-card:active {
+  background-color: var(--ink-3);
+  scale: 0.985;
+  transition-duration: 0ms, 70ms;
+}
+
+/* the mark's column (15) and the words' edge are the same in both lines of every card */
+.now-top {
   display: flex;
   align-items: center;
-  gap: var(--s-3);
+  gap: 10px;
   min-width: 0;
-  margin-top: 2px;
 }
 
-.wait-ask {
+.now-top > .pmark,
+.now-top > .smark {
+  flex-shrink: 0;
+  width: 15px;
+}
+
+.now-top > .row-title {
   flex: 1;
-  min-width: 0;
-  font-size: var(--t-body);
   font-weight: var(--w-strong);
-  letter-spacing: -0.008em;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+}
+
+.now-card > .row-sub {
+  align-items: center;
+  gap: 10px;
+  min-height: 20px;
+}
+
+.wait-go {
+  flex-shrink: 0;
+  color: var(--text-4);
 }
 
 .wait-chat {
-  padding-left: 27px;
-  font-size: var(--t-small);
-  color: var(--text-3);
+  padding-left: 25px;
+}
+
+.wait-kind {
+  flex-shrink: 0;
+  color: var(--text-2);
+}
+
+.wait-kind::after {
+  content: '·';
+  margin-left: 10px;
+  color: var(--text-4);
+}
+
+.wait-name {
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -413,7 +422,7 @@
   position: absolute;
   z-index: 2;
   top: 0;
-  left: calc(var(--gutter) + 15px + var(--s-3));
+  left: var(--gutter);
   right: var(--gutter);
   height: 1px;
   background: rgb(255 255 255 / 0.055);
@@ -1074,18 +1083,7 @@
   place-items: center;
 }
 
-/* at rest the key is a quiet plus on a raised ink disc (a tap opens the field); open, the ivory send key */
-.home-dock .send[data-rest] {
-  background-color: var(--fill-3);
-  background-image: none;
-  box-shadow: var(--press-up);
-  color: var(--text);
-}
-
-.home-dock .send[data-rest]:active {
-  background-color: var(--fill-4);
-  box-shadow: var(--press-down);
-}
+/* at rest the key is the ivory key with a plus (a tap opens the field); open, the send key */
 
 /* covered by a chat or settings: nothing on home keeps moving (the loops pause where they are) */
 .home[data-under] .tiles i,
@@ -1182,36 +1180,25 @@
 }
 
 /* what works now: a card of its own above the list, each chat with what it does this moment and its time */
+/* at work: a card of Now (the list's hairline has no place between cards) */
 .group.live {
-  padding-top: 0;
-  padding-bottom: 8px;
-  overflow: hidden;
+  padding: 0;
 }
 
-.live-row {
-  min-height: 68px;
-}
-
-.live-row .row-title {
-  color: var(--text);
-  font-weight: var(--w-medium);
+.live-rows > li + li::before {
+  content: none;
 }
 
 .live-line {
   position: relative;
-  align-items: center;
-  gap: 7px;
-  height: 19px;
   color: var(--text-2);
 }
 
-/* 2.34: a live row stands on the list's own columns (the agent's mark at the gutter, the title where every
-   title is); the working mark leads its line, as under a chat's title */
 .live-state {
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  width: 12px;
+  width: 15px;
   height: 12px;
 }
 
@@ -1238,14 +1225,8 @@
   color: var(--amber);
 }
 
-.live-end {
-  justify-content: flex-start;
-  align-items: flex-end;
-  gap: 7px;
-  padding-top: 13px;
-}
-
 .live-time {
+  flex-shrink: 0;
   font-size: var(--t-small);
   line-height: 16px;
   color: var(--text-2);
@@ -1253,6 +1234,7 @@
 
 .live-steps {
   flex-shrink: 0;
+  margin-left: -1px;
   color: var(--text-3);
 }
 
@@ -1262,25 +1244,30 @@
   color: var(--text-4);
 }
 
-/* how far the turn has come: a short bar per checkpoint closed, the open one dithered */
+/* how far the turn has come, as a hairline along the card's foot: a bar per checkpoint closed, the open
+   one dithered and as long as its steps, on a track the width of the card's words */
 .cps {
   display: flex;
   align-items: center;
   gap: 3px;
-  height: 6px;
+  height: 3px;
+  margin-top: 11px;
+  border-radius: 1.5px;
+  background-color: var(--fill-2);
+  overflow: hidden;
 }
 
 .cps i {
-  width: 8px;
+  flex-shrink: 0;
+  width: 22px;
   height: 3px;
-  border-radius: 1.5px;
-  background: var(--text-3);
+  background: var(--text-2);
 }
 
 .cps .cp-open {
   background-color: var(--text);
-  -webkit-mask: var(--checker) 0 0 / 4px 4px;
-  mask: var(--checker) 0 0 / 4px 4px;
+  -webkit-mask: var(--checker) 0 0 / 2px 2px;
+  mask: var(--checker) 0 0 / 2px 2px;
   transition: width 240ms var(--ease-out);
 }
 
@@ -1499,4 +1486,16 @@ html[data-away] .home-shade {
 
 .away-more:active {
   color: var(--text);
+}
+
+/* ── the foot's light (2.35): one band over the list, under the bar; it rides up with the keyboard ── */
+.home > .foot-field {
+  z-index: 5;
+  translate: 0 calc(-1 * var(--pane-lift));
+  transition: translate var(--kb-ms) var(--ease-ime);
+}
+
+/* one line (nothing under the title) is the short row */
+.row[data-one] {
+  min-height: var(--row-1);
 }

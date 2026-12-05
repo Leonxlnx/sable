@@ -154,13 +154,23 @@ export function haptic(kind: HapticKind) {
   void run()?.catch(() => {});
 }
 
+/**
+ * A phone by its maker and model, as a person says it: "Samsung SM-S921B", "Pixel 9" (a Pixel needs no
+ * maker), never a company's legal form ("Google Inc. Pixel 9") or the maker twice.
+ */
+export function phoneName(maker: string, model: string): string {
+  const m = maker.trim().replace(/,?\s+(inc|corp|corporation|ltd|llc|co)\.?$/i, '');
+  if (!m || /^google$/i.test(m) || model.toLowerCase().startsWith(m.toLowerCase())) return model.trim();
+  return `${m[0].toUpperCase()}${m.slice(1)} ${model}`.trim();
+}
+
 export async function deviceName(): Promise<string> {
   try {
     const info = await Device.getInfo();
     const name = (info.name ?? '').trim();
     if (name && !/^sdk_|^generic/i.test(name)) return name;
     const model = (info.model ?? '').trim();
-    if (model && !/^sdk_|gphone/i.test(model)) return `${info.manufacturer ? info.manufacturer[0].toUpperCase() + info.manufacturer.slice(1) + ' ' : ''}${model}`.trim();
+    if (model && !/^sdk_|gphone/i.test(model)) return phoneName(info.manufacturer ?? '', model);
     return isNative ? 'Android phone' : 'Browser';
   } catch {
     return 'Phone';

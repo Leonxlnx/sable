@@ -11,9 +11,9 @@ import { veilFirst } from '@m/ui/screen-veil';
 import { onScreenChange } from '@m/lib/screen';
 import { setState, useStore } from '@m/lib/store';
 import { AutoHeight } from '@m/ui/AutoHeight';
-import { Field, paletteFor } from '@m/ui/Field';
+import { worksNow } from '@m/lib/chat-rules';
 import { Icon } from '@m/ui/icons';
-import { LogoMark, ProviderMark, Ring } from '@m/ui/marks';
+import { ProviderMark, Ring } from '@m/ui/marks';
 import { SNAP } from '@m/ui/motion';
 import { Sheet } from '@m/ui/Sheet';
 import { mayCall, WEB } from '../web/allow';
@@ -87,7 +87,7 @@ export function Settings() {
       </header>
       <div className="settings-scroll">
 
-        <Computer name={name} state={state} palette={paletteFor(defaultProvider)} />
+        <Computer name={name} state={state} />
 
         {/* Paired before the secure channel: it still works, plain; pairing again makes it secure (and installs possible). */}
         {p && !conn.pairedSecurely && (
@@ -133,7 +133,7 @@ export function Settings() {
         {/* Accounts, limits and the archive's Restore never reach a browser (web/allow.ts): the section is the phone's. */}
         {!WEB && (
         <>
-        <h3 className="set-title">Chats</h3>
+        {(mayCall('session.switchAccount') || mayCall('provider.limits')) && <h3 className="set-title">Agents</h3>}
         <div className="group-card">
           {/* A browser is told no accounts and may not read limits (web/allow.ts): those stay on the desktop. */}
           {mayCall('session.switchAccount') && (
@@ -150,6 +150,9 @@ export function Settings() {
               <Icon name="next" size={16} className="set-chev" />
             </button>
           )}
+        </div>
+        <h3 className="set-title">Chats</h3>
+        <div className="group-card">
           <button type="button" className="set-row" onClick={() => (haptic('tap'), setArchive(true))}>
             <Icon name="archive" size={20} />
             <span className="set-label">Archived</span>
@@ -163,7 +166,7 @@ export function Settings() {
         <h3 className="set-title">About</h3>
         <div className="group-card">
           <div className="set-row">
-            <LogoMark size={17} className="set-logo" />
+            <Icon name="desktop" size={20} />
             <span className="set-label">Sable on {name}</span>
             <span className="set-val num">{version ?? <span className="skel set-skel" />}</span>
           </div>
@@ -176,12 +179,11 @@ export function Settings() {
           )}
         </div>
 
-        <div className="group-card set-danger">
-          <button type="button" className="set-row" onClick={() => (haptic('tap'), setConfirm(true))}>
-            <Icon name="unlink" size={20} />
-            <span className="set-label">Forget this computer</span>
-          </button>
-        </div>
+        {/* The one row that takes something away stands apart and quiet: no card, a word at the page's foot. */}
+        <button type="button" className="set-forget" onClick={() => (haptic('tap'), setConfirm(true))}>
+          <Icon name="unlink" size={18} />
+          Forget this computer
+        </button>
       </div>
 
       <Sheet open={confirm} onClose={() => setConfirm(false)} label="Forget this computer">
@@ -219,7 +221,7 @@ export function Settings() {
  * is reached, or what to do when it is not (try again, pair again). The card keeps its height in
  * every state; only that line and the state pill change, crossfading in place.
  */
-function Computer({ name, state, palette }: { name: string; state: string; palette: ReturnType<typeof paletteFor> }) {
+function Computer({ name, state }: { name: string; state: string }) {
   const listed = useStore((s) => !!s.fresh);
   const error = useStore((s) => s.connError);
   const p = conn.pairing;
@@ -228,7 +230,6 @@ function Computer({ name, state, palette }: { name: string; state: string; palet
   const lineKey = state === 'offline' ? 'offline' : state === 'denied' ? 'denied' : 'addr';
   return (
     <section className="computer" data-state={state}>
-      <Field palette={palette} amount={1} focusX={0.78} focusY={1.25} spread={0.9} active={state === 'connecting'} className="computer-field" />
       <div className="computer-top">
         <span className="computer-glyph">
           <Icon name="desktop" size={22} />
@@ -267,7 +268,39 @@ function Computer({ name, state, palette }: { name: string; state: string; palet
           </motion.div>
         </AnimatePresence>
       </div>
+      {/* What it does now (2.35): the chats at work, what waits on you, and how many chats it holds. */}
+      {state === 'open' && <ComputerNow />}
     </section>
+  );
+}
+
+function ComputerNow() {
+  const counts = useStore((s) => {
+    let work = 0;
+    let all = 0;
+    for (const m of Object.values(s.sessions)) {
+      if (m.archived) continue;
+      all++;
+      if (worksNow(m)) work++;
+    }
+    return `${work}|${s.pending.permissions.length + s.pending.questions.length}|${all}`;
+  });
+  const [work, wait, all] = counts.split('|').map(Number);
+  return (
+    <dl className="computer-now">
+      {(
+        [
+          [work, 'working', ''],
+          [wait, 'waiting', wait > 0 ? 'wait' : ''],
+          [all, all === 1 ? 'chat' : 'chats', ''],
+        ] as const
+      ).map(([n, word, tone]) => (
+        <div key={word} className="computer-stat" data-tone={tone || undefined}>
+          <dt className="num">{n}</dt>
+          <dd>{word}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 

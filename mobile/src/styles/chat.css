@@ -31,15 +31,19 @@
 .sub-head::before {
   content: '';
   position: absolute;
-  inset: 0 0 -26px;
-  z-index: -1;
-  background: linear-gradient(var(--bg) 0, var(--bg) calc(100% - 38px), rgb(7 7 8 / 0));
+  /* 2.35: solid to the head's own lower edge, then 28 px in which the conversation goes into ink */
+  inset: 0 0 -28px;
+  z-index: -2;
+  background: linear-gradient(var(--bg) 0, var(--bg) calc(100% - 28px), rgb(7 7 8 / 0.86) calc(100% - 18px), rgb(7 7 8 / 0.5) calc(100% - 8px), rgb(7 7 8 / 0));
   pointer-events: none;
 }
 
 /* the foot's light stays under the prompt bar when the keyboard lifts it (2.34: the bar stood on plain
    ink while typing, the one time it is looked at) */
 .chat > .field {
+  /* 2.35: over the conversation (its band brings the page's ink with it: what scrolls there goes into
+     ink before the bar), under the foot and the jump key */
+  z-index: 2;
   translate: 0 calc(-1 * var(--pane-lift));
   transition: translate var(--kb-ms) var(--ease-ime);
 }
@@ -337,10 +341,11 @@ button.chat-work:active .chat-work-text {
 .user-bubble {
   max-width: 100%;
   padding: 11px 16px 12px;
-  border-radius: var(--r-xl) var(--r-xl) 8px var(--r-xl);
-  background: var(--ink-3);
-  /* your words are no glass and nothing lifted: one step of ink and one even hairline */
-  box-shadow: var(--edge);
+  /* 2.35: the desktop's card at hand size: a dark well with one even radius and one even hairline, no
+     tail (a short message is a calm lozenge, never a teardrop); no glass and nothing lifted */
+  border-radius: var(--r-lg);
+  background: var(--ink-2);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.07);
   font-size: var(--t-body);
   line-height: 1.5;
   color: var(--text);
@@ -399,8 +404,7 @@ button.chat-work:active .chat-work-text {
 }
 
 .user-row[data-steered] .user-bubble {
-  border-radius: var(--r-xl) 8px var(--r-xl) var(--r-xl);
-  background: rgb(27 27 31);
+  background: var(--ink-3);
 }
 
 /* a review sent from the desktop's review bar: the comments as a short list under the words */
@@ -794,7 +798,21 @@ button.bg-line:active .bg-line-text {
 
 .work[data-live] .work-title {
   flex: 0 1 auto;
-  color: var(--text-2);
+  /* 2.35: what the agent does now is the one line of the turn in full ink, at the body's size; its
+     clock and steps stay quiet after it */
+  font-size: var(--t-body);
+  font-weight: var(--w-medium);
+  color: var(--text);
+}
+
+.work[data-live] .work-line {
+  min-height: 44px;
+  gap: 10px;
+}
+
+.work[data-live] .work-ind {
+  width: 16px;
+  height: 16px;
 }
 
 .work-title.shimmer {
@@ -1550,6 +1568,11 @@ button.bg-line:active .bg-line-text {
   overflow-wrap: break-word;
 }
 
+/* the heading being written keeps plain wrapping: balanced, its lines broke again with every word (2.35) */
+.md[data-streaming] > :is(h1, h2, h3, h4):last-child {
+  text-wrap: wrap;
+}
+
 .md h1 {
   font-size: var(--t-title);
 }
@@ -1574,24 +1597,23 @@ button.bg-line:active .bg-line-text {
 .md ul,
 .md ol {
   margin: 0 0 14px;
+  /* one indent for every level and both kinds of list (2.35) */
   padding-left: 22px;
 }
 
 .md ul {
   list-style: none;
-  padding-left: 19px;
 }
 
 .md li {
   position: relative;
   margin: 6px 0;
-  padding-left: 2px;
 }
 
 .md ul > li::before {
   content: '';
   position: absolute;
-  left: -14px;
+  left: -15px;
   top: 0.68em;
   width: 5px;
   height: 5px;
@@ -1652,7 +1674,8 @@ button.bg-line:active .bg-line-text {
 .md code {
   font-family: var(--mono);
   font-size: 0.8em;
-  padding: 2px 5px;
+  /* one chip height and one baseline with a file's chip beside it (2.35) */
+  padding: 2.5px 5px;
   border-radius: 6px;
   background: var(--fill-2);
   color: var(--text);
@@ -1673,10 +1696,11 @@ button.bg-line:active .bg-line-text {
   box-shadow: inset 0 0 0 1px var(--line);
   font-size: 0.88em;
   font-weight: var(--w-medium);
-  line-height: 1.62;
-  /* on the line's middle, as the code chips beside it (it stood a few px high, against the bracket) */
-  vertical-align: middle;
-  margin: -2px 1px 0;
+  /* on the text's own baseline and as tall as a code chip beside it (2.35) */
+  height: 1.5em;
+  line-height: 1;
+  vertical-align: baseline;
+  margin: 0 1px;
   white-space: nowrap;
   color: var(--text);
   cursor: pointer;
@@ -1920,14 +1944,16 @@ button.bg-line:active .bg-line-text {
 
 /* ── the jump to the newest ── */
 .jump {
-  position: sticky;
-  bottom: calc(var(--foot-h, 0px) + 14px);
+  /* its own lane (2.35): over the foot's light, above the prompt bar's right end, off the words being read */
+  position: absolute;
+  z-index: 3;
+  right: 16px;
+  bottom: calc(var(--foot-h, 0px) + 10px);
+  translate: 0 calc(-1 * var(--pane-lift));
   display: grid;
   place-items: center;
   width: 44px;
   height: 44px;
-  /* at the right gutter, under the thumb and off the words being read (it stood on the column's middle) */
-  margin: -58px 20px 14px auto;
   border-radius: var(--r-pill);
   color: var(--text);
 }
@@ -2019,7 +2045,7 @@ button.bg-line:active .bg-line-text {
   max-height: 168px;
   /* the words start 16 px in (the pane's 6 and 10), a hair inside the tool key's edge, as the desktop's
      field sits just inside its attach disc; one 22 px line, the desktop's */
-  padding: 14px 10px 6px;
+  padding: 14px 10px 10px;
   background: none;
   border: 0;
   outline: none;
