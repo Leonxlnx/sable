@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { ditherLayout, Field, GROUND_IMAGE_LEVELS, GROUND_LEVELS, groundLight, IMAGE_LEVELS, type Look } from '../src/art/field';
-import { bloomOf, BLOOM_DEPTH, BLOOM_DEPTH_WORKING, VOID_MIN, voidOf } from '../src/features/session/void';
+import { bloomOf, BLOOM_DEPTH, BLOOM_DEPTH_WORKING, sayVoid, VOID_MIN, voidNow, voidOf } from '../src/features/session/void';
 import { GROUND_AIR, GROUND_CELLS, GROUND_COLUMN, GROUND_COLUMN_IMAGE, GROUND_FEATHER, GROUND_WAITING, groundAmount, groundReach, READING_COLUMN } from '../src/art/ground';
 
 // The chat's ground: the person's backdrop across the whole stage of a chat, with no light behind the
@@ -280,5 +280,31 @@ describe('a composed field (round 4)', () => {
     // Never over the last line: the radius ends about where the void does.
     expect(rest[1]).toBeLessThanOrEqual(456 / 2 + 10);
     expect(bloomOf(null, true)).toBeNull();
+  });
+
+  it('keeps a void per chat: another chat’s view, or one that goes, never moves or clears this chat’s', () => {
+    const a = {};
+    const b = {};
+    const v = voidOf(300, 760, 880)!;
+    sayVoid('one', v, a);
+    // A chat built beside it (or the chat a switch leaves) says its own.
+    sayVoid('two', voidOf(200, 760, 880), b);
+    expect(voidNow('one')).toEqual(v);
+    // The view that goes clears its own entry only.
+    sayVoid('two', null, b);
+    expect(voidNow('two')).toBeNull();
+    expect(voidNow('one')).toEqual(v);
+    // Two views of one chat (the one arriving, then the one leaving unmounts): the newer one owns the entry.
+    const next = {};
+    sayVoid('one', v, next);
+    sayVoid('one', null, a);
+    expect(voidNow('one')).toEqual(v);
+    sayVoid('one', null, next);
+    expect(voidNow('one')).toBeNull();
+    // The conversation says nothing from a view built ahead of its click, and under its chat's id.
+    const tl = readFileSync(new URL('../src/features/timeline/Timeline.tsx', import.meta.url), 'utf8');
+    expect(tl).toContain('useTellVoid(sessionId, scroller, content, loaded && !ahead)');
+    const view = readFileSync(new URL('../src/features/session/SessionView.tsx', import.meta.url), 'utf8');
+    expect(view).toContain('useVoid(sessionId)');
   });
 });

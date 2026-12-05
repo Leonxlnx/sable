@@ -81,7 +81,7 @@ export function SessionLight({ sessionId }: { sessionId: string }) {
   }, [there]);
 
   // A short conversation leaves the stage empty under it: the ground blooms softly there.
-  const empty = useVoid();
+  const empty = useVoid(sessionId);
   const bloom = bloomOf(empty, status === 'running' || status === 'starting');
 
   if (!provider || !status) return null;
