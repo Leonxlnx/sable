@@ -228,14 +228,24 @@
   padding: 0 15px;
 }
 
+/* The edge mark stands 2 px inside the well's rim, which runs on unbroken beside it (on the rim's own
+   inner pixel it read as the rim changing colour). */
 .cb-dline[data-t='+'] {
-  background: var(--add-bg);
-  box-shadow: inset 1px 0 0 var(--add-edge);
+  background:
+    linear-gradient(var(--add-edge) 0 0) 2px 0 / 1px 100% no-repeat,
+    var(--add-bg);
 }
 
 .cb-dline[data-t='-'] {
-  background: var(--del-bg);
-  box-shadow: inset 1px 0 0 var(--del-edge);
+  background:
+    linear-gradient(var(--del-edge) 0 0) 2px 0 / 1px 100% no-repeat,
+    var(--del-bg);
+}
+
+/* One header for every block: a diff whose first line is tinted keeps a line of the well's ink under
+   its label, as code has, so the header never reads as a band of its own over the tint. */
+.cb-dline:first-child {
+  margin-top: 5px;
 }
 
 .cb-more {

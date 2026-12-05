@@ -60,11 +60,28 @@ function previewsOf(items: Record<string, TimelineItem>, turn: TurnGroup) {
   return previewTargets(texts);
 }
 
+/** A root the agent's harness wrote or the agent began: no message of the person's (a typed slash command is theirs). */
+function agentsOwn(items: Record<string, TimelineItem | undefined>, id: string | undefined): boolean {
+  const it = id ? items[id] : undefined;
+  if (!it) return false;
+  if (it.type !== 'user') return true;
+  const syn = syntheticOf(it);
+  return !!syn && syn.role !== 'command';
+}
+
+/**
+ * A turn and the turn right after it (each by its first root) were both begun by the agent itself:
+ * the acts stand once, under the later one.
+ */
+export function runsOn(items: Record<string, TimelineItem | undefined>, first: string | undefined, nextFirst: string | undefined): boolean {
+  return agentsOwn(items, first) && agentsOwn(items, nextFirst);
+}
+
 /**
  * Under a turn's answer: Preview controls for local pages it started or mentioned, "Try again"
  * after a failure, and on hover what the turn cost and a copy of the response.
  */
-export const TurnFoot = memo(function TurnFoot({ turn }: { turn: TurnGroup }) {
+export const TurnFoot = memo(function TurnFoot({ turn, runs = false }: { turn: TurnGroup; runs?: boolean }) {
   const { sessionId } = useTimeline();
   const end = useItem<TurnItem>(turn.end ?? '');
   const settled = turn.state !== 'running';
@@ -110,7 +127,9 @@ export const TurnFoot = memo(function TurnFoot({ turn }: { turn: TurnGroup }) {
   const items = () => useStore.getState().data[sessionId]?.items ?? emptyIndex;
   const failed = turn.state === 'failed';
   const errorShown = turn.segments.some((s) => s.errors.length > 0);
-  const hasAnswer = turn.segments.some((s) => s.answer);
+  // A run of turns the agent began by itself (task notifications one after another) has its acts once,
+  // under the newest: a copy-and-fork pair under each cut every notification from its answer.
+  const hasAnswer = turn.segments.some((s) => s.answer) && !runs;
 
   // What "Try again" sends: the turn's message, or a slash command as it was typed. A turn a
   // notification opened (a background task finished) has nothing of the person's to send again.
@@ -141,6 +160,8 @@ export const TurnFoot = memo(function TurnFoot({ turn }: { turn: TurnGroup }) {
   // booked only a cost) shows no figures either: "$0.10" alone under a message reads as a fault.
   const shown = hasAnswer || turnShows(turn);
   if (!previews.length && !retryShown && !errorShownHere && (!shown || !parts.length) && !hasAnswer && turn.state !== 'interrupted') return null;
+  // Inside a run of the agent's own turns the foot is the run's last one: no bare line of figures between a notification's answer and the next notification.
+  if (runs && !previews.length && !retryShown && !errorShownHere && turn.state !== 'interrupted') return null;
   // When the turn ended: with its facts in its foot, inside the column, at every width. A text carries
   // no time of its own (out in the margin it hung outside the column's edge); a running turn has none yet.
   const when = end?.type === 'turn' && end.ts ? endedParts(end.ts) : null;

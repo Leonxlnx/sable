@@ -154,10 +154,14 @@
   background-color: transparent;
 }
 
-/* In a table's cell code keeps its chip and its full ink, one fill step quieter: a column of the
-   conversation's chips read as a column of buttons, and with no chip it was the least legible text of the table. */
+/* In a table's cell code is plain mono a step back, with no chip: a column of paths on chips beside
+   full-ink words was three columns speaking at once, and the cell's own words are the ones to read.
+   With no padding there is nothing for a hug to take back. */
 .md-table td .md-code {
-  background-color: var(--fill-1);
+  padding: 0;
+  margin-inline: 0;
+  color: var(--text-2);
+  background-color: transparent;
 }
 
 .md-link {
@@ -446,6 +450,14 @@ a.md-file:focus-visible,
 
 .md > hr + * {
   margin-top: 0;
+}
+
+/* No rule right after a code block: the block's own rim already closes it, and a rule 24 px under
+   it was a second hairline. The rule keeps its room (the section's air), without its line. */
+.md > .cb + hr {
+  height: 0;
+  margin-bottom: 0;
+  background: none;
 }
 
 .md > .cb {
