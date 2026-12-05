@@ -3,9 +3,9 @@ import type { ProviderId } from '@shared/protocol';
 import { onScreen, onScreenChange } from '@m/lib/screen';
 import { onSaver, saver } from '@m/lib/saver';
 import { across, acrossTint, BEAT_OVER_WORDS, hazeAt, hazeRise, hazeRiseUp, reach, SHEET_LIGHT_UP, sheetCells, sheetTint, side } from '@m/lib/haze';
-import { bandCell, bandInk, bandLight, beatCell, freeCell, freeReach, FREE_SHARE, groundCover, groundMix, inkRows, litRows, paneCells, underlight, type PaneBox } from '@m/lib/band';
+import { bandCell, bandInk, bandLight, beatCell, freeCell, freeReach, FREE_GAP, groundCover, groundMix, inkRows, litRows, paneCells, underlight, type PaneBox } from '@m/lib/band';
 import { keyboardLift, onKeyboard } from '@m/lib/keyboard';
-import { ridgeImage, ridgeStep, ridgeThreshold, seedOf, type RidgeImage } from '@m/lib/ridge';
+import { ridgeFree, ridgeImage, ridgeStep, ridgeThreshold, seedOf, type RidgeImage } from '@m/lib/ridge';
 
 /**
  * The dither field behind home and chats, as on the desktop: light that gathers at the lower edge,
@@ -348,21 +348,55 @@ export function Field({
       if (!el || !live.current.ridge || el.scrollHeight > el.clientHeight + 1) return 0;
       let end = el.getBoundingClientRect().top;
       for (const c of Array.from(el.children)) end = Math.max(end, c.getBoundingClientRect().bottom);
-      // (in steps of 8 px: a row that grows by a hair is no new ridge)
-      return Math.max(0, Math.floor((canvas.getBoundingClientRect().bottom - end) / 8) * 8);
+      // (in steps: a row that grows by a hair, or a card by a line, is no new ridge)
+      return ridgeFree(canvas.getBoundingClientRect().bottom - end);
     };
     // r08: the free ink over a band's bar (CSS px over the bar's top edge): from the content's end, wherever the
     // scroll has it, to the bar. 0 once the content's end is under the bar's top (a long chat scrolled up).
     let freePx = 0;
     let freeWander = new Float32Array(0);
+    // review r08 #3: the free cells end at the foot's first row, not at the bar: what stands in the foot over the bar
+    // (the queue tray's bare words, the "more queued" line) has no cell behind it. CSS px over the bar's top edge.
+    let freeFloor = 0;
+    // review r08 #7: the content's end, its scroller and the foot are found once (`hookFree`), never per scroll
+    let freeAt: HTMLElement | null = null;
+    let freeSc: HTMLElement | null = null;
+    let freeFoot: HTMLElement | null = null;
+    // (the rows over the bar drawn last frame: drawn again once after the free cells go, so none is left standing)
+    let freeDrawn = 0;
     const freeEl = () => (live.current.free && live.current.band ? (canvas.parentElement?.querySelector<HTMLElement>(live.current.free) ?? null) : null);
+    // review r08 #2: how much higher the canvas will stand where its glide with the keyboard ends than it stands now
+    // (CSS px; 0 when it stands still or goes down; `nowY` its translate now). The cells are part of the canvas and
+    // ride its glide: worked out against the higher of the two places, none rides up over the words.
+    const liftAhead = (nowY: number) => {
+      let up = 0;
+      for (const a of canvas.getAnimations()) {
+        const ks = a.effect instanceof KeyframeEffect ? a.effect.getKeyframes() : [];
+        const to = ks[ks.length - 1]?.translate;
+        if (typeof to !== 'string') continue;
+        up = Math.max(up, nowY - (parseFloat(to.trim().split(/\s+/)[1] ?? '0') || 0));
+      }
+      return up;
+    };
     const freeOf = () => {
-      const el = freeEl();
+      const el = freeAt;
       const host = canvas.parentElement;
-      const sc = el?.closest<HTMLElement>('[data-head-scroller]');
-      if (!el || !host || !sc || !live.current.band) return 0;
-      // the bar's top edge on the screen: the field rides up with the keyboard, the conversation does not
-      const barTop = host.getBoundingClientRect().top + cutRow * CELL + live.current.band.rise - keyboardLift();
+      if (!el || !el.isConnected || !host || !freeSc || !live.current.band) return 0;
+      // the bar's top edge where the canvas stands now (review r08 #2: not where the keyboard's lift will put it, nor
+      // `--kb`, which is 12 px short of the field's own lift on a gesture phone)
+      const c = canvas.getBoundingClientRect();
+      const barNow = c.top + cutRow * CELL + live.current.band.rise;
+      let stop = barNow;
+      for (let r = freeFoot?.firstElementChild ?? null; r; r = r.nextElementSibling) {
+        const b = r.getBoundingClientRect();
+        if (b.height > 0) {
+          stop = Math.min(stop, b.top);
+          break;
+        }
+      }
+      // (and the cells' own gap under it, as under the content's end: none stands on the tray's words)
+      freeFloor = stop < barNow - 1 ? Math.ceil(barNow - stop) + FREE_GAP : 0;
+      const barTop = barNow - liftAhead(c.top - host.getBoundingClientRect().top);
       return Math.max(0, Math.floor(barTop - el.getBoundingClientRect().top));
     };
     const clearOf = () => {
@@ -459,9 +493,9 @@ export function Field({
         // A band's ink lies across the whole width from its first row, wherever its light's top wanders: those rows
         // are drawn too (review r05: its first rows were skipped, and the ink began a third in along a ruled line).
         const inked = !!live.current.band && live.current.band.ink !== false;
-        // (r08: and every row the free cells can reach, a third of the screen over the bar, lit or not)
-        const freeFrom = live.current.free && live.current.band ? Math.max(0, cutRow - Math.ceil((box.height * FREE_SHARE) / CELL)) : -1;
-        lit = live.current.floor > 0 ? [[0, rows]] : litRows(base, cols, rows, freeFrom >= 0 ? freeFrom : inked ? cutRow : -1);
+        // (r08: the rows the free cells reach over the bar are added per frame, only while there are any: review r08 #7)
+        lit = live.current.floor > 0 ? [[0, rows]] : litRows(base, cols, rows, inked ? cutRow : -1);
+        freeDrawn = cutRow;
         img?.data.fill(0);
         return;
       }
@@ -580,9 +614,14 @@ export function Field({
       const cellRow = live.current.band ? cutRow + Math.round((live.current.band.rise - (live.current.band.cells ?? 0)) / CELL) : 0;
       const clearIn = CLEAR_RAMP / CELL;
       const dissolve = !!live.current.band || live.current.fine;
-      // r08: how far over the bar the free cells reach now (CSS px; 0: none)
-      const freeTop = freeWander.length ? freeReach(freePx, box.height, liftNow) : 0;
-      for (const [y0, y1] of all ? [[0, rows] as [number, number]] : lit)
+      // r08: how far over the foot's first row the free cells reach now (CSS px; 0: none), and from how far over the bar
+      const freeTop = freeWander.length ? freeReach(freePx - freeFloor, box.height, liftNow) : 0;
+      // review r08 #7: their rows are drawn only while they reach somewhere, and once more as they go (to clear them)
+      const freeRow = freeTop > 0 ? Math.max(0, Math.floor(cellRow - (freeFloor + freeTop) / CELL) - 1) : cutRow;
+      const freeFromNow = Math.min(freeRow, freeDrawn, cutRow);
+      freeDrawn = freeRow;
+      const drawn: [number, number][] = all ? [[0, rows]] : freeFromNow < cutRow && !(lit.length && lit[0][0] <= freeFromNow) ? [[freeFromNow, cutRow], ...lit] : lit;
+      for (const [y0, y1] of drawn)
       for (let y = y0; y < y1; y++) {
         const ny = y / rows;
         // Above the bar a chat's light never shows (the bar lies over the conversation, 2.21). A beat
@@ -592,9 +631,9 @@ export function Field({
         if (!stage && y < cutRow) {
           // r08: the free ink over the bar: the band's sparse cells rise into it (lib/band.ts `freeCell`)
           if (freeTop > 0 && live.current.band) {
-            const up = (cellRow - y - 0.5) * CELL;
+            const up = (cellRow - y - 0.5) * CELL - freeFloor;
             for (let x = 0, i = y * cols; x < cols; x++, i++) {
-              const kf = up < freeTop * freeWander[x] ? freeCell(up, freeTop * freeWander[x], liftNow, sideCells[i] * (0.55 + 0.9 * flow[i]) * (0.8 + 0.4 * Math.sin((x / cols) * 9 + flow[i] * 5.4 + y * 0.03 - t * 0.3)), ridgeThreshold(x, y)) : 0;
+              const kf = up >= 0 && up < freeTop * freeWander[x] ? freeCell(up, freeTop * freeWander[x], liftNow, sideCells[i] * (0.55 + 0.9 * flow[i]) * (0.8 + 0.4 * Math.sin((x / cols) * 9 + flow[i] * 5.4 + y * 0.03 - t * 0.3)), ridgeThreshold(x, y)) : 0;
               if (!kf) {
                 data[i * 4 + 3] = 0;
                 continue;
@@ -687,8 +726,8 @@ export function Field({
             k = top && stage && stage.cells === false ? 0 : bandCell(y, cellRow + (topOff.length ? topOff[x] : 0), level, beatHere);
           }
           // r08: over the bar's top edge, where the band lights no cell of its own, the free cells go on down to it
-          if (k <= 0 && freeTop > 0 && y < cellRow + (topOff.length ? topOff[x] : 0)) {
-            const up = Math.max(0, (cellRow - y - 0.5) * CELL);
+          if (k <= 0 && freeTop > 0 && y < cellRow + (topOff.length ? topOff[x] : 0) && (cellRow - y - 0.5) * CELL >= freeFloor) {
+            const up = Math.max(0, (cellRow - y - 0.5) * CELL - freeFloor);
             k = freeCell(up, freeTop * freeWander[x], liftNow, sideCells[i] * (0.55 + 0.9 * flow[i]) * (0.8 + 0.4 * Math.sin((x / cols) * 9 + flow[i] * 5.4 + y * 0.03 - t * 0.3)), thr);
           }
           if (k <= 0) {
@@ -722,7 +761,7 @@ export function Field({
         }
       }
       if (whole || all) ctx.putImageData(img, 0, 0);
-      else for (const [y0, y1] of lit) ctx.putImageData(img, 0, 0, 0, y0, cols, y1 - y0);
+      else for (const [y0, y1] of drawn) ctx.putImageData(img, 0, 0, 0, y0, cols, y1 - y0);
       whole = false;
     };
 
@@ -874,11 +913,16 @@ export function Field({
     if (list) listMo!.observe(list, { childList: true });
     // r08: the free ink over the bar follows the conversation: read where the layout is already made (an observer's
     // callback), drawn in that frame, so a line that arrives never has a cell under it.
-    let freeAt: HTMLElement | null = null;
-    let freeSc: HTMLElement | null = null;
     const refree = () => {
+      // (the foot moved with its size, as when the system's insets change: the band follows it first)
+      if (cutOf() !== cutRow) {
+        shape();
+        kick();
+        return;
+      }
+      const floor = freeFloor;
       const f = freeOf();
-      if (f === freePx) return;
+      if (f === freePx && floor === freeFloor) return;
       freePx = f;
       if (live.current.hidden) return;
       draw();
@@ -887,21 +931,33 @@ export function Field({
     // The content's end moves with the scroll: only near the conversation's end is there free ink to follow (one
     // frame's draw, asked once per frame; nothing while the end is under the bar).
     const onFreeScroll = () => {
+      const floor = freeFloor;
       const f = freeOf();
-      if (f === freePx) return;
+      if (f === freePx && floor === freeFloor) return;
       freePx = f;
       kick();
     };
+    // review r08 #2: the canvas's glide with the keyboard ended: the free ink is read once more where it stands now
+    // (during the glide it was worked out against the higher place: fewer cells, never over the words)
+    const onGlideEnd = (e: TransitionEvent) => {
+      if (e.target === canvas && e.propertyName === 'translate') refree();
+    };
+    if (live.current.free) canvas.addEventListener('transitionend', onGlideEnd);
     // The conversation mounts after the field (a chat that is still read): its end is looked for when the screen's
     // own children change, and watched from then on.
     const hookFree = () => {
       const el = freeEl();
-      if (el === freeAt) return;
+      // the foot that holds the bar: the bar's ancestor that is the screen's own child
+      let foot = barOf();
+      while (foot && foot.parentElement !== canvas.parentElement) foot = foot.parentElement;
+      if (el === freeAt && foot === freeFoot) return;
       freeRo?.disconnect();
       freeSc?.removeEventListener('scroll', onFreeScroll);
       freeAt = el;
+      freeFoot = el ? foot : null;
       freeSc = el?.closest<HTMLElement>('[data-head-scroller]') ?? null;
       if (el?.parentElement) freeRo?.observe(el.parentElement);
+      if (freeFoot) freeRo?.observe(freeFoot);
       if (freeSc) {
         freeRo?.observe(freeSc);
         freeSc.addEventListener('scroll', onFreeScroll, { passive: true });
@@ -975,6 +1031,7 @@ export function Field({
       freeRo?.disconnect();
       freeMo?.disconnect();
       freeSc?.removeEventListener('scroll', onFreeScroll);
+      canvas.removeEventListener('transitionend', onGlideEnd);
       beats.delete(onBeat);
       wakes.delete(onWake);
       host?.removeEventListener('pointerdown', onDown);

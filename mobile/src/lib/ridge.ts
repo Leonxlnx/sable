@@ -60,17 +60,39 @@ export const ridgeScale = (screenH: number) => Math.max(0.55, Math.min(1, screen
 /**
  * r08: the ridge rises into a screen's free space. `free` is the empty ink between the content's end and the
  * bottom edge (CSS px; 0: not known, or the content scrolls): the peak stands `RIDGE_FREE_GAP` px under the
- * content's end, a third of the screen's height at the most (`RIDGE_FREE_SHARE`), never lower than the plain
- * ridge. The answer is how many times the plain ridge's height it stands; the sides rise with it, so a tall
+ * content's end (its highest cell, review r08 #11), a third of the screen's height at the most (`RIDGE_FREE_SHARE`);
+ * lower than the plain ridge where the content ends low, down to `RIDGE_LOW`. The answer is how many times the plain ridge's height it stands; the sides rise with it, so a tall
  * ridge runs off both edges of the screen instead of standing as a mound in its middle. Its foot is no denser:
  * the same cells thin over a longer way up.
  */
 export const RIDGE_FREE_SHARE = 1 / 3;
 export const RIDGE_FREE_GAP = 40;
+/** How far a column's cells reach over its top at the most (the grain stretches a column by 0.8 to 1.2). */
+export const RIDGE_REACH = 1.2;
+/** How far a column's top wanders at the most (CSS px at scale 1 and no raise; `ridgeTops`: 13 + 4.5). */
+export const RIDGE_WANDER = 17.5;
+/**
+ * The free ink is read in steps of this many px (Field.tsx): a row that grows or a card that gains a line (8 px)
+ * shapes the ridge again only when it crosses a step (review r08 #11: every 8 px was a new ridge, 52k to 200k cells).
+ * Read down, so the ridge never stands nearer the content than the gap.
+ */
+export const RIDGE_FREE_STEP = 32;
+/** The lowest a ridge stands under a content that ends low (times the plain ridge). */
+export const RIDGE_LOW = 0.5;
+export const ridgeFree = (px: number) => Math.max(0, Math.floor(px / RIDGE_FREE_STEP) * RIDGE_FREE_STEP);
 export function ridgeRaise(free: number, screenH: number): number {
-  const plain = RIDGE_PEAK * ridgeScale(screenH);
-  const top = Math.min(free - RIDGE_FREE_GAP, screenH * RIDGE_FREE_SHARE);
-  return Math.max(1, top / plain);
+  const scale = ridgeScale(screenH);
+  const plain = RIDGE_PEAK * scale;
+  // review r08 #11: the highest cell, not the peak, ends the gap: a column's cells reach RIDGE_REACH times its top,
+  // which wanders RIDGE_WANDER * scale * sqrt(raise) over the hill (at 230 px free the cells came within 8 px)
+  // (the wander read at the raise without it, which is the larger: never short). A third of the screen still caps the
+  // peak itself, as before.
+  // Nothing known (0: the content scrolls, or not read yet): the plain ridge. A content that ends low keeps the ridge
+  // under it too, lower than the plain one down to half of it (the gap holds from about 170 px free).
+  if (!(free > 0)) return 1;
+  const room = (free - RIDGE_FREE_GAP) / RIDGE_REACH;
+  const top = Math.min(room - RIDGE_WANDER * scale * Math.sqrt(Math.max(1, room / plain)), screenH * RIDGE_FREE_SHARE);
+  return Math.max(RIDGE_LOW, top / plain);
 }
 /** The canvas a ridge needs on a screen `screenH` tall at the most (CSS px): its tallest peak and the tint over it. */
 export const ridgeCanvas = (screenH: number) => Math.ceil(Math.max(RIDGE_PEAK, screenH * RIDGE_FREE_SHARE) * (1 + RIDGE_HAZE) + 14);
