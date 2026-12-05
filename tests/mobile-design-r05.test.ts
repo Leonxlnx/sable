@@ -22,7 +22,10 @@ const haze = (await import(/* @vite-ignore */ HAZE)) as {
   HAZE_FULL: number;
   BAND_FULL: number;
 };
-const { renderMarkdown } = (await import(/* @vite-ignore */ MD)) as { renderMarkdown: (t: string, streaming?: boolean) => string };
+const { renderMarkdown, closesNext } = (await import(/* @vite-ignore */ MD)) as {
+  renderMarkdown: (t: string, streaming?: boolean, closing?: boolean) => string;
+  closesNext: (text: string, at: number) => boolean;
+};
 const { waitClock } = (await import(/* @vite-ignore */ WORDS)) as { waitClock: (ms: number) => string };
 const { deckCount } = (await import(/* @vite-ignore */ DECK)) as { deckCount: (n: number) => string };
 
@@ -92,7 +95,12 @@ describe('code chips in an answer', () => {
   });
 
   it("a file chip's opening parenthesis waits unseen while its closer has not come, and both go once it has", () => {
-    const writing = renderMarkdown('Kept in (`src/server/session.ts`', true);
+    const whole = 'Kept in (`src/server/session.ts`) for now.';
+    const at = whole.indexOf(')');
+    expect(closesNext(whole, at)).toBe(true);
+    // in the middle of the chip's name too: what is still to come closes the chip and then the parenthesis
+    expect(closesNext(whole, whole.indexOf('session'))).toBe(true);
+    const writing = renderMarkdown(whole.slice(0, at), true, closesNext(whole, at));
     expect(writing).toContain('class="md-file"');
     expect(writing).not.toMatch(/\(<span class="md-file"/);
     const written = renderMarkdown('Kept in (`src/server/session.ts`) for now.', true);
@@ -100,6 +108,17 @@ describe('code chips in an answer', () => {
     // The words before the chip are where they were in both: no character moves when the closer comes.
     const before = (html: string) => html.slice(0, html.indexOf('<span class="md-file"'));
     expect(before(writing)).toBe(before(written));
+  });
+
+  it("a chip that is not alone in its parentheses keeps the \"(\" from the first frame: nothing steps when more comes", () => {
+    for (const whole of ['Both (`src/a.ts`, `src/b.ts`) changed.', 'See (`src/a.ts` and more) here.', 'At (`src/session.ts` line 40) it fails.']) {
+      const at = whole.indexOf('`', whole.indexOf('(') + 2) + 1;
+      expect(closesNext(whole, at), whole).toBe(false);
+      const frames = [renderMarkdown(whole.slice(0, at), true, closesNext(whole, at)), renderMarkdown(whole.slice(0, at + 2), true, closesNext(whole, at + 2))];
+      for (const html of frames) expect(html, whole).toMatch(/\(<span class="md-file"/);
+    }
+    // a settled block (no closer known) never hides it, even when it ends on the chip
+    expect(renderMarkdown('Kept in (`src/server/session.ts`', true)).toMatch(/\(<span class="md-file"/);
   });
 
   it('a parenthesis before a chip in the middle of a settled text is left alone', () => {

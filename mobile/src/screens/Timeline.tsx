@@ -16,7 +16,7 @@ import { cancelDownload, downloadKey, installable, openDownload, startDownload, 
 import { PLAIN_OFF } from '@m/lib/download-core';
 import { canonicalName, isPackageName } from '@shared/file-name';
 import { conn } from '@m/lib/conn';
-import { closeOpenMarks, diffLines, renderMarkdown, settledCut } from '@m/lib/md';
+import { closeOpenMarks, closesNext, diffLines, renderMarkdown, settledCut } from '@m/lib/md';
 import { writeHead } from '@m/lib/write-head';
 import { steadyTail, useSmoothLength } from '@desk/features/timeline/smooth';
 import { haptic, openExternal, shareText } from '@m/lib/native';
@@ -1695,7 +1695,7 @@ function LimitCard({ sid, it, next, went }: { sid: string; it: NoticeItem; next?
  * rebuilding the whole answer on every frame cost more the longer it grew.) Once it has ended the
  * answer is rendered whole, as any other.
  */
-function useStreamed(box: React.RefObject<HTMLDivElement | null>, text: string, on: boolean) {
+function useStreamed(box: React.RefObject<HTMLDivElement | null>, text: string, on: boolean, closing = false) {
   const done = useRef<{ el: HTMLElement | null; prefix: string; nodes: number }>({ el: null, prefix: '', nodes: 0 });
   const head = useRef<Element | null>(null);
   useLayoutEffect(() => {
@@ -1709,9 +1709,9 @@ function useStreamed(box: React.RefObject<HTMLDivElement | null>, text: string, 
       st.prefix = '';
       st.nodes = 0;
     }
-    const put = (md: string) => {
+    const put = (md: string, close = false) => {
       const t = document.createElement('template');
-      t.innerHTML = renderMarkdown(md, true);
+      t.innerHTML = renderMarkdown(md, true, close);
       el.append(t.content);
     };
     const from = st.prefix.length;
@@ -1722,14 +1722,14 @@ function useStreamed(box: React.RefObject<HTMLDivElement | null>, text: string, 
       st.prefix = text.slice(0, cut);
       st.nodes = el.childNodes.length;
     }
-    put(closeOpenMarks(text.slice(cut)));
+    put(closeOpenMarks(text.slice(cut)), closing);
     // The write head stands where the words arrive: at the end of the innermost last block (a list's last
     // item, a quote's last line). After the answer's last child it stood alone on a line of its own under
     // every list while the list was written (2.34).
     head.current?.removeAttribute('data-head');
     head.current = writeHead(el);
     head.current?.setAttribute('data-head', '');
-  }, [box, text, on]);
+  }, [box, text, on, closing]);
 }
 
 /** The reveal always paces: a reader scrolled away sees the same words a moment later, at no cost. */
@@ -1751,7 +1751,8 @@ const Answer = memo(function Answer({ sid, id, tone = 'answer' }: { sid: string;
   const streaming = !!it && (!!it.streaming || shown < whole.length);
   const html = useMemo(() => (it && !streaming ? renderMarkdown(it.text) : ''), [it, streaming]);
   const box = useRef<HTMLDivElement>(null);
-  useStreamed(box, streaming ? steadyTail(whole.slice(0, shown)) : whole, streaming);
+  // A file chip's "(" at the end waits unseen only when what came after it closes it at once (lib/md.ts closesNext).
+  useStreamed(box, streaming ? steadyTail(whole.slice(0, shown)) : whole, streaming, streaming && closesNext(whole, shown));
   const [busy, setBusy] = useState(false);
   if (got?.type === 'user') return <UserBubble sid={sid} id={id} />;
   if (!it || !it.text.trim()) return null;
