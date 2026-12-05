@@ -358,8 +358,10 @@
   transition: none;
 }
 
-.topbar-home:hover {
-  background-color: var(--ctl-hover);
+@media (hover: hover) {
+  .topbar-home:hover {
+    background-color: var(--ctl-hover);
+  }
 }
 
 .topbar-home:active {

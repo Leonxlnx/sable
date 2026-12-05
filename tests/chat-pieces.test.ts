@@ -170,48 +170,90 @@ describe('the side panel’s diff', () => {
 });
 
 describe('touch', () => {
-  it('the composer’s chips are 36 px and the acts under an answer 40 px for a finger, the desktop unchanged', () => {
+  const px = (r: string, prop: string) => Number(new RegExp(String.raw`(?:^|[;{\s])${prop}: (-?[\d.]+)px`).exec(r)?.[1]);
+
+  it('the composer’s last line keeps the desktop’s 6 px inset all round with its 32 px controls', () => {
     const web = read('src/web/web.css');
-    expect(web).toMatch(/html\[data-web\]\[data-touch\] :is\(\.tb-chip, \.chip-skel\) \{\s*height: 36px;/);
-    expect(web).toMatch(/html\[data-web\]\[data-touch\] \.cmp-attach \{\s*width: 36px;\s*height: 36px;/);
-    expect(web).toMatch(/html\[data-web\]\[data-touch\] :is\(\.turn-copy, \.turn-fork\) \{\s*--ib: 40px;/);
+    const composer = read('src/features/composer/composer.css');
+    const bar = rule(web, 'html[data-web][data-touch] .cmp-bar');
+    // The line lies in the pane's own padding (10 6 6): no negative margin pulls it toward the rim.
+    expect(bar).not.toMatch(/margin:[^;]*-/);
+    expect(rule(composer, '.cmp-card')).toContain('padding: 10px 6px 6px');
+    const h = px(bar, 'height');
+    expect(h).toBe(32);
+    expect(web).toMatch(/html\[data-web\]\[data-touch\] :is\(\.tb-chip, \.chip-skel\) \{\s*height: 32px;/);
+    expect(web).toMatch(/html\[data-web\]\[data-touch\] \.cmp-attach \{\s*width: 32px;\s*height: 32px;/);
+    // The disc's centre within 2 px of the key's (40 px in the card's corner: 20 up), inside the key's height.
+    const key = /\.cmp-keys \{[^}]*height: (\d+)px;/s.exec(composer);
+    expect(Math.abs(6 + h / 2 - Number(key?.[1]) / 2)).toBeLessThanOrEqual(2);
+    expect(6 + h).toBeLessThanOrEqual(Number(key?.[1]));
+    // Every control answers a finger over 44 px round it, whatever its paint.
+    expect(web).toContain('width: max(100%, 44px);');
+    expect(rule(composer, '.tb-chip')).toContain('height: 28px');
     // The drawer's scrim about 45% ink, the drawer with the depth of glass.
     expect(web).toContain('var(--shadow-glass), 0 0 0 100vmax rgb(0 0 0 / 0.45)');
-    expect(rule(read('src/features/composer/composer.css'), '.tb-chip')).toContain('height: 28px');
   });
 
-  it('ultracode is a disc of 36 off and keeps its mark’s centre at 18 on; the narrow pane’s discs are 36', () => {
+  it('ultracode is a disc of 32 off and keeps its mark’s centre at 16 on; the narrow pane’s discs are 32', () => {
     const web = read('src/web/web.css');
     // The generic padding leaves ultracode alone (it outranked .ux and .ux[data-on]).
-    expect(rule(web, 'html[data-web][data-touch] .tb-chip:not(.ux)')).toContain('padding: 0 13px;');
-    expect(rule(web, 'html[data-web][data-touch] .ux')).toContain('width: 36px');
-    // Off the mark stands at 36 / 2; on, 11 in plus half the 14 px mark: 18 in both.
+    expect(rule(web, 'html[data-web][data-touch] .tb-chip:not(.ux)')).toContain('padding: 0 12px;');
+    expect(rule(web, 'html[data-web][data-touch] .ux')).toContain('width: 32px');
+    // Off the mark stands at 32 / 2; on, 9 in plus half the 14 px mark: 16 in both.
     const on = rule(web, 'html[data-web][data-touch] .ux[data-on]');
     expect(on).toContain('width: auto');
-    expect(on).toContain('padding: 0 13px 0 11px');
-    expect(web).toMatch(/@container cmp \(max-width: 520px\) \{\s*html\[data-web\]\[data-touch\] \.ux\[data-on\] \{\s*width: 36px;\s*padding: 0;/);
-    expect(web).toMatch(/@container cmp \(max-width: 330px\) \{\s*html\[data-web\]\[data-touch\] \.tb-chip\.cm-mode \{\s*width: 36px;\s*padding: 0;/);
+    expect(on).toContain('padding: 0 12px 0 9px');
+    expect(web).toMatch(/@container cmp \(max-width: 520px\) \{\s*html\[data-web\]\[data-touch\] \.ux\[data-on\] \{\s*width: 32px;\s*padding: 0;/);
+    expect(web).toMatch(/@container cmp \(max-width: 330px\) \{\s*html\[data-web\]\[data-touch\] \.tb-chip\.cm-mode \{\s*width: 32px;\s*padding: 0;/);
   });
 
-  it('the acts under an answer keep the first glyph on the column’s edge with 40 px buttons', () => {
+  it('the acts under an answer keep the desktop’s 28 px rhythm, each glyph reached over 40 px', () => {
     const web = read('src/web/web.css');
-    // timeline.css's -7 and -6 were sized for 26 px buttons: 7 px more of a 40 px one lies before its glyph.
-    expect(rule(read('src/features/timeline/timeline.css'), '.turn-acts')).toContain('margin-left: -7px');
-    expect(rule(web, 'html[data-web][data-touch] .turn-acts')).toContain('margin-left: -14px');
-    expect(rule(web, 'html[data-web][data-touch] .turn-line > * + .turn-acts')).toContain('margin-left: -13px');
+    const tl = read('src/features/timeline/timeline.css');
+    // The buttons keep the desktop's size and gap (26 + 2): the reach is a layer over the neighbour's air.
+    expect(rule(tl, '.turn-fork')).toContain('--ib: 26px');
+    expect(rule(tl, '.turn-acts')).toContain('gap: 2px');
+    expect(web).not.toMatch(/\[data-touch\] :is\(\.turn-copy, \.turn-fork\) \{[^}]*--ib/);
+    expect(web).not.toMatch(/\[data-touch\] \.turn-acts \{/);
+    const reach = rule(web, 'html[data-web][data-touch] :is(.turn-copy, .turn-fork)::after');
+    expect(reach).toContain('width: 40px');
+    expect(reach).toContain('height: 40px');
   });
 
-  it('the title’s offset is a margin on the slot’s clock, so the roll’s copy and the drawer move nothing', () => {
+  it('the title stands 12 px after the toggle, on the column’s edge only when that is within about 24 px', () => {
     const web = read('src/web/web.css');
     const line = rule(web, 'html[data-web][data-touch] .topbar-title');
-    expect(line).toContain('margin-left: max(0px, calc(50% - var(--column) / 2 - 65px))');
     expect(line).toContain('transition: margin-left calc(var(--d-3) * 1.3) var(--ease-out)');
     expect(line).not.toContain('padding-left');
-    expect(rule(web, "html[data-web][data-touch] .app[data-sidebar='false'] .topbar-title")).toContain('margin-left: max(0px, calc(50% - var(--column) / 2 - 97px))');
+    // Evaluate the margin as the browser does: --tt-col for a stage, then the rule's own expression.
+    const expr = /margin-left: max\((\d+)px, calc\(var\(--tt-col\) - (\d+) \* max\(0px, var\(--tt-col\) - (\d+)px\)\)\)/.exec(line);
+    expect(expr).not.toBeNull();
+    const [floor, steep, edge] = expr!.slice(1).map(Number);
+    const margin = (col: number) => Math.max(floor, col - steep * Math.max(0, col - edge));
+    const open = Number(/--tt-col: calc\(50% - var\(--column\) \/ 2 - (\d+)px\)/.exec(line)?.[1]);
+    const away = Number(/--tt-col: calc\(50% - var\(--column\) \/ 2 - (\d+)px\)/.exec(rule(web, "html[data-web][data-touch] .app[data-sidebar='false'] .topbar-title"))?.[1]);
+    expect([open, away]).toEqual([65, 97]);
+    // The line's own padding (6) and the bar's gap (4) after the toggle: 2 more make the 12.
+    expect(rule(read('src/app/app.css'), '.topbar-title')).toContain('padding-left: 6px');
+    expect(4 + 6 + floor).toBe(12);
+    // The column's edge 15 px further: taken. 30 px further: the title stays 12 after the toggle. Left of it: too.
+    expect(margin(15)).toBe(15);
+    expect(margin(26)).toBe(26);
+    expect(margin(30)).toBe(floor);
+    expect(margin(195)).toBe(floor);
+    expect(margin(-75)).toBe(floor);
     // The slot runs on the same clock (app.css), and the copy lies over the line's own padding box.
     const app = read('src/app/app.css');
     expect(rule(app, '.topbar-home')).toContain('width calc(var(--d-3) * 1.3) var(--ease-out)');
     expect(rule(app, '.title-ghost')).toContain('inset: 0');
+  });
+
+  it('a tapped button keeps no hover fill: hover fills only for a pointer that hovers', () => {
+    const ui = read('src/styles/ui.css');
+    expect(ui).toMatch(/@media \(hover: hover\) \{\s*\.icon-btn:hover \{/);
+    expect(ui).not.toMatch(/^\.icon-btn:hover/m);
+    expect(read('src/app/app.css')).toMatch(/@media \(hover: hover\) \{\s*\.topbar-home:hover \{/);
+    expect(read('src/features/sidebar/sidebar.css')).toMatch(/@media \(hover: hover\) \{\s*\.sgroup-tool:hover,\s*\.srow-act:hover \{/);
   });
 
   it('the sidebar list ends on a hairline above the footer while rows pass under its fade, never a mask', () => {

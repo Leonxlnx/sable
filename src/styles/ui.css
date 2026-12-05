@@ -248,11 +248,19 @@
   border-radius: var(--r-ctl-xs);
 }
 
-.icon-btn:hover,
 .icon-btn[data-state='open'],
 .icon-btn[data-active='true'] {
   background-color: var(--ctl-hover);
   color: var(--text);
+}
+
+/* Only a pointer that can hover lights a button it rests on: a finger's tap leaves the browser's
+   hover on what it touched until the next touch lands elsewhere, so a tapped toggle looked held on. */
+@media (hover: hover) {
+  .icon-btn:hover {
+    background-color: var(--ctl-hover);
+    color: var(--text);
+  }
 }
 
 .icon-btn:active {
