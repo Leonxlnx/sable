@@ -119,6 +119,17 @@ describe('a waiting card seated under its turn', () => {
   });
 });
 
+describe('the waiting band', () => {
+  // The review of round 10 (S2): at a fifth of the weave's steps the amber band was a checker of clear cells and
+  // holes beside the green field's fine weave; at two fifths it is a weave of the same cells, still amber.
+  it('takes two fifths of the weave’s steps beside the column', async () => {
+    const { WAIT_STEPS, ditherSteps, GROUND_LEVELS } = await import('../src/art/field');
+    expect(WAIT_STEPS).toBe(0.4);
+    // Fewer and clearer than the weave's while it waits, as before.
+    expect(ditherSteps(GROUND_LEVELS, 1, GROUND_LEVELS, GROUND_LEVELS, 1)).toBeLessThan(ditherSteps(GROUND_LEVELS, 1, GROUND_LEVELS, GROUND_LEVELS, 0));
+  });
+});
+
 describe('quieter figures and content', () => {
   it('a count beside words is one step quieter than a diff’s marks, in the same two hues', () => {
     const tokens = read('src/styles/tokens.css');

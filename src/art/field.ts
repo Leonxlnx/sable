@@ -287,8 +287,13 @@ export const FLANK_PATCH = 0.4;
 export const KEY_AT: readonly [number, number] = [0.92, 0.1];
 export const KEY_HOLLOW = 0.42;
 export const KEY_DEPTH = 0.7;
-/** The waiting tone's steps beside the column against the weave's (see the renderer's `waitTone`). */
-export const WAIT_STEPS = 0.2;
+/**
+ * The waiting tone's steps beside the column against the weave's (see the renderer's `waitTone`). At a fifth
+ * the band was a checker of clear cells and holes, read as squares coarser than the green field's weave
+ * beside it (the review of desk round 10); at two fifths it is a finer weave of the field's own cells that
+ * still reads amber, never the brown of the weave's full steps.
+ */
+export const WAIT_STEPS = 0.4;
 
 /**
  * The band's low arm (round 8): from under the dock a little right of the middle (`ARM_FROM`, a share of the
