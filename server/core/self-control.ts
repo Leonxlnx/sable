@@ -107,6 +107,12 @@ export interface SelfHost {
   startAccount(provider: ProviderId, model: string | undefined, cwd: string): Promise<string>;
   /** The capabilities a new chat of an agent starts with (the person's defaults, Remote Control's own default). */
   startOptions(provider: ProviderId): SessionOptions;
+  /**
+   * The model and effort a new chat starts with on `accountId`, as `session.create` fills them: the ones named, else
+   * the person's defaults, else (effort) the model's default level on that account; model '' is the agent's own.
+   * `cwd` undefined: a chat with a folder of its own.
+   */
+  startChoice(provider: ProviderId, accountId: string, cwd: string | undefined, model?: string, effort?: Effort): { model: string; effort?: Effort };
   /** Whether a Codex chat would run the Codex app's browser and computer use (its plugin is installed). */
   codexComputer(): boolean;
   /** Whether an account bills per token, from its sign-in as Sable holds it now (an API key). */
@@ -913,16 +919,23 @@ export class SelfControl {
       if (typeof p === 'string') return no(`Nothing was started: ${p}`);
       plans.push(p);
     }
-    // Sable's own facts for each chat, on a line of their own: the agent, where, the mode (always one that asks
-    // first) and the account it really starts on, then only what differs from a chat the person starts by hand:
-    // a model or effort the agent named, standard speed where the person's default is another, and what it may
-    // use beyond Sable (computer use, a browser of the person's, a device).
+    // Sable's own facts for each chat, on a line of their own: the agent, where, the model and effort it starts
+    // with (named by the agent or the person's defaults), the mode (always one that asks first) and the account it
+    // really starts on, then standard speed where the person's default is another, and what it may use beyond
+    // Sable (computer use, a browser of the person's, a device).
     const lines: SelfAsk['lines'] = [];
     for (const p of plans) {
       const resolved = await this.resolveStart(p);
       if (typeof resolved === 'string') return no(`Nothing was started: ${resolved}`);
       p.account = resolved.account;
       p.options = resolved.options;
+      // The model and effort it starts with where the agent named none (0.3.3 review #7: the card left out the
+      // person's defaults that session.create fills in), resolved as session.create does for the account it starts
+      // on: the card says these and the create call passes these same values, so a default changed while the card
+      // waits changes nothing it said. No model at all is the agent's own default, which the card does not name.
+      const choice = this.host.startChoice(p.provider, resolved.account, p.chat ? undefined : p.cwd, p.model, p.effort);
+      p.model = choice.model || undefined;
+      p.effort = choice.effort;
       const model = p.model ? findModel(p.caps?.models, p.model)?.name ?? p.model : undefined;
       const can = this.canWords(p.provider, resolved.options);
       const speed = (this.host.settings().defaultSpeeds?.[p.provider] ?? 'standard') !== 'standard';

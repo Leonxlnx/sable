@@ -245,10 +245,36 @@ describe('sable_chats', () => {
       expect(agentOrigin(first)).toEqual({});
     }
     // Sable's facts stand on their own line: the agent, where, the mode and the account it starts on.
-    expect(req.detail.selfAsk?.lines[0]).toMatchObject({ head: '“Release notes”', facts: expect.stringMatching(/^Demo · a folder of its own · Ask first · on /) });
+    // (and the effort session.create fills in where none was named: the model's default level, 0.3.3 review #7)
+    expect(req.detail.selfAsk?.lines[0]).toMatchObject({ head: '“Release notes”', facts: expect.stringMatching(/^Demo · a folder of its own · high effort · Ask first · on /) });
     expect(r.step.self?.said).toEqual(['Draft the release notes.\nPlain words.', 'Check the links.']);
     expect(r.step.self?.change).toBe('Started 2 chats');
     expect(rt.meta.mode).toBe('default');
+  });
+
+  it('the start card names the default model and effort session.create fills in, and the chat starts with those same values', async () => {
+    const { app, events, run } = await start();
+    const st = app.store.state.settings;
+    await app.call('app.setSettings', { patch: { defaultModels: { ...st.defaultModels, demo: 'demo-deep' }, defaultEfforts: { ...st.defaultEfforts, demo: 'max' } } });
+    // The person changes the defaults while the card waits: the chat starts with what the card said.
+    let asked: PermissionRequest | undefined;
+    const off = app.subscribe((e) => {
+      if (e.type !== 'permission.added' || asked) return;
+      asked = e.request;
+      setImmediate(async () => {
+        await app.call('app.setSettings', { patch: { defaultModels: { ...st.defaultModels, demo: 'demo-fast' }, defaultEfforts: { ...st.defaultEfforts, demo: 'low' } } });
+        await app.call('permission.respond', { sessionId: e.request.sessionId, requestId: e.request.id, optionId: 'allow' });
+      });
+    });
+    const r = await run('sable_chats', { action: 'new', agent: 'demo', folder: 'none', title: 'Defaults', message: 'Go on.' });
+    off();
+    expect(r.ok).toBe(true);
+    const line = asked!.detail.selfAsk!.lines[0];
+    expect(line.facts).toMatch(/^Demo · a folder of its own · Demo Deep · max effort · Ask first · on /);
+    expect(line.keys).toEqual(['agent', 'folder', 'model', 'effort', 'mode', 'account']);
+    const made = events.flatMap((e) => (e.type === 'session.added' ? [e.session] : [])).find((s) => s.title === 'Defaults')!;
+    expect(made.model).toBe('demo-deep');
+    expect(made.effort).toBe('max');
   });
 
   it('starts nothing when the person declines, and counts per message of the person\'s: a turn the agent begins keeps the counts', async () => {
@@ -854,7 +880,7 @@ describe('after the review of round 2', () => {
     deny.off();
     // Only what reaches beyond Sable is named; the Browser tab and standard speed are the person's defaults (round 10).
     expect(deny.asked()?.detail.selfAsk?.lines[0].facts).toMatch(/· on [^·]+ · with Computer use, the Android device$/);
-    expect(deny.asked()?.detail.selfAsk?.lines[0].keys).toEqual(['agent', 'folder', 'mode', 'account', 'can']);
+    expect(deny.asked()?.detail.selfAsk?.lines[0].keys).toEqual(['agent', 'folder', 'effort', 'mode', 'account', 'can']);
     const work = await demoAccount(app, 'Work');
     await app.call('app.setSettings', { patch: { creditsAtLimit: { [`demo:${work.id}`]: true } } });
     for (const action of ['default', 'move'] as const) {

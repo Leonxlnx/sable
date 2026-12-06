@@ -17,6 +17,7 @@ import {
   type AppState,
   type BridgeEvent,
   type Capabilities,
+  type Effort,
   type FolderGroup,
   type NoticeItem,
   type MoveMark,
@@ -633,6 +634,7 @@ export class App {
         return cap?.to ?? id;
       },
       startOptions: (provider) => withDefaultOptions(provider, this.store.state.settings.sessionOptions?.[provider]) ?? {},
+      startChoice: (provider, accountId, cwd, model, effort) => this.startChoice(provider, accountId, cwd, model, effort),
       codexComputer: () => !!(this.providers.get('codex') as { computerUsePlugin?: () => string | undefined } | undefined)?.computerUsePlugin?.(),
       perTokenNow: (provider, accountId) => {
         const info = this.cache.get<ProviderInfo>(`info:${provider}`);
@@ -1762,9 +1764,22 @@ export class App {
    * level, High where it has it, as far as the account's models are known. None when they are not:
    * the chat gets it once they are (`fillEffort`).
    */
-  private startEffort(provider: ProviderId, accountId: string, cwd: string, model: string | undefined) {
-    const caps = this.cachedCaps(provider, accountId, path.resolve(cwd)) ?? this.cachedCaps(provider, accountId);
+  private startEffort(provider: ProviderId, accountId: string, cwd: string | undefined, model: string | undefined) {
+    const caps = (cwd ? this.cachedCaps(provider, accountId, path.resolve(cwd)) : undefined) ?? this.cachedCaps(provider, accountId);
     return defaultLevel(listedModel(caps?.models ?? this.modelsSeen.get(accountKey(provider, accountId)), model)?.efforts);
+  }
+
+  /**
+   * The model and effort a new chat starts with on `accountId` (`session.create`): the ones it names, else the
+   * person's defaults, else (effort) its model's default level on that account (`startEffort`); no model is the
+   * agent's own default (''). One rule for `session.create` and Sable's start card (core/self-control.ts), which
+   * shows these and passes them to the create call. `cwd` undefined: a chat with a folder of its own (new, so
+   * no caps of its own yet).
+   */
+  private startChoice(provider: ProviderId, accountId: string, cwd: string | undefined, model?: string, effort?: Effort): { model: string; effort?: Effort } {
+    const settings = this.store.state.settings;
+    const named = model ?? settings.defaultModels[provider];
+    return { model: named ?? '', effort: effort ?? settings.defaultEfforts[provider] ?? this.startEffort(provider, accountId, cwd, named) };
   }
 
   /** The models each account's agent last listed, from any folder (a chat's own folder is new to the cache). */
@@ -6767,8 +6782,7 @@ export class App {
       cwd: path.resolve(cwd),
       title: p.title ?? 'New session',
       titleSource: p.title ? 'user' : 'auto',
-      model: p.model ?? settings.defaultModels[p.provider] ?? '',
-      effort: p.effort ?? settings.defaultEfforts[p.provider] ?? this.startEffort(p.provider, accountId, cwd, p.model ?? settings.defaultModels[p.provider]),
+      ...this.startChoice(p.provider, accountId, cwd, p.model, p.effort),
       mode: p.mode ?? settings.defaultModes[p.provider] ?? 'default',
       ...(p.ultracode ? { ultracode: true } : {}),
       ...this.startSpeed(p.provider, accountId, cwd, p.model ?? settings.defaultModels[p.provider], p.speed ?? settings.defaultSpeeds?.[p.provider]),
