@@ -63,6 +63,8 @@ export interface SessionData {
    * were let go does not close the gap without them.
    */
   next?: string;
+  /** The message the pages here were opened around (a search hit): a background read refreshes them around it. */
+  anchor?: string;
   late?: string[];
   lateDrops?: number;
   /**
@@ -784,7 +786,8 @@ const openTicket = (id: string) => {
 };
 
 export async function openSession(id: string, to?: string, background = false) {
-  if (background && (state.data[id]?.next || aiming.has(id))) return;
+  if (background && aiming.has(id)) return;
+  if (background && state.data[id]?.next) return refreshWindow(id);
   const mine = openTicket(id);
   const e0 = epoch();
   showCached(id);
@@ -804,6 +807,40 @@ export async function openSession(id: string, to?: string, background = false) {
   applySnapshot(snap, peek);
   // More waits in this chat than its page holds: the rest is read on and added.
   void morePrompts(id, snap as Partial<PhoneTail>, e0);
+}
+
+/**
+ * A background read (a reconnect, a stale page) of a chat opened at a message: the page around that
+ * message again, laid over what is shown without moving it (the items it has are refreshed, steps
+ * under its roots added; the roots stay). Asked without `peek` on screen, so the desktop streams the
+ * chat to the phone again (a new socket watches nothing until a page is read).
+ */
+async function refreshWindow(id: string) {
+  const d = state.data[id];
+  if (!d) return;
+  const e0 = epoch();
+  const seq = opens.get(id);
+  const anchor = d.anchor ?? d.roots[0];
+  if (!anchor) return;
+  const page: PhoneTail = await conn.call('phone.tail', { sessionId: id, around: anchor, ...(onScreen() ? {} : { peek: true }) });
+  // Forgotten, opened anew, or the window closed meanwhile: what shows now stands.
+  if (!still(e0) || opens.get(id) !== seq) return;
+  const now = state.data[id];
+  if (!now?.next || now.roots[0] !== d.roots[0]) return;
+  const items = { ...now.items };
+  const children = { ...now.children };
+  const put: TimelineItem[] = [];
+  for (const it of page.items) {
+    if (items[it.id]) put.push(it);
+    else if (it.parentId && items[it.parentId]) {
+      put.push(it);
+      children[it.parentId] = [...(children[it.parentId] ?? []), it.id];
+    }
+  }
+  if (!put.length) return;
+  const next = { ...now, items, children };
+  const marks = putItems(next, put);
+  setState({ data: { ...state.data, [id]: { ...next, ...marks } } });
 }
 
 /** A message that opens a turn (not a steer, not a command's output or a reminder Claude Code wrote). */
@@ -854,6 +891,7 @@ export async function openAt(id: string, itemId: string): Promise<'here' | 'gone
   // The person asked for something else since (the newest, another message): that stands.
   if (!mine()) return state.data[id]?.items[itemId] ? 'here' : 'gone';
   applySnapshot(snap);
+  if (snap.next) patchData(id, () => ({ anchor: itemId }));
   void morePrompts(id, snap, e0);
   if (snap.at === itemId) return state.data[id]?.items[itemId] ? 'here' : 'gone';
   // An older desktop gave the newest page: the pages back to it, as before.

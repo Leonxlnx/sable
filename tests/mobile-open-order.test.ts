@@ -122,6 +122,40 @@ describe('a chat opened at a search hit', () => {
   });
 });
 
+describe('a chat opened at a search hit, after a reconnect (review U3)', () => {
+  it('reads its window again around the hit, without moving it, so the desktop streams it again', async () => {
+    const s = await load();
+    fake.hold = true;
+    fake.calls.length = 0;
+    const page = (text: string) => fake.page('a', ['o1', 'hit3', 'o2'], { at: 'hit3', next: 'o2', cursor: 'o1', items: [
+      { id: 'o1', type: 'text', text, ts: 1 },
+      { id: 'hit3', type: 'text', text: 'hit3', ts: 1 },
+      { id: 'o2', type: 'text', text: 'o2', ts: 1 },
+    ] });
+    const opened = s.openAt('a', 'hit3');
+    await flush();
+    tail((c) => c.params.around === 'hit3').resolve(page('o1'));
+    expect(await opened).toBe('here');
+    fake.calls.length = 0;
+    // The connection came back: the list and the open chats are read again.
+    const refreshed = s.refresh(['a']);
+    await flush();
+    await flush();
+    const again = tail((c) => c.params.around === 'hit3');
+    expect(again).toBeDefined();
+    expect(again.params.peek).toBeUndefined();
+    again.resolve({ ...page('o1, finished meanwhile'), items: [...page('o1, finished meanwhile').items, { id: 'kid', parentId: 'o2', type: 'tool', name: 'Bash', kind: 'bash', title: 'x', status: 'done', detail: {}, ts: 1 }] });
+    await refreshed;
+    await flush();
+    const d = s.getState().data.a as unknown as { roots: string[]; next?: string; items: Record<string, { text?: string }>; children: Record<string, string[]> };
+    expect(d.roots).toEqual(['o1', 'hit3', 'o2']);
+    expect(d.next).toBe('o2');
+    expect(d.items.o1.text).toBe('o1, finished meanwhile');
+    expect(d.children.o2).toEqual(['kid']);
+    fake.hold = false;
+  });
+});
+
 describe('a desktop without pages', () => {
   it('is remembered for that desktop only: a new pairing or connection asks for pages again', async () => {
     const s = await load();
