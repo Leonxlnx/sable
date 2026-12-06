@@ -97,12 +97,15 @@ export function ridgeRaise(free: number, screenH: number): number {
 /** The canvas a ridge needs on a screen `screenH` tall at the most (CSS px): its tallest peak and the tint over it. */
 export const ridgeCanvas = (screenH: number) => Math.ceil(Math.max(RIDGE_PEAK, screenH * RIDGE_FREE_SHARE) * (1 + RIDGE_HAZE) + 14);
 
-/** Where the peak stands (CSS px from the left) on a screen `width` wide for `seed`: off the middle, by 9 to 17% of the width. */
+/** Where the peak stands (CSS px from the left) on a screen `width` wide for `seed`: off the middle, by 18 to 26% of the
+ *  width (cook r11: at 9 to 17% six screens read as one centred, even-sided peak, critic r16 #5). */
 export function ridgePeak(width: number, seed: number): number {
   const r = gen(seed ^ 0x9e3779b9);
   const side = r() < 0.5 ? -1 : 1;
-  return width * (0.5 + side * (0.09 + 0.08 * r()));
+  return width * (0.5 + side * (0.18 + 0.08 * r()));
 }
+/** cook r11: the long flank (away from the near edge) keeps a shoulder this share of the way up from the side's height to the peak's. */
+export const RIDGE_SHOULDER = 0.15;
 
 /**
  * The ridge's top (CSS px over the bottom edge) for each column `cell` px wide across a screen `width` wide: a hill
@@ -126,7 +129,9 @@ export function ridgeTops(width: number, cell: number, seed: number, scale = 1, 
     // (a raised ridge is broader: its shoulders stay high, so it runs off both edges and is no cone in the middle)
     const hill = smooth(1 - Math.min(1, s)) ** (0.75 / raise);
     const wander = (noise1(lat, px / 70) - 0.5) * 26 + (noise1(lat2, px / 23) - 0.5) * 9;
-    tops[x] = Math.max(low * 0.7, low + (peak - low) * hill + wander * scale * Math.sqrt(raise));
+    // one flank long and held up, the other short and steep: never the same silhouette mirrored
+    const base = (px < pk) === (pk > width / 2) ? low + (peak - low) * RIDGE_SHOULDER : low;
+    tops[x] = Math.max(low * 0.7, base + (peak - base) * hill + wander * scale * Math.sqrt(raise));
   }
   const step = RIDGE_SLOPE * cell;
   for (let x = 1; x < cols; x++) tops[x] = Math.min(tops[x], tops[x - 1] + step);
