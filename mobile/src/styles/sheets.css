@@ -1242,8 +1242,11 @@
   max-width: calc(100% + 12px);
 }
 
+/* a refusal always stands on the LEFT text edge: alone (a plain Allow / Deny sheet), beside a standing grant, or
+   wrapped onto a line of its own. Under row-reverse a lone item stands at the right, where the next sheet puts a
+   standing grant: the same tap would have granted for good (review r10 M1). The auto margin wins over the spacing. */
 .ask-split[data-one] > .ask-denials {
-  margin-right: 0;
+  margin-right: auto;
   max-width: calc(100% + 12px);
 }
 

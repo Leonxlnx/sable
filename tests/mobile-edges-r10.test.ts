@@ -141,6 +141,27 @@ describe.skipIf(!EDGE)('edges, measured with the phone\'s own stylesheets (cook 
     await page.close();
   });
 
+  it('a refusal is always on the left text edge: alone in a plain Allow / Deny sheet too (review r10 M1)', async () => {
+    for (const width of [360, 412]) {
+      const plain = await open(width, 915, chatUnder + permission('Allow', [], ['Deny'], width));
+      const w = await words(plain);
+      expect(w['Deny'].l, `${width} plain`).toBeCloseTo(TEXT, 0);
+      // nowhere near the right end, where an edit sheet puts its standing grant
+      expect(w['Deny'].r, `${width} plain`).toBeLessThan(width / 2);
+      expect(w['Deny'].t).toBeGreaterThan(w['Allow'].b);
+      await plain.close();
+      // the same place in the sheet with a standing grant beside it, and in the one with two refusals
+      const edit = await open(width, 915, chatUnder + permission('Allow edit', ['Allow all edits this session'], ['Deny'], width));
+      expect((await words(edit))['Deny'].l, `${width} edit`).toBeCloseTo(TEXT, 0);
+      await edit.close();
+      const two = await open(width, 915, chatUnder + permission('Allow', [], ['Deny', 'Deny and stop'], width));
+      const t = await words(two);
+      expect(t['Deny'].l, `${width} two`).toBeCloseTo(TEXT, 0);
+      expect(t['Deny and stop'].r, `${width} two`).toBeCloseTo(width - TEXT, 0);
+      await two.close();
+    }
+  });
+
   it('Codex\'s five answers: the grants\' words from the text edge, Decline on the left edge and Decline and stop on the right, nothing outside the sheet', async () => {
     for (const width of [360, 412]) {
       const page = await open(width, 915, chatUnder + permission('Allow once', ['Allow for this session', 'Always allow "npm test"'], ['Decline', 'Decline and stop'], width));

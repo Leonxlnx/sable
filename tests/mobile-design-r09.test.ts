@@ -52,6 +52,8 @@ describe('one sheet spec', () => {
     expect(row).toContain('flex-direction: row-reverse;');
     // r09 review #6: the layout is the safety: the row wraps, a key wider than it ends in an ellipsis
     expect(row).toContain('flex-wrap: wrap;');
+    // a refusal on the left edge whatever stands beside it (the guard this test had before r10; review r10 M1)
+    expect(rule(css, '.ask-split[data-one] > .ask-denials')).toContain('margin-right: auto;');
     // the note form keeps its two equal keys in their own order
     expect(rule(css, '.ask-note > .ask-split > .btn')).toContain('flex: 1 1 0;');
   });
