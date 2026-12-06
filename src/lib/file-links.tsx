@@ -2,7 +2,6 @@ import { createContext, useContext, useEffect, useState, type MouseEvent, type R
 import { bridge } from '@/lib/bridge';
 import { fileCandidates, linkTargets } from '@/lib/file-words';
 import { openInBrowserTab } from '@/lib/links';
-import { runsAsProgram } from '@shared/local-files';
 import { useStore } from '@/state/store';
 
 /**
@@ -59,8 +58,10 @@ const BROWSER_VIEW = /\.(html?|svg|png|jpe?g|gif|webp|avif|ico|mp4|m4v|webm|mov|
 
 const fail = (err: unknown) => useStore.getState().toast((err as Error)?.message ?? String(err), 'error');
 
-/** Files the side panel cannot show (archives, office documents, disk images): the system opens them, a program never (the bridge shows its folder). */
-const SYSTEM_OPENS = /\.(zip|7z|rar|tar|gz|tgz|bz2|xz|zst|iso|img|dmg|docx?|xlsx?|pptx?|odt|ods|odp|rtf|psd|ai|sketch|fig|blend|fbx|stl|glb)$/i;
+/** Files the side panel cannot show (archives, office documents): the system opens them (the bridge opens only the types it allows). */
+const SYSTEM_OPENS = /\.(zip|7z|rar|tar|gz|tgz|bz2|xz|zst|docx?|xlsx?|pptx?|odt|ods|odp|rtf|psd|ai|sketch|fig|blend|fbx|stl|glb)$/i;
+/** Programs and disk images: nothing to read in the side panel and never opened; shown in their folder. */
+const BINARY_PROGRAM = /\.(exe|com|msi|msp|msix|msixbundle|appx|appxbundle|dll|ocx|sys|drv|scr|pif|lnk|url|cpl|app|pkg|mpkg|dmg|iso|img|deb|rpm|apk|bin|run|appimage|jar)$/i;
 
 /** What a click on a file link does (see the module comment). */
 export function openFileLink(e: MouseEvent, file: string, cwd: string) {
@@ -68,7 +69,8 @@ export function openFileLink(e: MouseEvent, file: string, cwd: string) {
   e.stopPropagation();
   const mod = e.ctrlKey || e.metaKey;
   if (mod) return void bridge.call('fs.open', { path: file, reveal: e.shiftKey }).catch(fail);
-  if (SYSTEM_OPENS.test(file) || runsAsProgram(file)) return void bridge.call('fs.open', { path: file, reveal: runsAsProgram(file) }).catch(fail);
+  // A script (.js, .py, .sh) is text: the side panel shows it, as any code file.
+  if (SYSTEM_OPENS.test(file) || BINARY_PROGRAM.test(file)) return void bridge.call('fs.open', { path: file, reveal: BINARY_PROGRAM.test(file) }).catch(fail);
   if (BROWSER_VIEW.test(file)) {
     void bridge
       .call('fs.share', { path: file, root: cwd })

@@ -42,8 +42,9 @@ const RESERVED = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(\..*)?$/i;
 
 /** A file name a page or a server gave, safe as a name in a folder: no folders, no characters Windows refuses, never empty or a device name. */
 export function safeFileName(name: string): string {
+  // Direction marks go too: "invoice‮gpj.exe" must not read as a .jpg.
   // eslint-disable-next-line no-control-regex
-  let out = (name.split(/[\\/]/).pop() ?? '').replace(/[\u0000-\u001f<>:"|?*\u007f]/g, '_').replace(/^[. ]+|[. ]+$/g, '');
+  let out = (name.split(/[\\/]/).pop() ?? '').replace(/[‪-‮⁦-⁩‎‏]/g, '').replace(/[\u0000-\u001f<>:"|?*\u007f]/g, '_').replace(/^[. ]+|[. ]+$/g, '');
   if (!out) out = 'download';
   if (RESERVED.test(out)) out = `_${out}`;
   if (out.length > 180) {
@@ -54,15 +55,18 @@ export function safeFileName(name: string): string {
   return out;
 }
 
-/** `name` where `taken(n)` says which names are used: the name itself, else "name (1).ext", "name (2).ext", … */
-export function freeName(name: string, taken: (n: string) => boolean): string {
+/**
+ * `name` where `taken(n)` says which names are used: the name itself, else "name (1).ext", "name (2).ext",
+ * … up to `tries` numbers (each a look at the disk), then the time in place of the number.
+ */
+export function freeName(name: string, taken: (n: string) => boolean, tries = 10_000): string {
   const safe = safeFileName(name);
   if (!taken(safe)) return safe;
   // ".tar.gz" stays whole: "backup (1).tar.gz".
   const m = /^(.*?)((?:\.tar)?\.[^.]{1,12})?$/i.exec(safe)!;
   const stem = m[1] || safe;
   const ext = m[1] ? (m[2] ?? '') : '';
-  for (let i = 1; i < 10_000; i++) {
+  for (let i = 1; i <= tries; i++) {
     const next = `${stem} (${i})${ext}`;
     if (!taken(next)) return next;
   }
@@ -94,4 +98,28 @@ export function isPageUrl(url: string): boolean {
   const dot = last.lastIndexOf('.');
   if (dot <= 0 || dot === last.length - 1) return true;
   return PAGES.has(last.slice(dot + 1).toLowerCase());
+}
+
+/**
+ * Types the system may open for the person (`fs.open`): documents, pictures, sound and video, archives,
+ * and text that opens in a viewer or editor. An allowlist: anything else (a program, a script whose
+ * default app runs it, a disk image, a remote-desktop or sandbox file, a theme, a type not named here)
+ * is shown in its folder instead of opened.
+ */
+const OPENS = new Set([
+  'pdf', 'txt', 'md', 'markdown', 'rtf', 'csv', 'tsv', 'log', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'odt', 'ods', 'odp', 'epub', 'pages', 'numbers', 'key',
+  'png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'tif', 'tiff', 'ico', 'heic', 'heif', 'svg', 'psd', 'ai', 'sketch', 'fig', 'xcf',
+  'mp3', 'wav', 'ogg', 'oga', 'flac', 'm4a', 'aac', 'opus', 'mp4', 'm4v', 'mov', 'webm', 'mkv', 'avi', 'wmv',
+  'zip', '7z', 'rar', 'tar', 'gz', 'tgz', 'bz2', 'xz', 'zst',
+  'json', 'jsonc', 'yaml', 'yml', 'toml', 'xml', 'ini', 'cfg', 'conf', 'html', 'htm', 'css', 'scss', 'less', 'ts', 'tsx', 'jsx', 'mts', 'cts',
+  'c', 'h', 'cc', 'cpp', 'hpp', 'rs', 'go', 'java', 'kt', 'swift', 'cs', 'sql', 'graphql', 'proto', 'lock', 'diff', 'patch',
+  'blend', 'fbx', 'stl', 'glb', 'gltf', 'obj',
+]);
+
+/** Whether the system may open this file for the person (`OPENS`); a file with no name ending never is. */
+export function opensWithSystem(name: string): boolean {
+  if (runsAsProgram(name)) return false;
+  const base = baseName(name);
+  const dot = base.lastIndexOf('.');
+  return dot > 0 && OPENS.has(base.slice(dot + 1).toLowerCase());
 }
