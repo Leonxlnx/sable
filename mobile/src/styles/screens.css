@@ -113,18 +113,15 @@
   color: var(--text);
 }
 
+/* cook r11: the state is a word with its dot, never a pill (a rimmed badge for a state, critic r16 #5) */
 .computer-state {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   height: 30px;
-  padding: 0 12px;
-  border-radius: var(--r-pill);
-  background: var(--fill-1);
-  box-shadow: var(--edge);
   font-size: var(--t-small);
   font-weight: var(--w-medium);
-  color: var(--text);
+  color: var(--text-2);
 }
 
 .conn-dot {
@@ -250,10 +247,12 @@
   margin-top: 16px;
 }
 
+/* cook r11: at rest the row that takes something away is a quiet word in the second tone; the red belongs to its
+   confirm step (a red word and icon at rest were the loudest thing on the screen, critic r16 P06) */
 .set-danger .set-row,
 .set-danger .set-label,
 .set-danger .set-row > svg {
-  color: var(--red);
+  color: var(--text-2);
 }
 
 .set-first {

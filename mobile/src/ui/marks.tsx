@@ -18,8 +18,11 @@ const TILE_ORDER = [
 const FILLED = new Set(MARK_CELLS.map(([c, r]) => `${c},${r}`));
 
 export function LogoMark({ size = 22, cells = false, seamless = false, className }: { size?: number; cells?: boolean; /** r07: the whole mark as one path under its cells, so no seam shows between them at any scale (the cells still animate over it; CSS hides it while they dip) */ seamless?: boolean; className?: string }) {
-  const cell = Math.max(2, Math.round((size * (window.devicePixelRatio || 1)) / 6)) / (window.devicePixelRatio || 1);
-  const at = (size - cell * 4) / 2;
+  const dpr = window.devicePixelRatio || 1;
+  const cell = Math.max(2, Math.round((size * dpr) / 6)) / dpr;
+  // cook r11: the mark's corner on a device pixel too, so every cell's edge is one (at 2.625 a corner 33.75 device px in
+  // put each edge on its own rounding and hairline seams showed between the cells, critic r16 P07)
+  const at = Math.round(((size - cell * 4) / 2) * dpr) / dpr;
   return (
     <svg className={`logo-mark ${className ?? ''}`} viewBox={`0 0 ${size} ${size}`} width={size} height={size} shapeRendering="crispEdges" aria-hidden>
       {cells && seamless && <path className="logo-whole" d={MARK_PATH} transform={`translate(${at} ${at}) scale(${cell})`} fill="currentColor" />}

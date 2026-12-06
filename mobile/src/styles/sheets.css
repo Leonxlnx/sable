@@ -536,6 +536,11 @@
   flex-direction: column;
 }
 
+/* cook r11: every model leads with its agent's mark (the desktop's panel), the names on one edge after it */
+.mp-row > .pmark {
+  flex: none;
+}
+
 .mp-away-head {
   display: flex;
   align-items: flex-end;
@@ -1265,8 +1270,11 @@
   text-align: center;
   background-color: transparent;
   box-shadow: none;
-  /* cook r09: one label size for every key in a sheet (the ivory key speaks by its fill and weight alone) */
+  /* cook r09: one label size for every key in a sheet (the ivory key speaks by its fill and weight alone); cook r11:
+     one weight system: the ivory key alone is strong, every word under it (a standing grant, a refusal) the body's
+     medium weight, so "Allow for this session" no longer outweighs "Decline" (critic r16 #5) */
   font-size: var(--t-body);
+  font-weight: var(--w-medium);
   color: var(--text);
 }
 

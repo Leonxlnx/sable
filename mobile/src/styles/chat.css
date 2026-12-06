@@ -2361,14 +2361,16 @@ button.bg-line:active .bg-line-text {
   width: 40px;
   height: 40px;
   border-radius: var(--r-pill);
-  background-color: var(--fill-2);
+  /* cook r11: attach is a FILL disc (one step fuller than before), the empty send key at the other end an empty ring
+     of the pane's own glass: two discs of one weight at the bar's ends read as two attach keys (critic r16 #5) */
+  background-color: var(--fill-3);
   box-shadow: var(--press-up);
   color: var(--text-2);
   transition: background-color 100ms, color 100ms, scale 120ms var(--ease-out);
 }
 
 .tool-key:active {
-  background-color: var(--fill-3);
+  background-color: var(--fill-4);
   box-shadow: var(--press-down);
   color: var(--text);
   scale: 0.94;
@@ -2527,9 +2529,10 @@ button.bg-line:active .bg-line-text {
   transition-duration: 120ms, 120ms, 70ms;
 }
 
-/* nothing to send: a disc of the pane's own glass with the pane's rim and a dim arrow (the desktop's) */
+/* nothing to send: a disc of the pane's own glass with the pane's rim and a dim arrow (the desktop's); cook r11: no
+   fill of its own at all, so it reads as the pane's ring beside attach's filled disc */
 .send:disabled {
-  background-color: rgb(255 255 255 / 0.025);
+  background-color: transparent;
   background-image: none;
   box-shadow: var(--rim-ring);
   color: var(--text-4);
@@ -2538,7 +2541,7 @@ button.bg-line:active .bg-line-text {
 
 /* an empty bar on a phone with dictation: the same glass disc and rim, its mic a step brighter (it can be pressed) */
 .send[data-mic] {
-  background-color: rgb(255 255 255 / 0.025);
+  background-color: transparent;
   background-image: none;
   box-shadow: var(--rim-ring);
   color: var(--text-2);
