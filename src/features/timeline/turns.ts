@@ -2,6 +2,7 @@ import type { TimelineItem } from '@shared/protocol';
 import { noticeLevel } from '@shared/notice';
 import { workedSpan } from '@shared/turn-span';
 import { isNobodysWords, syntheticOf } from '@shared/synthetic';
+import { widgetFailed } from '@shared/widget';
 import { changedSince, type ItemsRevision } from '@/state/revision';
 import { isLeadIn } from './lead-in';
 
@@ -174,7 +175,8 @@ export function shapeOf(item: TimelineItem | undefined): string {
       return 'h';
     case 'tool':
       if (item.check) return 'x';
-      return item.kind === 'plan' ? 'p' : item.kind === 'widget' ? 'g' : item.kind === 'share' ? 'f' : item.kind === 'todo' ? 'k' : 'w';
+      // A widget call that showed nothing (too large, empty) is a step of its run, never a thing in view.
+      return item.kind === 'plan' ? 'p' : item.kind === 'widget' ? (widgetFailed(item) ? 'w' : 'g') : item.kind === 'share' ? 'f' : item.kind === 'todo' ? 'k' : 'w';
     case 'notice':
       // The bridge knows the turn was cut: whatever its variant, it is that turn's last line.
       if (item.early) return 'E';

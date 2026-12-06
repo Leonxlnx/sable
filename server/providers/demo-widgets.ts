@@ -8,10 +8,8 @@
  * on the frame's base stylesheet and tokens (var(--text), var(--line), .card, .stat…), monochrome,
  * with texture (the house dither) where a chart needs a second tone.
  */
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import type { ScenarioContext, ScenarioResult } from './demo-scenarios';
-import { writeRenders } from './demo-pictures';
+import { drawScene, writeRenders } from './demo-pictures';
 
 // ───────────────────────────────────── widgets ─────────────────────────────────────
 
@@ -720,7 +718,8 @@ export const oversize = async ({ s }: ScenarioContext): Promise<ScenarioResult> 
   const dir = writeRenders(s.cwd);
   await s.think('Three finished renders to show. Inline them so the widget is self-contained.');
   await s.say('The three renders are done:');
-  const data = ['glasswater', 'sun-warden', 'lantern-market'].map((n) => ({ name: n, data: readFileSync(path.join(s.cwd, dir, `${n}.png`)).toString('base64') }));
+  // Smaller copies than the files, as an agent would inline them: still over the limit together.
+  const data = ['glasswater', 'sun-warden', 'lantern-market'].map((n) => ({ name: n, data: drawScene(n, 560, 350).toString('base64') }));
   await s.widget('Renders', inlinedPicturesWidget(data), { whole: true });
   await s.pause(600, 900);
   await s.widget('Renders', picturesWidget(dir), { whole: true });

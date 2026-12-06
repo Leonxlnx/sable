@@ -1,4 +1,7 @@
 import type { AppSettings, ToolDetail } from '../../shared/protocol';
+import { EMPTY_WIDGET_TEXT, WIDGET_MAX, tooLargeText } from '../../shared/widget';
+
+export { WIDGET_MAX };
 
 /**
  * Generative UI: the `show_widget` tool every agent gets while the setting is on. The agent sends
@@ -12,8 +15,6 @@ export const WIDGET_TOOL = 'show_widget';
 export const WIDGET_SERVER = 'sable';
 /** The tool's full name inside Claude Code. */
 export const WIDGET_TOOL_ID = `mcp__${WIDGET_SERVER}__${WIDGET_TOOL}`;
-/** The largest widget the tool accepts (characters). */
-export const WIDGET_MAX = 200_000;
 
 /** Absent means on. */
 export const widgetsEnabled = (settings: Pick<AppSettings, 'generativeUi'> | undefined) => settings?.generativeUi !== false;
@@ -61,8 +62,8 @@ export const WIDGET_SHOWN =
 export function widgetResult(input: unknown): { ok: boolean; text: string } {
   const o = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
   const code = typeof o.code === 'string' ? o.code : '';
-  if (!code.trim()) return { ok: false, text: 'Nothing to show: `code` was empty.' };
-  if (code.length > WIDGET_MAX) return { ok: false, text: `The widget is too large (${code.length} characters, at most ${WIDGET_MAX}). Make it smaller.` };
+  if (!code.trim()) return { ok: false, text: EMPTY_WIDGET_TEXT };
+  if (code.length > WIDGET_MAX) return { ok: false, text: tooLargeText(code) };
   return { ok: true, text: WIDGET_SHOWN };
 }
 

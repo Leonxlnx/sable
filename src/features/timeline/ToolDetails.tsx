@@ -391,6 +391,10 @@ export function ToolDetails({ item }: { item: ToolItem }) {
         </div>
       );
 
+    // A widget call that showed nothing: what the tool told the agent (the code is not shown here).
+    case 'widget':
+      return <div className="detail-stack">{r?.text && <ResultText text={r.text} />}</div>;
+
     case 'mcp':
     default: {
       const input = item.input !== undefined ? prettyJson(item.input) : item.inputText;
