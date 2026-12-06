@@ -19,7 +19,7 @@ import { repeatMessage } from './repeat-message';
 import { changesOf } from './changes';
 import { canCheckWith, checkedAlready, checkerOf } from './check-turn';
 import { useItem, useTimeline } from './ctx';
-import { responseText, turnShows, type Group, type TurnGroup } from './turns';
+import { responseText, turnShows, type TurnGroup } from './turns';
 import { endedParts } from './util';
 import { useDay } from '@/lib/day';
 import { goneAddresses, previewGone, servingSteps } from './preview-live';
@@ -61,35 +61,6 @@ function previewsOf(items: Record<string, TimelineItem>, turn: TurnGroup) {
   return previewTargets(texts);
 }
 
-/** A root the agent's harness wrote or the agent began: no message of the person's (a typed slash command is theirs). */
-function agentsOwn(items: Record<string, TimelineItem | undefined>, id: string | undefined): boolean {
-  const it = id ? items[id] : undefined;
-  if (!it) return false;
-  if (it.type !== 'user') return true;
-  const syn = syntheticOf(it);
-  return !!syn && syn.role !== 'command';
-}
-
-/**
- * A turn and the turn right after it (each by its first root) were both begun by the agent itself:
- * the acts stand once, under the later one.
- */
-export function runsOn(items: Record<string, TimelineItem | undefined>, first: string | undefined, nextFirst: string | undefined): boolean {
-  return agentsOwn(items, first) && agentsOwn(items, nextFirst);
-}
-
-/**
- * Copy and Fork stand once under a run of the agent's own turns (task notifications one after another):
- * a turn hands them on only to a next turn of the run that is settled and has an answer, so they show
- * under it (or under the one it hands them to). While the next turn runs, or when it ends with no answer
- * or fails, this turn keeps them. Check, Before / after and Preview are never handed on: they act on
- * this turn alone. The person's own turn always keeps its row and its figures (0.2.31: under every answer
- * the row of acts is always there).
- */
-export function handsActsOn(items: Record<string, TimelineItem | undefined>, turn: TurnGroup, next: Group | undefined): boolean {
-  return next?.kind === 'turn' && next.state !== 'running' && next.state !== 'failed' && next.segments.some((s) => s.answer) && runsOn(items, turn.key, next.key);
-}
-
 /**
  * A turn that is only a command the person ran in the agent's own terminal (a slash command, `!` output)
  * with nothing the agent wrote: its output stands, with no Copy and Fork of its own under it.
@@ -104,7 +75,7 @@ export function commandOnly(items: Record<string, TimelineItem | undefined>, tur
  * Under a turn's answer: Preview controls for local pages it started or mentioned, "Try again"
  * after a failure, and on hover what the turn cost and a copy of the response.
  */
-export const TurnFoot = memo(function TurnFoot({ turn, runs = false }: { turn: TurnGroup; runs?: boolean }) {
+export const TurnFoot = memo(function TurnFoot({ turn }: { turn: TurnGroup }) {
   const { sessionId } = useTimeline();
   const end = useItem<TurnItem>(turn.end ?? '');
   const settled = turn.state !== 'running';
@@ -152,10 +123,10 @@ export const TurnFoot = memo(function TurnFoot({ turn, runs = false }: { turn: T
   const items = () => useStore.getState().data[sessionId]?.items ?? emptyIndex;
   const failed = turn.state === 'failed';
   const errorShown = turn.segments.some((s) => s.errors.length > 0);
-  // A run of turns the agent began by itself (task notifications one after another) has Copy and Fork
-  // once, under the newest (`handsActsOn`): a pair under each cut every notification from its answer.
+  // Every answer keeps its own Copy and Fork (0.2.31), a notification's too: only a command's output with
+  // nothing the agent wrote (a slash command, `!` output) has none.
   const ranOnly = commandOnly(items(), turn);
-  const hasAnswer = answered && !runs && !ranOnly;
+  const hasAnswer = answered && !ranOnly;
 
   // What "Try again" sends: the turn's message, or a slash command as it was typed. A turn a
   // notification opened (a background task finished) has nothing of the person's to send again.
@@ -186,10 +157,8 @@ export const TurnFoot = memo(function TurnFoot({ turn, runs = false }: { turn: T
   // booked only a cost) shows no figures either: "$0.10" alone under a message reads as a fault.
   const shown = answered || turnShows(turn);
   if (!previews.length && !retryShown && !errorShownHere && (!shown || !parts.length) && !answered && !compareShown && turn.state !== 'interrupted') return null;
-  // Inside a run of the agent's own turns, with nothing but Copy and Fork to show (handed on), no foot:
-  // no bare line of figures between a notification's answer and the next notification.
   // A command's output alone (no Copy and Fork): no empty line of hover figures under it either.
-  if ((runs || ranOnly) && !previews.length && !retryShown && !errorShownHere && !canCheck && !compareShown && turn.state !== 'interrupted') return null;
+  if (ranOnly && !previews.length && !retryShown && !errorShownHere && !canCheck && !compareShown && turn.state !== 'interrupted') return null;
   // When the turn ended: with its facts in its foot, inside the column, at every width. A text carries
   // no time of its own (out in the margin it hung outside the column's edge); a running turn has none yet.
   const when = end?.type === 'turn' && end.ts ? endedParts(end.ts) : null;
