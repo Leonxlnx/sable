@@ -3,7 +3,7 @@ import type { BackdropColour, BackdropConfig, BackdropPattern, BackdropSource, B
 import { BACKDROP_PRESETS, DEFAULT_BACKDROP, DIRECTIONAL, sameBackdrop } from '@shared/backdrop';
 import { Backdrop } from '@/art/Backdrop';
 import { MINI_COLUMN, MINI_FEATHER } from '@/art/ground';
-import { settingsSpot } from '@/art/backdrop-look';
+import { bandHidden, settingsSpot } from '@/art/backdrop-look';
 import { Icon } from '@/icons';
 import { addBackdropImage, backdropImageBlob, removeBackdropImage, selectBackdrop, setBackdrop } from '@/state/actions';
 import { useStore } from '@/state/store';
@@ -291,9 +291,12 @@ function Preview({
           <>
             {/* A chat's ground: the backdrop beside the reading column, as session.css lays it out. */}
             <div className="bg-mini-ground">{stageW > 0 && <Backdrop surface="ground" config={cfg} column={[stageW * MINI_COLUMN, stageW * MINI_FEATHER, 1]} />}</div>
-            <div className="bg-mini-band">
-              <Backdrop surface="preview" view="session" config={cfg} />
-            </div>
+            {/* Over a picture a chat draws no band (`bandHidden`): the picture runs under the composer to the stage's foot. */}
+            {!bandHidden(cfg, true) && (
+              <div className="bg-mini-band">
+                <Backdrop surface="preview" view="session" config={cfg} />
+              </div>
+            )}
             <div className="bg-mini-session" aria-hidden>
               <i style={{ width: '46%' }} className="bg-mini-user" />
               <i style={{ width: '78%' }} />

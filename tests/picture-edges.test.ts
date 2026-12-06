@@ -129,4 +129,15 @@ describe('a picture at the edges of a chat’s stage', () => {
     const pattern = rule('.session-ground::after');
     for (const side of ['to right', 'to left', 'to top']) expect(pattern).toContain(side);
   });
+
+  it('the Settings preview of a chat agrees: no foot fade over a picture, and no band (as the stage hides it)', () => {
+    const css = readFileSync(new URL('../src/features/settings/background.css', import.meta.url), 'utf8');
+    const at = css.indexOf(':root[data-picture] .bg-mini-ground::after {');
+    expect(at).toBeGreaterThan(-1);
+    expect(css.slice(at, css.indexOf('}', at))).toContain('content: none');
+    // A pattern keeps its foot.
+    expect(css).toMatch(/(^|\s)\.bg-mini-ground::after \{\s*content: '';/);
+    const tsx = readFileSync(new URL('../src/features/settings/Background.tsx', import.meta.url), 'utf8');
+    expect(tsx).toContain('{!bandHidden(cfg, true) && (');
+  });
 });
