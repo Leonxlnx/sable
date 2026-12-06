@@ -69,13 +69,14 @@ describe('the Worked line', () => {
     expect(rule(css, '.think-row .tool-title')).toContain('color: var(--text-3)');
   });
 
-  it('the conversation dissolves under the top bar, and its first message starts where the fade is clear', () => {
+  // Round 10: the fade ends about 10 px under the bar; at 48 px it greyed the first block's title or line.
+  it('the conversation dissolves under the top bar within 12 px, and its first message starts clear of it', () => {
     const fade = Number(/height: (\d+)px/.exec(rule(css, '.tl::before'))?.[1]);
     const top = Number(/padding: (\d+)px 0 /.exec(rule(css, '.tl-content'))?.[1]);
-    // About 40 px of dissolve under the bar...
-    expect(fade).toBeGreaterThanOrEqual(40);
-    // ...and nothing of a chat not scrolled yet lies under it.
-    expect(top).toBeGreaterThanOrEqual(fade);
+    expect(fade).toBeGreaterThanOrEqual(8);
+    expect(fade).toBeLessThanOrEqual(14);
+    // Nothing of a chat not scrolled yet lies under it, with air to spare.
+    expect(top).toBeGreaterThanOrEqual(fade + 12);
   });
 });
 

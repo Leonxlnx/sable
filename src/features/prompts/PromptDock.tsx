@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import type { PermissionRequest, QuestionRequest } from '@shared/protocol';
 import { cueCardLeft } from '@/features/session/dock-glide';
@@ -6,6 +6,7 @@ import { useStore } from '@/state/store';
 import { leftByAnswer } from './leave';
 import { CardWarmup, PermissionCard } from './PermissionCard';
 import { QuestionCard } from './QuestionCard';
+import { seatCard } from './seat';
 import './prompts.css';
 
 const NONE_P: PermissionRequest[] = [];
@@ -57,14 +58,27 @@ export function PromptDock({ sessionId }: { sessionId: string }) {
       <AnimatePresence initial={false} mode="wait" onExitComplete={gone}>
         {head && (
           <motion.div key={head.req.id} className="pd-slot" data-req={head.req.id} {...rise}>
-            {head.kind === 'permission' ? (
-              <PermissionCard sessionId={sessionId} req={head.req} more={more} />
-            ) : (
-              <QuestionCard sessionId={sessionId} req={head.req} more={more} />
-            )}
+            <Seat>
+              {head.kind === 'permission' ? (
+                <PermissionCard sessionId={sessionId} req={head.req} more={more} />
+              ) : (
+                <QuestionCard sessionId={sessionId} req={head.req} more={more} />
+              )}
+            </Seat>
           </motion.div>
         )}
       </AnimatePresence>
     </>
+  );
+}
+
+/** The card's holder: under a short conversation it rises to stand under the turn it answers (seat.ts). */
+function Seat({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => (ref.current ? seatCard(ref.current) : undefined), []);
+  return (
+    <div ref={ref} className="pd-seat">
+      {children}
+    </div>
   );
 }
