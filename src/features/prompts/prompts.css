@@ -155,9 +155,10 @@
   overflow-wrap: anywhere;
 }
 
-/* The facts every part shares, said once above the parts (shared/self-ask.ts). */
+/* The facts every part shares, said once above the parts (shared/self-ask.ts): the parts' own gap under
+   them, nothing pulled up into the scroller's edge. */
 .pc-self-shared {
-  margin-top: -4px;
+  margin-top: 0;
 }
 
 /* More below the fold says so: "Show all" stands on the fade and lets the request take the card's height. */

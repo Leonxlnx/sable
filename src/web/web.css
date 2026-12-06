@@ -130,6 +130,10 @@ html[data-web][data-touch] {
 }
 
 
+/* The sidebar's other rows (New session, Open a folder, a folder's header) are a finger's 44 px too. */
+html[data-web][data-touch] :is(.side-new, .sgroup-head) {
+  height: 44px;
+}
 html[data-web][data-touch] :is(.srow, .srow-in) {
   /* (the row's inner line too: at its own 30 px the name stood 5 px above the taller row's middle) */
   height: 44px;
@@ -192,10 +196,10 @@ html[data-web][data-touch] .mx-list {
   max-height: calc(var(--mx-rows, 5) * 44px);
 }
 /* Small controls keep their size and look; what answers a finger is 44 px round them. */
-html[data-web][data-touch] :is(.icon-btn, .srow-act, .sgroup-tool, .cq-act, .rail-tab, .chip, .tb-chip, .cmp-attach, .side-tool) {
+html[data-web][data-touch] :is(.icon-btn, .srow-act, .sgroup-tool, .cq-act, .rail-tab, .chip, .tb-chip, .cmp-attach, .side-tool, .hc, .preview-btn, .ctx-meter) {
   position: relative;
 }
-html[data-web][data-touch] :is(.icon-btn, .srow-act, .sgroup-tool, .cq-act, .rail-tab, .chip, .tb-chip, .cmp-attach, .side-tool)::after {
+html[data-web][data-touch] :is(.icon-btn, .srow-act, .sgroup-tool, .cq-act, .rail-tab, .chip, .tb-chip, .cmp-attach, .side-tool, .hc, .preview-btn, .ctx-meter)::after {
   content: '';
   position: absolute;
   left: 50%;
