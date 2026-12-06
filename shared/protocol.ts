@@ -3459,8 +3459,15 @@ export const STEER_FIRST_BLOCK = `<system-reminder>\n${STEER_FIRST}\n</system-re
 
 export const REPLY_FIRST_PROMPT = 'When the person messages you directly in the main chat, reply before any tool call. In one or two short sentences, say what you understood and what you will do, then work. Skip the acknowledgment for slash commands or when a one-line answer suffices. When delegating, use `background: true` for work that takes more than a minute or two. Run long commands and watchers in the background where possible so you can read new messages between steps. Say so first if a long foreground step is unavoidable. Report when the long work finishes.';
 
-export function chatReplyInstruction(settings?: Pick<AppSettings, 'replyFirst'>, session?: { id?: string; options?: SessionOptions }) {
-  return settings?.replyFirst === false || session?.options?.readOnly || session?.id?.startsWith('sub-') ? '' : REPLY_FIRST_PROMPT;
+/**
+ * Appended with REPLY_FIRST_PROMPT while generative UI is on: what has a shape is shown, not told. Same
+ * scope (the main chat only: never titles, commit drafts, turn checks or delegated children).
+ */
+export const SHOW_FIRST_PROMPT = 'When what you report has a shape (results of several checks, a comparison, figures, the state of many things, a structure, pictures you made), show it with show_widget and keep your words to the conclusion; end a long piece of work with two or three sentences and one widget that carries the detail.';
+
+export function chatReplyInstruction(settings?: Pick<AppSettings, 'replyFirst' | 'generativeUi'>, session?: { id?: string; options?: SessionOptions }) {
+  const reply = settings?.replyFirst === false || session?.options?.readOnly || session?.id?.startsWith('sub-') ? '' : REPLY_FIRST_PROMPT;
+  return reply && settings?.generativeUi !== false ? `${reply} ${SHOW_FIRST_PROMPT}` : reply;
 }
 
 /**
