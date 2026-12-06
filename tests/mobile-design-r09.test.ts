@@ -86,7 +86,7 @@ describe('one sheet spec', () => {
     const sheets = src('styles/sheets.css');
     // cook r11: one token, darker (base.css --scrim)
     expect(rule(sheets, '.sheet-scrim')).toContain('var(--scrim)');
-    expect(src('styles/base.css')).toContain('--scrim: rgb(0 0 0 / 0.9);');
+    expect(src('styles/base.css')).toContain('--scrim: rgb(0 0 0 / 0.95);');
     const base = src('styles/base.css');
     expect(base).toContain(':root:not([data-split]) .sheet-layer:has(> .mp-sheet) > .sheet-scrim {');
     expect(base).toContain('margin-bottom: var(--mp-foot, calc(var(--pane-foot) + 104px));');

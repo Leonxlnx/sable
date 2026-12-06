@@ -83,6 +83,33 @@
   opacity: 1;
 }
 
+/* cook r11, part two: a card the head's ink cuts keeps its rim (Chat.tsx wholeLines, lib/whole-lines.ts cardLid): a
+   lid on the ink's lower edge, its two round corners and the hairline between them in the card's own rim, the ink
+   round the corners over the walls. Laid at rest only, with the cover. */
+.head-lid {
+  --lid-rim: var(--line);
+  display: none;
+  position: absolute;
+  top: calc(100% + var(--head-cover, 0px) - 1px);
+  /* (1 px wider each side: a card's edge on a half device pixel left a sliver of its wall beside the corner) */
+  left: calc(var(--lid-x, 0px) - 1px);
+  width: calc(var(--lid-w, 0px) + 2px);
+  height: var(--r-md);
+  background:
+    radial-gradient(circle at 100% 100%, transparent calc(var(--r-md) - 1.5px), var(--lid-rim) calc(var(--r-md) - 0.75px), var(--lid-rim) calc(var(--r-md) - 0.25px), var(--bg) calc(var(--r-md) + 0.5px)) left top / calc(var(--r-md) + 1px) var(--r-md) no-repeat,
+    radial-gradient(circle at 0 100%, transparent calc(var(--r-md) - 1.5px), var(--lid-rim) calc(var(--r-md) - 0.75px), var(--lid-rim) calc(var(--r-md) - 0.25px), var(--bg) calc(var(--r-md) + 0.5px)) right top / calc(var(--r-md) + 1px) var(--r-md) no-repeat,
+    linear-gradient(var(--lid-rim), var(--lid-rim)) center top / calc(100% - 2 * var(--r-md) - 2px) 1px no-repeat;
+  pointer-events: none;
+}
+
+.chat-head[data-lines][data-lid] > .head-lid {
+  display: block;
+}
+
+.chat-head[data-lid='table'] > .head-lid {
+  --lid-rim: var(--line-2);
+}
+
 /* the foot's light stays under the prompt bar when the keyboard lifts it (2.34: the bar stood on plain
    ink while typing, the one time it is looked at) */
 .chat > .field {
@@ -1999,9 +2026,11 @@ button.bg-line:active .bg-line-text {
   top: 1px;
   right: 1px;
   bottom: 1px;
-  width: 20px;
+  /* cook r11, part two: 40 px, so a token cut at the edge runs out under the block's own soft edge, never a slice
+     through a letter ("'mi", "reas" stood cut at the rim, critic r16 M06-end) */
+  width: 40px;
   border-radius: 0 var(--r-md) var(--r-md) 0;
-  background: linear-gradient(to right, rgb(4 4 5 / 0), rgb(4 4 5 / 0.94) 78%);
+  background: linear-gradient(to right, rgb(4 4 5 / 0), rgb(4 4 5 / 0.72) 55%, rgb(4 4 5 / 0.96));
   pointer-events: none;
 }
 
@@ -2110,12 +2139,66 @@ button.bg-line:active .bg-line-text {
 }
 
 .md-table {
+  position: relative;
   margin: 8px 0 16px;
   border-radius: var(--r-md);
   background: rgb(255 255 255 / 0.018);
   box-shadow: inset 0 0 0 1px var(--line-2);
+  overflow: hidden;
+}
+
+/* cook r11, part two: the table scrolls sideways inside its card (lib/md.ts), and a column longer than the card runs
+   out under the card's own soft edge (an overlay in its ink, never a mask on the scroller): "bearer t", "no" stood
+   cut mid-word at the rim */
+.md-table-in {
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
+}
+
+.md-table::after {
+  content: '';
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  bottom: 1px;
+  width: 36px;
+  border-radius: 0 var(--r-md) var(--r-md) 0;
+  background: linear-gradient(to right, rgb(9 9 10 / 0), rgb(9 9 10 / 0.7) 55%, rgb(9 9 10 / 0.95));
+  pointer-events: none;
+}
+
+/* cook r11, part two: the soft edge of a card that scrolls sideways shows only while something is left to its right:
+   it follows the scroller's own place (a scroll timeline, on the compositor), so a table or a block that fits its card
+   has no fade over its last words, and one scrolled to its end shows its end whole. Where the engine has no scroll
+   timeline the edge stays as drawn. */
+@supports (animation-timeline: scroll()) {
+  .md-code,
+  .md-table {
+    timeline-scope: --md-x;
+  }
+
+  .md-pre,
+  .md-table-in {
+    scroll-timeline: --md-x x;
+  }
+
+  .md-code::after,
+  .md-table::after {
+    opacity: 0;
+    animation: md-edge linear both;
+    animation-timeline: --md-x;
+  }
+}
+
+@keyframes md-edge {
+  0%,
+  88% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+  }
 }
 
 .md-table table {

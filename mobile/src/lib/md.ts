@@ -196,7 +196,7 @@ export function renderMarkdown(text: string, streaming = false, closing = false)
   let html: string;
   try {
     // Tables scroll sideways inside a card of their own.
-    html = unbracketFiles((md.parse(text, { async: false }) as string).replace(/<table>/g, '<div class="md-table"><table>').replace(/<\/table>/g, '</table></div>'));
+    html = unbracketFiles((md.parse(text, { async: false }) as string).replace(/<table>/g, '<div class="md-table"><div class="md-table-in no-drag"><table>').replace(/<\/table>/g, '</table></div></div>'));
     if (streaming && closing) html = unbracketOpenFile(html);
   } catch {
     html = `<p>${esc(text)}</p>`;

@@ -17,7 +17,7 @@
   --ink-3: #1b1b1f;
   --ink-4: #232328;
   /* cook r11: what steps back behind a sheet, one strength everywhere (sheets.css .sheet-scrim, home.css .peek-scrim) */
-  --scrim: rgb(0 0 0 / 0.9);
+  --scrim: rgb(0 0 0 / 0.95);
   --scrim-foot: rgb(0 0 0 / 0.7);
   --fill-1: rgb(255 255 255 / 0.035);
   --fill-2: rgb(255 255 255 / 0.06);

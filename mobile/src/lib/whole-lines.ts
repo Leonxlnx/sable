@@ -35,6 +35,18 @@ export function headCover(edge: number, line: Line | null): { cover: number; fad
   return { cover: Math.ceil(line.bottom - edge) + LINE_AIR, fade: GAP_FADE };
 }
 
+/** The least of a card that must stand under the head's ink for it to get a lid (px): a card nearly gone gets none. */
+export const LID_MIN = 24;
+/**
+ * cook r11, part two: a card (a code block, a table) the head's ink cuts. The ink ended its two walls dead, a box with
+ * its lid sawn off (critic r16 P02), and no fade can help: code lines nearly touch, so a fade half-shows the next one.
+ * The cut card keeps its rim instead: a lid on the ink's lower edge (`inkEnd`), its round corners and the hairline
+ * between them drawn in the card's own rim (chat.css `.head-lid`).
+ */
+export function cardLid(inkEnd: number, card: { top: number; bottom: number }): boolean {
+  return card.top < inkEnd - 1 && card.bottom > inkEnd + LID_MIN;
+}
+
 /** Over the bar: how far the whole ink reaches above the pane's top (px): the zone, or up to the top of the line the zone's top would cut. */
 export function footCover(pane: number, zone: number, line: Line | null): number {
   const top = pane - zone;

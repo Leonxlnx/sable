@@ -6,7 +6,7 @@ import { baseName } from '@desk/lib/format';
 import { useComments } from '@m/lib/comments';
 import { conn } from '@m/lib/conn';
 import { onKeyboard } from '@m/lib/keyboard';
-import { coverHeight, footCover, headCover, headMayLay, lineAt, plainZone, probeXs } from '@m/lib/whole-lines';
+import { cardLid, coverHeight, footCover, headCover, headMayLay, lineAt, plainZone, probeXs } from '@m/lib/whole-lines';
 import { haptic, openExternal } from '@m/lib/native';
 import { nav } from '@m/lib/nav';
 import { homeFolder, openRace, swapTo } from '@m/lib/race';
@@ -231,6 +231,7 @@ function ChatHead({ title, sub, status, work, wait, onWork, mark, field, onBack,
   return (
     <header className="chat-head">
       {field}
+      <span className="head-lid" aria-hidden />
       <button type="button" className="icon-btn back-btn" aria-label="Back" onClick={() => (haptic('tap'), onBack())}>
         <Icon name="back" size={22} />
       </button>
@@ -669,6 +670,18 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
     else if (head) {
       const edge = head.getBoundingClientRect().bottom;
       const h = headCover(edge, sc.scrollTop > 2 ? lineAt(sc, xs, edge + 1) : null);
+      // cook r11, part two: a card the ink cuts keeps its rim: a lid on the ink's lower edge (`cardLid`, `.head-lid`)
+      const ink = edge + h.cover;
+      const card = sc.scrollTop > 2 ? document.elementFromPoint(xs[2], ink + 1)?.closest<HTMLElement>('.md-code, .md-table') : null;
+      const cut = card && sc.contains(card) ? card.getBoundingClientRect() : null;
+      if (card && cut && cardLid(ink, cut)) {
+        const hb = head.getBoundingClientRect();
+        head.style.setProperty('--lid-x', `${cut.left - hb.left}px`);
+        head.style.setProperty('--lid-w', `${cut.width}px`);
+        head.dataset.lid = card.classList.contains('md-table') ? 'table' : 'code';
+        // (the rim is the edge: no fade under it over the next line)
+        h.fade = 0;
+      } else head.removeAttribute('data-lid');
       head.style.setProperty('--head-cover', `${h.cover}px`);
       head.style.setProperty('--head-fade', `${h.fade}px`);
       head.toggleAttribute('data-lines', true);
