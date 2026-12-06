@@ -739,3 +739,14 @@ button.fcard-open::after {
     animation: none !important;
   }
 }
+
+/* An answer's link that stands as its file's card (lib/file-cards.ts, `LinkedFiles`): the cards in the
+   answer's flow, under the line that names them as a share's cards stand under its caption, with a
+   block's air after them (as a table or code has). */
+.md > .md-files {
+  margin-top: 12px;
+}
+
+.md > .md-files + * {
+  margin-top: 1em;
+}

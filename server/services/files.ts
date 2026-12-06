@@ -195,6 +195,23 @@ async function openChatFile(cwd: string, p: string) {
   return { ...t, fh: got.fh };
 }
 
+/**
+ * A plain file of the chat as a card reads it (an answer's link that stands as the file's card):
+ * its canonical path and its identity, from the handle that was checked now. Throws when it is no
+ * longer a plain file of the chat's folder.
+ */
+export async function chatFileStat(cwd: string, p: string): Promise<{ path: string; size: number; mtimeMs: number; dev: number; fileId: string }> {
+  const got = await openChatFile(cwd, p);
+  try {
+    const st = await got.fh.stat();
+    const exact = await got.fh.stat({ bigint: true });
+    if (!st.isFile()) throw new Error(NOT_THE_CHATS);
+    return { path: got.target, size: st.size, mtimeMs: st.mtimeMs, dev: st.dev, fileId: exact.ino.toString() };
+  } finally {
+    await got.fh.close().catch(() => {});
+  }
+}
+
 const folderOf = (app: App, sessionId: string) => {
   const cwd = app.sessions.get(sessionId)?.meta.cwd;
   if (!cwd) throw new Error(NOT_THE_CHATS);

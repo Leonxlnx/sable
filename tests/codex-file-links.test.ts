@@ -12,7 +12,7 @@ import { marked, type Token } from 'marked';
 import { afterEach, describe, expect, it } from 'vitest';
 import { linkTargets, localTarget } from '@/lib/file-words';
 import { drivePath } from '@shared/local-files';
-import { chatTarget, resolveFiles } from '../server/services/files';
+import { chatFileStat, chatTarget, resolveFiles } from '../server/services/files';
 
 /** The owner's three lines from a Codex chat (6 Dec), as written. */
 const OWNER = [
@@ -129,5 +129,15 @@ describe.runIf(process.platform === 'win32')('the bridge reads the Codex form by
     expect(t.dir).toBe(false);
     expect(t.target.toLowerCase()).toBe(path.join(root, 'The Meridian Works - Coast 40.mp4').toLowerCase());
     await expect(chatTarget(root, '/' + path.join(outside, 'secret.mp4').replace(/\\/g, '/'))).rejects.toThrow();
+  });
+
+  it("gives a linked file's card its size from the checked handle, and nothing outside the folder or a folder", async () => {
+    const { root, outside } = chat();
+    const got = await chatFileStat(root, `/${root.replace(/\\/g, '/')}/The Meridian Works - Coast 40.mp4`);
+    expect(got.size).toBe(2048);
+    expect(got.fileId).toMatch(/^\d+$/);
+    await expect(chatFileStat(root, path.join(outside, 'secret.mp4'))).rejects.toThrow();
+    await expect(chatFileStat(root, path.join(root, 'work'))).rejects.toThrow();
+    await expect(chatFileStat(root, path.join(root, 'missing.mp4'))).rejects.toThrow();
   });
 });

@@ -1,7 +1,8 @@
-import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, memo, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Token, Tokens } from 'marked';
 import { fileIcon } from '@/features/composer/file-icon';
 import { Icon, type IconName } from '@/icons';
+import { linesOf, loneLink, planCards, unlinked, type CardPlan } from '@/lib/file-cards';
 import { FileLink, FileProse, openFileLink, useFileLinks } from '@/lib/file-links';
 import { localTarget } from '@/lib/file-words';
 import { onLinkClick } from '@/lib/links';
@@ -246,12 +247,65 @@ const TableRow = memo(
   (a, b) => a.raw === b.raw && a.live === b.live,
 );
 
+/** Which of the answer's own paragraphs hold a link that stands as its file's card (lib/file-cards.ts `planCards`). */
+const CardsCtx = createContext<CardPlan | null>(null);
+const BREAK = { type: 'br', raw: '\n' } as Token;
+
+/**
+ * A settled paragraph of the answer: as written, or, where some of its lines are a lone link to a
+ * file of the chat's folder, those files' cards under the lines that name them. A line's words stay
+ * (no longer a link: the card is) unless they only repeat the file's name; the cards of lines in a row
+ * stand together; the lines after them go on as a paragraph of their own.
+ */
+function Para({ token, tail, k }: { token: Tokens.Paragraph; tail: boolean; k: string }) {
+  const mine = useContext(CardsCtx)?.get(token);
+  const Cards = useFileLinks()?.Cards;
+  if (!mine || !Cards) {
+    return (
+      <p>
+        {inline(token.tokens, false, `${k}.`)}
+        {tail && <Caret />}
+      </p>
+    );
+  }
+  const out: ReactNode[] = [];
+  let words: Token[] = [];
+  let files: string[] = [];
+  const say = () => {
+    if (!words.length) return;
+    out.push(<p key={`p${out.length}`}>{inline(words, false, `${k}.${out.length}.`)}</p>);
+    words = [];
+  };
+  const show = () => {
+    if (!files.length) return;
+    say();
+    out.push(<Cards key={`c${out.length}`} files={files} />);
+    files = [];
+  };
+  const line = (tokens: Token[]) => (words = words.length ? [...words, BREAK, ...tokens] : tokens);
+  linesOf(token.tokens).forEach((tokens, i) => {
+    const card = mine.get(i);
+    if (!card) {
+      show();
+      line(tokens);
+      return;
+    }
+    if (card.words) line(unlinked(tokens));
+    files.push(card.file);
+  });
+  show();
+  say();
+  return <>{out}</>;
+}
+
 /** `tail`: this block holds the newest words, so the write head goes at its end. */
 function block(t: Token, live: boolean, key: string, tail = false): ReactNode {
   switch (t.type) {
     case 'space':
       return null;
     case 'paragraph':
+      // Only a paragraph with a line that is a link alone may hold a card: the others stay plain paragraphs (never made again at settle).
+      if (!live && linesOf((t as Tokens.Paragraph).tokens).some((l) => loneLink(l))) return <Para key={key} token={t as Tokens.Paragraph} tail={tail} k={key} />;
       return (
         <p key={key}>
           {inline((t as Tokens.Paragraph).tokens, live, `${key}.`)}
@@ -390,6 +444,9 @@ export const Markdown = memo(function Markdown({ text, streaming = false, head, 
   // A long settled text mounts in pieces, its end first and one bounded piece more above per frame,
   // each a box that skips layout out of view (md-pieces.ts): never one commit of thousands of lines.
   // Decided once, at mount: a text that streamed in is already whole and stays as it is.
+  // Links that stand as their file's card: only once settled, where the answer's view offers cards and the bridge found the files.
+  const links = useFileLinks();
+  const plan = useMemo(() => (!streaming && links?.Cards ? planCards(blocks.map((b) => b.token), links.files) : null), [streaming, links, blocks]);
   const [long] = useState(() => !streaming && inPieces(blocks.map((b) => b.raw.length)));
   const pieces = useMemo(() => (long ? piecesOf(blocks.map((b) => b.raw.length)) : null), [long, blocks]);
   const [shown, setShown] = useState(1);
@@ -402,6 +459,7 @@ export const Markdown = memo(function Markdown({ text, streaming = false, head, 
   if (pieces) {
     const sizes = blocks.map((b) => b.raw.length);
     return (
+      <CardsCtx.Provider value={plan}>
       <div className={`md ${className ?? ''}`} data-pieces={more || undefined}>
         {pieces.slice(Math.max(0, pieces.length - shown)).map(([a, b]) => (
           <div key={a} className="md md-piece" style={{ containIntrinsicSize: `auto ${pieceHeight(sizes, a, b)}px` }}>
@@ -409,11 +467,14 @@ export const Markdown = memo(function Markdown({ text, streaming = false, head, 
           </div>
         ))}
       </div>
+      </CardsCtx.Provider>
     );
   }
   return (
-    <div className={`md ${className ?? ''}`} data-streaming={streaming || undefined} data-head={head}>
-      {blocks.map((b, i) => (b.token.type === 'space' ? null : <Block key={i} raw={b.raw} token={b.token} live={streaming && i === last} tail={!!head && i === last} />))}
-    </div>
+    <CardsCtx.Provider value={plan}>
+      <div className={`md ${className ?? ''}`} data-streaming={streaming || undefined} data-head={head}>
+        {blocks.map((b, i) => (b.token.type === 'space' ? null : <Block key={i} raw={b.raw} token={b.token} live={streaming && i === last} tail={!!head && i === last} />))}
+      </div>
+    </CardsCtx.Provider>
   );
 });

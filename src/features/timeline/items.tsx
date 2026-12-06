@@ -10,10 +10,11 @@ import { WidgetBlock } from '@/features/genui/WidgetBlock';
 import { Icon } from '@/icons';
 import { FileLinksProvider, useResolvedFiles } from '@/lib/file-links';
 import { plural } from '@/lib/format';
+import { mayCall } from '@/lib/remote';
 import { useStore } from '@/state/store';
 import { stepEntrance, useFresh, useItem, useTimeline } from './ctx';
 import { takesStandIn } from './stand-in';
-import { FileShare } from './FileCard';
+import { FileShare, LinkedFiles } from './FileCard';
 import { Notice } from './Notice';
 import { steadyTail, useSmoothLength } from './smooth';
 import { SyntheticLine } from './Synthetic';
@@ -179,7 +180,10 @@ export const LiveText = memo(function LiveText({ text, streaming, id }: { text: 
   }, [live, resting]);
   // Once settled, the files the answer names become links.
   const { cwd, sessionId } = useTimeline();
-  const files = useResolvedFiles(text, cwd || undefined, !live, sessionId);
+  const resolved = useResolvedFiles(text, cwd || undefined, !live, sessionId);
+  // A link alone on its line to a file of the chat's folder stands as the file's card (lib/file-cards.ts),
+  // where this window can open the computer's files (not in a paired browser).
+  const files = useMemo(() => (resolved && mayCall('fs.open') ? { ...resolved, Cards: LinkedFiles } : resolved), [resolved]);
   return (
     <FileLinksProvider value={files}>
       <Markdown text={live ? steadyTail(text.slice(0, len)) : text} streaming={live} head={live ? (resting ? 'rest' : 'live') : leaving ? 'out' : undefined} />

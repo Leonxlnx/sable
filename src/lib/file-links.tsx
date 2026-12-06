@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState, type ComponentType, type MouseEvent, type ReactNode } from 'react';
 import { bridge } from '@/lib/bridge';
 import { fileCandidates, linkTargets } from '@/lib/file-words';
 import { isSource } from '@shared/local-files';
@@ -25,6 +25,11 @@ export interface FileLinks {
   cwd: string;
   /** The chat whose answer names them: every click is checked again by the bridge for this chat. */
   sessionId?: string;
+  /**
+   * Where an answer's link that stands alone on its line may show as the file's card (lib/file-cards.ts):
+   * the cards of those files, in a row. Absent (a check's findings, a caption): every link stays a link.
+   */
+  Cards?: ComponentType<{ files: string[] }>;
 }
 
 const Ctx = createContext<FileLinks | null>(null);
