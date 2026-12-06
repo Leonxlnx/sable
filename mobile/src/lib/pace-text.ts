@@ -35,7 +35,7 @@ export interface PaceState extends PaceText {
   out: string[];
   /** Source indices of the fence lines so far, in order. */
   fences: number[];
-  /** Where the source's last line begins, and what was projected up to there: `out`/`at` and `fences` lengths, the fence open there, whether the line before was a table's. */
+  /** Where the source's last line begins, and what was projected up to there: `out`/`at` and `fences` lengths, the fence open there (its opening run of signs, '' for none), whether the line before was a table's. */
   line: number;
   outLine: number;
   fencesLine: number;
@@ -76,6 +76,28 @@ const SPACE = 32;
 const TAB = 9;
 const CR = 13;
 const isBlank = (c: number) => c === SPACE || c === TAB;
+
+/**
+ * Whether the line from `s` (its first character that is not indent) to `end` is a fence line while `open` is the
+ * fence open ('' for none, else its opening run): the length of its run of signs, 0 when it is none (pure).
+ * Opening: three or more backticks or tildes, and after backticks no backtick on the line. Closing: the open fence's
+ * own sign, a run at least as long, and nothing but blanks after it.
+ */
+export function fenceRun(src: string, s: number, end: number, open: string): number {
+  const c = src[s];
+  if (c !== '`' && c !== '~') return 0;
+  let r = s;
+  while (r < end && src[r] === c) r++;
+  const run = r - s;
+  if (run < 3) return 0;
+  if (!open) {
+    if (c === '`') for (let k = r; k < end; k++) if (src[k] === '`') return 0;
+    return run;
+  }
+  if (c !== open[0] || run < open.length) return 0;
+  for (let k = r; k < end; k++) if (!isBlank(src.charCodeAt(k)) && src.charCodeAt(k) !== CR) return 0;
+  return run;
+}
 
 /** The projection of a Markdown source (pure; see the head of this file). */
 export function paceText(src: string): PaceState {
@@ -123,9 +145,12 @@ export function paceNext(prev: PaceState | null, src: string): PaceState {
     let s = i;
     while (s < end && isBlank(src.charCodeAt(s))) s++;
     const first = s < end ? src[s] : '';
-    // a fence line: three backticks or three tildes (one that is open closes only by its own sign)
-    const mark = (first === '`' || first === '~') && src.startsWith(first.repeat(3), s) ? first : '';
-    const isFence = mark !== '' && (fence === '' || fence === mark);
+    // a fence line, as CommonMark has it (0.3.3 review #8): three or more backticks or tildes, and a backtick fence's
+    // info string holds no backtick; an open fence closes only on a run of its own sign at least as long as its
+    // opening run, with nothing after it. (A three-backtick line inside a four-backtick block closed it here, and a
+    // pipe line after it was given a closing pipe the settled answer did not have.)
+    const run = fenceRun(src, s, end, fence);
+    const isFence = run > 0;
     let seen = 0;
     const show = (k: number) => {
       out.push(src[k]);
@@ -134,7 +159,7 @@ export function paceNext(prev: PaceState | null, src: string): PaceState {
     };
     if (isFence) {
       // a fence line shows nothing of itself (its language is a label the block draws)
-      fence = fence ? '' : mark;
+      fence = fence ? '' : src.slice(s, s + run);
       fences.push(i);
       prevPipe = false;
     } else if (fence) {

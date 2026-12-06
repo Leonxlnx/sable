@@ -108,6 +108,30 @@ describe('what the reveal paces over', () => {
     expect(paceText(lines('```', '~~~', '# code', '```', '# Heading')).text).toBe(lines('~~~', '# code', 'Heading'));
   });
 
+  it('a fence closes only on its own sign, at least as long, with nothing after it (0.3.3 review #8)', () => {
+    // A Markdown example in a four-backtick block holds a three-backtick block: the inner lines are code.
+    const src = lines('````md', '```', '| a pipe line', '```', '````', 'after');
+    expect(paceText(src).text).toBe(lines('```', '| a pipe line', '```', 'after'));
+    // While it streams, the cut after the inner fence is still in the block: no closing pipe is added there.
+    const live = lines('````md', '```', '| one', '| two wor');
+    const p = paceText(live);
+    expect(inFence(p, live.length)).toBe(true);
+    expect(openCell(live, inFence(p, live.length))).toBe(live);
+    // Carried on line by line, the same.
+    let st: State | null = null;
+    for (let k = 1; k <= src.length; k++) st = paceNext(st, src.slice(0, k));
+    expect(st!.text).toBe(paceText(src).text);
+    expect(st!.fences).toEqual(paceText(src).fences);
+    // A closing run with words after it closes nothing; a longer run of the same sign closes.
+    expect(paceText(lines('```', '``` not a close', 'code', '`````', 'after')).text).toBe(lines('``` not a close', 'code', 'after'));
+    // A backtick fence's info string holds no backtick: such a line is no fence.
+    const inline = paceText(lines('``` a `b`', '# Heading'));
+    expect(inline.fences).toEqual([]);
+    expect(inline.text.endsWith(lines('', 'Heading'))).toBe(true);
+    // A tilde fence opened with four closes on four or more tildes only.
+    expect(paceText(lines('~~~~', '~~~', 'code', '~~~~~', 'after')).text).toBe(lines('~~~', 'code', 'after'));
+  });
+
   it('inside a fence a line that begins with a pipe is code: no cell is closed there (review r10 N1)', () => {
     const src = lines('```sh', 'cat a.txt \\', '| grep one', '| sort wor');
     const p = paceText(src);
