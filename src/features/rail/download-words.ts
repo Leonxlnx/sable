@@ -34,6 +34,8 @@ export function downloadToast(e: DownloadEvent): DownloadToast | null {
     case 'done':
       return { text: `Saved ${name}`, level: 'success', act: 'reveal' };
     case 'failed':
+      // A transfer that brought nothing for a minute is ended calmly: nothing went wrong on this side.
+      if (e.error === 'stalled') return { text: `Stopped ${name}: nothing arrived for a minute`, level: 'info' };
       return { text: e.error === 'too-big' ? `Stopped ${name}: it is over 4 GB` : `Could not download ${name}`, level: 'error' };
     case 'refused':
       return e.error === 'agent'
