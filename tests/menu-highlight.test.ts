@@ -169,14 +169,17 @@ describe('the account switcher', () => {
     expect(rule(ui, '.menu-item {')).toContain('gap: 9px;');
   });
 
-  it('the filter is a row of the menu, not a field with a shape of its own', () => {
+  it('the filter is a calm well in the pane’s inset, and the columns’ head is the list’s first row under it (0.3.3)', () => {
     const filter = rule(accounts, '.acs-filter {');
-    expect(filter).not.toMatch(/background|box-shadow|border/);
+    // A well of the deepest ink with one even hairline, flat: no lift, no gradient, no border that changes its size.
+    expect(filter).toContain('background-color: var(--well);');
+    expect(filter).toContain('box-shadow: inset 0 0 0 1px var(--line);');
+    expect(filter).not.toMatch(/gradient|border:/);
     // Its icon on the rows' mark column, its words on the names' column.
     expect(filter).toContain('padding: 0 8px;');
     expect(filter).toContain('gap: 9px;');
-    // Under it the menu's own hairline.
+    // The head names the columns from inside the list, so it stands over them (never over the filter).
     const many = read('../src/features/accounts/ManyAccounts.tsx');
-    expect(many).toMatch(/<\/label>\s*<RM\.Separator className="menu-sep" \/>\s*<div className="acs-list scroll"/);
+    expect(many).toMatch(/<div className="acs-list scroll"[^>]*>\s*(?:\{\/\*[^*]*\*\/\}\s*)?\{shown\.length > 0 && <FiguresHead \/>\}/);
   });
 });
