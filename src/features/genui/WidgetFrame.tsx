@@ -16,6 +16,8 @@ export const FRAME_SRC = `${import.meta.env.BASE_URL ?? '/'}widget-frame.html`;
 const PARTIAL_EVERY = 220;
 /** A drawn widget measured smaller than its block holds shrinks once that height has stayed this long (ms). */
 const SHRINK_MS = 600;
+/** A widget drawn for the first time has its height once the measure has stayed this long (ms). */
+export const STEADY_MS = 200;
 /** Taller than this at rest, a widget is clipped behind "Show all". */
 export const WIDGET_CAP = 560;
 
@@ -290,7 +292,16 @@ export const WidgetFrame = memo(function WidgetFrame({ cacheKey, code, final, ti
   const holding = settled && h !== null && sizing.floor > h;
   // A first draw keeps that hold too (a widget its script draws measures its bare page first), and says it
   // is sizing until the height is decided: the open waits that long, and the height then lands unseen.
-  const unsized = stillSizing({ firstDraw, settled, holding, off: !!stopped || empty });
+  // And until its measure has stayed `STEADY_MS`: at a start into a chat the first measure after the render
+  // came 11 px short of the one that followed 100 ms later (173, then 184: measured in the packaged app at
+  // 150%), the open let go on the first, and the second moved every line above the widget in sight.
+  const [steady, setSteady] = useState<number | null>(null);
+  useEffect(() => {
+    if (!firstDraw || !settled || h === null) return;
+    const t = window.setTimeout(() => setSteady(h), STEADY_MS);
+    return () => window.clearTimeout(t);
+  }, [firstDraw, settled, h]);
+  const unsized = stillSizing({ firstDraw, settled: settled && steady === h, holding, off: !!stopped || empty });
 
   // Height changes animate once this mount has measured something; the first one never does, nor the
   // first height of a widget drawn for the first time (`unsized`: it lands at once, unseen).

@@ -68,10 +68,12 @@ export function endFollow(moved: number, prevAt: number | null, nowAt: number | 
   // something above them moved them, up to a pixel of `grew` is that rounding, never growth. Taken for
   // growth, an older turn above the view that got 28.6 px shorter was followed by 0.6 px and the text in
   // view slid by a device pixel and back, again and again while it settled (150%, measured).
-  // So with the words where they were: the scroll the view was read at and the scroll it has now are whole
-  // device pixels, the room above the conversation a fraction, and under a pixel between them is the same
-  // rounding (a change above the view of 0.5 to 1 px was followed by that fraction: the same slide and back).
-  if (Math.abs(grew) < 1 || Math.abs(grew) > view * 0.5) return 0;
+  // So with the words where they were (a change above the view of 0.5 to 1 px whose effect on their whole-pixel
+  // offset rounded to nothing was followed by that fraction: the same slide and back). A whole pixel at the
+  // end is growth, though it reads a few hundredths short (the room above the conversation takes a fraction
+  // with every change): the conversation's last line closing a pixel a frame was no longer followed at a
+  // threshold of 1 and stepped the text down, 0.3 to 0.96 px in each of 2 to 7 frames (measured, sequence 2A).
+  if (Math.abs(grew) < ROUNDING || Math.abs(grew) > view * 0.5) return 0;
   return grew;
 }
 
@@ -180,6 +182,9 @@ export function endStiffness(from: number): number {
   if (!(a > END_EASY)) return END_W;
   return Math.min(END_W_MAX, END_W * (a / END_EASY));
 }
+
+/** Under this (px) a difference between how far the view moved and how far the words did is rounding, in both directions and whether the words moved or not. */
+const ROUNDING = 0.9;
 
 /** How far (px) they may have moved for what grew below them to be followed still: a frame of a fold gathering above, not a block changed above. */
 const SHIFT_FOLD = 32;

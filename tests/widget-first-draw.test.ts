@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { followsByGlide, openHold, sizedAll } from '../src/features/timeline/follow';
-import { frameContent, stillSizing } from '../src/features/genui/WidgetFrame';
+import { frameContent, STEADY_MS, stillSizing } from '../src/features/genui/WidgetFrame';
 
 // 6 Dec: a chat that ends on a widget this window had never drawn moved every line above the widget by 15 to 25 px
 // after the first visible frame (the widget's frame drew it some hundreds of ms after the open, and the kept end
@@ -102,7 +102,17 @@ describe('a first draw keeps the shrink hold and says it is sizing until its hei
     r = render({ settled: true, h: 120, floor: r.floor, held: 120 });
     expect(r).toMatchObject({ content: 120, holding: false, unsized: false });
   });
-  it('a widget taller than the stand-in lands at once; one that is not a first draw, stopped or empty never says it is sizing', () => {
+  it('a first measure that is not the last (173, then 184 a moment later): sizing until the measure has stayed', () => {
+    // What the frame component passes for `settled`: drawn and measured, and that measure has stayed (`steady === h`).
+    const sizingAt = (h: number, steady: number | null) => stillSizing({ firstDraw: true, settled: steady === h, holding: false, off: false });
+    expect(STEADY_MS).toBeGreaterThanOrEqual(150);
+    // 173 px measured: not believed yet. 184 px arrives before it has stayed: still sizing. 184 stays: decided.
+    expect(sizingAt(173, null)).toBe(true);
+    expect(sizingAt(184, null)).toBe(true);
+    expect(sizingAt(184, 173)).toBe(true);
+    expect(sizingAt(184, 184)).toBe(false);
+  });
+  it('a widget taller than the stand-in takes its height at once; one that is not a first draw, stopped or empty never says it is sizing', () => {
     expect(render({ settled: true, h: 184, floor: 160, held: null })).toMatchObject({ content: 184, unsized: false });
     expect(stillSizing({ firstDraw: false, settled: false, holding: false, off: false })).toBe(false);
     expect(stillSizing({ firstDraw: true, settled: false, holding: false, off: true })).toBe(false);

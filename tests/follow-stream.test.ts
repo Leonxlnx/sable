@@ -184,10 +184,18 @@ describe('scroll the view travelled in sight is not growth (follow.ts travelledI
 });
 
 describe('under a pixel is rounding in both branches (finding 6)', () => {
-  it('follows nothing for 0.5 to 1 px with the words where they stood', () => {
-    for (const d of [0.5, 0.67, 0.99, -0.8]) expect(endFollow(d, 2933, 2933, 700)).toBe(0);
-    expect(endFollow(1, 2933, 2933, 700)).toBe(1);
+  it('follows nothing for a fraction of a pixel with the words where they stood', () => {
+    for (const d of [0.5, 0.67, 0.85, -0.8]) expect(endFollow(d, 2933, 2933, 700)).toBe(0);
     expect(endFollow(22, 2933, 2933, 700)).toBe(22);
+  });
+  it('still follows a whole pixel at the end, read a few hundredths short: the last line closing a pixel a frame', () => {
+    // Measured in the packaged app (2A, the turn's end): the scroll went down a whole pixel a frame and the room above
+    // the conversation took 0.03 px of it. Dropped as rounding, each of those frames stepped the text down.
+    expect(endFollow(endMoved(11803, 0.53, { scroll: 11804, snap: 0.5 }), 2933, 2933, 700)).toBeCloseTo(-1.03, 6);
+    expect(endFollow(-0.97, 2933, 2933, 700)).toBe(-0.97);
+    expect(endFollow(1, 2933, 2933, 700)).toBe(1);
+    // With the words moved by a pixel of their own rounding it is the same rule.
+    expect(endFollow(-28.615, 3000, 2972, 700)).toBe(0);
   });
 });
 
