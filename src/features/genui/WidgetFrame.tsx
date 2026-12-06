@@ -253,7 +253,10 @@ export const WidgetFrame = memo(function WidgetFrame({ cacheKey, code, final, ti
             const ask = readPictureAsk(m as { id?: unknown; src?: unknown; w?: unknown });
             if (!ask) return;
             const answer = (data: string | null) => {
-              if (alive && st.current === state) postToFrame(link, { type: 'picture', id: ask.id, data });
+              if (!alive || st.current !== state) return;
+              // What the widget grows by as its pictures come in is the app's doing, not a runaway.
+              if (data) guard.picture(performance.now());
+              postToFrame(link, { type: 'picture', id: ask.id, data });
             };
             if (!sessionId || !budget.allow(ask.src)) return answer(null);
             void pictureFor(sessionId, ask.src, ask.size).then(answer);

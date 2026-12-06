@@ -69,11 +69,6 @@ export function prefetchSession(id: string) {
 const wholeAsked = new WeakMap<object, Promise<void>>();
 
 /**
- * A step the bridge sent cut (`ToolItem.more`: a long output or result, pictures), fetched whole
- * and put in place of the cut one. Asked once at a time per step; a step that failed to come is
- * asked again the next time it is needed.
- */
-/**
  * A picture a widget of the chat points at by its path (`widget.picture`, server/services/widget-pictures.ts):
  * a data URL scaled to `size` wide, or null when it may not or cannot be shown (never an error).
  */
@@ -82,6 +77,11 @@ export function widgetPicture(sessionId: string, src: string, size: number): Pro
   return bridge.call('widget.picture', { sessionId, src, size }).then((r) => (typeof r?.data === 'string' ? r.data : null), () => null);
 }
 
+/**
+ * A step the bridge sent cut (`ToolItem.more`: a long output or result, pictures), fetched whole
+ * and put in place of the cut one. Asked once at a time per step; a step that failed to come is
+ * asked again the next time it is needed.
+ */
 export function loadWholeItem(sessionId: string, itemId: string): Promise<void> {
   const row = useStore.getState().data[sessionId]?.items[itemId];
   if (!row || !('more' in row) || !row.more) return Promise.resolve();

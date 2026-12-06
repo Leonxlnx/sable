@@ -87,12 +87,24 @@ export class Flood {
   }
 }
 
+/** Reports of a swing come within this of each other; slower changes are a person's. */
+export const SWING_MS = 1000;
+/** Growth this long after a picture was handed to the frame is not counted, for at most this many pictures. */
+export const PICTURE_GRACE_MS = 2000;
+export const PICTURE_GRACES = 60;
+
 /**
  * Height reports from a frame. Clamps them, stops following a finished widget whose height keeps
  * growing on its own (content sized to the frame: each new height makes it taller again), and holds a
  * finished widget whose height swings between two values (a layout that depends on its own height or
  * on a scrollbar that comes and goes with it) at the taller of the two: the conversation round it
  * never moves with the swing, and a reader scrolling over it is never pulled back.
+ *
+ * A swing is a layout's doing only when its reports come close together (`SWING_MS`: four within it,
+ * and the hold lasts only while they keep coming that fast). A person opening and closing a part of a
+ * widget seconds apart is followed every time, and so is the first report after a swing went quiet.
+ * Growth right after the app handed the frame a picture (`picture`) is the app's own doing: a column
+ * of pictures arriving one by one is no runaway.
  */
 export class HeightGuard {
   frozen = false;
@@ -100,7 +112,11 @@ export class HeightGuard {
   swing: [number, number] | null = null;
   private last = -1;
   private growths: number[] = [];
-  private recent: number[] = [];
+  private recent: { h: number; at: number }[] = [];
+  /** When the last report of the held swing came. */
+  private swingAt = 0;
+  private graceUntil = 0;
+  private graces = 0;
 
   constructor(
     private readonly maxGrowths = 14,
@@ -121,22 +137,31 @@ export class HeightGuard {
     if (final) {
       const near = (a: number, b: number) => Math.abs(a - b) <= 1;
       if (this.swing) {
-        // Another report of the swing: nothing changes; anything else is a real change, followed again.
-        if (near(h, this.swing[0]) || near(h, this.swing[1])) return null;
+        // Another report of the swing, while it still swings: nothing changes. Anything else, or the
+        // same heights after it went quiet, is a real change, followed again.
+        if (now - this.swingAt <= SWING_MS && (near(h, this.swing[0]) || near(h, this.swing[1]))) {
+          this.swingAt = now;
+          return null;
+        }
         this.swing = null;
         this.recent = [];
       }
       const r = this.recent;
-      if (r.length >= 3 && near(h, r[r.length - 2]) && near(r[r.length - 1], r[r.length - 3]) && !near(h, r[r.length - 1])) {
-        this.swing = [h, r[r.length - 1]];
-        const top = Math.max(h, r[r.length - 1]);
+      const n = r.length;
+      if (n >= 3 && now - r[n - 3].at <= SWING_MS && near(h, r[n - 2].h) && near(r[n - 1].h, r[n - 3].h) && !near(h, r[n - 1].h)) {
+        this.swing = [h, r[n - 1].h];
+        this.swingAt = now;
+        const top = Math.max(h, r[n - 1].h);
         const was = this.last;
         this.last = top;
         return near(top, was) ? null : top;
       }
-      r.push(h);
+      r.push({ h, at: now });
       if (r.length > 4) r.shift();
-      if (h > this.last + 1) {
+      // Growth while a picture the app just handed over is drawn is not counted.
+      if (h > this.last + 1 && now < this.graceUntil) {
+        /* the app's own doing */
+      } else if (h > this.last + 1) {
         this.growths.push(now);
         while (this.growths.length && now - this.growths[0] > this.windowMs) this.growths.shift();
         if (this.growths.length > this.maxGrowths) {
@@ -147,6 +172,13 @@ export class HeightGuard {
     }
     this.last = h;
     return h;
+  }
+
+  /** The app handed the frame a picture: what it grows by in the next moments is not runaway growth. */
+  picture(now: number) {
+    if (this.graces >= PICTURE_GRACES) return;
+    this.graces++;
+    this.graceUntil = now + PICTURE_GRACE_MS;
   }
 
   /** Streaming is over: only growth after this point counts. */

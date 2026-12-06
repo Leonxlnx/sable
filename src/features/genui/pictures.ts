@@ -8,14 +8,15 @@ import { widgetPicture } from '@/state/actions';
  *
  * - At most `PICTURES.perFrame` distinct pictures per frame, `PICTURES.atOnce` requests in flight for
  *   every frame together (a gallery of forty does not crowd the bridge), the rest waiting in order.
- * - Answers are kept per chat, path and width (`PICTURES.kept`, least recently used out), so a widget
- *   drawn again (scrolled back, opened larger, streamed) is not asked for again.
+ * - Nothing is kept here but the requests in flight (two frames asking for one picture at once share
+ *   the answer). The bridge keeps pictures by the file's identity, size and time (thumbs.ts), so a
+ *   widget drawn again is answered at once, and a picture rendered again at the same path shows new:
+ *   an answer kept in the window showed the old render in every later widget.
  */
 
 export const PICTURES = {
   perFrame: 60,
   atOnce: 3,
-  kept: 120,
   /** The longest path passed on. */
   srcMax: 1024,
 };
@@ -40,7 +41,7 @@ export function readPictureAsk(m: { id?: unknown; src?: unknown; w?: unknown }):
 /** Only a picture: what the bridge gave must be a data URL of a common picture type. */
 export const isPictureData = (d: unknown): d is string => typeof d === 'string' && /^data:image\/(png|jpeg|gif|webp);base64,/.test(d);
 
-const kept = new Map<string, Promise<string | null>>();
+const flying = new Map<string, Promise<string | null>>();
 let running = 0;
 const waiting: (() => void)[] = [];
 
@@ -51,32 +52,24 @@ function pump() {
   }
 }
 
-/** The picture at `src` for a widget of chat `sessionId`, `size` wide: a data URL, or null. */
+/** The picture at `src` for a widget of chat `sessionId`, `size` wide, as the bridge has it now: a data URL, or null. */
 export function pictureFor(sessionId: string, src: string, size: number): Promise<string | null> {
   const key = `${sessionId}\n${size}\n${src}`;
-  const known = kept.get(key);
-  if (known) {
-    kept.delete(key);
-    kept.set(key, known);
-    return known;
-  }
+  const known = flying.get(key);
+  if (known) return known;
   const p = new Promise<string | null>((resolve) => {
     waiting.push(() => {
       widgetPicture(sessionId, src, size)
         .then((d) => resolve(isPictureData(d) ? d : null), () => resolve(null))
         .finally(() => {
+          if (flying.get(key) === p) flying.delete(key);
           running--;
           pump();
         });
     });
-    pump();
   });
-  kept.set(key, p);
-  // A refusal is not kept for long: the file may be written a moment later (an agent's next step).
-  void p.then((d) => {
-    if (d === null) window.setTimeout(() => kept.get(key) === p && kept.delete(key), 4000);
-  });
-  while (kept.size > PICTURES.kept) kept.delete(kept.keys().next().value as string);
+  flying.set(key, p);
+  pump();
   return p;
 }
 
