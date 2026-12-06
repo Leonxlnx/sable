@@ -15,7 +15,7 @@ import { pickFolder, type ShowFolderDialog } from './folder';
 import { preferredPort } from './port';
 import { windowsThumbs } from './thumbs';
 import { badgePixels, readAttention, TaskbarAttention, type AttentionWindow } from './attention';
-import { BIG_DOWNLOAD, planDownload, PROGRESS_MS } from './downloads';
+import { DownloadGate, handleDownload, type DownloadItemLike } from './downloads';
 
 // Start-up marks (server/util/boot.ts): the process, the entry (main.cjs) and the bundle (its banner)
 // starting to run, and here, once the bundle's modules have run.
@@ -439,8 +439,11 @@ function guardGuest(contents: WebContents) {
  * starts and ends; a little after its end still counts, for what the page does on a timer).
  */
 const agentHands = new Map<number, number>();
-/** Downloads on their way (lowercased paths: a second of the same name takes the next number) and those saved this run, by token. */
-const savingDownloads = new Set<string>();
+/** Downloads (electron/downloads.ts): who may download on each page, those on their way and those saved this run, by token. */
+const downloadGate = new DownloadGate();
+/** The input that begins a gesture of the person's (a press, a key, a tap). */
+const PERSON_INPUT = new Set(['mouseDown', 'rawKeyDown', 'keyDown', 'touchStart', 'gestureTap']);
+const liveDownloads = new Map<string, { item: DownloadItemLike; file: string }>();
 const savedDownloads = new Map<string, string>();
 let downloadSeq = 0;
 const agentAt = (id: number) => (agentHands.get(id) ?? 0) > Date.now();
@@ -733,44 +736,33 @@ function hardenBrowser() {
   ses.setDevicePermissionHandler(() => false);
   // Local files never load in the panel browser, whoever asks.
   ses.protocol.handle('file', () => new Response('Files do not open in the panel browser.', { status: 403, headers: { 'content-type': 'text/plain' } }));
-  // Downloads (electron/downloads.ts): the person's click saves to their Downloads folder, never opened
-  // after; while an agent's tool works the page nothing is saved. Said with the page it came from, so its
-  // own tab tells the person (and the agent).
+  // Downloads (electron/downloads.ts): only the person's own click on that page saves, to their Downloads
+  // folder, never opened after; a program only once they said yes. Said with the page it came from.
   ses.on('will-download', (e, item, wc) => {
     const id = wc && !wc.isDestroyed() ? wc.id : undefined;
-    const name = item.getFilename();
-    const say = (m: Record<string, unknown>) => {
-      if (win && !win.isDestroyed()) win.webContents.send('sable:browser-event', { type: 'download', id, name, ...m });
-    };
-    const dir = app.getPath('downloads');
-    const plan = planDownload({ name, dir, agentActing: id !== undefined && (agentHands.get(id) ?? 0) > Date.now(), exists: existsSync, pending: savingDownloads });
-    if ('refuse' in plan) {
-      e.preventDefault();
-      return say({ kind: 'refused', url: item.getURL() });
-    }
-    const file = plan.save;
-    const key = file.toLowerCase();
-    savingDownloads.add(key);
-    item.setSavePath(file);
-    const token = String(++downloadSeq);
-    const total = item.getTotalBytes();
-    say({ kind: 'started', text: token, count: 0, status: total, name: path.basename(file), url: item.getURL() });
-    let said = 0;
-    item.on('updated', () => {
-      const now = Date.now();
-      if (item.getTotalBytes() < BIG_DOWNLOAD || now - said < PROGRESS_MS) return;
-      said = now;
-      say({ kind: 'progress', text: token, count: item.getReceivedBytes(), status: item.getTotalBytes(), name: path.basename(file) });
-    });
-    item.once('done', (_ev, state) => {
-      savingDownloads.delete(key);
-      if (state === 'completed') savedDownloads.set(token, file);
-      // Bounded: the oldest saved files can no longer be shown from their toast.
-      if (savedDownloads.size > 200) savedDownloads.delete(savedDownloads.keys().next().value!);
-      say({ kind: state === 'completed' ? 'done' : state === 'cancelled' ? 'cancelled' : 'failed', text: token, name: path.basename(file) });
+    handleDownload(e, item, id, {
+      gate: downloadGate,
+      dir: app.getPath('downloads'),
+      exists: existsSync,
+      now: Date.now,
+      say: (m) => {
+        if (win && !win.isDestroyed()) win.webContents.send('sable:browser-event', { type: 'download', id, ...m });
+      },
+      confirmProgram: async (name) => {
+        const opts = { type: 'warning' as const, buttons: ['Save', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true, message: `Save ${name}?`, detail: 'It is a program or a script: it can run on this computer. Save it only if you trust the page it came from.' };
+        const r = win && !win.isDestroyed() ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts);
+        return r.response === 0;
+      },
+      live: liveDownloads,
+      saved: savedDownloads,
+      token: () => String(++downloadSeq),
     });
   });
-  // "Show in folder" from a download's toast: only a file this run saved, by its token.
+  // Cancel and "Show in folder" from a download's toast: only a download of this run, by its token.
+  ipcMain.on('sable:download-cancel', (e, token: unknown) => {
+    if (!fromApp(e)) return;
+    liveDownloads.get(String(token))?.item.cancel();
+  });
   ipcMain.on('sable:download-reveal', (e, token: unknown) => {
     if (!fromApp(e)) return;
     const file = savedDownloads.get(String(token));
@@ -846,6 +838,8 @@ function hardenBrowser() {
     if (!guest || guest.isDestroyed() || guest.getType() !== 'webview' || guest.hostWebContents !== e.sender) return;
     // Never open-ended: a call that did not say it ended (the window reloaded) stops counting by itself.
     agentHands.set(guest.id, Date.now() + (on === true ? 60_000 : 1_500));
+    // Downloads: the page counts as the agent's for a while after its tool let go (electron/downloads.ts).
+    downloadGate.agentTouch(guest.id, on === true, Date.now());
     // A hidden page slowed for being busy runs at full speed while the tool works it (`lookForBusy` leaves it so).
     if (on === true && hidden.has(guest.id)) throttle(guest, 1);
   });
@@ -913,6 +907,13 @@ function harden() {
     contents.on('did-attach-webview', (_e, guest) => {
       if (contents === win?.webContents) batchConsole(guest);
       guestDialogs(guest);
+      // The person's own input on the page: what lets a download start (electron/downloads.ts). Agents
+      // act through page scripts, which are not input; the gate counts their touch apart.
+      const gid = guest.id;
+      guest.on('input-event', (_ev, input) => {
+        if (PERSON_INPUT.has(input.type)) downloadGate.personInput(gid, Date.now());
+      });
+      guest.once('destroyed', () => downloadGate.forget(gid));
     });
     contents.setWindowOpenHandler(({ url }) => {
       openOutside(url);

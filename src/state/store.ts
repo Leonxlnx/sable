@@ -97,8 +97,10 @@ export interface Toast {
   again?: number;
   /** One thing it is about (a download): said again under the same key, it is that toast, its words changed in place. */
   key?: string;
-  /** What a click on it does besides dismissing it ("Show in folder"). */
+  /** A control of its own beside its words ("Show in folder", "Cancel"); a click elsewhere on it only dismisses it. */
   action?: { label: string; run: () => void };
+  /** Its words change often (a download's progress): not read out each time. */
+  quiet?: boolean;
 }
 
 export type Draft = import('@/features/composer/restore').FieldDraft;
@@ -187,7 +189,7 @@ export interface Store {
 
   setUi: (patch: Partial<Ui>) => void;
   setDraft: (key: string, patch: Partial<Draft>) => void;
-  toast: (text: string, level?: Toast['level'], opts?: { key?: string; action?: Toast['action']; stay?: boolean }) => void;
+  toast: (text: string, level?: Toast['level'], opts?: { key?: string; action?: Toast['action']; stay?: boolean; quiet?: boolean }) => void;
   dismissToast: (id: number) => void;
 }
 
@@ -326,7 +328,7 @@ export const useStore = create<Store>((set, get) => ({
     // two accounts at one limit, a click repeated): the one in view stays and its time starts anew.
     const same = keyed ?? get().toasts.find((t) => t.text === text && t.level === level && !t.key && !opts.key);
     const id = same?.id ?? toastId++;
-    const extra = { ...(opts.key ? { key: opts.key } : {}), ...(opts.action ? { action: opts.action } : {}) };
+    const extra = { ...(opts.key ? { key: opts.key } : {}), ...(opts.action ? { action: opts.action } : {}), ...(opts.quiet ? { quiet: true } : {}) };
     if (!same) set((s) => ({ toasts: [...s.toasts, { id, level, text, ...extra }] }));
     else if (keyed) set((s) => ({ toasts: s.toasts.map((t) => (t.id === id ? { id, level, text, ...extra, ...(t.again ? { again: t.again } : {}) } : t)) }));
     else set((s) => ({ toasts: s.toasts.map((t) => (t.id === id ? { ...t, again: (t.again ?? 0) + 1 } : t)) }));

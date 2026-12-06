@@ -971,14 +971,29 @@ html[data-desktop='darwin']:not([data-fs]) .app[data-sidebar='false'] .topbar {
   color: var(--text);
 }
 
-/* What the click does besides dismissing ("Show in folder"): a quieter word at the end of the line. */
-.toast-act {
-  flex-shrink: 0;
-  margin-left: 4px;
-  color: var(--text-2);
-  font-weight: var(--w-medium);
+/* The toast's words: the whole of it dismisses, as before (the toast itself only holds them). */
+.toast-main {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  align-items: center;
+  gap: 9px;
+  text-align: left;
 }
 
-.toast:hover .toast-act {
+/* Its action ("Show in folder", "Cancel"): a control of its own at the end of the line, quieter until pointed at. */
+.toast-act {
+  flex-shrink: 0;
+  margin: -4px -6px -4px 4px;
+  padding: 4px 6px;
+  border-radius: calc(var(--r-md) - 4px);
+  color: var(--text-2);
+  font-weight: var(--w-medium);
+  white-space: nowrap;
+  transition: color var(--d-1) var(--ease), background-color var(--d-1) var(--ease);
+}
+
+.toast-act:hover {
   color: var(--text);
+  background-color: var(--fill-2);
 }

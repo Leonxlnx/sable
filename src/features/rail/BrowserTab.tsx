@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { DropdownMenu as RM } from 'radix-ui';
-import { downloadNote, downloadToast } from './download-words';
+import { downloadNote } from './download-words';
+import { watchDownloads } from './download-toasts';
 import type { Attachment } from '@shared/protocol';
 import { Icon, type IconName } from '@/icons';
 import { devUrlLabel } from '@/lib/dev-url';
@@ -93,8 +94,6 @@ interface DesktopApi {
     setShown?(webContentsId: number, shown: boolean): void;
     pending?(webContentsId: number): Promise<{ count: number; quietMs: number; urls: string[] }>;
     run?(webContentsId: number, code: string, gesture?: boolean): Promise<unknown>;
-    /** Missing on older shells. */
-    revealDownload?(token: string): void;
     onEvent(cb: (e: BrowserEvent) => void): () => void;
   };
 }
@@ -189,6 +188,8 @@ function failure(code: number | undefined, url: string): string {
 
 const desktop = (window as { sableDesktop?: DesktopApi }).sableDesktop;
 const native = !!desktop?.browser;
+// Every download of the Browser tab is said by the app, whatever chat is on screen.
+watchDownloads();
 const PARTITION = 'persist:sable-browser';
 
 // Verification runs of the desktop app (started with --eval) get the store, since production has no console helpers.
@@ -578,26 +579,15 @@ export function BrowserTab({ sessionId, active }: { sessionId: string; active: b
     };
     const off = desktop?.browser?.onEvent((e) => {
       if (e.type === 'download') {
-        // Said by the tab whose page started it; the toast once, by the chat on screen.
+        // The toasts are the app's, for every chat (download-toasts.ts); the tab whose page it was tells
+        // the agent, and a tab opened for a download alone goes instead of staying white.
         const from = byWc(e.id);
         if (!from) return;
-        const onScreen = useStore.getState().ui.activeSessionId === sessionId;
         const note = downloadNote(e);
         if (note) pageHappened(from.tabId, { note });
-        // A tab opened for a download alone has no page to stay on: it goes, never a white page.
         if (e.kind === 'started' || e.kind === 'refused') {
           const url = from.el.getURL?.() ?? '';
           if ((!url || url === 'about:blank' || url === e.url) && !from.el.canGoBack?.()) closeTab(sessionId, from.tabId);
-        }
-        const said = onScreen ? downloadToast(e) : null;
-        const token = e.text;
-        if (said) {
-          const reveal = said.reveal && token && desktop?.browser?.revealDownload ? () => desktop.browser!.revealDownload!(token) : undefined;
-          useStore.getState().toast(said.text, said.level, { key: token ? `download:${token}` : undefined, stay: said.stay, action: reveal ? { label: 'Show in folder', run: reveal } : undefined });
-        } else if (token && (e.kind === 'cancelled' || e.kind === 'done')) {
-          // A progress toast that is left (cancelled, or the chat is no longer on screen) goes.
-          const t = useStore.getState().toasts.find((x) => x.key === `download:${token}`);
-          if (t && e.kind === 'cancelled') useStore.getState().dismissToast(t.id);
         }
         return;
       }

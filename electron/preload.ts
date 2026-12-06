@@ -100,6 +100,8 @@ contextBridge.exposeInMainWorld('sableDesktop', {
     },
     /** Shows a file a download of this run saved, selected in its folder (by the token its 'download' events carry). */
     revealDownload: (token: string) => ipcRenderer.send('sable:download-reveal', String(token)),
+    /** Cancels a download of this run that is still on its way. */
+    cancelDownload: (token: string) => ipcRenderer.send('sable:download-cancel', String(token)),
     /** Which page is in front: the others are muted and slowed down by the shell. */
     setShown: (webContentsId: number, shown: boolean) => ipcRenderer.send('sable:browser-shown', Number(webContentsId), !!shown),
     /** An agent's tool starts (`on`) or ends its work on a page: a dialog the page raises meanwhile is answered at once and reported ('dialog'). */
