@@ -2124,7 +2124,7 @@ const outlive: Scenario = async ({ s }) => {
     end(watcher, 'done');
     // Its notification wakes the agent: a short turn of its own, then the chat rests again.
     const wake = !rt.turnActive;
-    if (wake) rt.beginTurn('Reading the test results', { keepHold: true });
+    if (wake) rt.beginTurn('Reading the test results', { keepHold: true, agent: true });
     rt.add<UserItem>({ type: 'user', state: 'sent', text: taskNote({ id: 'b7tst02', toolUseId: watcher, status: 'completed', summary: 'Background command "Watch the tests" completed (exit code 0)', outputFile: path.join(tasks, 'b7tst02.output') }) });
     at(1_400, () => {
       rt.add<TextItem>({ type: 'text', text: 'The test watcher is done: 214 passed. The workflow and build monitor are still working. The dev server is serving localhost:3311.', streaming: false });

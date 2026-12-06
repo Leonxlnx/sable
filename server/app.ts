@@ -634,6 +634,11 @@ export class App {
       },
       startOptions: (provider) => withDefaultOptions(provider, this.store.state.settings.sessionOptions?.[provider]) ?? {},
       codexComputer: () => !!(this.providers.get('codex') as { computerUsePlugin?: () => string | undefined } | undefined)?.computerUsePlugin?.(),
+      perTokenNow: (provider, accountId) => {
+        const info = this.cache.get<ProviderInfo>(`info:${provider}`);
+        const auth = info?.accounts?.find((row) => row.id === accountId)?.auth ?? (accountId === DEFAULT_ACCOUNT ? info?.auth : undefined);
+        return !!auth && isApiKeyAuth(auth);
+      },
       caps: (provider, cwd) => this.call('provider.caps', { provider, cwd }),
       view: () => {
         const all = [...this.views.values()];
@@ -4683,8 +4688,14 @@ export class App {
         if (refused) still(this.refusedGuard(rt, refused));
         if (refused) this.agentWriteGuard(rt, refused, false, true);
       };
-      if (rt.meta.provider === 'claude') await this.sendFirstInput(rt, handle, item, check, () => {});
-      else await this.sendWithHandover(rt, handle, item, check);
+      // The turn this begins carries the refused message's turn on: Sable's tools act for that message.
+      if (refused) rt.nextTurnFor = refused.id;
+      try {
+        if (rt.meta.provider === 'claude') await this.sendFirstInput(rt, handle, item, check, () => {});
+        else await this.sendWithHandover(rt, handle, item, check);
+      } finally {
+        rt.nextTurnFor = undefined;
+      }
       rt.patch<NoticeItem>(open.id, { limit: { ...open.limit, continuedWith: accountId, ...(carried === 'reset' ? { atReset: true } : {}) } });
       this.releaseRefusalQueue(rt, open.id);
     } catch (err) {
@@ -4824,6 +4835,8 @@ export class App {
     const item: UserItem = progressed ? { id: randomUUID(), ts: Date.now(), type: 'user', text: `${RESUME_AFTER_SIGN_IN}${signInBackgroundNote(background)}`, state: 'sent' } : refused;
     const release = this.beginDispatch(rt);
     const unhand = this.handOver(rt, refused.id);
+    // The turn this begins carries the refused message's turn on: Sable's tools act for that message.
+    rt.nextTurnFor = refused.id;
     try {
       await this.sendWithHandover(rt, handle, item, () => {
         still(this.refusedGuard(rt, refused));
@@ -4837,7 +4850,10 @@ export class App {
       if (err instanceof NotNow) return;
       rt.notice('error', 'Could not send the message', (err as Error).message);
       rt.endTurn((err as Error).message);
-    } finally { release(); }
+    } finally {
+      rt.nextTurnFor = undefined;
+      release();
+    }
   }
 
   /**
@@ -5749,8 +5765,14 @@ export class App {
           still(this.refusedGuard(rt, refused));
           if (person) this.agentWriteGuard(rt, person, false, true);
         };
-        if (provider === 'claude') await this.sendFirstInput(rt, handle, retry, checkDelivery, rollback);
-        else await this.sendWithHandover(rt, handle, retry, checkDelivery);
+        // The turn this begins carries the refused message's turn on: Sable's tools act for that message.
+        if (person) rt.nextTurnFor = person.id;
+        try {
+          if (provider === 'claude') await this.sendFirstInput(rt, handle, retry, checkDelivery, rollback);
+          else await this.sendWithHandover(rt, handle, retry, checkDelivery);
+        } finally {
+          rt.nextTurnFor = undefined;
+        }
       } catch (err) {
         unhand();
         if (err === stopped) return;

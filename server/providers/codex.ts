@@ -2507,7 +2507,8 @@ class CodexSession implements ProviderSession {
         // The turn of a start stopped before its id was known: stopped too, never a turn here.
         if (turn?.id && this.strayOf(turn.id)) return;
         if (!rt.turnActive) {
-          rt.beginTurn('Thinking');
+          // A turn Sable did not start (Remote Control, the Codex app): the agent's own for Sable's tools.
+          rt.beginTurn('Thinking', { agent: true });
           this.resetTurnState();
         }
         if (turn?.id) this.turnId = turn.id;

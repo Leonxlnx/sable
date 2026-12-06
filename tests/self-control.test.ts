@@ -4,7 +4,7 @@
  * its event reaches subscribers; what needs the person asks on Sable's card; the refusals, the bounds, the
  * privacy of what is read; Claude Code's and Codex's wiring; the setting off.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -566,7 +566,7 @@ describe('after the review of round 1', () => {
     expect(r.ok).toBe(true);
     const line = yes.asked()!.detail.selfAsk!.lines[0];
     expect(line.head).toBe('To "notes" · Claude Code · Plan"');
-    expect(line.facts).toBe('Demo · proj · Ask first · at rest');
+    expect(line.facts).toMatch(/^Demo · proj · Ask first · on [^·]+ · at rest$/);
     expect(yes.asked()!.title).toBe('Send a message');
   });
 
@@ -1049,7 +1049,9 @@ describe('after the Codex review of 0.3.0', () => {
     expect(r.ok).toBe(false);
     expect(r.text).toContain('changed while the person was asked');
     await until(() => !!rt.caps?.models.length, 'the Demo models');
-    const deep = rt.caps!.models.find((m) => m.id !== rt.meta.model && m.speeds?.length && m.efforts?.length)!;
+    // A speed that is not billed outside the plan (a paid one is refused before any card).
+    rt.update({ model: 'demo-fast' });
+    const deep = rt.caps!.models.find((m) => m.id !== rt.meta.model && m.efforts?.length && m.speeds?.some((x) => x.id === 'fast' && !x.paid))!;
     const deny = answer2(app, rt, 'deny');
     await run('sable_app', { action: 'model', model: deep.id, effort: deep.efforts![0], speed: 'fast' });
     deny.off();
@@ -1137,3 +1139,99 @@ function answer2(app: App, rt: SessionRuntime, optionId: 'allow' | 'deny') {
   });
   return { asked: () => asked, off };
 }
+
+describe('after the verify of round 4', () => {
+  it('a wake-up after a Stop acts never, and a Stop\'s line closes the person\'s turn', async () => {
+    const { rt, chat, run } = await start();
+    const a = await chat('Alpha');
+    // The person's turn, stopped: its line closes it (Claude Code writes no turn item then).
+    rt.beginTurn();
+    rt.notice('interrupted', 'Interrupted');
+    rt.endTurn();
+    expect((await run('sable_chats', { action: 'pin', chats: [a.id] })).text).toContain('not begun by a message sent in Sable');
+    // The background command's notification wakes the agent: a turn of its own, marked when it began.
+    rt.add<UserItem>({ type: 'user', text: '<task-notification><task-id>b1</task-id><status>completed</status><summary>Background command "build" completed</summary></task-notification>', state: 'sent' });
+    rt.beginTurn('Thinking', { keepHold: true, agent: true });
+    const woke = await run('sable_app', { action: 'setting', setting: 'notifications', value: 'off' });
+    expect(woke.ok).toBe(false);
+    expect(woke.text).toContain('not begun by a message sent in Sable');
+    // The person's message taken into that turn makes it theirs.
+    const steer = rt.add<UserItem>({ type: 'user', text: 'pin alpha too', state: 'queued', steered: true });
+    rt.taken(steer.id);
+    expect((await run('sable_chats', { action: 'pin', chats: [a.id] })).ok).toBe(true);
+    rt.endTurn();
+  });
+
+  it('an /until round acts for the person\'s message the loop serves, and a carry-on for the message it carries on', async () => {
+    const { rt, chat, run } = await start();
+    const a = await chat('Alpha');
+    const person = rt.items.find((i): i is UserItem => i.type === 'user')!;
+    // Round 2 of /until: the check's message after the first round's end.
+    rt.add<TurnItem>({ type: 'turn', durationMs: 1, stopReason: 'end_turn' });
+    rt.add<UserItem>({ type: 'user', text: 'The check failed: npm test', state: 'sent', until: { check: { command: 'npm test' } } } as unknown as UserItem);
+    expect((await run('sable_chats', { action: 'pin', chats: [a.id] })).ok).toBe(true);
+    // A turn cut at a limit, then carried on under the next account with Sable's own words (no card of its own).
+    rt.add<TurnItem>({ type: 'turn', durationMs: 1, stopReason: 'end_turn' });
+    expect((await run('sable_chats', { action: 'unpin', chats: [a.id] })).ok).toBe(false);
+    rt.nextTurnFor = person.id;
+    rt.beginTurn();
+    expect((await run('sable_chats', { action: 'unpin', chats: [a.id] })).ok).toBe(true);
+    rt.endTurn();
+  });
+
+  it('never sets a speed billed outside the plan, not even where every card is answered at once', async () => {
+    const { rt, run } = await start();
+    await until(() => !!rt.caps?.models.length, 'the Demo models');
+    rt.update({ mode: 'bypassPermissions' });
+    const before = { model: rt.meta.model, speed: rt.meta.speed };
+    const r = await run('sable_app', { action: 'model', model: 'demo-deep', speed: 'fast' });
+    expect(r.ok).toBe(false);
+    expect(r.text).toContain('billed outside the plan');
+    expect({ model: rt.meta.model, speed: rt.meta.speed }).toEqual(before);
+  });
+
+  it('never sends into a chat that bills per token, spends credits or runs at a paid speed, and names the target\'s account', async () => {
+    const { app, folder, chat, run, answer } = await start();
+    const { account: key } = await app.call('account.add', { provider: 'demo', label: 'Key' });
+    writeFileSync(path.join(key.dir!, 'demo-auth.json'), JSON.stringify({ email: 'k@example.dev', plan: 'API key', method: 'apiKey', limits: 'calm' }));
+    await app.call('auth.refresh', { provider: 'demo', accountId: key.id });
+    const billed = app.runtime((await app.call('session.create', { provider: 'demo', cwd: folder, title: 'Billed', accountId: key.id })).session.id);
+    const r1 = await run('sable_chats', { action: 'send', chat: billed.id, message: 'Run it.' });
+    expect(r1.ok).toBe(false);
+    expect(r1.text).toContain('an API key billed per token');
+    await until(() => !!billed.caps?.models.length, 'the Demo models');
+    const fast = await chat('Fast');
+    await until(() => !!fast.caps?.models.length, 'the Demo models');
+    fast.update({ model: 'demo-deep', speed: 'fast' });
+    const r2 = await run('sable_chats', { action: 'send', chat: fast.id, message: 'Run it.' });
+    expect(r2.ok).toBe(false);
+    expect(r2.text).toContain('billed outside the plan');
+    const work = await demoAccount(app, 'Work');
+    const credits = app.runtime((await app.call('session.create', { provider: 'demo', cwd: folder, title: 'Credits', accountId: work.id })).session.id);
+    await app.call('app.setSettings', { patch: { creditsAtLimit: { [`demo:${work.id}`]: true } } });
+    expect((await run('sable_chats', { action: 'send', chat: credits.id, message: 'Run it.' })).text).toContain('spends credits at a limit');
+    // A plain chat: the card names the account it runs on.
+    const plain = await chat('Plain');
+    const yes = answer('allow');
+    expect((await run('sable_chats', { action: 'send', chat: plain.id, message: 'Run it.' })).ok).toBe(true);
+    yes.off();
+    expect(yes.asked()!.detail.selfAsk!.lines[0].facts).toMatch(/^Demo · proj · Ask first · on [^·]+ · at rest$/);
+  });
+
+  it('a chat a race started on another account is removed again, with the folder made for it', async () => {
+    const { app, run, events } = await start();
+    const real = app.call.bind(app);
+    const swap = app as unknown as { call: typeof app.call };
+    swap.call = (async (m: string, p: never, c: never) => {
+      const r = await real(m as never, p, c);
+      return m === 'session.create' ? { ...(r as object), session: { ...(r as { session: object }).session, accountId: 'elsewhere' } } : r;
+    }) as unknown as typeof app.call;
+    const r = await run('sable_chats', { action: 'new', agent: 'demo', folder: 'none', title: 'Raced' });
+    swap.call = real;
+    expect(r.ok).toBe(false);
+    expect(r.text).toContain('removed again');
+    const made = events.flatMap((e) => (e.type === 'session.added' && e.session.title === 'Raced' ? [e.session] : []))[0];
+    expect(events.some((e) => e.type === 'session.removed' && e.id === made.id)).toBe(true);
+    expect(existsSync(made.cwd)).toBe(false);
+  });
+});
