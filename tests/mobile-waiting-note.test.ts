@@ -55,6 +55,9 @@ describe('a chat deleted on the desktop', () => {
     const app = readFileSync('mobile/src/App.tsx', 'utf8');
     expect(app).toMatch(/for \(const id of goneChats\(previous, sessions\)\) \{\s*clearNotification\(id\);\s*limitSaid\.delete\(id\);\s*waiting\.forget\(id\);/);
     // The watcher says a waiting chat again when its prompts change, silently.
-    expect(app).toContain('for (const id of waiting.changed(sessions, pending)) if (still(e1) && liveEnabled(getState())) sayWaiting(id, true);');
+    expect(app).toMatch(/for \(const id of waiting\.changed\(sessions, pending\)\) \{[\s\S]{0,400}?sayWaiting\(id, true\);/);
+    // Never for the chat on screen (its notification was taken away), nor once it was read.
+    expect(app).toMatch(/if \(inForeground\(\) && id === top\) \{\s*waiting\.forget\(id\);/);
+    expect(app).toMatch(/if \(prior\.unread && !s\.unread\) \{\s*clearNotification\(s\.id\);\s*waiting\.forget\(s\.id\);/);
   });
 });

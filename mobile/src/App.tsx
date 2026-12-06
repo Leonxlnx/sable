@@ -87,7 +87,16 @@ function watchTurns() {
     if (pending !== prevPending) {
       prevPending = pending;
       const e1 = epoch();
-      for (const id of waiting.changed(sessions, pending)) if (still(e1) && liveEnabled(getState())) sayWaiting(id, true);
+      const top = chatOf(nav.stack[nav.stack.length - 1]);
+      for (const id of waiting.changed(sessions, pending)) {
+        if (!still(e1) || !liveEnabled(getState())) continue;
+        // On screen its notification was taken away (it is being read): nothing comes back for it.
+        if (inForeground() && id === top) {
+          waiting.forget(id);
+          continue;
+        }
+        sayWaiting(id, true);
+      }
     }
     if (sessions === prev) return;
     const previous = prev;
@@ -111,7 +120,10 @@ function watchTurns() {
       if (!seeded || !prior || prior === s) continue;
       const was = prior.status;
       // Read on the desktop: its notification has been seen.
-      if (prior.unread && !s.unread) clearNotification(s.id);
+      if (prior.unread && !s.unread) {
+        clearNotification(s.id);
+        waiting.forget(s.id);
+      }
       const ended = workEnded(prior, s);
       // Starts waiting on you: a prompt, or a limit card that owes a decision (desktop 0.2.53).
       const change = waitChange(prior, s, limitSaid.get(s.id));
