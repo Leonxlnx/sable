@@ -19,7 +19,7 @@ import { keptAt } from './build-window';
 import { DOCK_GLIDE_EASE, takeCardLeft, takeTrayMoved } from '@/features/session/dock-glide';
 import { cardTop } from '@/features/session/dock-top';
 import { drawnY, followOwed, followY, frameTime, glideMs, glideY, RISE, riseMs, type FollowLimit } from '@/features/composer/stack-glide';
-import { END_EASY, INTENT_MS, endFollow, endMoved, endSnap, endStiffness, followsByGlide, frameWheel, glideFrame, openHold, sendFollower, pinTarget, tailGlide, tailPlace, travelledInSight, unheardReader, wordsPlace } from './follow';
+import { END_EASY, INTENT_MS, endFollow, endMoved, endSnap, endStiffness, followsByGlide, frameWheel, glideFrame, laidOutSince, openHold, sendFollower, pinTarget, snapStyle, tailGlide, tailPlace, travelledInSight, unheardReader, wordsPlace, type ScrollShape } from './follow';
 import { waitForRoom } from './smooth';
 import { drawnOff } from './gather';
 import { useStaged } from '@/features/session/staged';
@@ -692,10 +692,12 @@ export function Timeline({ sessionId }: { sessionId: string }) {
       if (stuck.current) {
         const z = uiZoom();
         const scrolls = el.scrollHeight - el.clientHeight > 1;
-        const e = scrolls ? endSnap(inner.getBoundingClientRect().height / z - padNow, (window.devicePixelRatio || 1) * z, snap) : 0;
-        if (Math.abs(e - snap) > 0.002) {
+        const k = (window.devicePixelRatio || 1) * z;
+        const e = scrolls ? endSnap(inner.getBoundingClientRect().height / z - padNow, k, snap) : 0;
+        if (Math.abs(e - snap) > 1e-6) {
           snap = e;
-          inner.style.marginTop = e ? `${e.toFixed(3)}px` : '';
+          // In whole layout units, as the browser cuts it (follow.ts `snapStyle`): `snap` is then what it laid out.
+          inner.style.marginTop = snapStyle(e, k);
         }
       }
       room.current = el.scrollHeight - el.clientHeight - el.scrollTop;
@@ -767,7 +769,7 @@ export function Timeline({ sessionId }: { sessionId: string }) {
   /** When "Jump to latest" last sent the view to the end (ms): it travels there in sight. */
   const jumped = useRef(0);
   /** The scroller's height and view at the last scroll event (`onScroll`: whether anything was laid out since). */
-  const seen = useRef({ h: 0, c: 0 });
+  const seen = useRef<ScrollShape>({ h: 0, c: 0, content: 0 });
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
@@ -859,9 +861,11 @@ export function Timeline({ sessionId }: { sessionId: string }) {
     const dist = el.scrollHeight - top - el.clientHeight;
     const now = performance.now();
     const byReader = dragging.current || now - intent.current < INTENT_MS;
-    // Laid out since the last scroll: the scroller's height or view changed (follow.ts `unheardReader`).
-    const laidOut = el.scrollHeight !== seen.current.h || el.clientHeight !== seen.current.c;
-    seen.current = { h: el.scrollHeight, c: el.clientHeight };
+    // Laid out since the last scroll: the scroller's height or view changed, or the conversation's own height
+    // by any fraction (follow.ts `laidOutSince`, `unheardReader`). Read after `top`: the layout is clean.
+    const shape = { h: el.scrollHeight, c: el.clientHeight, content: content.current?.getBoundingClientRect().height ?? 0 };
+    const laidOut = laidOutSince(seen.current, shape);
+    seen.current = shape;
     // The reader's though no wheel was heard here: a scroll up that no layout can have made.
     const fromFrame = unheardReader({ heard: byReader, laidOut, top, lastTop: lastTop.current });
     // A reading place still to be restored waits for the content, which grows and scrolls by itself

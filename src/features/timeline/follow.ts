@@ -104,6 +104,29 @@ export function travelledInSight(s: { byReader: boolean; laidOut: boolean }): bo
   return s.byReader || !s.laidOut;
 }
 
+/** The scroller as a scroll event finds it (Timeline.tsx `onScroll`): its whole-pixel heights and the conversation's exact one. */
+export interface ScrollShape {
+  /** `scrollHeight`. */
+  h: number;
+  /** `clientHeight`. */
+  c: number;
+  /** The conversation's own box height, as a fraction (`getBoundingClientRect`). */
+  content: number;
+}
+
+/**
+ * Whether anything was laid out since the last scroll event (`travelledInSight`, `unheardReader`). The
+ * scroller's heights are whole pixels, and a change under a pixel leaves them as they were: an older turn
+ * above the view that grew 0.48 px (a cold open at 150%) left `scrollHeight` at 15483 while scroll
+ * anchoring moved the scroll by a device pixel, and that scroll, read in the next scroll event, was taken
+ * for travel in sight. The newest words' view then held the new scroll with the old room above the
+ * conversation, and the next change read the 0.67 px of anchoring as the end moving up: the conversation
+ * glided that far over ten frames. The conversation's own height is read as the fraction it is.
+ */
+export function laidOutSince(prev: ScrollShape, now: ScrollShape): boolean {
+  return now.h !== prev.h || now.c !== prev.c || Math.abs(now.content - prev.content) > 0.001;
+}
+
 /**
  * Whether a scroll that took the view up is the reader's though the conversation heard no wheel, key or
  * drag of theirs (Timeline.tsx `onScroll`, `heard`): nothing was laid out since the last scroll
@@ -274,9 +297,28 @@ export function tailGlide(prev: { place: number; stuck: boolean } | null, place:
  */
 export function endSnap(end: number, k: number, keep = 0): number {
   if (!(k > 0) || !Number.isFinite(k) || !Number.isFinite(end)) return keep;
-  const dev = end * k;
-  const whole = Math.ceil(dev - 1e-3);
-  return Math.max(0, (whole - dev) / k);
+  // In the layout's own units (`LAYOUT_UNIT`), where every box's height is a whole number of them: the room
+  // is then a whole number of units too, and the end it gives stays on the same unit whatever was built above.
+  const units = Math.round(end * k * LAYOUT_UNIT);
+  const room = Math.ceil(units / LAYOUT_UNIT) * LAYOUT_UNIT - units;
+  return room / (LAYOUT_UNIT * k);
+}
+
+/**
+ * The browser lays a page out in device pixels (the device scale is a zoom), each cut in 64 units, and a
+ * length it is given is cut down to a whole unit.
+ */
+export const LAYOUT_UNIT = 64;
+
+/**
+ * How `endSnap`'s room is written as the conversation's margin: a quarter of a layout unit over, so the
+ * browser's cut lands on the very unit meant (`k`: device pixels to the layout pixel). Written to three
+ * places, the cut took a unit off now and then (0.781 px is 49.98 units at 100%: 49), and the end, kept
+ * on its unit by everything else, moved 1/64 px whenever the room changed from such a value to another:
+ * the text in view crossed a device row (a warm open, as the turns behind the placeholder were built).
+ */
+export function snapStyle(e: number, k: number): string {
+  return e > 0 && k > 0 ? `${(e + 0.25 / (LAYOUT_UNIT * k)).toFixed(6)}px` : '';
 }
 
 /** What `sizedAll` reads of a widget's box. */

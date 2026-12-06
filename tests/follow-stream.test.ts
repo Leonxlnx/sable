@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { drawnY, followY, glideY, springAt, springPath } from '../src/features/composer/stack-glide';
-import { END_W, END_W_MAX, endFollow, endMoved, endStiffness, pinTarget, travelledInSight, wordsPlace } from '../src/features/timeline/follow';
+import { END_W, END_W_MAX, endFollow, endMoved, endStiffness, laidOutSince, pinTarget, travelledInSight, wordsPlace } from '../src/features/timeline/follow';
 import { steadyTail } from '../src/features/timeline/smooth';
 
 /** An element whose animations are recorded; each runs on the given start time. */
@@ -180,6 +180,41 @@ describe('scroll the view travelled in sight is not growth (follow.ts travelledI
     // With no layout behind it (the follower's own writes echoing, a smooth scroll to the end) it travelled in sight.
     expect(travelledInSight({ byReader: false, laidOut: false })).toBe(true);
     expect(travelledInSight({ byReader: true, laidOut: true })).toBe(true);
+  });
+});
+
+describe('a scroll that came with a layout under a pixel is no travel (follow.ts laidOutSince, wobble round 3, item 1)', () => {
+  // Measured (r02op, a cold open of wwid at 150%, frames 687 and 701 ms): an older turn above the view grew a frame at a
+  // time. In the 701 ms frame it grew 0.479 px before the scroll event of the frame before was handled; that handler's
+  // read of the scroll laid it out, and scroll anchoring moved the scroll a device pixel (14766 to 14766.667). The
+  // scroller's height stayed 15483 (a whole pixel), so the scroll was taken for travel in sight with the old room above
+  // the conversation (0.114 px); the observer then wrote the room for the new end (0.302 px). The newest words stood
+  // 0.479 px lower in the layout and still on screen, and the follow read the end as moved up 0.667 px: drawn that far
+  // up, the text glided back down over ten frames.
+  const then0 = { scroll: 14766, snap: 0.114 };
+  const before = { h: 15483, c: 816, content: 15482.553 };
+  const after = { h: 15483, c: 816, content: 15483.031 };
+  const followed = (laidOut: boolean) => {
+    const then = { ...then0 };
+    if (travelledInSight({ byReader: false, laidOut })) then.scroll = 14766.667;
+    return endFollow(endMoved(14766.667, 0.302, then), 3000, 3000.479, 700, true);
+  };
+  it('reads the conversation’s own height as a fraction: that scroll came with a layout', () => {
+    expect(laidOutSince(before, after)).toBe(true);
+    expect(followed(laidOutSince(before, after))).toBe(0);
+  });
+  it('the whole-pixel heights alone let the conversation glide 0.67 px', () => {
+    expect(followed(after.h !== before.h || after.c !== before.c)).toBeCloseTo(-0.667, 3);
+  });
+  it('nothing laid out: the scroll is still travel in sight', () => {
+    expect(laidOutSince(before, { ...before })).toBe(false);
+    expect(laidOutSince(before, { ...before, h: 15484 })).toBe(true);
+    expect(laidOutSince(before, { ...before, c: 815 })).toBe(true);
+  });
+  it('is what the conversation reads a scroll by', () => {
+    const tl = readFileSync('src/features/timeline/Timeline.tsx', 'utf8');
+    expect(tl).toContain('const laidOut = laidOutSince(seen.current, shape);');
+    expect(tl).toContain('content: content.current?.getBoundingClientRect().height ?? 0');
   });
 });
 
