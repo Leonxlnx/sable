@@ -13,15 +13,17 @@ export function keyboardUp(viewportHeight: number, windowHeight: number): boolea
 }
 
 /**
- * The sidebar while the keyboard is up (a tablet held wide, the drawer's width or more): the keys leave about
- * 500 px of height, and the sidebar beside the chat took a third of the width from the composer and the turn
- * being written. It folds as the keyboard comes up and comes back as the keyboard goes, only if it was the
- * keyboard that folded it (`folded`; a fold or an open by the person meanwhile is theirs). Pure.
+ * The sidebar while the keyboard is up (a touch tablet held wide, the drawer's width or more): the keys leave
+ * about 500 px of height, and the sidebar beside the chat took a third of the width from the composer and the
+ * turn being written. It folds as the keyboard comes up and comes back as the keyboard goes, only if it was
+ * the keyboard that folded it (`folded`). Never while the focus is inside the sidebar (`inside`: a name being
+ * edited there raised the keys, and folding would hide the field being typed in), and never without touch
+ * (`touch`: a desktop browser's pinch zoom also shrinks the visible page). Pure; a change the person makes
+ * while the keys stay up clears `folded` (startViewport's subscription), so it is never undone.
  */
-export function keysSidebar(up: boolean, wasUp: boolean, open: boolean, folded: boolean): { open: boolean; folded: boolean } {
-  if (up && !wasUp) return open ? { open: false, folded: true } : { open, folded: false };
+export function keysSidebar(up: boolean, wasUp: boolean, open: boolean, folded: boolean, inside = false, touch = true): { open: boolean; folded: boolean } {
+  if (up && !wasUp) return open && touch && !inside ? { open: false, folded: true } : { open, folded: false };
   if (!up && wasUp) return folded && !open ? { open: true, folded: false } : { open, folded: false };
-  // While the keys stay up a sidebar the person opens again is theirs: it stays, and stays when the keys go.
   return { open, folded: folded && !open };
 }
 
@@ -31,6 +33,13 @@ export function startViewport() {
   let frame = 0;
   let wasUp = false;
   let folded = false;
+  // The sidebar's state as this code last set it: any other change is the person's, and ends the fold.
+  let ours: boolean | null = null;
+  useStore.subscribe((st) => {
+    if (ours === null || st.ui.sidebarOpen === ours) return;
+    ours = null;
+    folded = false;
+  });
   const apply = () => {
     frame = 0;
     const h = vv ? vv.height : window.innerHeight;
@@ -42,10 +51,14 @@ export function startViewport() {
     else delete root.dataset.keys;
     // Below the drawer's width the sidebar is a drawer that is closed anyway (web/drawer.ts).
     const s = useStore.getState();
-    const next = keysSidebar(up, wasUp, s.ui.sidebarOpen, folded);
+    const inside = !!document.activeElement?.closest?.('.app-side');
+    const next = keysSidebar(up, wasUp, s.ui.sidebarOpen, folded, inside, 'touch' in root.dataset);
     wasUp = up;
     folded = next.folded;
-    if (next.open !== s.ui.sidebarOpen && !isDrawer()) s.setUi({ sidebarOpen: next.open });
+    if (next.open !== s.ui.sidebarOpen && !isDrawer()) {
+      ours = next.open;
+      s.setUi({ sidebarOpen: next.open });
+    } else if (!folded) ours = null;
   };
   const soon = () => {
     if (!frame) frame = requestAnimationFrame(apply);

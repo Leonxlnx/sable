@@ -340,5 +340,17 @@ describe('touch, the keyboard and the drawer', () => {
     const mine = keysSidebar(true, true, true, true);
     expect(mine).toEqual({ open: true, folded: false });
     expect(keysSidebar(false, true, true, mine.folded)).toEqual({ open: true, folded: false });
+    // A name edited in the sidebar raised the keys: the field stays in view, nothing to bring back after.
+    expect(keysSidebar(true, false, true, false, true)).toEqual({ open: true, folded: false });
+    // No touch (a desktop browser's pinch zoom shrinks the visible page too): never folded.
+    expect(keysSidebar(true, false, true, false, false, false)).toEqual({ open: true, folded: false });
+  });
+
+  it('a change the person makes to the sidebar while the keys are up is theirs: never undone when the keys go', () => {
+    const vp = readFileSync('src/web/viewport.ts', 'utf8');
+    expect(vp).toContain("document.activeElement?.closest?.('.app-side')");
+    expect(vp).toContain("'touch' in root.dataset");
+    // The subscription clears the fold on any change of the sidebar this code did not make.
+    expect(vp).toMatch(/useStore\.subscribe\(\(st\) => \{\s*if \(ours === null \|\| st\.ui\.sidebarOpen === ours\) return;\s*ours = null;\s*folded = false;/);
   });
 });
