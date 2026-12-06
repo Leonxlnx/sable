@@ -557,3 +557,13 @@ export function matchPrompt(text: string, query: string, max = 140): { line: str
   }
   return { line, indices: [...marked].sort((a, b) => a - b) };
 }
+
+/**
+ * A jump's ticket: true while no later jump, no input of the reader and no unmount (each moves
+ * `counter` on) came since. A jump to a message not built yet waits for its row frame by frame; the
+ * ticket is what keeps it from landing after the reader has taken over.
+ */
+export function jumpTicket(counter: { current: number }): () => boolean {
+  const n = ++counter.current;
+  return () => counter.current === n;
+}
