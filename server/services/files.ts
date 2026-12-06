@@ -7,7 +7,7 @@ import path from 'node:path';
 import type { App } from '../app';
 import { fsSearch, readFrom } from './fs';
 import { openOwnFile } from './git';
-import { opensWithSystem } from '../../shared/local-files';
+import { drivePath, opensWithSystem } from '../../shared/local-files';
 import { folderNow, within, type FolderRoot } from '../core/contain';
 
 /**
@@ -104,6 +104,13 @@ export function realInside(root: string, file: string): boolean {
   }
 }
 
+/**
+ * A path as Windows names it: the Codex app writes a file of a link with a slash before the drive
+ * ("/D:/a b/c.mp4"), which Node reads as a path from the current drive's root ("D:\D:\a b\…": no
+ * place). On a POSIX system "/D:" could be a folder, and the path stays as it is.
+ */
+const asNamed = (p: string) => (process.platform === 'win32' ? drivePath(p) : p);
+
 const fold = process.platform === 'win32' || process.platform === 'darwin';
 /** Two names of one place (by any case where the file system ignores it). */
 const samePlace = (a: string, b: string) => (fold ? a.toLowerCase() === b.toLowerCase() : a === b);
@@ -147,6 +154,7 @@ export async function chatTarget(cwd: string, p: string): Promise<ChatTarget> {
   if (!cwd) throw refuse();
   const root = await folderNow(cwd);
   if (typeof root === 'string') throw refuse();
+  p = asNamed(p);
   const named = path.isAbsolute(p) ? path.resolve(p) : path.resolve(cwd, p);
   // As the chat names its folder, else as the folder's own canonical place.
   let rel = path.relative(path.resolve(cwd), named);
@@ -323,7 +331,8 @@ export async function resolveFiles(cwd: string, names: string[]): Promise<Record
   const root = path.resolve(cwd);
   let outputs: string[] | undefined;
   for (const raw of names.slice(0, MAX_NAMES)) {
-    const name = raw.trim().replace(/^["'`(]+|["'`),.:;]+$/g, '');
+    // Never the window's word for it: the bridge reads the path itself (the slash before a drive too) and keeps its own rules below.
+    const name = asNamed(raw.trim().replace(/^["'`(]+|["'`),.:;]+$/g, ''));
     if (!name || name.length > 260 || /^[a-z][a-z0-9+.-]*:\/\//i.test(name)) continue;
     const direct = path.isAbsolute(name) ? path.resolve(name) : path.resolve(root, name);
     // Only what the chat may show: a file in its folder, never a path out of it (an answer is the agent's words).

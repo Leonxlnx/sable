@@ -10,6 +10,17 @@
  * - Preview is for pages (`isPageUrl`): never for a zip, a program, a picture or another file to download.
  */
 
+/**
+ * A path written with a slash before its drive letter, as the Codex app writes a local file in a
+ * Markdown link ("/D:/a b/c.mp4", also "\D:\a.mp4"): the drive's own path ("D:/a b/c.mp4"). Anything
+ * else as it is, so it may be applied twice. One slash only: "//D:/x" is a network path's form and
+ * stays one. On Windows a path of that form names nothing else ("D:\D:\…" is no place); a POSIX
+ * bridge keeps it, where "/D:" could be a real folder.
+ */
+export function drivePath(p: string): string {
+  return /^[\\/][A-Za-z]:(?:[\\/]|$)/.test(p) ? p.slice(1) : p;
+}
+
 /** Extensions the system runs (or hands to a script host) when such a file is opened. */
 const PROGRAMS = new Set([
   'exe', 'com', 'bat', 'cmd', 'ps1', 'psm1', 'psd1', 'ps1xml', 'psc1', 'vbs', 'vbe', 'js', 'jse', 'wsf', 'wsh', 'wsc', 'ws',

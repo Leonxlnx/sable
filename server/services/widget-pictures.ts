@@ -2,6 +2,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { App } from '../app';
 import type { SessionMeta, TimelineItem } from '../../shared/protocol';
+import { drivePath } from '../../shared/local-files';
 import { folderNow } from '../core/contain';
 import { within } from '../core/handed';
 import { openOwnFile } from './git';
@@ -59,6 +60,8 @@ export function pictureTarget(src: unknown, cwd: string): { path: string; plain:
       return { refused: 'scheme' };
     }
   } else if (/^[a-z][a-z0-9+.-]*:/i.test(s) && !/^[a-z]:[\\/]/i.test(s)) return { refused: 'scheme' };
+  // The Codex app's form with a slash before the drive ("/D:/renders/a.png") names the drive's own path on Windows.
+  else if (process.platform === 'win32') s = drivePath(s);
   // Network and device paths: never asked for (a lookup of \\host\share reaches out by itself).
   if (/^[\\/]{2}/.test(s)) return { refused: 'scheme' };
   // A colon past the drive letter names a stream of a file on Windows (`notes.txt:hidden.png`): never a picture file.
