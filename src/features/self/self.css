@@ -40,3 +40,55 @@
 .self-step[data-undone] .self-change {
   color: var(--text-3);
 }
+
+/* What the change carried (a message to another chat, a chat's first message): the line opens to it,
+   as it went, in a quiet well under the line. */
+.self-said-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  transition: color var(--d-1) var(--ease);
+}
+
+.self-said-toggle:hover {
+  color: var(--text);
+}
+
+.self-said-toggle:focus-visible {
+  outline: var(--focus-w) solid var(--focus);
+  outline-offset: 2px;
+  border-radius: var(--r-xs);
+}
+
+.self-caret {
+  flex-shrink: 0;
+  color: var(--text-3);
+  transition: rotate var(--d-1) var(--ease-out);
+}
+
+.self-said-toggle[aria-expanded='true'] .self-caret {
+  rotate: 180deg;
+}
+
+.self-said {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 2px 0 6px 28px;
+}
+
+.self-said-text {
+  padding: 8px 12px;
+  border-radius: var(--r-md);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
