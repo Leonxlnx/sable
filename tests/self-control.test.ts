@@ -451,6 +451,7 @@ describe('the Demo keywords', () => {
     expect(pick('start two chats for me')).toBe('selfStart');
     expect(pick('show the browser tab')).toBe('selfBrowser');
     expect(pick('open the browser at http://localhost:4599/ and try the form')).toBe('browser');
+    expect(pick('open the browser')).toBe('browser');
   });
 });
 
