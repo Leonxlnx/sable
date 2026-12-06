@@ -679,6 +679,13 @@ button.chat-work:active .chat-work-text {
   min-width: 0;
 }
 
+/* why a turn the agent began by itself began (`NoticeItem.wake`): one quiet line where a message would stand */
+.tp-wake {
+  font-size: var(--t-small);
+  line-height: 1.45;
+  color: var(--text-3);
+}
+
 /* a checkpoint's two lines stand close: its work line, then the note that closed it */
 .tp[data-k='run'] + .tp[data-k='text'] {
   margin-top: -8px;

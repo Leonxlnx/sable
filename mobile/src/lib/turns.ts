@@ -147,6 +147,8 @@ function shapeRaw(item: TimelineItem): string {
     case 'notice':
       // The bridge knows the turn was cut: whatever its variant, it is that turn's last line.
       if (item.early) return 'E';
+      // Why Sable woke the agent at rest (shared/wake.ts): the head of the turn it opens, as on the desktop.
+      if (item.wake) return 'u';
       // An until loop's end, a switch of agent, a rewind: a line of its own that closes a turn left
       // open (a rewind to a steered message keeps a turn with no end; its result must not fold into it).
       if (item.until || item.agentSwitch || item.variant === 'rewind') return 'Z';

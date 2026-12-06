@@ -17,7 +17,7 @@ import { takesStandIn } from './stand-in';
 import { FileShare, LinkedFiles } from './FileCard';
 import { Notice } from './Notice';
 import { steadyTail, useSmoothLength } from './smooth';
-import { SyntheticLine } from './Synthetic';
+import { SyntheticLine, WakeLine } from './Synthetic';
 import { Thinking } from './Thinking';
 import { ToolView } from './Tool';
 import { UserMessage } from './User';
@@ -226,7 +226,8 @@ export const ItemRow = memo(function ItemRow({ id, nested = false, answer = fals
       body = item.kind === 'widget' && !widgetFailed(item) ? <WidgetBlock item={item} sessionId={sessionId} /> : item.kind === 'share' ? <FileShare item={item} /> : <ToolView item={item} />;
       break;
     case 'notice':
-      body = item.until ? <UntilEnd item={item} /> : <Notice item={item} />;
+      // Why Sable woke the agent (shared/wake.ts): the quiet head line of the turn it opened.
+      body = item.until ? <UntilEnd item={item} /> : item.wake ? <WakeLine item={item} /> : <Notice item={item} />;
       break;
     default:
       return null;
@@ -236,7 +237,7 @@ export const ItemRow = memo(function ItemRow({ id, nested = false, answer = fals
       className={nested ? 'tl-sub' : 'tl-item'}
       data-item-id={item.id}
       data-t={item.type}
-      data-k={item.type === 'tool' ? item.kind : item.type === 'user' && item.until ? 'check' : syn ? 'synthetic' : item.type === 'notice' && item.variant === 'command' ? 'command' : undefined}
+      data-k={item.type === 'tool' ? item.kind : item.type === 'user' && item.until ? 'check' : syn ? 'synthetic' : item.type === 'notice' && item.wake ? 'wake' : item.type === 'notice' && item.variant === 'command' ? 'command' : undefined}
       data-role={syn?.role}
       data-answer={answer || undefined}
       data-mid={mid || undefined}

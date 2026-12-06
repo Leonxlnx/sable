@@ -1377,6 +1377,22 @@ export interface NoticeItem extends BaseItem {
    * a turn ended early: a turn with no record of its end says nothing about how it ended.
    */
   early?: 'died' | 'closed' | 'restart';
+  /**
+   * Sable woke the agent at rest with a hidden message of its own (a report, lost work): this notice is
+   * the head of the turn it opens, one quiet line with the reason in `text` (shared/wake.ts `wakeWords`).
+   */
+  wake?: WakeCause;
+}
+
+/** Whose report a wake carries: a delegated child's agent, or work the agent asked Sable to track (shared/wake.ts). */
+export type WakeFrom = ProviderId | 'work';
+
+/** Why Sable woke the agent at rest (`NoticeItem.wake`). */
+export interface WakeCause {
+  /** `report`: finished reports woke it; `lost`: background work its process took with it. */
+  kind: 'report' | 'lost';
+  /** Whose reports it carries, in delivery order (absent or empty: not known). */
+  from?: WakeFrom[];
 }
 
 /**
