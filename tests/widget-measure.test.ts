@@ -23,25 +23,32 @@ const EDGE = ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C
 const font = (file: string) => 'data:font/woff2;base64,' + readFileSync(new URL(`../node_modules/@fontsource-variable/${file}`, import.meta.url)).toString('base64');
 const FRAME = readFileSync(new URL('../public/widget-frame.html', import.meta.url), 'utf8');
 
-/** The app's side, as WidgetFrame.tsx does it: on `ready`, init (stylesheet and fonts) and the final render at once. */
-const host = (css: string, fonts: string, code: string, width: number) => `<!doctype html><html><body style="margin:0">
+/**
+ * The app's side, as WidgetFrame.tsx does it: on `ready`, init (stylesheet and fonts) and the final render at once.
+ * `hold`: not before the test says so (`window.go()`), so it can reach into the widget's frame first.
+ */
+const host = (css: string, fonts: string, code: string, width: number, hold = false) => `<!doctype html><html><body style="margin:0">
 <iframe id="f" sandbox="allow-scripts" src="/widget-frame.html" style="width:${width}px;height:160px;border:0;display:block"></iframe>
 <script>
 window.log = [];
+window.ready = false;
+const go = new Promise((r) => (window.go = r));
 const f = document.getElementById('f');
-addEventListener('message', (e) => {
+addEventListener('message', async (e) => {
   const d = e.data;
   if (!d || d.__sable !== 1) return;
-  log.push({ type: d.type, h: d.h, final: d.final });
+  log.push({ type: d.type, h: d.h, final: d.final, late: d.late });
   if (d.type === 'size') f.style.height = d.h + 'px';
   if (d.type !== 'ready') return;
+  window.ready = true;
+  if (${hold}) await go;
   const inner = f.contentWindow.frames[0];
   inner.postMessage({ __sable: 1, type: 'init', css: ${JSON.stringify(css)}, fonts: ${JSON.stringify(fonts)} }, '*');
   inner.postMessage({ __sable: 1, type: 'render', code: ${JSON.stringify(code)}, final: true }, '*');
 });
 </script></body></html>`;
 
-type Entry = { type: string; h?: number; final?: boolean };
+type Entry = { type: string; h?: number; final?: boolean; late?: boolean };
 
 describe.skipIf(!EDGE)('a widget’s first height is the one it keeps (public/widget-frame.html)', () => {
   let browser: Browser;
@@ -63,17 +70,29 @@ describe.skipIf(!EDGE)('a widget’s first height is the one it keeps (public/wi
     server?.close();
   });
 
-  /** Opens a frame with `code` at `width` and returns every height it reported after its final render, once it settled. */
-  async function heights(code: string, width: number, then?: (inner: Frame) => Promise<void>) {
-    page = host(baseCss(), fonts, code, width);
+  /**
+   * Opens a frame with `code` at `width` and returns every height it reported after its final render (the one that
+   * says the finished widget is drawn: a render before the fonts were in says it is `late`), once it settled. `before`
+   * runs in the widget's frame before the app gives it anything.
+   */
+  async function heights(code: string, width: number, then?: (inner: Frame) => Promise<void>, before?: (inner: Frame) => Promise<void>, seen?: Entry[]) {
+    page = host(baseCss(), fonts, code, width, !!before);
     // A context of its own: nothing of the fonts is warm from the case before.
     const ctx = await browser.newContext({ viewport: { width: 900, height: 700 } });
     const p: Page = await ctx.newPage();
     try {
       await p.goto(origin + '/');
+      if (before) {
+        await expect.poll(() => p.evaluate(() => (window as unknown as { ready: boolean }).ready), { timeout: 10_000 }).toBe(true);
+        const inner = p.frames().find((fr) => fr.parentFrame()?.parentFrame());
+        if (!inner) throw new Error('no widget frame');
+        await before(inner);
+        await p.evaluate(() => (window as unknown as { go: () => void }).go());
+      }
       const after = async () => {
         const log = (await p.evaluate(() => (window as unknown as { log: Entry[] }).log)) as Entry[];
-        const at = log.findIndex((m) => m.type === 'rendered' && m.final);
+        if (seen) seen.splice(0, seen.length, ...log);
+        const at = log.findIndex((m) => m.type === 'rendered' && m.final && !m.late);
         return at < 0 ? [] : log.slice(at + 1).filter((m) => m.type === 'size').map((m) => m.h as number);
       };
       await expect.poll(async () => (await after()).length, { timeout: 10_000 }).toBeGreaterThan(0);
@@ -104,6 +123,35 @@ describe.skipIf(!EDGE)('a widget’s first height is the one it keeps (public/wi
       expect(h.length).toBeGreaterThan(0);
       expect(new Set(h), `${width} px: ${h.join(', ')}`).toEqual(new Set([h[0]]));
     }
+  });
+
+  it('fonts that come after the frame’s wait: the drawing says it is late, and the height after it is the one it keeps (wobble round 3, item 4)', async () => {
+    // A page under load (a whole test run once): the fonts took longer than the frame's one second. Drawn then in the
+    // fallback font, the text wrapped elsewhere and its height was not the one it kept. Here the frame's own wait for
+    // them is held 1.6 s, as a slow load holds it; the faces themselves load when the text first needs them.
+    const log: Entry[] = [];
+    const h = await heights(
+      `<p>${WIDE} ${WIDE}</p><p>${PARA} ${PARA}</p>`,
+      300,
+      undefined,
+      async (inner) => {
+        await inner.evaluate(() => {
+          const load = document.fonts.load.bind(document.fonts);
+          document.fonts.load = (font: string, text?: string) => new Promise<FontFace[]>((r) => setTimeout(() => r(load(font, text)), 1600));
+        });
+      },
+      log,
+    );
+    const rendered = log.filter((m) => m.type === 'rendered' && m.final);
+    // Drawn at the wait's end and said to be late, then drawn for good once the fonts were in.
+    expect(rendered.map((m) => !!m.late)).toEqual([true, false]);
+    expect(h.length).toBeGreaterThan(0);
+    expect(new Set(h), h.join(', ')).toEqual(new Set([h[0]]));
+    // The settled height is the one the fonts give: the same as a frame whose fonts came in time.
+    const inTime = await heights(`<p>${WIDE} ${WIDE}</p><p>${PARA} ${PARA}</p>`, 300);
+    expect(h[0]).toBe(inTime[0]);
+    // The app takes no height of a late drawing as the widget's: it waits for the frame's word (WidgetFrame.tsx).
+    expect(readFileSync(new URL('../src/features/genui/WidgetFrame.tsx', import.meta.url), 'utf8')).toContain('if (m.final && m.late === true) {');
   });
 
   it('a chart closed by a paragraph (the wobble fixture): 173 from the first answer, the paragraph’s margin trimmed', async () => {

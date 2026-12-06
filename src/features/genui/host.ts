@@ -10,7 +10,7 @@ import { frameWheeled } from './frames';
  * CSP, no network). That page creates one nested sandboxed frame where the widget runs, and the
  * app talks to that nested frame directly. Messages (all carry `__sable: 1`):
  *
- *   frame → app   ready · size {h, cut?} · rendered {final} · prompt {text, gesture} · error {message} · blocked {directive, uri}
+ *   frame → app   ready · size {h, cut?} · rendered {final, late?} · prompt {text, gesture} · error {message} · blocked {directive, uri}
  *                 · hover {on} · picture {id, src, w} (a picture by path: pictures.ts asks the bridge)
  *   page → app    left (the widget navigated its frame; the page dropped it)
  *   app → frame   init {css, fonts, cap?, head?} · render {code, final} · picture {id, data} (a data URL, or null)

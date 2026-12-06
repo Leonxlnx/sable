@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { drawnY, followY, glideY, springAt, springPath } from '../src/features/composer/stack-glide';
-import { END_W, END_W_MAX, endFollow, endMoved, endStiffness, pinTarget, travelledInSight, wordsPlace } from '../src/features/timeline/follow';
+import { END_W, END_W_MAX, endFollow, endMoved, endStiffness, carriedEnd, laidOutSince, pinTarget, travelledInSight, wordsPlace } from '../src/features/timeline/follow';
 import { steadyTail } from '../src/features/timeline/smooth';
 
 /** An element whose animations are recorded; each runs on the given start time. */
@@ -183,6 +183,41 @@ describe('scroll the view travelled in sight is not growth (follow.ts travelledI
   });
 });
 
+describe('a scroll that came with a layout under a pixel is no travel (follow.ts laidOutSince, wobble round 3, item 1)', () => {
+  // Measured (r02op, a cold open of wwid at 150%, frames 687 and 701 ms): an older turn above the view grew a frame at a
+  // time. In the 701 ms frame it grew 0.479 px before the scroll event of the frame before was handled; that handler's
+  // read of the scroll laid it out, and scroll anchoring moved the scroll a device pixel (14766 to 14766.667). The
+  // scroller's height stayed 15483 (a whole pixel), so the scroll was taken for travel in sight with the old room above
+  // the conversation (0.114 px); the observer then wrote the room for the new end (0.302 px). The newest words stood
+  // 0.479 px lower in the layout and still on screen, and the follow read the end as moved up 0.667 px: drawn that far
+  // up, the text glided back down over ten frames.
+  const then0 = { scroll: 14766, snap: 0.114 };
+  const before = { h: 15483, c: 816, content: 15482.553 };
+  const after = { h: 15483, c: 816, content: 15483.031 };
+  const followed = (laidOut: boolean) => {
+    const then = { ...then0 };
+    if (travelledInSight({ byReader: false, laidOut })) then.scroll = 14766.667;
+    return endFollow(endMoved(14766.667, 0.302, then), 3000, 3000.479, 700, true);
+  };
+  it('reads the conversation’s own height as a fraction: that scroll came with a layout', () => {
+    expect(laidOutSince(before, after)).toBe(true);
+    expect(followed(laidOutSince(before, after))).toBe(0);
+  });
+  it('the whole-pixel heights alone let the conversation glide 0.67 px', () => {
+    expect(followed(after.h !== before.h || after.c !== before.c)).toBeCloseTo(-0.667, 3);
+  });
+  it('nothing laid out: the scroll is still travel in sight', () => {
+    expect(laidOutSince(before, { ...before })).toBe(false);
+    expect(laidOutSince(before, { ...before, h: 15484 })).toBe(true);
+    expect(laidOutSince(before, { ...before, c: 815 })).toBe(true);
+  });
+  it('is what the conversation reads a scroll by', () => {
+    const tl = readFileSync('src/features/timeline/Timeline.tsx', 'utf8');
+    expect(tl).toContain('const laidOut = laidOutSince(seen.current, shape);');
+    expect(tl).toContain('content: content.current?.getBoundingClientRect().height ?? 0');
+  });
+});
+
 describe('under a pixel is rounding in both branches (finding 6)', () => {
   it('follows nothing for a fraction of a pixel with the words where they stood', () => {
     for (const d of [0.5, 0.67, 0.85, -0.8]) expect(endFollow(d, 2933, 2933, 700)).toBe(0);
@@ -211,8 +246,102 @@ describe('the end the view is kept at (follow.ts pinTarget)', () => {
   });
   it('is how the conversation keeps its end, and where a follow arrives', () => {
     const tl = readFileSync('src/features/timeline/Timeline.tsx', 'utf8');
-    expect(tl).toContain('el.scrollTop = pinTarget(el.scrollHeight, el.clientHeight, drawnOff(content.current));');
+    expect(tl).toContain('el.scrollTop = pinTarget(el.scrollHeight, el.clientHeight, drawn, drawsOff(drawn) ? exactEnd(el) : null);');
     expect(tl).toContain('if (step.done) pin();');
+  });
+});
+
+describe('while a glide draws the conversation off its place, the end is the browser’s own (follow.ts pinTarget, carriedEnd; wobble round 3, item 3)', () => {
+  /**
+   * The browser as measured (2A at 100%, 125%, 150%): what scrolls is the conversation's end (`c`, device pixels)
+   * and a glide's translate lengthens it; the largest offset is that length less the view, each rounded to a
+   * device pixel (at 125% the view was 1095.5 device pixels and the end with nothing drawn was 14519, not
+   * 14519.5); a scroll past it is taken back to it. The text is drawn at its layout place less the scroll plus
+   * the glide. All in device pixels.
+   */
+  function browser(c: number, view: number) {
+    let scroll = 0;
+    const max = (t: number) => Math.max(0, Math.round(c + Math.max(0, t)) - Math.round(view));
+    return {
+      max,
+      /** `scrollHeight`, in device pixels rounded to a layout pixel at `k`. */
+      sh: (t: number, k: number) => Math.round((c + Math.max(0, t)) / k) * k,
+      set(v: number, t: number) {
+        scroll = Math.min(Math.round(v), max(t));
+      },
+      /** A frame with the glide at `t`: the browser takes back what the glide no longer lends. */
+      frame(t: number) {
+        scroll = Math.min(scroll, max(t));
+        return scroll;
+      },
+    };
+  }
+  /** A follow of `from` device pixels running out, a frame at a time, the view pinned at its start by `aim`: frames where the text stepped down. */
+  function run(c: number, view: number, from: number, aim: (b: ReturnType<typeof browser>, t: number) => number) {
+    const b = browser(c, view);
+    b.set(aim(b, from), from);
+    const start = b.frame(from) - b.max(0);
+    let drops = 0;
+    let prev: number | null = null;
+    for (let t = from; t >= 0; t -= 0.1) {
+      // A line 300 device pixels above the end: its place less the scroll plus the glide.
+      const y = c - 300 - b.frame(t) + t;
+      // A step down (the glide only ever brings it up): the browser took back a device pixel of scroll.
+      if (prev !== null && y - prev > 0.3) drops++;
+      prev = y;
+    }
+    return { drops, start };
+  }
+  const VIEWS = [1020, 1095.5, 1212.25];
+  const ENDS = [14750, 15615, 18000.5];
+  it('pinned from the whole pixels, the view stood a device pixel into the glide and the text stepped down as it ran out', () => {
+    let total = 0;
+    for (const k of [1, 1.25, 1.5])
+      for (const view of VIEWS)
+        for (const c of ENDS)
+          for (let i = 0; i < 30; i++) {
+            const from = 0.3 + i * 0.17;
+            // The pin as it was: past the end under half a pixel of glide, else the whole pixels less the glide (read a few ms late).
+            total += run(c, view, from, (b, t) => pinTarget(b.sh(t, k) / k, view / k, (t * 0.92) / k) * k).drops;
+          }
+    expect(total).toBeGreaterThan(20);
+  });
+  it('the layout’s own end read as fractions (round 3 as first built): half a device pixel of view put it past the browser’s', () => {
+    // 125%, a view of 1095.5 device pixels: the layout says 14519.5, the browser 14519.
+    const r = run(15615, 1095.5, 3, () => Math.round(15615 - 1095.5));
+    expect(r.start).toBe(1);
+    expect(r.drops).toBe(1);
+  });
+  it('carried from the browser’s own end read with nothing drawn, the text never steps down while the glide runs out', () => {
+    for (const k of [1, 1.25, 1.5])
+      for (const view of VIEWS)
+        for (const c of ENDS)
+          for (let i = 0; i < 30; i++) {
+            const from = 0.3 + i * 0.17;
+            // Read at rest when the conversation ended 700 device pixels earlier; it grew by whole layout units since.
+            const seen = { scroll: browser(c - 700, view).max(0) / k, end: (c - 700) / k, view: view / k, k };
+            const r = run(c, view, from, (b, t) => pinTarget(b.sh(t, k) / k, view / k, t / k, carriedEnd(seen, c / k, view / k, k)) * k);
+            expect(r.drops, `x${k} view ${view} end ${c} from ${from}`).toBe(0);
+            expect(r.start).toBeCloseTo(0, 6);
+          }
+  });
+  it('is read only where it can be: the same view and scale, a conversation that reached past the view', () => {
+    const seen = { scroll: 11615.2, end: 12492, view: 876.4, k: 1.25 };
+    expect(carriedEnd(seen, 12534.4, 876.4, 1.25)).toBeCloseTo(11657.6, 6);
+    expect(carriedEnd(seen, 12534, 877, 1.25)).toBeNull();
+    expect(carriedEnd(seen, 12534, 876.4, 1.5)).toBeNull();
+    expect(carriedEnd({ ...seen, scroll: 0 }, 12534, 876.4, 1.25)).toBeNull();
+    expect(carriedEnd(null, 12534, 876.4, 1.25)).toBeNull();
+    // Nothing drawn: past the end, the browser's own; drawn either way: the end carried, else as before.
+    expect(pinTarget(15495, 717, 0, 14777.6)).toBe(15495);
+    expect(pinTarget(15495, 717, -12, 14777.6)).toBe(14777.6);
+    expect(pinTarget(15495, 717, 0.3, 14777.6)).toBe(14777.6);
+    expect(pinTarget(15495, 717, 40, null)).toBe(15495 - 717 - 40);
+    expect(pinTarget(15495, 717, 0.3, null)).toBe(15495);
+  });
+  it('is read and kept where the conversation pins its end', () => {
+    const tl = readFileSync('src/features/timeline/Timeline.tsx', 'utf8');
+    expect(tl).toContain("if (!drawsOff(drawn) && inner && !inner.getAnimations().some((a) => a.playState === 'running')) seenEnd.current = { scroll: el.scrollTop, ...endShape(el) };");
   });
 });
 
