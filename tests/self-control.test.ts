@@ -15,6 +15,7 @@ import { INTERRUPT_CHOICES, TURN_CAPS } from '../server/core/self-control';
 import { ClaudeProvider } from '../server/providers/claude';
 import { CodexProvider } from '../server/providers/codex';
 import { DemoProvider } from '../server/providers/demo';
+import { pickScenario } from '../server/providers/demo-scenarios';
 import { SELF_DESCRIPTIONS, SELF_INPUT_SCHEMAS, SELF_NAMESPACE, SELF_TOOLS, selfCallOf, selfToolId, selfToolOf, type SelfTool } from '../server/providers/self-tool';
 import type { ProviderContext } from '../server/providers/types';
 import { STEER_AFTER } from '../src/features/timeline/steer-wait';
@@ -439,6 +440,18 @@ describe('the Demo agent', () => {
     expect(app.store.state.groups?.some((g) => g.name === 'Atlas')).toBe(false);
     expect(app.store.state.projects.every((p) => !p.group)).toBe(true);
   }, 20_000);
+});
+
+describe('the Demo keywords', () => {
+  it('pick the scenarios that operate Sable, and leave the Browser tab tools their own', () => {
+    const pick = (t: string) => pickScenario(t, 'default', 0).id;
+    expect(pick('organize my sidebar')).toBe('selfOrganize');
+    expect(pick('switch this chat to another account')).toBe('selfAccount');
+    expect(pick('change the backdrop')).toBe('selfBackdrop');
+    expect(pick('start two chats for me')).toBe('selfStart');
+    expect(pick('show the browser tab')).toBe('selfBrowser');
+    expect(pick('open the browser at http://localhost:4599/ and try the form')).toBe('browser');
+  });
 });
 
 describe('the wiring', () => {

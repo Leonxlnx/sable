@@ -2375,7 +2375,8 @@ const KEYWORDS: [RegExp, ScenarioId][] = [
   [/\b(switch|move)\b.*\b(another|other|different)\s+(account|subscription)\b/i, 'selfAccount'],
   [/\b(change|switch|new)\b.*\bbackdrop\b/i, 'selfBackdrop'],
   [/\bstart\b.*\b(two|2|three|3)\s+chats?\b/i, 'selfStart'],
-  [/\bopen the browser\b/i, 'selfBrowser'],
+  // Only the tab shown: "open the browser at <page> and …" is the Browser tab tools' own scenario.
+  [/^\s*(show|open) the browser( tab)?\s*$/i, 'selfBrowser'],
   // The Browser tab tools in an exact, listed order (tests and films).
   [/^browser script\b/i, 'browserScript'],
   // Until green: Sable's message for a failing check, and the project to loop on (demo-until.ts).
