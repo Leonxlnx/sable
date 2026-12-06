@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { drawnY, followY, glideY, springAt, springPath } from '../src/features/composer/stack-glide';
-import { END_W, END_W_MAX, endFollow, endStiffness } from '../src/features/timeline/follow';
+import { END_W, END_W_MAX, endFollow, endMoved, endStiffness } from '../src/features/timeline/follow';
 import { steadyTail } from '../src/features/timeline/smooth';
 
 /** An element whose animations are recorded; each runs on the given start time. */
@@ -89,8 +89,8 @@ describe('how stiff the follow is (follow.ts endStiffness)', () => {
 describe('what counts as growth at the end (follow.ts endFollow)', () => {
   it('follows when the newest words stand where they stood', () => {
     expect(endFollow(28, 2933, 2933, 700)).toBe(28);
-    // A pixel of settling above them still counts.
-    expect(endFollow(33, 2934, 2933, 700)).toBe(33);
+    // A pixel of settling above them is taken off whole: the line that came (34 px) is what is followed.
+    expect(endFollow(33, 2934, 2933, 700)).toBe(34);
   });
   it('keeps the end as before when something above them changed, when they are gone, or for a jump past half a view', () => {
     expect(endFollow(65, 2933, 2860, 700)).toBe(0);
@@ -104,6 +104,34 @@ describe('what counts as growth at the end (follow.ts endFollow)', () => {
     expect(endFollow(19, 2933, 2929, 700)).toBe(23);
     // The fold alone: nothing grew at the end.
     expect(endFollow(-4, 2933, 2929, 700)).toBe(0);
+  });
+});
+
+describe('what the scroll moved since the newest words were drawn (follow.ts endMoved, the wobble of 6 Dec)', () => {
+  it('reads a scroll the browser made by itself between two changes: a widget above the view that got its height is no growth', () => {
+    // The view as the last change drew it: the scroll, and the room above the conversation (endSnap).
+    const then = { scroll: 1000, snap: 0.4 };
+    // A widget above the view grew 12.7 px. Scroll anchoring moved the scroll by as much before the
+    // conversation's observer ran (its scroll event moved `lastTop` along), the room above became 0.15 px.
+    const moved = endMoved(1000 + 12.7 + (0.15 - 0.4), 0.15, then);
+    expect(moved).toBeCloseTo(12.7, 6);
+    // The newest words stand 12.7 px lower in the layout and still on screen: nothing to follow.
+    expect(endFollow(moved, 3000, 3012.7, 700)).toBe(0);
+    // Read against `lastTop` (0 moved), the conversation was drawn 12.7 px up and glided back down.
+    expect(endFollow(0, 3000, 3012.7, 700)).toBeCloseTo(-12.7, 6);
+    // A widget above that grew a pixel and a half: still nothing (it was followed by 1.5 px before).
+    expect(endFollow(endMoved(1001.5, 0.4, then), 3000, 3001.5, 700)).toBe(0);
+  });
+  it('still follows a line that came at the end, whatever the room above the conversation did', () => {
+    const then = { scroll: 1000, snap: 0.4 };
+    expect(endFollow(endMoved(1000 + 28 - 0.2, 0.2, then), 3000, 3000, 700)).toBeCloseTo(28, 6);
+  });
+  it('is what the conversation reads its follow by', () => {
+    const tl = readFileSync('src/features/timeline/Timeline.tsx', 'utf8');
+    expect(tl).toContain('endFollow(endMoved(el.scrollTop, snap, prevView)');
+    expect(tl).not.toContain('const was = lastTop.current');
+    // Recorded at the end of every change, as that change drew it.
+    expect(tl).toContain('const viewed = () => (wordsView = { scroll: el.scrollTop, snap });');
   });
 });
 

@@ -19,7 +19,7 @@ import { keptAt } from './build-window';
 import { DOCK_GLIDE_EASE, takeCardLeft, takeTrayMoved } from '@/features/session/dock-glide';
 import { cardTop } from '@/features/session/dock-top';
 import { drawnY, followOwed, followY, frameTime, glideMs, glideY, RISE, riseMs, type FollowLimit } from '@/features/composer/stack-glide';
-import { END_EASY, endFollow, endSnap, endStiffness, glideFrame, sendFollower, tailGlide, tailPlace } from './follow';
+import { END_EASY, endFollow, endMoved, endSnap, endStiffness, glideFrame, sendFollower, tailGlide, tailPlace } from './follow';
 import { waitForRoom } from './smooth';
 import { drawnOff } from './gather';
 import { useStaged } from '@/features/session/staged';
@@ -447,6 +447,14 @@ export function Timeline({ sessionId }: { sessionId: string }) {
     let snap = 0;
     // The newest words and where they stood in the layout at the last change (follow.ts `endFollow`).
     let words: Mark[] = [];
+    // Where the view stood when they were read, as it was drawn at the end of that change: the scroll
+    // and the room above the conversation. What moved the newest words on screen since then is read
+    // against this (follow.ts `endMoved`), never against `lastTop`: a scroll the browser made by itself
+    // in between (scroll anchoring keeping the view's text in place while a widget above it got its
+    // height, the scroll event that reported it moving `lastTop` along) read as no move of the scroll
+    // while the words had moved down in the layout, and the conversation was thrown up by the widget's
+    // growth and glided back down (12 px, a cold open of a long chat with a widget in its last turn).
+    let wordsView = { scroll: 0, snap: 0 };
     /**
      * The end is kept, and when the change was at the end (follow.ts `endFollow`) the conversation is
      * drawn where it stood and follows on one spring (stack-glide.ts `followY`): a streamed line or a
@@ -459,9 +467,8 @@ export function Timeline({ sessionId }: { sessionId: string }) {
      * comes in lower, and it rises. Something at the end that stays in view (the live line while it
      * shows, the conversation's last line) keeps the old rule: the end is kept and nothing glides.
      */
-    const keepEndFollowing = (prevWords: Mark[]) => {
+    const keepEndFollowing = (prevWords: Mark[], prevView: { scroll: number; snap: number }) => {
       if (glide.current.raf) return;
-      const was = lastTop.current;
       pin();
       let mark = prevWords.find((m) => m.el.isConnected) ?? null;
       // The agent took the waiting steer: its row moved into the turn and glides there from where it
@@ -481,7 +488,7 @@ export function Timeline({ sessionId }: { sessionId: string }) {
           mark = prevWords.slice(1).find((m) => m.el.isConnected && !take.row.contains(m.el)) ?? null;
         }
       }
-      const d = endFollow(el.scrollTop - was, mark?.at ?? null, mark ? layoutTop(mark.el, inner) : null, el.clientHeight);
+      const d = endFollow(endMoved(el.scrollTop, snap, prevView), mark?.at ?? null, mark ? layoutTop(mark.el, inner) : null, el.clientHeight);
       const stands = d ? standsAtEnd(inner) : null;
       if (d && live.current && !reducedMotion() && stands !== 'tail' && !heldLive(inner, el)) {
         // The live line keeps its place on screen while what grew above it rises (r02: the conversation
@@ -590,8 +597,11 @@ export function Timeline({ sessionId }: { sessionId: string }) {
       room.current = el.scrollHeight - el.clientHeight - el.scrollTop;
       glideTail();
       const prevWords = words;
+      const prevView = wordsView;
       words = stuck.current ? newestWords(inner) : [];
-      if (restoreTo.current !== null && restore()) return;
+      // Read once this change is done: the scroll it drew the newest words with (below).
+      const viewed = () => (wordsView = { scroll: el.scrollTop, snap });
+      if (restoreTo.current !== null && restore()) return void viewed();
       if (stuck.current) {
         if (resized) pin();
         // The dock got taller (a permission card, a question, the queue tray came): the conversation
@@ -633,8 +643,9 @@ export function Timeline({ sessionId }: { sessionId: string }) {
           // glide over from where it stood plus the fall once more (a queue row of 28 px came down 56,
           // at once and on a spring of its own while the tray still waited for the page).
           pin();
-        } else keepEndFollowing(prevWords);
+        } else keepEndFollowing(prevWords, prevView);
       } else setAway(el.scrollHeight - el.scrollTop - el.clientHeight > AWAY);
+      viewed();
     });
     // Border box: the end padding follows the dock's height and must re-pin too.
     ro.observe(inner, { box: 'border-box' });
