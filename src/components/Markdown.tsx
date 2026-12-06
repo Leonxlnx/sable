@@ -2,7 +2,8 @@ import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'reac
 import type { Token, Tokens } from 'marked';
 import { fileIcon } from '@/features/composer/file-icon';
 import { Icon, type IconName } from '@/icons';
-import { FileProse, openFileLink, useFileLinks } from '@/lib/file-links';
+import { FileLink, FileProse, openFileLink, useFileLinks } from '@/lib/file-links';
+import { localTarget } from '@/lib/file-words';
 import { onLinkClick } from '@/lib/links';
 import { PENDING_HREF, lexBlocks, repairTail, type LexState } from '@/lib/md';
 import { FenceWidget, MermaidBlock, WIDGET_FENCE } from '@/features/genui/blocks';
@@ -158,6 +159,9 @@ function inline(tokens: Token[] | undefined, live: boolean, path: string): React
             </a>
           );
         }
+        // An address of a file on this machine: a link to it when it is in the chat's folder (lib/file-links.tsx).
+        const local = /^(https?:|mailto:|#)/i.test(l.href) ? null : localTarget(l.href);
+        if (local) return <FileLink key={key} target={local} title={l.title ?? undefined}>{children}</FileLink>;
         if (!SAFE_HREF.test(l.href)) return <span key={key}>{children}</span>;
         return (
           <a key={key} className="md-link" href={l.href} title={l.title ?? undefined} target="_blank" rel="noopener noreferrer" onClick={onLinkClick}>

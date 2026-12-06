@@ -5,6 +5,7 @@ import { createServer, type Server } from 'node:http';
 import path from 'node:path';
 import type { App } from '../app';
 import { fsSearch } from './fs';
+import { runsAsProgram } from '../../shared/local-files';
 
 /**
  * Files named in the conversation, made clickable:
@@ -162,7 +163,10 @@ export async function resolveFiles(cwd: string, names: string[]): Promise<Record
     const name = raw.trim().replace(/^["'`(]+|["'`),.:;]+$/g, '');
     if (!name || name.length > 260 || /^[a-z][a-z0-9+.-]*:\/\//i.test(name)) continue;
     const direct = path.isAbsolute(name) ? path.resolve(name) : path.resolve(root, name);
-    if (isFile(direct)) {
+    // Only what the chat may show: a file in its folder, never a path out of it (an answer is the agent's words).
+    if (!inside(root, direct)) {
+      if (path.isAbsolute(name) || /(^|[\\/])\.\.([\\/]|$)/.test(name)) continue;
+    } else if (isFile(direct)) {
       out[raw] = direct;
       continue;
     }
@@ -235,10 +239,15 @@ async function findInOutput(root: string, want: string, dirs: string[] = OUTPUT_
   return hits.length === 1 ? hits[0] : undefined;
 }
 
-/** Opens a file with the system's default app, or shows it selected in the file manager. */
+/**
+ * Opens a file with the system's default app, or shows it selected in the file manager. A file that
+ * would run as a program (an .exe, a script, a shortcut: shared/local-files.ts `runsAsProgram`) is
+ * never opened, whoever asks: its folder is shown, with it selected.
+ */
 export async function openFile(file: string, reveal: boolean): Promise<void> {
   const abs = path.resolve(file);
   if (!isFile(abs)) throw new Error(`Not a file: ${abs}`);
+  if (runsAsProgram(abs)) reveal = true;
   // Inside the desktop app the shell does it properly (and reports a missing handler).
   if (process.versions.electron) {
     const { shell } = await import('electron');

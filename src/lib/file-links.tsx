@@ -1,7 +1,8 @@
 import { createContext, useContext, useEffect, useState, type MouseEvent, type ReactNode } from 'react';
 import { bridge } from '@/lib/bridge';
-import { fileCandidates } from '@/lib/file-words';
+import { fileCandidates, linkTargets } from '@/lib/file-words';
 import { openInBrowserTab } from '@/lib/links';
+import { runsAsProgram } from '@shared/local-files';
 import { useStore } from '@/state/store';
 
 /**
@@ -35,7 +36,8 @@ export function useResolvedFiles(text: string, cwd: string | undefined, enabled:
     if (!enabled || !cwd) return;
     const hit = cache.get(key);
     if (hit) return void setFiles(hit);
-    const names = fileCandidates(text);
+    // File-like words, and where markdown links point (a file: URL, a path): the bridge says which are files of the folder.
+    const names = [...new Set([...fileCandidates(text), ...linkTargets(text)])];
     if (!names.length) return;
     let live = true;
     bridge
@@ -57,12 +59,16 @@ const BROWSER_VIEW = /\.(html?|svg|png|jpe?g|gif|webp|avif|ico|mp4|m4v|webm|mov|
 
 const fail = (err: unknown) => useStore.getState().toast((err as Error)?.message ?? String(err), 'error');
 
+/** Files the side panel cannot show (archives, office documents, disk images): the system opens them, a program never (the bridge shows its folder). */
+const SYSTEM_OPENS = /\.(zip|7z|rar|tar|gz|tgz|bz2|xz|zst|iso|img|dmg|docx?|xlsx?|pptx?|odt|ods|odp|rtf|psd|ai|sketch|fig|blend|fbx|stl|glb)$/i;
+
 /** What a click on a file link does (see the module comment). */
 export function openFileLink(e: MouseEvent, file: string, cwd: string) {
   e.preventDefault();
   e.stopPropagation();
   const mod = e.ctrlKey || e.metaKey;
   if (mod) return void bridge.call('fs.open', { path: file, reveal: e.shiftKey }).catch(fail);
+  if (SYSTEM_OPENS.test(file) || runsAsProgram(file)) return void bridge.call('fs.open', { path: file, reveal: runsAsProgram(file) }).catch(fail);
   if (BROWSER_VIEW.test(file)) {
     void bridge
       .call('fs.share', { path: file, root: cwd })
@@ -88,6 +94,22 @@ export function FileWord({ word, children, code }: { word: string; children: Rea
       onClick={(e) => openFileLink(e, file, links.cwd)}
       onAuxClick={(e) => e.preventDefault()}
     >
+      {children}
+    </a>
+  );
+}
+
+/**
+ * A markdown link whose address is a file on this machine (`file-words.ts` `localTarget`): a link to
+ * it when the bridge found it in the chat's folder, else its words alone (never an address the page
+ * would follow: a relative one is the app's own origin, a file: URL goes nowhere).
+ */
+export function FileLink({ target, title, children }: { target: string; title?: string; children: ReactNode }) {
+  const links = useFileLinks();
+  const file = links?.files[target];
+  if (!file || !links) return <span>{children}</span>;
+  return (
+    <a className="md-link md-file" href={`file:///${file.replace(/\\/g, '/')}`} title={title ?? file} onClick={(e) => openFileLink(e, file, links.cwd)} onAuxClick={(e) => e.preventDefault()}>
       {children}
     </a>
   );

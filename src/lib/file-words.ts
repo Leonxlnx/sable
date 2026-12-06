@@ -16,3 +16,50 @@ export function fileCandidates(text: string, max = 40): string[] {
   }
   return [...out];
 }
+
+/**
+ * The file a link's address names, as a path to look up in the chat's folder, or null when it is not
+ * a file on this machine (a web address, mail, an anchor, another scheme). A `file:` URL, an absolute
+ * path ("D:\work\a.zip", "/home/x/a.zip") and a relative one ("a.zip", "./out/a.zip") all count; the
+ * address is decoded ("%20"). Whether the file may be shown is the bridge's answer (`fs.resolve`:
+ * only in the chat's folder).
+ */
+export function localTarget(href: string): string | null {
+  let h = href.trim();
+  if (!h || h.startsWith('#')) return null;
+  const decode = (s: string) => {
+    try {
+      return decodeURIComponent(s);
+    } catch {
+      return s;
+    }
+  };
+  if (/^file:/i.test(h)) {
+    let u: URL;
+    try {
+      u = new URL(h);
+    } catch {
+      return null;
+    }
+    // A share on another machine (file://server/share) is not this machine's.
+    if (u.host && u.host !== 'localhost') return null;
+    h = decode(u.pathname).replace(/^\/([A-Za-z]:[\\/])/, '$1');
+    return h || null;
+  }
+  // A drive letter is a path, not a scheme ("D:\a.zip", "D:/a.zip").
+  if (/^[A-Za-z]:[\\/]/.test(h)) return decode(h);
+  if (/^[a-z][a-z0-9+.-]*:/i.test(h) || h.startsWith('//')) return null;
+  const path = decode(h.replace(/[?#].*$/, ''));
+  return path && !/[\\/]$/.test(path) ? path : null;
+}
+
+/** The files markdown links in `text` point to (`[name](target)`), as `localTarget` reads them. */
+export function linkTargets(text: string, max = 20): string[] {
+  const out = new Set<string>();
+  for (const m of text.matchAll(/\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g)) {
+    const t = localTarget(m[1]);
+    if (t) out.add(t);
+    if (out.size >= max) break;
+  }
+  return [...out];
+}

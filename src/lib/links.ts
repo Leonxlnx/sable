@@ -1,4 +1,5 @@
 import type { MouseEvent } from 'react';
+import { isPageUrl } from '@shared/local-files';
 import { useStore } from '@/state/store';
 
 /**
@@ -151,6 +152,8 @@ export function previewTargets(texts: readonly (string | undefined)[], max = 3):
         continue;
       }
       if (!u.port && !u.hostname.endsWith('.localhost')) continue;
+      // A page only: a zip, a picture or a program at a local address is a file to download, not a Preview.
+      if (!isPageUrl(u.href)) continue;
       raw = u.href;
       // localhost, 127.0.0.1 and [::1] are the same server: one control, named localhost.
       const host = loopback(u.hostname) ? `localhost${u.port ? `:${u.port}` : ''}` : u.host;
