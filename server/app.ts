@@ -6301,6 +6301,10 @@ export class App {
       delete entry.steerWait;
       rt.updateQueued(id, entry.text);
       if (this.personStops.get(rt) === this.stopsOf(rt) && rt.stopRequested) this.drainAfterStop(rt);
+      // A Stop of every chat keeps the queue for the person, and says so in the tray's head.
+      else if (this.heldStops.get(rt) === this.stopsOf(rt)) {
+        if (!rt.meta.queuePaused) rt.update({ queuePaused: 'ended' });
+      } else rt.onQueueRunnable?.();
     }
     await rt.persistInput!();
     return { ok: true, ...(rt.queue.some(q => q.id === id) && { queued: true }) };

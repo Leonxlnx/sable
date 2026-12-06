@@ -446,8 +446,11 @@ interface Turn {
   receipts?: Queued[];
   /** Its `session/prompt` request, settled when OpenCode answers it. */
   prompt?: Promise<unknown>;
-  /** Fires when OpenCode has said nothing for `PROMPT_QUIET_MS` (`armQuiet`). */
+  /** Fires when OpenCode may have said nothing for `PROMPT_QUIET_MS` (`armQuiet`), at `quietDue`. */
   quietTimer?: NodeJS.Timeout;
+  quietDue?: number;
+  /** When OpenCode last said anything of this prompt (or the person answered it). */
+  lastWord?: number;
   /** OpenCode went quiet and was cancelled: the turn ends as failed, with this, however the prompt answers. */
   quiet?: string;
 }
@@ -463,6 +466,8 @@ const STOP_GIVE_UP_MS = 60_000;
  */
 export const PROMPT_QUIET_MS = 10 * 60_000;
 const QUIET_ERROR = 'OpenCode stopped answering for 10 minutes.';
+/** A timer this late was asleep with the computer: its deadline starts again (the bridge's wake rule). */
+const WAKE_LATE_MS = 60_000;
 
 /** Whether a sender's guard (`SendOptions.check`) lets its message go now. */
 function passes(check: () => void): boolean {
@@ -785,11 +790,22 @@ class OpenCodeSession implements ProviderSession {
     void turn.prompt.then((r) => this.completeTurn(turn, started, r as Obj, undefined, items)).catch((err) => this.completeTurn(turn, started, undefined, errMsg(err), items));
   }
 
-  /** The prompt's deadline for silence, from now: every word of OpenCode's sets it again. */
+  /** A word of OpenCode's (or the person's answer): the prompt's deadline for silence counts from now. */
+  private heard(turn: Turn) {
+    turn.lastWord = Date.now();
+    if (!turn.quietTimer && !turn.done && !turn.quiet) this.armQuiet(turn);
+  }
+
+  /** The prompt's deadline for silence: `PROMPT_QUIET_MS` after its last word. One timer, looked at when it fires. */
   private armQuiet(turn: Turn) {
     clearTimeout(turn.quietTimer);
+    turn.quietTimer = undefined;
     if (turn.done || turn.quiet) return;
-    turn.quietTimer = setTimeout(() => this.wentQuiet(turn), PROMPT_QUIET_MS);
+    const now = Date.now();
+    turn.lastWord ??= now;
+    const wait = Math.max(1_000, turn.lastWord + PROMPT_QUIET_MS - now);
+    turn.quietDue = now + wait;
+    turn.quietTimer = setTimeout(() => this.wentQuiet(turn), wait);
     turn.quietTimer.unref?.();
   }
 
@@ -799,13 +815,22 @@ class OpenCodeSession implements ProviderSession {
    * the turn ends as failed, now or once the cancel is answered or its grace runs out (`stopTimedOut`).
    */
   private wentQuiet(turn: Turn) {
+    turn.quietTimer = undefined;
     if (turn.done || this.turn !== turn || this.closed || this.dead) return;
     const rt = this.rt;
+    const now = Date.now();
+    // Fired more than a minute late: the computer slept. OpenCode gets the whole time again from the wake.
+    if (now - (turn.quietDue ?? now) > WAKE_LATE_MS) turn.lastWord = now;
+    // A word came since the timer was set: its own deadline.
+    if (now - (turn.lastWord ?? now) < PROMPT_QUIET_MS) return this.armQuiet(turn);
     const busy = [...this.tools.values()].some((t) => {
       const status = rt.get<ToolItem>(t.id)?.status;
       return status === 'running' || status === 'awaiting';
     });
-    if (busy || rt.waitsOnPerson) return this.armQuiet(turn);
+    if (busy || rt.waitsOnPerson) {
+      turn.lastWord = now;
+      return this.armQuiet(turn);
+    }
     this.log('the prompt said nothing for', PROMPT_QUIET_MS / 60_000, 'minutes: cancelling it');
     turn.quiet = QUIET_ERROR;
     void this.provider.client().then((acp) => acp.notify('session/cancel', { sessionId: this.sessionId }), () => {});
@@ -830,8 +855,10 @@ class OpenCodeSession implements ProviderSession {
     const reason = String(result?.stopReason ?? (error ? 'error' : 'end_turn'));
     const compacting = items.length === 1 && /^\/compact(\s|$)/.test(items[0].text.trim());
     const cancelled = reason === 'cancelled';
-    if (!turn.sent || error || cancelled) rt.returnUnwritten((turn.receipts ?? []).map(entry => entry.item.id), error ?? 'The turn ended before OpenCode wrote the prompt.');
-    this.finishReceipts(turn, !!result && turn.sent === true && !cancelled);
+    // Cut for silence after its prompt went: OpenCode had the message, so it is never put back to go again.
+    const hadIt = !!turn.quiet && turn.sent === true;
+    if ((!turn.sent || error || cancelled) && !hadIt) rt.returnUnwritten((turn.receipts ?? []).map(entry => entry.item.id), error ?? 'The turn ended before OpenCode wrote the prompt.');
+    this.finishReceipts(turn, hadIt || (!!result && turn.sent === true && !cancelled));
     if (this.closed && !rt.turnActive) return;
     rt.cancelPrompts();
     rt.settle(error ? 'error' : 'cancelled');
@@ -920,7 +947,7 @@ class OpenCodeSession implements ProviderSession {
     const rt = this.rt;
     const chunk = typeof u.content?.text === 'string' ? u.content.text : '';
     // OpenCode said something about the running prompt: its deadline for silence starts again.
-    if (this.turn?.sent && !this.replaying) this.armQuiet(this.turn);
+    if (this.turn?.sent && !this.replaying) this.heard(this.turn);
     if (this.turn?.sent && chunk && (u.sessionUpdate === 'agent_message_chunk' || u.sessionUpdate === 'agent_thought_chunk')) {
       this.finishReceipts(this.turn, true);
     }
@@ -984,6 +1011,8 @@ class OpenCodeSession implements ProviderSession {
       case 'current_mode_update':
         // While a switch is held the agent reports the mode the work has; the one chosen for the next message stays.
         if (typeof u.currentModeId === 'string' && !rt.dangerHeld && agentModeFor(rt.meta.mode) !== u.currentModeId) rt.update({ mode: u.currentModeId });
+        // What OpenCode runs now, whoever switched it: the next message's choice is checked against this.
+        if (typeof u.currentModeId === 'string') this.applied = { ...this.applied, mode: u.currentModeId };
         return;
       case 'config_option_update':
         if (Array.isArray(u.configOptions)) {
@@ -1098,7 +1127,7 @@ class OpenCodeSession implements ProviderSession {
     );
     if (tool && rt.get<ToolItem>(tool.id)?.status === 'awaiting') rt.patch<ToolItem>(tool.id, { status: answer && options.find((o) => o.optionId === answer.optionId && /allow/.test(String(o.kind))) ? 'running' : answer ? 'denied' : 'cancelled' });
     // The person's answer: the time they took is not OpenCode's silence.
-    if (this.turn?.sent) this.armQuiet(this.turn);
+    if (this.turn?.sent) this.heard(this.turn);
     return answer ? selected(answer.optionId) : { outcome: { outcome: 'cancelled' } };
   }
 

@@ -121,6 +121,23 @@ describe('#1 OpenCode runs a message in Plan only once it confirmed Plan', () =>
     }
   });
 
+  it('switches again when OpenCode reported another mode by itself (review B2)', async () => {
+    const h = await chat((c) => {
+      if (c.method !== 'session/set_config_option') return;
+      c.resolve({ configOptions: [{ ...MODE_OPTION, currentValue: c.params.value }] });
+    }, [MODE_OPTION]);
+    h.rt.update({ mode: 'plan' });
+    await h.session.send(h.card('first'));
+    h.fake.prompts()[0].resolve({ stopReason: 'end_turn' });
+    await vi.waitFor(() => expect(h.rt.turnActive).toBe(false));
+    // OpenCode says it builds now (its own switch), with no options list.
+    h.update({ sessionUpdate: 'current_mode_update', currentModeId: 'build' });
+    h.rt.update({ mode: 'plan' });
+    await h.session.send(h.card('second'));
+    expect(h.fake.calls.filter((c) => c.method === 'session/set_config_option').map((c) => c.params.value)).toEqual(['plan', 'plan']);
+    expect(h.fake.prompts()).toHaveLength(2);
+  });
+
   it('a failed switch back to Build still sends (Plan is the safe side)', async () => {
     const h = await chat((c) => c.method === 'session/set_config_option' && c.reject(new Error('busy')), [{ ...MODE_OPTION, currentValue: 'plan' }]);
     await h.session.send(h.card('now change it'));
@@ -149,7 +166,7 @@ describe('#5 an OpenCode prompt that goes quiet ends', () => {
     expect(h.rt.get<UserItem>(item.id)?.state).toBe('sent');
   });
 
-  it('a prompt that never answers the cancel either still ends, after the grace, its message back in the queue', async () => {
+  it('a prompt that never answers the cancel either still ends, after the grace, and its message is never put back', async () => {
     vi.useFakeTimers();
     const h = await chat();
     const item = h.card('do something');
@@ -157,7 +174,28 @@ describe('#5 an OpenCode prompt that goes quiet ends', () => {
     await vi.advanceTimersByTimeAsync(PROMPT_QUIET_MS + 9_000);
     expect(h.rt.turnActive).toBe(false);
     expect(notices(h.rt).find((n) => n.variant === 'error')?.detail).toMatch(/stopped answering/);
-    expect(h.rt.queue.map((q) => q.id)).toEqual([item.id]);
+    // OpenCode had the prompt (it went down the pipe): sending it again would run it twice (review B1).
+    expect(h.rt.queue).toEqual([]);
+    expect(h.rt.get<UserItem>(item.id)?.state).toBe('sent');
+  });
+
+  it('a timer that fires late after the computer slept gives OpenCode its time again (review B1)', async () => {
+    vi.useFakeTimers();
+    const h = await chat();
+    await h.session.send(h.card('do something'));
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    // Asleep for 15 minutes: the clock moved on and no timer ran; the deadline's timer then fires 15 minutes late.
+    vi.setSystemTime(Date.now() + 15 * 60_000);
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(h.fake.notes.map((n) => n.method)).not.toContain('session/cancel');
+    expect(h.rt.turnActive).toBe(true);
+    // From the wake it has the whole time again; a word on the way keeps it going.
+    await vi.advanceTimersByTimeAsync(PROMPT_QUIET_MS - 60_000);
+    h.update({ sessionUpdate: 'agent_message_chunk', messageId: 'm', content: { text: 'back' } });
+    await vi.advanceTimersByTimeAsync(PROMPT_QUIET_MS - 60_000);
+    expect(h.fake.notes.map((n) => n.method)).not.toContain('session/cancel');
+    await vi.advanceTimersByTimeAsync(2 * 60_000);
+    expect(h.fake.notes.map((n) => n.method)).toContain('session/cancel');
   });
 
   it('every word of OpenCode, a step in flight and a question for the person keep it going', async () => {
@@ -253,6 +291,32 @@ describe("#3 a phone's send stopped while it is saved", () => {
   });
 });
 
+describe("#3 a phone's send stopped by Stop all while it is saved (review B3)", () => {
+  it("waits for the person and says so in the queue's head", async () => {
+    const h = await demo();
+    h.app.phoneStillPaired = () => true;
+    const real = h.rt.persistInput!;
+    let release!: () => void;
+    let held = false;
+    h.rt.persistInput = async () => {
+      if (!held && h.rt.queue.some((q) => q.text === 'from the phone')) {
+        held = true;
+        await new Promise<void>((r) => (release = r));
+      }
+      return real();
+    };
+    const sent = h.app.call('session.send', { sessionId: h.id, text: 'from the phone', submitId: 'phone-2' }, { phoneSender: { deviceId: 'paired', generation: 1 }, allowed: () => true });
+    await until(() => held, 'the save');
+    await h.app.call('session.interrupt', { sessionId: h.id, hold: true });
+    release();
+    await sent;
+    await tick(100);
+    expect(h.rt.queue.map((q) => [q.text, !!q.byHand])).toEqual([['from the phone', false]]);
+    expect(h.rt.meta.queuePaused).toBe('ended');
+    expect(users(h.rt).some((u) => u.text === 'from the phone')).toBe(false);
+  });
+});
+
 describe('#4 the drain after a Stop waits for a phone taking the first message back', () => {
   for (const settles of ['taken', 'released'] as const) {
     it(`and goes on once the take is ${settles}`, async () => {
@@ -332,7 +396,8 @@ describe('#7 an installer that cannot be written', () => {
     const state = await within(u.check(true), 3000);
     expect(state).not.toBe('hung');
     expect(u.state.status).toBe('error');
-    expect(u.state.error).toMatch(/EISDIR|EPERM|illegal operation|operation not permitted/i);
+    // The pipeline's own error (the file could not be opened), never the clean-up's.
+    expect(u.state.error).toMatch(/open/i);
   });
 });
 

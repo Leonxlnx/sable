@@ -282,7 +282,12 @@ export class Updater {
       }
     } catch (err) {
       cancel();
-      rmSync(part, { force: true });
+      // The clean-up never hides why the download failed.
+      try {
+        rmSync(part, { force: true });
+      } catch {
+        /* not a file we can remove: the next download replaces it or says why */
+      }
       throw stall.signal.aborted ? new Error(STALLED) : err;
     } finally {
       clearTimeout(timer);
