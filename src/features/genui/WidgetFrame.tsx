@@ -324,9 +324,11 @@ export const WidgetFrame = memo(function WidgetFrame({ cacheKey, code, final, ti
   const holding = settled && h !== null && sizing.floor > h;
   // A first draw keeps that hold too (a widget its script draws measures its bare page first), and says it
   // is sizing until the height is decided: the open waits that long, and the height then lands unseen.
-  // And until its measure has stayed `STEADY_MS`: at a start into a chat the first measure after the render
-  // came 11 px short of the one that followed 100 ms later (173, then 184: measured in the packaged app at
-  // 150%), the open let go on the first, and the second moved every line above the widget in sight.
+  // And until its measure has stayed `STEADY_MS`, for a widget whose first height is not its last (its own
+  // script or a picture changes it after the first draw): the open would let go on the first and the second
+  // would move every line above it in sight. The frame's fonts no longer do that (public/widget-frame.html
+  // draws the finished widget once they are loaded); the "173, then 184" of the wobble track's round 3 was
+  // its recorder's probe appended in the frame, never the app (tests/widget-measure.test.ts).
   const [steady, setSteady] = useState<number | null>(null);
   useEffect(() => {
     if (!firstDraw || !settled || h === null) return;

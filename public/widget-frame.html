@@ -468,6 +468,27 @@
             }, 0);
           }
 
+          /* The finished widget is drawn once the fonts the app gave this frame are loaded, so its first height is
+             the one it keeps. Drawn while they loaded, its text was laid out in the fallback font, wrapped
+             elsewhere, and the first height was not the widget's (461 px, then 482 a few frames later, at 300 px
+             wide; longer in a freshly started app). Bounded: a font that has not loaded by then is not waited for. */
+          var FONT_WAIT = 1000;
+          var faces = false;
+          var drawing = false;
+          function fontsFor(code) {
+            if (!faces || !document.fonts || typeof document.fonts.load !== 'function') return null;
+            var list = ['400 13.5px "Inter Variable"'];
+            if (/<(pre|code|kbd|samp)\b|font-mono|monospace/i.test(code)) list.push('400 12px "Geist Mono Variable"');
+            var waits = list.map(function (f) {
+              try {
+                return document.fonts.load(f).catch(function () {});
+              } catch (e) {
+                return null;
+              }
+            });
+            return Promise.race([Promise.all(waits), new Promise(function (r) { setTimeout(r, FONT_WAIT); })]);
+          }
+
           var finalDone = false;
           function render(code, final) {
             if (finalDone) return;
@@ -499,9 +520,16 @@
               document.getElementById('sable-fonts').textContent = String(d.fonts || '');
               cap = typeof d.cap === 'number' && d.cap > 0 && d.cap < 100000 ? d.cap : 0;
               if (d.head) document.documentElement.setAttribute('data-sable-head', '');
+              faces = !!d.fonts;
               schedule();
             } else if (d.type === 'render') {
-              render(String(d.code || ''), !!d.final);
+              var code = String(d.code || '');
+              /* Waiting for its fonts, the finished widget is the last render: a partial one after it draws nothing. */
+              if (drawing) return;
+              var wait = d.final ? fontsFor(code) : null;
+              if (!wait) return void render(code, !!d.final);
+              drawing = true;
+              wait.then(function () { render(code, true); });
             } else if (d.type === 'picture') {
               answered(d.id, d.data);
             }
