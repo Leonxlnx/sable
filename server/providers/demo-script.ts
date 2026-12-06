@@ -27,7 +27,7 @@ import type {
   UserItem,
 } from '../../shared/protocol';
 import { makeFileDiff } from '../../shared/diff';
-import { WIDGET_SERVER, WIDGET_SHOWN, WIDGET_TOOL_ID } from './widget-tool';
+import { WIDGET_SERVER, WIDGET_TOOL_ID, widgetResult } from './widget-tool';
 import { BROWSER_TOOLS, cleanToolInput, describeBrowser, runBrowserTool, type BrowserOp, type BrowserToolResult } from './browser-tool';
 
 // ───────────────────────────── control-flow signals ─────────────────────────────
@@ -478,7 +478,7 @@ export class Script {
       const item = this.rt.add<ToolItem>({ type: 'tool', name: WIDGET_TOOL_ID, kind: 'widget', title, status: 'running', detail: {}, inputText: json, input, parentId: opts.parentId });
       this.countOut(json);
       await this.pause(30, 60);
-      this.complete(item.id, { text: WIDGET_SHOWN });
+      this.widgetDone(item.id, input);
       return item.id;
     }
     const item = this.rt.add<ToolItem>({ type: 'tool', name: WIDGET_TOOL_ID, kind: 'widget', title, status: 'pending', detail: {}, inputText: '', parentId: opts.parentId });
@@ -495,8 +495,14 @@ export class Script {
     this.check();
     this.rt.patch<ToolItem>(item.id, { input, status: 'running' });
     await this.pause(60, 140);
-    this.complete(item.id, { text: WIDGET_SHOWN });
+    this.widgetDone(item.id, input);
     return item.id;
+  }
+
+  /** A widget call ends as the tool answers it (too large or empty: an error the agent is told how to fix). */
+  private widgetDone(id: string, input: { title: string; code: string }) {
+    const r = widgetResult(input);
+    this.complete(id, r.ok ? { text: r.text } : { text: r.text, isError: true }, r.ok ? 'done' : 'error');
   }
 
   /**

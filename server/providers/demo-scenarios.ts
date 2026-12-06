@@ -2343,6 +2343,10 @@ export const SCENARIOS = {
   diagram: W.diagram,
   table: W.table,
   gallery: W.gallery,
+  pictures: W.pictures,
+  oversize: W.oversize,
+  stepCards: W.stepCards,
+  wrapUp: W.wrapUp,
   arrive,
   previews,
   share,
@@ -2388,6 +2392,11 @@ const KEYWORDS: [RegExp, ScenarioId][] = [
   [/\b(share|shared|sharing)\b|\bsend me\b/i, 'share'],
   // Generative UI (demo-widgets.ts).
   [/\b(sandbox|hostile)\b/i, 'sandbox'],
+  // Pictures by path, a call too large that folds, a tall layout, a report after long work (demo-widgets.ts).
+  [/\b(oversized?|too large|inlined?)\b/i, 'oversize'],
+  [/\b(pictures?|renders?|photos?)\b/i, 'pictures'],
+  [/\b(step cards|cards)\b/i, 'stepCards'],
+  [/\b(wrap[- ]?up|final report)\b/i, 'wrapUp'],
   [/\b(whole|arrives?)\b/i, 'arrive'],
   [/\b(previews?|snippets?)\b/i, 'previews'],
   [/\bescape\b/i, 'escape'],
