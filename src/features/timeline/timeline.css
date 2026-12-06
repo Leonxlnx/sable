@@ -467,11 +467,11 @@ button:hover > .row-caret {
 }
 
 .t-add {
-  color: var(--add);
+  color: var(--add-text);
 }
 
 .t-del {
-  color: var(--del);
+  color: var(--del-text);
 }
 
 .tool[data-status='error'] .tool-icon {

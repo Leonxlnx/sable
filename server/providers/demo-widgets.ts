@@ -678,8 +678,8 @@ export const REPORT_WIDGET = `<style>
 .rw-checks li:first-child{border-top:0}
 .rw-checks i{width:7px;height:7px;border-radius:50%;background:var(--good);justify-self:center}
 .rw-checks i.note{background:none;box-shadow:inset 0 0 0 1.5px var(--text-3)}
-.rw-add{color:var(--good)}
-.rw-del{color:var(--bad)}
+.rw-add{color:color-mix(in oklab,var(--good) 74%,var(--text-2))}
+.rw-del{color:color-mix(in oklab,var(--bad) 74%,var(--text-2))}
 .rw-checks em{font-style:normal;color:var(--text-3);font-size:12px;font-variant-numeric:tabular-nums}
 @media (max-width:560px){.rw-stats{grid-template-columns:repeat(2,1fr)}}
 </style>
