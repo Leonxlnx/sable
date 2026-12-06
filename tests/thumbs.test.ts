@@ -115,6 +115,24 @@ function fakeHost(delay = 0) {
 }
 
 describe('file.thumb: what may be pictured', () => {
+  it("a file an answer links to, by its path: only a plain file of the chat's folder, with its size", async () => {
+    const { app, id, cwd, home, put } = await setup();
+    const shot = put('renders/a b.png', png());
+    put('notes.md', '# hi');
+    const linked = (p: string) => app.call('file.thumb', { sessionId: id, path: p, size: 160 } as never) as Promise<{ data: string | null; bytes?: number }>;
+    expect(await linked(shot)).toEqual({ data: `data:image/png;base64,${png().toString('base64')}`, bytes: png().length });
+    // The Codex app's form, a slash before the drive: the same file (Windows only names it so).
+    if (process.platform === 'win32') expect((await linked('/' + shot.replace(/\\/g, '/'))).bytes).toBe(png().length);
+    // No picture for a kind that has none, its size all the same.
+    expect(await linked(path.join(cwd, 'notes.md'))).toEqual({ data: null, bytes: 4 });
+    const elsewhere = path.join(home, 'secret.png');
+    writeFileSync(elsewhere, png(9, 9, 7));
+    await expect(linked(elsewhere)).rejects.toThrow();
+    await expect(linked(path.join(cwd, 'renders'))).rejects.toThrow();
+    await expect(linked(path.join(cwd, 'missing.png'))).rejects.toThrow();
+    await expect(app.call('file.thumb', { sessionId: 'nope', path: shot } as never)).rejects.toThrow('That file is not in this chat.');
+  });
+
   it('only a file a finished share step lists, as it was shared, never a link or another place', async () => {
     const { cwd, home, put, share, thumb, rt } = await setup();
     const shot = put('shots/home.png', png());

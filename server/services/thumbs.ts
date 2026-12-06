@@ -798,7 +798,8 @@ const services = new WeakMap<App, Thumbs>();
 export function registerThumbs(app: App, opts: ThumbOptions = {}): Thumbs {
   const thumbs = new Thumbs(opts);
   services.set(app, thumbs);
-  app.register('file.thumb', (p) => (p && typeof p === 'object' && 'path' in p ? linkedPicture(app, p) : pictureOf(app, p, 'desktop')));
+  // A step names its file: a path passed along with it is never read. Only a call with no step is a linked file's.
+  app.register('file.thumb', (p) => (p && typeof p === 'object' && p.itemId == null && typeof p.path === 'string' ? linkedPicture(app, p) : pictureOf(app, p, 'desktop')));
   return thumbs;
 }
 
