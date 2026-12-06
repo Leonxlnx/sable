@@ -213,3 +213,19 @@ export function endSnap(end: number, k: number, keep = 0): number {
   const whole = Math.ceil(dev - 1e-3);
   return Math.max(0, (whole - dev) / k);
 }
+
+/** What `sizedAll` reads of a widget's box. */
+export interface SizingBox {
+  isConnected: boolean;
+  hasAttribute(name: string): boolean;
+  getAnimations(): unknown[];
+}
+
+/**
+ * Whether every widget an open waits for has its height (Timeline.tsx `holdForWidgets`): its box no longer
+ * says it is sizing (`data-sizing`, WidgetFrame) and no change of its height is still on its way. A box
+ * that left the page waits for nothing.
+ */
+export function sizedAll(boxes: readonly SizingBox[]): boolean {
+  return boxes.every((b) => !b.isConnected || (!b.hasAttribute('data-sizing') && b.getAnimations().length === 0));
+}

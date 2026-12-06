@@ -19,7 +19,7 @@ import { keptAt } from './build-window';
 import { DOCK_GLIDE_EASE, takeCardLeft, takeTrayMoved } from '@/features/session/dock-glide';
 import { cardTop } from '@/features/session/dock-top';
 import { drawnY, followOwed, followY, frameTime, glideMs, glideY, RISE, riseMs, type FollowLimit } from '@/features/composer/stack-glide';
-import { END_EASY, endFollow, endMoved, endSnap, endStiffness, glideFrame, sendFollower, pinTarget, tailGlide, tailPlace, unheardReader } from './follow';
+import { END_EASY, endFollow, endMoved, endSnap, endStiffness, glideFrame, sendFollower, pinTarget, sizedAll, tailGlide, tailPlace, unheardReader } from './follow';
 import { waitForRoom } from './smooth';
 import { drawnOff } from './gather';
 import { useStaged } from '@/features/session/staged';
@@ -33,6 +33,8 @@ const STICK = 48;
 const AWAY = 160;
 /** The follower's natural frequency (rad/s): critically damped, so it never overshoots the end. */
 const FOLLOW_W = 24;
+/** The longest an open keeps its text unseen while a widget in view takes its first height (ms; `holdForWidgets`). */
+const SIZING_MAX_MS = 2000;
 /** Dev only: `?nonav` leaves the conversation's map out, to measure what it costs (scripts/perf-headless.mjs with SABLE_URL). */
 const NO_NAV = import.meta.env.DEV && typeof location !== 'undefined' && new URLSearchParams(location.search).has('nonav');
 
@@ -177,7 +179,7 @@ function heldLive(inner: HTMLElement, el: HTMLElement): boolean {
  * on the veil's waiting clock (`waitingIn`). Never an empty stage. The conversation takes its place
  * in one commit, laid out at its end (the layout effect on `loaded`), with the dock where it stays.
  */
-function Reading({ sessionId }: { sessionId: string }) {
+function Reading({ sessionId, stall = true }: { sessionId: string; stall?: boolean }) {
   const el = useRef<HTMLDivElement>(null);
   // On the clock of the open (the veil that began with the click, on the stage's body), else from here;
   // decided in the commit that mounts it (a passive effect waited behind the page's next long task).
@@ -185,9 +187,10 @@ function Reading({ sessionId }: { sessionId: string }) {
   // Never a skeleton for ever: still reading after `STALL_MS`, the chat is asked again, and then the
   // view says it could not be read, with Try again (store.ts `readStalled`, SessionView).
   useEffect(() => {
+    if (!stall) return;
     const t = window.setTimeout(() => readStalled(sessionId), STALL_MS);
     return () => window.clearTimeout(t);
-  }, [sessionId]);
+  }, [sessionId, stall]);
   return (
     <div ref={el} className="tl-wait" style={{ opacity: 0 }} role="status" aria-label="Reading conversation">
       <i className="skel tl-skel-card" />
@@ -394,13 +397,61 @@ export function Timeline({ sessionId }: { sessionId: string }) {
     return true;
   }, []);
 
+  /**
+   * A widget in view that this window draws for the first time (`.gw-box[data-sizing]`, WidgetFrame) has
+   * no known height until its frame has drawn it, some hundreds of ms after the conversation is there;
+   * kept at its end, the conversation then moved every line above the widget by what it grew (15 to 25 px
+   * on the first open of a chat that ends on one, 6 Dec). So an open with such a widget in view keeps its
+   * text unseen (`.tl[data-sizing]`, opacity only: a hidden frame is never throttled) until every one of
+   * them has its height, or `SIZING_MAX_MS`, its quiet skeleton standing on the open's own waiting clock
+   * meanwhile; the first frame that shows the text is its final place. Once per view, at its open: a widget
+   * the reader scrolls to later never hides anything. Read after the end was kept (a layout read the pin
+   * has made anyway). Returns the cleanup.
+   */
+  const [sizing, setSizing] = useState(false);
+  const holdForWidgets = useCallback((): (() => void) | undefined => {
+    const el = scroller.current;
+    const inner = content.current;
+    const tl = el?.parentElement;
+    if (!el || !inner || !tl) return;
+    const v = el.getBoundingClientRect();
+    const boxes = [...inner.querySelectorAll<HTMLElement>('.gw-box[data-sizing]')].filter((b) => {
+      const r = b.getBoundingClientRect();
+      return r.bottom > v.top && r.top < v.bottom;
+    });
+    if (!boxes.length) return;
+    tl.setAttribute('data-sizing', '');
+    setSizing(true);
+    const t0 = performance.now();
+    let raf = 0;
+    const release = () => {
+      tl.removeAttribute('data-sizing');
+      setSizing(false);
+    };
+    // In the frame itself, before its layout: the widget's height was committed in a task before it, and
+    // the end is kept by this frame's own observer, before the frame is painted.
+    const look = () => {
+      if (sizedAll(boxes) || performance.now() - t0 > SIZING_MAX_MS) return release();
+      raf = requestAnimationFrame(look);
+    };
+    raf = requestAnimationFrame(look);
+    return () => {
+      cancelAnimationFrame(raf);
+      release();
+    };
+  }, []);
+
   // Land at the end of an existing transcript before the first paint, or where the reader left it.
   useLayoutEffect(() => {
     if (!loaded) return;
     const dist = keptAt.get(sessionId);
     // A conversation with nothing in it yet (a chat being started) has no end to go to: asking for
     // one laid the whole new view out inside the task that mounts it.
-    if (dist === undefined) return count ? pin() : undefined;
+    if (dist === undefined) {
+      if (!count) return;
+      pin();
+      return holdForWidgets();
+    }
     stuck.current = false;
     restoreTo.current = dist;
     if (restore()) return;
@@ -412,7 +463,7 @@ export function Timeline({ sessionId }: { sessionId: string }) {
       pin();
     }, 1500);
     return () => window.clearTimeout(t);
-  }, [loaded, pin]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [loaded, pin, holdForWidgets]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Leaving the conversation: remember the place when the reader was away from the end.
   useLayoutEffect(() => {
@@ -858,6 +909,11 @@ export function Timeline({ sessionId }: { sessionId: string }) {
     <TimelineCtx.Provider value={ctx}>
       {/* Away from the end the conversation sinks into ink above the dock (`.tl[data-away]::after`, a layer of the timeline's own that fades by a transition: an element with an animation of its own there sent every wheel step to the main thread). */}
       <div className="tl" data-away={away || undefined}>
+        {sizing && (
+          <div className="tl-sizing" aria-hidden>
+            <Reading sessionId={sessionId} stall={false} />
+          </div>
+        )}
         <div className="tl-scroll scroll" ref={scroller} tabIndex={-1}>
           <div className="tl-content" ref={content} data-empty={empty || undefined}>
             {empty ? <p className="tl-empty">Send a message to start.</p> : loaded ? <TurnList ids={roots} /> : reading && <Reading sessionId={sessionId} />}

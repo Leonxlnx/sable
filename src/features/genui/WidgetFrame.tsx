@@ -271,19 +271,29 @@ export const WidgetFrame = memo(function WidgetFrame({ cacheKey, code, final, ti
     return () => window.clearTimeout(t);
   }, [phase]);
 
-  // Height changes animate once this mount has measured something; the first one never does.
-  useEffect(() => {
-    if (h === null || anim) return;
-    const r = requestAnimationFrame(() => setAnim(true));
-    return () => cancelAnimationFrame(r);
-  }, [h, anim]);
-
   const done = phase === 'final';
   // Drawn and measured: the widget's own height (see `sized`).
   const settled = done && sized && h !== null;
   const empty = final && !code.trim();
+  // A widget of history this window draws for the first time (no height remembered for it): until it is
+  // drawn and measured, its box only stands in for a height nobody knows. The box says so
+  // (`data-sizing`), and a conversation being opened keeps its text unseen until it has its height
+  // (Timeline.tsx `holdForWidgets`): the owner's text moved 15 to 25 px after the first frame when the
+  // widget took its height under it (6 Dec, a chat ending on a widget drawn for the first time).
+  const [firstDraw] = useState(() => final && remembered == null && !streamed.current && !whole);
+  const unsized = firstDraw && !settled && !stopped && !empty;
+
+  // Height changes animate once this mount has measured something; the first one never does, nor the
+  // first height of a widget drawn for the first time (`unsized`: it lands at once, unseen).
+  useEffect(() => {
+    if (h === null || anim || unsized) return;
+    const r = requestAnimationFrame(() => setAnim(true));
+    return () => cancelAnimationFrame(r);
+  }, [h, anim, unsized]);
+
   const reserve = remembered ?? (whole ? 0 : final ? 160 : 200);
-  const sizing = frameContent({ off: !!stopped || empty, settled, h, floor: floor.current, reserve, shrink: held !== null && held === h });
+  // A first draw takes its measured height whole, also when that is smaller than the stand-in: it lands unseen.
+  const sizing = frameContent({ off: !!stopped || empty, settled, h, floor: floor.current, reserve, shrink: (firstDraw && !anim) || (held !== null && held === h) });
   const content = sizing.content;
   floor.current = sizing.floor;
   // Measured smaller than what the block holds: it shrinks once that height has stayed.
@@ -314,6 +324,7 @@ export const WidgetFrame = memo(function WidgetFrame({ cacheKey, code, final, ti
         style={{ height: boxH, '--gw-h': `${boxH}px` } as React.CSSProperties}
         data-phase={phase}
         data-anim={anim || undefined}
+        data-sizing={unsized || undefined}
         data-clipped={clipped || undefined}
         data-reveal={reveal || undefined}
         data-building={(!final && phase === 'partial') || undefined}
