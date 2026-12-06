@@ -1,4 +1,5 @@
 import type { BrowserAnswer, BrowserDialog, BrowserRequest } from '@shared/protocol';
+import { isOwnAddress } from '@shared/own-address';
 import { listSignIns, reportBrowserPage, respondBrowser } from '@/state/actions';
 import { useStore } from '@/state/store';
 import { activeTab, askPage, dropAsk, getLog, getPage, getTabs, isTabOpen, onPages, openTab, setPage, type AgentWork } from './browser-store';
@@ -393,7 +394,8 @@ async function serve(req: BrowserRequest, attest?: string): Promise<BrowserAnswe
   if (req.op === 'open') {
     const url = req.url ?? '';
     if (!/^https?:\/\//i.test(url)) return { ok: false, error: 'Only http and https addresses open in the Browser tab.' };
-    if (originOf(url) === location.origin) return { ok: false, error: 'Sable itself does not open in the Browser tab.' };
+    // Sable's own port on any loopback spelling is Sable itself (localhost for 127.0.0.1, [::1], a trailing dot).
+    if (isOwnAddress(url, location.origin)) return { ok: false, error: 'Sable itself does not open in the Browser tab.' };
     // A new tab when the agent asks for one and the tab in front already shows a page; else the tab in front.
     const tab = req.newTab && getPage(activeTab(sessionId)).url ? (openTab(sessionId) ?? activeTab(sessionId)) : activeTab(sessionId);
     return marked(tab, 'open', async () => {

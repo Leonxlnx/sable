@@ -176,6 +176,21 @@ describe('a chat whose Browser tab is not there', () => {
     expect(await r).toMatchObject({ ok: false, text: `The page could not be brought back. Use browser_open to open ${URL_A} again.` });
   });
 
+  it("refuses Sable's own port on another loopback spelling with a calm word, and opens nothing", async () => {
+    const a = chat('itself');
+    vi.stubGlobal('location', new URL('http://127.0.0.1:4598/'));
+    useStore.getState().setUi({ activeSessionId: a.id });
+    const view = fakeView(a.id);
+    offs.push(view.off);
+    // (Spellings the tool takes as local without asking; tests/own-address.test.ts has every other one.)
+    for (const url of ['http://localhost:4598/', 'localhost:4598', 'http://[::1]:4598/x', 'http://sable.localhost:4598/']) {
+      const r = await runBrowserTool(a.rt, 'open', { url });
+      expect(r, url).toMatchObject({ ok: false, text: 'Sable itself does not open in the Browser tab.' });
+    }
+    expect(view.told).toEqual([]);
+    expect(backstage.ensureBackstage).not.toHaveBeenCalledWith(a.id);
+  });
+
   it('opens an address behind the window while the person looks at another chat, and leaves their panel alone', async () => {
     vi.useFakeTimers();
     const a = chat('opens');

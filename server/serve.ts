@@ -10,8 +10,8 @@ import { registerUpdates, type UpdateHost } from './services/update';
 import { bootMark } from './util/boot';
 
 /**
- * The production server: serves the built UI and hosts the bridge on one port, on 127.0.0.1 only
- * (the bridge rejects WebSocket handshakes from other origins). Used by `server/standalone.ts`
+ * The production server: serves the built UI and hosts the bridge on one port, on 127.0.0.1 only,
+ * and answers only requests addressed to "127.0.0.1:<port>" (the bridge also checks the socket's origin). Used by `server/standalone.ts`
  * (the `pnpm serve` CLI) and by the desktop shell in `electron/main.ts`.
  */
 export interface ServerOptions {
@@ -97,9 +97,16 @@ export interface StaticCustom {
  * before any request can arrive): the root is a function of it, so a switched build is served from the
  * next request on, with no restart.
  */
-export function createStaticServer(own: string, extra?: (pathname: string) => Record<string, string>, custom?: () => StaticCustom | undefined): Server {
+export function createStaticServer(own: string, extra?: (pathname: string) => Record<string, string>, custom?: () => StaticCustom | undefined, host?: () => string | undefined): Server {
   return createServer((req, res) => {
     bootMark('server:first-request');
+    // The app answers only at its own address ("127.0.0.1:<port>"): the same port reached as localhost,
+    // [::1] or another loopback name (the Browser tab, a second browser) gets no second Sable.
+    const canonical = host?.();
+    if (canonical && req.headers.host !== canonical) {
+      res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' }).end('Sable answers only at its own address.');
+      return;
+    }
     const c = custom?.();
     if (c?.serveStyles(req, res)) return;
     const root = path.resolve(c ? c.root(own) : own);
@@ -190,7 +197,9 @@ function listen(server: Server, port: number): Promise<number> {
 export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   const root = path.resolve(opts.root);
   let custom: Customizer | undefined;
-  const server = createStaticServer(root, opts.headers, () => custom);
+  // "127.0.0.1:<port>" once the port is known (before any request can arrive): the only Host served.
+  let canonical: string | undefined;
+  const server = createStaticServer(root, opts.headers, () => custom, () => canonical);
 
   // The bridge handles its own path; nothing else upgrades here (no Vite HMR in production),
   // so close other upgrade requests instead of leaving the sockets half open.
@@ -206,10 +215,11 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     port = await listen(server, 0);
   }
   bootMark('server:listen');
+  canonical = `127.0.0.1:${port}`;
   opts.onListening?.(`http://127.0.0.1:${port}`);
   // The desktop shell's choices for Customize Sable, taken by the bridge's customizer as it is made.
   customOptions({ ignore: !!opts.original, serving: true, ...(opts.reference ? { reference: opts.reference } : {}) });
-  const bridge = attachBridge(server);
+  const bridge = attachBridge(server, { host: canonical });
   custom = customOf(bridge.app);
   registerUpdates(bridge.app, opts.updates);
   setThumbHost(bridge.app, opts.thumbs);

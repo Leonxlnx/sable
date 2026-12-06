@@ -5,6 +5,7 @@ import { downloadNav } from './download-nav';
 import { downloadNote } from './download-words';
 import { watchDownloads } from './download-toasts';
 import type { Attachment } from '@shared/protocol';
+import { isOwnAddress } from '@shared/own-address';
 import { Icon, type IconName } from '@/icons';
 import { devUrlLabel } from '@/lib/dev-url';
 import { addressParts, isLocalUrl, normalizeAddress, willSearch } from '@/lib/links';
@@ -208,13 +209,8 @@ function prettyUrl(url: string) {
   return url.replace(/^https?:\/\//, '').replace(/^([^/?#]+)\/$/, '$1');
 }
 
-const isAppOrigin = (url: string) => {
-  try {
-    return new URL(url).origin === location.origin;
-  } catch {
-    return false;
-  }
-};
+/** Sable itself, on any loopback spelling of its own port (the dev server's too). */
+const isAppOrigin = (url: string) => isOwnAddress(url, location.origin);
 
 const dataUrlBytes = (url: string) => Math.round(((url.length - url.indexOf(',') - 1) * 3) / 4);
 
@@ -701,11 +697,12 @@ export function BrowserTab({ sessionId, active }: { sessionId: string; active: b
       }
       // An agent's ask names its own tab (another may have come to the front since it asked).
       const tid = ask ? ask.tab : activeTab(sessionId);
+      // In the desktop app and in the dev build's frames alike.
+      if (isAppOrigin(url)) {
+        toast('Sable itself does not open in the panel browser');
+        return false;
+      }
       if (native) {
-        if (isAppOrigin(url)) {
-          toast('Sable itself does not open in the panel browser');
-          return false;
-        }
         // An address the person gives while an ask's page is still on its way ends that ask.
         const nav = ask ? navAsked(url, ask.seq) : navLeft(getPage(tid));
         // The person's own ask (the address field, a link in the conversation, never an agent's open): the shell saves that address if it is a file.

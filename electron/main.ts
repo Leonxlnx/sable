@@ -16,6 +16,7 @@ import { preferredPort } from './port';
 import { windowsThumbs } from './thumbs';
 import { badgePixels, readAttention, TaskbarAttention, type AttentionWindow } from './attention';
 import { DownloadGate, handleDownload, type DownloadItemLike } from './downloads';
+import { isOwnAddress } from '../shared/own-address';
 
 // Start-up marks (server/util/boot.ts): the process, the entry (main.cjs) and the bundle (its banner)
 // starting to run, and here, once the bundle's modules have run.
@@ -193,12 +194,15 @@ const isAppUrl = (target: string) => {
   }
 };
 
-/** What the panel browser may show: web pages, never the app itself, files or internal pages. */
+/**
+ * What the panel browser may show: web pages, never the app itself (its port on any loopback spelling:
+ * localhost, 127.x, [::1], 0.0.0.0, a trailing dot; `shared/own-address.ts`), files or internal pages.
+ */
 const isViewable = (target: string) => {
   if (target === 'about:blank') return true;
   try {
     const u = new URL(target);
-    return (u.protocol === 'http:' || u.protocol === 'https:') && u.origin !== appOrigin;
+    return (u.protocol === 'http:' || u.protocol === 'https:') && !isOwnAddress(u.href, appOrigin);
   } catch {
     return false;
   }
@@ -822,7 +826,9 @@ function hardenBrowser() {
     }
     queueNet(d.webContentsId, doc, { url: url.slice(0, 300), method: d.method, status: d.statusCode, error: d.error?.slice(0, 80) });
   };
-  watchGuestRequests(ses.webRequest, guestLog, cancelSignInRequest, netBegan);
+  // Every request of a panel page to the app itself is cancelled, whatever made it: a navigation, a
+  // redirect, a frame, a fetch or a socket (will-navigate never hears a load the window asks for).
+  watchGuestRequests(ses.webRequest, guestLog, (d) => isOwnAddress(d.url, appOrigin) || cancelSignInRequest(d), netBegan);
   ses.webRequest.onResponseStarted((d) => {
     const f = flying.get(d.id);
     if (f && f.answered === undefined) f.answered = Date.now();
