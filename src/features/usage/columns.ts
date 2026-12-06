@@ -106,11 +106,11 @@ export interface TableCells {
   week?: Cell;
   /** Each model week the table has a column for: a cell, or undefined where this account's plan has none. */
   models: (Cell | undefined)[];
-  /** When the most used window shown resets. */
-  reset?: number;
+  /** When the week of all models ends (what is unused then is gone): the column's one meaning, as in the switcher (`Columns.ends`). */
+  ends?: number;
 }
 
-/** One account's cells in the Settings table: the 5-hour window, the week of all models, then the model weeks named by `modelWeeks`. */
+/** One account's cells in the Settings table: the 5-hour window, the week of all models, then the model weeks named by `modelWeeks`, and when the week of all models ends. */
 export function tableCells(limits: readonly RateLimit[] | undefined, modelWeeks: readonly string[], now: number): TableCells {
   const list = limits ?? [];
   const at = (l: RateLimit | undefined) => (l ? cell(l, now) : undefined);
@@ -119,9 +119,9 @@ export function tableCells(limits: readonly RateLimit[] | undefined, modelWeeks:
     week: at(list.find(isAllModelsWeekly) ?? list.find((l) => isWeekWindow(l) && !windowModel(l))),
     models: modelWeeks.map((id) => at(list.find((l) => l.id === id))),
   };
-  const shown = [out.five, out.week, ...out.models].filter((c): c is Cell => !!c && c.pct > 0);
-  const tight = shown.sort((a, b) => b.pct - a.pct || (b.resetsAt ?? 0) - (a.resetsAt ?? 0))[0];
-  if (tight?.resetsAt) out.reset = tight.resetsAt;
+  // One meaning for the column, as the switcher's: when the week of all models ends. The 5-hour window's reset is its own
+  // cell's (and the row's detail); a column that mixed the two read "2h 57m" on one row and "6d" on the next.
+  if (out.week?.resetsAt) out.ends = out.week.resetsAt;
   return out;
 }
 

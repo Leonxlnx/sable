@@ -7,10 +7,10 @@ import { useNow } from '@/lib/useNow';
 import { accountName } from '@/state/hooks';
 import { accountKey, useStore } from '@/state/store';
 import { planBeside } from '@/features/connect/plan';
-import { useAccountOrder } from '@/features/accounts/order';
+import { shortUntil, useAccountOrder } from '@/features/accounts/order';
 import { atLimitLine } from './at-limit';
 import { modelWeekColumns, tableCells, type Cell } from './columns';
-import { duration, exactTime, isApiKey, paceText, windowLevel } from './format';
+import { exactTime, isApiKey, paceText, windowLevel } from './format';
 import { AccountLimits, type AccountRef } from './Limits';
 import { planMix, planShort, poolTotals, poolWeeksText, type PoolPart } from './plans';
 import { useRoomInputs } from './Overview';
@@ -31,7 +31,7 @@ export function readingAge(readAt: number | undefined, now: number): string | un
 /**
  * Settings › Usage: every account in one table, by agent, in the order every list uses. The columns
  * are the switcher's and more: the 5-hour window, the week of all models, each model week the plans
- * have ("Opus"), when the most used of them resets. An agent with several accounts heads its group
+ * have ("Opus"), when the week of all models ends (the switcher's column, the use-first order's key). An agent with several accounts heads its group
  * with what is used across them. A row opens that account's windows in full (pace, resets, credits).
  * Under the table one line says what Sable does at a limit with the settings as they are.
  */
@@ -45,7 +45,7 @@ export function LimitsTable({ refs, pending }: { refs: AccountRef[]; pending: Re
   const models = useMemo(() => modelWeekColumns(inputs.map((i) => i.limits)), [inputs]);
   const totals = useMemo(() => new Map(poolTotals(inputs, now).map((t) => [t.provider, t])), [inputs, now]);
   const cols = models.length;
-  const style = { '--ulx-cols': `16px minmax(0, 1fr) repeat(${2 + cols}, var(--ulx-cell)) 52px 12px` } as CSSProperties;
+  const style = { '--ulx-cols': `16px minmax(0, 1fr) repeat(${2 + cols}, var(--ulx-cell)) 64px 12px` } as CSSProperties;
   const creditsOn = refs.filter((r) => r.account.auth.loggedIn && settings.creditsAtLimit?.[`${r.provider}:${r.account.id}`]).map((r) => ((r.info?.accounts?.length ?? 0) > 1 ? accountName(r.account) : PROVIDER_NAME[r.provider]));
   const several = agents.some((p) => (providers[p]?.accounts?.length ?? 0) > 1);
 
@@ -61,7 +61,7 @@ export function LimitsTable({ refs, pending }: { refs: AccountRef[]; pending: Re
             {m.name}
           </span>
         ))}
-        <span className="ulx-col ulx-col-end">Resets</span>
+        <span className="ulx-col ulx-col-end">Week ends</span>
         <span />
       </div>
       {agents.map((p) => {
@@ -179,8 +179,8 @@ const AccountRow = memo(function AccountRow({ refs, multi, models, pending, open
           </>
         )}
         {!word && (
-          <span className="ulx-reset num" title={cells.reset ? exactTime(cells.reset) : undefined}>
-            {cells.reset ? duration(cells.reset - now) : ''}
+          <span className="ulx-reset num" title={cells.ends ? `Week ends ${exactTime(cells.ends)}` : undefined}>
+            {shortUntil(cells.ends, now)}
           </span>
         )}
         <Icon name="caret-down" size={12} className="ulx-caret" />

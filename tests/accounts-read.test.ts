@@ -55,14 +55,14 @@ describe('the switcher’s columns', () => {
 });
 
 describe('the Settings table', () => {
-  it('has a column per model week the plans have, a cell where the plan has it, and the most used window’s reset', () => {
+  it('has a column per model week the plans have, a cell where the plan has it, and when the week of all models ends', () => {
     const a = [five(20, now + H), week(40), opus(70)];
     const b = [five(5, now + 4 * H), week(10)];
     const cols = modelWeekColumns([a, b, undefined]);
     expect(cols).toEqual([{ id: 'seven_day_opus', name: 'Opus' }]);
     const ca = tableCells(a, cols.map((c) => c.id), now);
     expect([ca.five?.pct, ca.week?.pct, ca.models[0]?.pct]).toEqual([20, 40, 70]);
-    expect(ca.reset).toBe(opus(70).resetsAt);
+    expect(ca.ends).toBe(week(40).resetsAt);
     const cb = tableCells(b, cols.map((c) => c.id), now);
     expect(cb.models).toEqual([undefined]);
     expect(tableCells(undefined, ['seven_day_opus'], now)).toEqual({ five: undefined, week: undefined, models: [undefined] });
