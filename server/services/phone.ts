@@ -1771,7 +1771,8 @@ export class PhoneService {
             : undefined
         : undefined;
     if (typeof src !== 'string') throw new Error('That picture is not in this chat.');
-    // A picture file a widget names by its path: read by the desktop's own rule (widget-pictures.ts), at the phone's width.
+    // A picture file a widget names by its path, at the phone's width: by the desktop's own rule (widget-pictures.ts:
+    // in the chat's folder, or a shared file outside it only as the very file handed over, unchanged).
     if (!src.startsWith('data:') && item?.type === 'tool' && item.kind === 'widget') {
       const data = await widgetPictureData(this.app, sessionId, src, PHONE_WIDGET_PX);
       if (!data) throw new Error('That picture is not in this chat.');

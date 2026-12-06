@@ -97,7 +97,7 @@ const RULES = `
 :where(pre){margin:0 0 .75em;padding:10px 12px;border-radius:var(--r-md);border:1px solid var(--line);background:rgb(0 0 0/.3);overflow:auto;line-height:18px;color:var(--text-2)}
 :where(img,video,canvas){max-width:100%}:where(img,video){height:auto}:where(img){max-height:440px;object-fit:contain}
 :where(figure){margin:0 0 .75em}:where(figure:last-child){margin-bottom:0}
-:where(figure img,body>img,p>img:only-child,.gallery img,.strip img){display:block;border-radius:var(--r-lg)}
+:where(figure img,body>img,.gallery img,.strip img){display:block;border-radius:var(--r-lg)}
 :where(figcaption){margin-top:7px;font-size:12px;line-height:1.4;color:var(--text-2)}
 img[data-sable-pic]{content:${PLACE};background:rgb(255 255 255/.035);box-shadow:inset 0 0 0 1px var(--line)}
 img[data-sable-pic=off]{background:${NO_PIC} center/22px no-repeat,rgb(255 255 255/.035)}
@@ -113,7 +113,6 @@ img[data-sable-pic=off]{background:${NO_PIC} center/22px no-repeat,rgb(255 255 2
 :where(table){width:100%;border-collapse:collapse;font-size:13px;margin:0 0 .75em}
 :where(th){text-align:left;font-weight:500;color:var(--text-2);font-size:12px;padding:6px 10px;border-bottom:1px solid var(--line-2);white-space:nowrap}
 :where(td){padding:7px 10px;border-top:1px solid var(--line);vertical-align:top}
-:where(th:first-child,td:first-child){padding-left:0}:where(th:last-child,td:last-child){padding-right:0}
 :where(tbody tr:first-child td){border-top:0}
 :where(th.num,td.num){text-align:right}
 :where(.num){font-variant-numeric:tabular-nums}
@@ -154,17 +153,17 @@ img[data-sable-pic=off]{background:${NO_PIC} center/22px no-repeat,rgb(255 255 2
 :where(details){border-top:1px solid var(--line);padding:8px 0}:where(summary){cursor:default;color:var(--text-2)}:where(summary:hover){color:var(--text)}
 :where(.card){background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);padding:12px 14px}
 :where(.card>:first-child){margin-top:0}:where(.card>:last-child){margin-bottom:0}
-:where(.card :is(h3,h4)){margin-bottom:.35em}:where(.card p){font-size:12.5px;color:var(--text-2)}
+:where(.card :is(h3,h4)){margin-bottom:.35em}
 :where(.row){display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 :where(.stack){display:grid;gap:10px}
-:where(.grid){display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));align-items:start}
+:where(.grid){display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr))}
 :where(.stats){display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(132px,100%),1fr));margin:0 0 .9em}:where(.stats:last-child){margin-bottom:0}
-:where(.stats>*){padding:11px 14px;border-radius:var(--r-lg);background:var(--surface);box-shadow:inset 0 0 0 1px var(--line)}
+:where(.stats>:not(.card)){padding:11px 14px;border-radius:var(--r-lg);background:var(--surface);box-shadow:inset 0 0 0 1px var(--line)}
 :where(.stat){display:grid;gap:2px;align-content:start}:where(.stat-value){font-size:22px;font-weight:600;letter-spacing:-.022em;line-height:1.15;font-variant-numeric:tabular-nums}:where(.stat-label){font-size:12px;color:var(--text-2)}
 :where(.meter){position:relative;display:block;height:4px;border-radius:99px;background:rgb(255 255 255/.08);overflow:hidden}:where(.meter>span){position:absolute;inset:0 auto 0 0;width:calc(var(--p,0)*100%);border-radius:inherit;background:var(--text)}
 :where(.dither){background-image:var(--dither-50);background-size:var(--dither-tone-size);image-rendering:pixelated}
 :where(.dither-25){background-image:var(--dither-25);background-size:var(--dither-tone-size);image-rendering:pixelated}
-html[data-sable-head] body{padding-top:4px}
+:where(html[data-sable-head] body){padding-top:4px}
 *,*::before,*::after{overscroll-behavior:auto!important}
 ::-webkit-scrollbar{width:9px;height:9px}::-webkit-scrollbar-thumb{background:rgb(255 255 255/.14);border:3px solid transparent;border-radius:99px;background-clip:content-box}::-webkit-scrollbar-corner{background:transparent}
 .sable-streaming *,.sable-streaming *::before,.sable-streaming *::after{animation:none!important;transition:none!important}

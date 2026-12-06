@@ -20,9 +20,45 @@ interface WidgetLike {
 }
 
 /**
+ * How many characters of code a call's streamed input holds so far: `inputText` is the partial JSON of
+ * `{title, code}`, where every quote, newline and backslash of the HTML costs two characters (and a
+ * `\uXXXX` six), so its own length says too much (a 196,000-character table is 212,000 of JSON). The
+ * code's string is walked escape by escape: exact, and a string no longer than the limit is not walked.
+ */
+export function streamedCodeLength(inputText: string | undefined): number {
+  if (!inputText) return 0;
+  const key = /"(?:code|html|svg)"\s*:\s*"/.exec(inputText);
+  if (!key) return 0;
+  const from = key.index + key[0].length;
+  let n = 0;
+  let at = from;
+  for (;;) {
+    const esc = inputText.indexOf('\\', at);
+    const end = inputText.indexOf('"', at);
+    // The string closes before the next escape (or there is none): the code is whole.
+    if (end >= 0 && (esc < 0 || end < esc)) return n + (end - at);
+    if (esc < 0) return n + (inputText.length - at);
+    n += esc - at + 1;
+    at = esc + (inputText[esc + 1] === 'u' ? 6 : 2);
+    if (at >= inputText.length) return n;
+  }
+}
+
+/** The code's length as far as it is known: the parsed input's, else what has streamed. */
+function codeLength(item: WidgetLike): number {
+  const input = item.input && typeof item.input === 'object' ? (item.input as { code?: unknown }) : undefined;
+  if (input) return typeof input.code === 'string' ? input.code.length : 0;
+  const text = item.inputText ?? '';
+  // JSON never has fewer characters than the code in it.
+  return text.length > WIDGET_MAX ? streamedCodeLength(text) : 0;
+}
+
+/**
  * A `show_widget` call that showed nothing: the tool refused it (an error: too large, empty), a
- * finished call with no code, or one still streaming that is already past the limit (it will be
- * refused: it is a step from the moment that is certain, never a widget that vanishes at its end).
+ * finished call with no code, or one whose code is past the limit, whatever became of it: still
+ * streaming (it will be refused: it is a step from the moment that is certain, never a widget that
+ * vanishes at its end), or stopped, denied or cut by a restart on the way (never a partial widget
+ * made of hundreds of thousands of characters of half a picture).
  */
 export function widgetFailed(item: WidgetLike | undefined): boolean {
   if (!item || item.kind !== 'widget' || (item.type !== undefined && item.type !== 'tool')) return false;
@@ -31,8 +67,7 @@ export function widgetFailed(item: WidgetLike | undefined): boolean {
     const code = item.input && typeof item.input === 'object' ? (item.input as { code?: unknown }).code : undefined;
     return typeof code === 'string' && !code.trim();
   }
-  if (item.status === 'pending' || item.status === 'running') return (item.inputText?.length ?? 0) > WIDGET_MAX + 4096;
-  return false;
+  return codeLength(item) > WIDGET_MAX;
 }
 
 /** How many characters of `code` are inlined data: URIs (pictures or fonts pasted into the markup). */

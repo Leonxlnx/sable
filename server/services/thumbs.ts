@@ -34,6 +34,12 @@ import { grantFor } from './phone-guard';
  *      for the first one; it is given a private copy, so Windows' own cache of thumbnails does not
  *      help, and the picture is kept here instead): one at a time, with a breather between
  *      (`THUMB.hostGap`), so a share of many files never adds up to one long hold;
+ *      A widget's picture (widget-pictures.ts, `thumb` with `offThread`) never goes that way first:
+ *      measured in the packaged app (cook/stills/genui2/measure-before.json), the shell's
+ *      thumbnail of a 1080p to 4K PNG held the main process 90 to 630 ms a picture at every width,
+ *      twelve in a row (a file card's share is a few files; a gallery is a dozen). Such a picture is scaled in a process of its own (`windowsScaledPicture`:
+ *      GDI+ in a short-lived PowerShell, as the PDF page is), at most `THUMB.copies` at once; the
+ *      shell is asked only for what that cannot read (WebP, HEIC, AVIF);
  *   4. a bigger picture file of a common type, up to `THUMB.fileMax`, as it is (a dev or standalone
  *      bridge has no shell). Otherwise none (`null`).
  * - Made of the very file that was checked: each time it is opened the handle must be that file (its
@@ -80,6 +86,8 @@ export const THUMB = {
   pdfMs: 15_000,
   /** A page is drawn at most this many times as tall as it is wide (only its top shows), within `pixels`, and its PNG within `png` bytes. */
   pageTall: 2,
+  /** A picture scaled in a process of its own (`windowsScaledPicture`) is at most this many times as tall as the width asked for. */
+  scaleTall: 4,
   pixels: 2_000_000,
   png: 4 * 1024 * 1024,
   /** The biggest file copied for a renderer that takes a path (a PDF's page, the shell's thumbnail); a bigger one gets none. */
@@ -90,6 +98,13 @@ export const THUMB = {
    */
   copies: 2,
   copyBytes: 512 * 1024 * 1024,
+  /**
+   * The most pixels a picture file may declare (its header's width times height): one that declares
+   * more is given to nobody, neither as it is (the window or the phone would decode it whole: a 1 MB
+   * PNG can declare tens of thousands of pixels a side) nor to the shell. Read from the first bytes,
+   * before anything is read whole.
+   */
+  maxPixels: 40_000_000,
 };
 
 const KINDS: [RegExp, ThumbKind][] = [
@@ -254,6 +269,68 @@ export function pngSize(b: Buffer): { w: number; h: number } | null {
   return pictureType(b) === 'image/png' && b.length >= 24 && b.toString('latin1', 12, 16) === 'IHDR' ? { w: b.readUInt32BE(16), h: b.readUInt32BE(20) } : null;
 }
 
+/** Reads `len` bytes at `off` (fewer at the file's end). */
+type ReadAt = (off: number, len: number) => Promise<Buffer>;
+
+/**
+ * The width and height a picture file declares in its header (PNG, GIF, WebP, JPEG), read from its
+ * first bytes and, for a JPEG, its segment headers: never the whole file. Null for another kind of
+ * file; `'unknown'` for one of these whose header does not say (cut short, no frame header before its
+ * data: nothing a decoder could draw either); `'unread'` for a JPEG whose frame header was not reached
+ * within the segments looked at.
+ */
+export async function pictureSize(read: ReadAt): Promise<{ w: number; h: number } | 'unknown' | 'unread' | null> {
+  const b = await read(0, 32);
+  const type = pictureType(b);
+  if (!type) return null;
+  if (type === 'image/png') return pngSize(b) ?? 'unknown';
+  if (type === 'image/gif') return b.length >= 10 ? { w: b.readUInt16LE(6), h: b.readUInt16LE(8) } : 'unknown';
+  if (type === 'image/webp') {
+    if (b.length < 30) return 'unknown';
+    const kind = b.toString('latin1', 12, 16);
+    if (kind === 'VP8X') return { w: 1 + b.readUIntLE(24, 3), h: 1 + b.readUIntLE(27, 3) };
+    if (kind === 'VP8L' && b[20] === 0x2f) {
+      const v = b.readUInt32LE(21);
+      return { w: 1 + (v & 0x3fff), h: 1 + ((v >>> 14) & 0x3fff) };
+    }
+    if (kind === 'VP8 ' && b[23] === 0x9d && b[24] === 0x01 && b[25] === 0x2a) return { w: b.readUInt16LE(26) & 0x3fff, h: b.readUInt16LE(28) & 0x3fff };
+    return 'unknown';
+  }
+  // JPEG: from segment to segment up to the frame header (SOF0 to SOF15, but not DHT, JPG or DAC).
+  let off = 2;
+  for (let i = 0; i < 400; i++) {
+    const s = await read(off, 9);
+    if (s.length < 4 || s[0] !== 0xff) return 'unknown';
+    const marker = s[1];
+    // Fill bytes before a marker, and markers that stand alone.
+    if (marker === 0xff) {
+      off += 1;
+      continue;
+    }
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) {
+      off += 2;
+      continue;
+    }
+    if (marker === 0xd9 || marker === 0xda) return 'unknown';
+    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) return s.length >= 9 ? { w: s.readUInt16BE(7), h: s.readUInt16BE(5) } : 'unknown';
+    const len = s.readUInt16BE(2);
+    if (len < 2) return 'unknown';
+    off += 2 + len;
+  }
+  return 'unread';
+}
+
+/** A picture whose header declares more than `max` pixels, or a JPEG whose size could not be reached. */
+async function tooManyPixels(fh: FileHandle, max: number): Promise<boolean> {
+  const at = await pictureSize(async (off, len) => {
+    const buf = Buffer.alloc(len);
+    const { bytesRead } = await fh.read(buf, 0, len, off);
+    return buf.subarray(0, bytesRead);
+  });
+  if (at === null || at === 'unknown') return false;
+  return at === 'unread' || at.w * at.h > max;
+}
+
 /** The type of picture these bytes are (by their first bytes, never by the name), or null. */
 export function pictureType(b: Buffer): 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp' | null {
   if (b.length >= 8 && b.readUInt32BE(0) === 0x89504e47 && b.readUInt32BE(4) === 0x0d0a1a0a) return 'image/png';
@@ -334,12 +411,119 @@ export function windowsPdfPage(file: string, px: number): Promise<ThumbImage | n
   });
 }
 
+// ── a picture scaled in a process of its own ──
+
+/**
+ * Scales the picture in `SABLE_THUMB_SRC` to at most `SABLE_THUMB_PX` wide (never up, and at most
+ * `SABLE_THUMB_TALL` times that tall) with GDI+ and writes `jpeg:` or `png:` and its base64 to stdout:
+ * a JPEG, or a PNG when the picture has see-through parts (its format has alpha and a 64 px copy of
+ * it shows some). A photo is turned as its EXIF orientation says. A picture of more than
+ * `SABLE_THUMB_PIXELS`, or a result over `SABLE_THUMB_BYTES`, is refused.
+ */
+const SCALE_SCRIPT = String.raw`
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Drawing
+$img = [System.Drawing.Image]::FromFile($env:SABLE_THUMB_SRC)
+try {
+  if ($img.PropertyIdList -contains 0x0112) {
+    $flip = switch ([int]$img.GetPropertyItem(0x0112).Value[0]) { 2 { 'RotateNoneFlipX' } 3 { 'Rotate180FlipNone' } 4 { 'Rotate180FlipX' } 5 { 'Rotate90FlipX' } 6 { 'Rotate90FlipNone' } 7 { 'Rotate270FlipX' } 8 { 'Rotate270FlipNone' } default { $null } }
+    if ($flip) { $img.RotateFlip([System.Drawing.RotateFlipType]$flip) }
+  }
+  $w = $img.Width
+  $h = $img.Height
+  if ($w -lt 1 -or $h -lt 1 -or ([int64]$w * $h) -gt [int64]$env:SABLE_THUMB_PIXELS) { throw 'size' }
+  $px = [double]$env:SABLE_THUMB_PX
+  $s = [Math]::Min(1.0, [Math]::Min($px / $w, ($px * [double]$env:SABLE_THUMB_TALL) / $h))
+  $nw = [Math]::Max(1, [int][Math]::Round($w * $s))
+  $nh = [Math]::Max(1, [int][Math]::Round($h * $s))
+  $at = New-Object System.Drawing.Imaging.ImageAttributes
+  $at.SetWrapMode([System.Drawing.Drawing2D.WrapMode]::TileFlipXY)
+  function Draw([int]$dw, [int]$dh, $format) {
+    $b = New-Object System.Drawing.Bitmap($dw, $dh, $format)
+    $g = [System.Drawing.Graphics]::FromImage($b)
+    $g.CompositingMode = [System.Drawing.Drawing2D.CompositingMode]::SourceCopy
+    $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+    $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+    $g.DrawImage($img, (New-Object System.Drawing.Rectangle(0, 0, $dw, $dh)), 0, 0, $w, $h, [System.Drawing.GraphicsUnit]::Pixel, $at)
+    $g.Dispose()
+    , $b
+  }
+  $argb = [System.Drawing.Imaging.PixelFormat]::Format32bppArgb
+  $clear = $false
+  if ([System.Drawing.Image]::IsAlphaPixelFormat($img.PixelFormat)) {
+    $small = Draw 64 64 $argb
+    $bits = $small.LockBits((New-Object System.Drawing.Rectangle(0, 0, 64, 64)), [System.Drawing.Imaging.ImageLockMode]::ReadOnly, $argb)
+    $bytes = New-Object byte[] (64 * 64 * 4)
+    [System.Runtime.InteropServices.Marshal]::Copy($bits.Scan0, $bytes, 0, $bytes.Length)
+    $small.UnlockBits($bits)
+    $small.Dispose()
+    for ($i = 3; $i -lt $bytes.Length; $i += 4) { if ($bytes[$i] -lt 250) { $clear = $true; break } }
+  }
+  $ms = New-Object System.IO.MemoryStream
+  if ($clear) {
+    $bmp = Draw $nw $nh $argb
+    $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
+    $kind = 'png'
+  } else {
+    $bmp = Draw $nw $nh ([System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
+    $enc = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' } | Select-Object -First 1
+    $ep = New-Object System.Drawing.Imaging.EncoderParameters(1)
+    $ep.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter([System.Drawing.Imaging.Encoder]::Quality, [int64]86)
+    $bmp.Save($ms, $enc, $ep)
+    $kind = 'jpeg'
+  }
+  $bmp.Dispose()
+  if ($ms.Length -gt [int64]$env:SABLE_THUMB_BYTES) { throw 'too big' }
+  [Console]::Out.Write($kind + ':' + [Convert]::ToBase64String($ms.ToArray()))
+} finally {
+  $img.Dispose()
+}
+`;
+
+/**
+ * A picture file scaled to at most `px` wide, in a process of its own (GDI+ in PowerShell: PNG, JPEG,
+ * GIF, BMP, TIFF): a JPEG, or a PNG when it has see-through parts. Null where that is not there, the
+ * file is none of those, or it fails. Nothing of it runs on the bridge's thread but starting the
+ * process and reading its answer. The script goes in on stdin behind a short, constant command line:
+ * as `-EncodedCommand` the first start of the process held the main thread for 0.9 to 3.6 s (profiled
+ * in the packaged app: all of it inside `spawn`, where the command line is inspected before the
+ * process exists), with stdin a start costs what any process does.
+ */
+export function windowsScaledPicture(file: string, px: number): Promise<ThumbImage | null> {
+  if (process.platform !== 'win32') return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const child = execFile(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', '& ([scriptblock]::Create([Console]::In.ReadToEnd()))'],
+      {
+        env: { ...process.env, SABLE_THUMB_SRC: file, SABLE_THUMB_PX: String(px), SABLE_THUMB_TALL: String(THUMB.scaleTall), SABLE_THUMB_PIXELS: String(THUMB.maxPixels), SABLE_THUMB_BYTES: String(THUMB.png) },
+        timeout: THUMB.pdfMs,
+        maxBuffer: Math.ceil((THUMB.png * 4) / 3) + 1024,
+        windowsHide: true,
+      },
+      (err, stdout) => {
+        if (err) return resolve(null);
+        const m = /^(jpeg|png):([A-Za-z0-9+/=]+)$/.exec(String(stdout).trim());
+        if (!m) return resolve(null);
+        const data = Buffer.from(m[2], 'base64');
+        const mime: ThumbImage['mime'] = m[1] === 'png' ? 'image/png' : 'image/jpeg';
+        // What it says it is, by its bytes, and within its bounds.
+        resolve(data.length && data.length <= THUMB.png && pictureType(data) === mime ? { mime, data } : null);
+      },
+    );
+    child.stdin?.on('error', () => {});
+    child.stdin?.end(SCALE_SCRIPT);
+  });
+}
+
 // ── the pictures ──
 
 export interface ThumbOptions {
   host?: ThumbHost;
   /** A PDF's first page (tests replace it; `null`: none). */
   pdf?: ((file: string, px: number) => Promise<ThumbImage | null>) | null;
+  /** A widget's picture scaled off the bridge's thread (tests replace it; `null`: none). */
+  scale?: ((file: string, px: number) => Promise<ThumbImage | null>) | null;
   fileMax?: number;
   /** Pictures given as they are before the shell is asked (`THUMB.inline`). */
   inline?: { small: number; large: number };
@@ -348,6 +532,8 @@ export interface ThumbOptions {
   /** Private copies at once, and their bytes together (`THUMB.copies`, `THUMB.copyBytes`). */
   copies?: number;
   copyBytes?: number;
+  /** The most pixels a picture may declare (`THUMB.maxPixels`). */
+  maxPixels?: number;
 }
 
 /** Room for private copies: at most `slots` at once and `bytes` together, given in the order asked. */
@@ -401,24 +587,32 @@ export class Thumbs {
   /** How many pictures were made (not taken from what is kept). */
   made = 0;
   private readonly pdf: ((file: string, px: number) => Promise<ThumbImage | null>) | null;
+  private readonly scale: ((file: string, px: number) => Promise<ThumbImage | null>) | null;
   private readonly fileMax: number;
   private readonly inline: { small: number; large: number };
   private readonly copyMax: number;
+  private readonly maxPixels: number;
   private readonly room: CopyRoom;
 
   constructor(opts: ThumbOptions = {}) {
     this.host = opts.host;
     this.pdf = opts.pdf === undefined ? windowsPdfPage : opts.pdf;
+    this.scale = opts.scale === undefined ? (process.platform === 'win32' ? windowsScaledPicture : null) : opts.scale;
     this.fileMax = opts.fileMax ?? THUMB.fileMax;
     this.inline = opts.inline ?? THUMB.inline;
+    this.maxPixels = opts.maxPixels ?? THUMB.maxPixels;
     const bytes = Math.max(1, opts.copyBytes ?? THUMB.copyBytes);
     // A copy always fits the room.
     this.copyMax = Math.min(opts.copyMax ?? THUMB.copyMax, bytes);
     this.room = new CopyRoom(Math.max(1, Math.floor(opts.copies ?? THUMB.copies)), bytes);
   }
 
-  /** A picture of the file that was checked at `px` wide (a data URL), or null when there is none. */
-  async thumb(file: ThumbFile, px: number): Promise<string | null> {
+  /**
+   * A picture of the file that was checked at `px` wide (a data URL), or null when there is none.
+   * `offThread`: a picture too big to give as it is is scaled in a process of its own before the shell
+   * is asked (a widget's pictures: many at once, at any width).
+   */
+  async thumb(file: ThumbFile, px: number, offThread = false): Promise<string | null> {
     const kind = thumbKind(file.path);
     if (!kind) return null;
     // By the very file: another one at the same path with the same size and time is another picture;
@@ -432,7 +626,7 @@ export class Thumbs {
     const run = before.then(async () => {
       const again = this.take(key);
       if (again !== undefined) return again;
-      const data = await this.make(file, kind, px);
+      const data = await this.make(file, kind, px, offThread);
       // Not read as it was checked (gone, locked, changed): none this time, and nothing is kept.
       if (data === undefined) return null;
       this.keep(key, stamp, file.path, data);
@@ -455,10 +649,12 @@ export class Thumbs {
    * Windows: a build moving a new one over it would fail) and is never held while waiting for room.
    * Undefined when the file could not be read as it was checked.
    */
-  private async make(file: ThumbFile, kind: ThumbKind, px: number): Promise<string | null | undefined> {
+  private async make(file: ThumbFile, kind: ThumbKind, px: number, offThread: boolean): Promise<string | null | undefined> {
     this.made++;
     const size = file.size;
-    const viaPath = (kind === 'pdf' && !!this.pdf) || !!this.host;
+    // A widget's picture: scaled in a process of its own before the shell is asked.
+    const scaled = kind === 'image' && offThread && !!this.scale;
+    const viaPath = (kind === 'pdf' && !!this.pdf) || !!this.host || scaled;
     const small = kind === 'image' && size <= (px >= 256 ? this.inline.large : this.inline.small);
     const copies = viaPath && size > 0 && size <= this.copyMax;
     if (small || !copies) {
@@ -467,6 +663,8 @@ export class Thumbs {
       const fh = await openChecked(file);
       if (!fh) return undefined;
       try {
+        // A picture that declares too many pixels is nobody's to decode: none (and that is kept).
+        if (kind === 'image' && (await tooManyPixels(fh, this.maxPixels))) return null;
         if (kind === 'image' && (small || !viaPath)) own = await this.itself(fh, file);
       } catch {
         return undefined;
@@ -481,6 +679,7 @@ export class Thumbs {
       const fh = await openChecked(file);
       if (!fh) return undefined;
       try {
+        if (kind === 'image' && (await tooManyPixels(fh, this.maxPixels))) return null;
         copy = await copyOut(fh, file, this.copyMax);
       } catch {
         return undefined;
@@ -494,7 +693,12 @@ export class Thumbs {
           const t = await this.viaPdf(this.pdf, copy.file, px);
           if (t?.data.length) return dataUrl(t.mime, t.data);
         }
-        // 3. The shell's own thumbnail (it holds the main process: one at a time, with a breather).
+        // 3. A widget's picture, scaled in a process of its own (never on the bridge's thread).
+        if (scaled && this.scale) {
+          const t = await this.scale(copy.file, px).catch(() => null);
+          if (t?.data.length && (t.mime === 'image/png' || t.mime === 'image/jpeg')) return dataUrl(t.mime, t.data);
+        }
+        // The shell's own thumbnail (it holds the main process: one at a time, with a breather).
         if (this.host) {
           const t = await this.viaHost(this.host, copy.file, px);
           if (t?.data.length && (t.mime === 'image/png' || t.mime === 'image/jpeg')) return dataUrl(t.mime, t.data);

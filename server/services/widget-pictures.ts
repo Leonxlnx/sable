@@ -1,4 +1,3 @@
-import { realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { App } from '../app';
@@ -6,7 +5,7 @@ import type { SessionMeta, TimelineItem } from '../../shared/protocol';
 import { folderNow } from '../core/contain';
 import { within } from '../core/handed';
 import { openOwnFile } from './git';
-import { currentFile, thumbKind, thumbSize, type ThumbFile, type Thumbs } from './thumbs';
+import { thumbFile, thumbKind, thumbSize, type ThumbFile, type Thumbs } from './thumbs';
 
 /**
  * Pictures in a widget (`widget.picture`): an agent shows a picture file of the chat by its path
@@ -19,11 +18,17 @@ import { currentFile, thumbKind, thumbSize, type ThumbFile, type Thumbs } from '
  *   followed below it (a link or junction on the way, the file itself a link, a hard link: refused,
  *   git.ts `openOwnFile`, established against the opened handle).
  * - Or a file the chat handed over (a finished share step) at its place outside the folder, where the
- *   person allowed that share: thumbs.ts `currentFile`, the file cards' own rule.
+ *   person allowed that share, by the phone's rule for a shared file (thumbs.ts `thumbFile`): the very
+ *   file the step handed over, unchanged, by the SHA-256 the share recorded. Another file put at that
+ *   place since is not what the person handed over: nothing. The path must be the granted file's own,
+ *   as the share recorded it: it is looked up in the share records before the disk is touched, so a
+ *   path nobody granted (a network path spelled with percent signs, a link that leads to a granted
+ *   file of another kind) costs no lookup at all and is never followed.
  * - A picture by its name (thumbs.ts `thumbKind` 'image') and by its bytes (PNG, JPEG, GIF, WebP;
  *   another kind only as the desktop shell's own thumbnail of it), at most `PICTURE.fileMax` bytes on
- *   disk, given as a data URL scaled to the width it is drawn at (thumbs.ts: the shell's thumbnail in
- *   the desktop app, the file itself within `THUMB.fileMax` in a dev bridge).
+ *   disk and `THUMB.maxPixels` by its header (read before anything is read whole), given as a data URL
+ *   scaled to the width it is drawn at (thumbs.ts: the shell's thumbnail in the desktop app, the file
+ *   itself within `THUMB.fileMax` in a dev bridge).
  * - Never: another scheme (http, data, a UNC or device path), anything outside both, a folder, a
  *   non-picture. Every refusal is the same `null` (the frame shows its quiet placeholder), so a hostile
  *   widget learns nothing about what exists.
@@ -56,6 +61,8 @@ export function pictureTarget(src: unknown, cwd: string): { path: string; plain:
   } else if (/^[a-z][a-z0-9+.-]*:/i.test(s) && !/^[a-z]:[\\/]/i.test(s)) return { refused: 'scheme' };
   // Network and device paths: never asked for (a lookup of \\host\share reaches out by itself).
   if (/^[\\/]{2}/.test(s)) return { refused: 'scheme' };
+  // A colon past the drive letter names a stream of a file on Windows (`notes.txt:hidden.png`): never a picture file.
+  if (process.platform === 'win32' && s.replace(/^[a-z]:/i, '').includes(':')) return { refused: 'scheme' };
   const abs = path.resolve(cwd, s);
   if (/^[\\/]{2}/.test(abs)) return { refused: 'scheme' };
   return { path: abs, plain: s };
@@ -75,7 +82,9 @@ export async function pictureFile(cwd: string, src: unknown, shares: () => Promi
   const names = [target.path];
   if (/%[0-9a-f]{2}/i.test(target.plain)) {
     try {
-      names.push(path.resolve(cwd, decodeURIComponent(target.plain)));
+      // By the same rules as the plain name: what it decodes to may be a network or device path.
+      const decoded = pictureTarget(decodeURIComponent(target.plain), cwd);
+      if (!('refused' in decoded)) names.push(decoded.path);
     } catch {
       /* not encoded after all */
     }
@@ -90,7 +99,7 @@ export async function pictureFile(cwd: string, src: unknown, shares: () => Promi
     if (!('refused' in got)) return got;
     last = got.refused;
     if (got.refused === 'outside') {
-      const handed = await handedFile(cwd, name, await shares());
+      const handed = handedFile(cwd, name, await shares());
       if (handed) return handed;
     }
   }
@@ -124,23 +133,24 @@ async function inFolder(cwd: string, abs: string): Promise<PictureFile | { refus
   }
 }
 
-/** A file a finished share step of the chat handed over from outside its folder, where the person allowed that share. */
-async function handedFile(cwd: string, abs: string, items: TimelineItem[]): Promise<PictureFile | null> {
-  let real: string;
-  try {
-    real = await realpath(abs);
-  } catch {
-    return null;
-  }
+/**
+ * A file a finished share step of the chat handed over from outside its folder, where the person allowed
+ * that share: only the very file that was handed over, unchanged, with the digest the share recorded
+ * (`thumbFile`: none without a digest, none once other bytes stand at that place). `abs` must be the
+ * granted file's own path as the share recorded it (its canonical one): the records are compared
+ * first, by name alone, and the disk is touched only for a path that was granted. A link to a granted
+ * file is not that path, and what was granted must itself be a picture by its name.
+ */
+function handedFile(cwd: string, abs: string, items: TimelineItem[]): PictureFile | null {
   const same = (a: string, b: string) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
   for (const item of items) {
     if (item.type !== 'tool' || item.kind !== 'share' || item.status !== 'done' || !Array.isArray(item.handed)) continue;
     for (let i = 0; i < item.handed.length; i++) {
       const h = item.handed[i];
-      if (!h?.granted || !same(h.path, real)) continue;
+      if (!h?.granted || typeof h.path !== 'string' || !same(path.resolve(h.path), abs) || thumbKind(h.path) !== 'image') continue;
       try {
-        const file = currentFile({ session: { cwd } as SessionMeta, items: [item] }, item.id, i);
-        if (file.size > PICTURE.fileMax) return null;
+        const file = thumbFile({ session: { cwd } as SessionMeta, items: [item] }, item.id, i);
+        if (!file.sha256 || !same(file.path, abs) || file.size > PICTURE.fileMax) return null;
         return file;
       } catch {
         return null;
@@ -184,7 +194,8 @@ export async function widgetPictureData(app: App, sessionId: string, src: unknow
   };
   const file = await pictureFile(cwd, src, shares);
   if ('refused' in file) return null;
-  const data = await thumbs.thumb(file, thumbSize(size, true));
+  // Off the bridge's thread: a widget shows a dozen at once, and the shell's thumbnail holds the main process for each.
+  const data = await thumbs.thumb(file, thumbSize(size, true), true);
   return data && /^data:image\/(png|jpeg|gif|webp);base64,/.test(data) ? data : null;
 }
 
