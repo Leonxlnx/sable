@@ -174,7 +174,8 @@ export const TurnFoot = memo(function TurnFoot({ turn, runs = false }: { turn: T
   const errorShown = turn.segments.some((s) => s.errors.length > 0);
   // A run of turns the agent began by itself (task notifications one after another) has Copy and Fork
   // once, under the newest (`handsActsOn`): a pair under each cut every notification from its answer.
-  const hasAnswer = answered && !runs && !commandOnly(items(), turn);
+  const ranOnly = commandOnly(items(), turn);
+  const hasAnswer = answered && !runs && !ranOnly;
 
   // What "Try again" sends: the turn's message, or a slash command as it was typed. A turn a
   // notification opened (a background task finished) has nothing of the person's to send again.
@@ -207,7 +208,8 @@ export const TurnFoot = memo(function TurnFoot({ turn, runs = false }: { turn: T
   if (!previews.length && !retryShown && !errorShownHere && (!shown || !parts.length) && !answered && !compareShown && turn.state !== 'interrupted') return null;
   // Inside a run of the agent's own turns, with nothing but Copy and Fork to show (handed on), no foot:
   // no bare line of figures between a notification's answer and the next notification.
-  if (runs && !previews.length && !retryShown && !errorShownHere && !canCheck && !compareShown && turn.state !== 'interrupted') return null;
+  // A command's output alone (no Copy and Fork): no empty line of hover figures under it either.
+  if ((runs || ranOnly) && !previews.length && !retryShown && !errorShownHere && !canCheck && !compareShown && turn.state !== 'interrupted') return null;
   // When the turn ended: with its facts in its foot, inside the column, at every width. A text carries
   // no time of its own (out in the margin it hung outside the column's edge); a running turn has none yet.
   const when = end?.type === 'turn' && end.ts ? endedParts(end.ts) : null;

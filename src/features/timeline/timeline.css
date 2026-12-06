@@ -3268,21 +3268,38 @@ button:hover > .row-caret {
   color: var(--text-3);
 }
 
-/* The end gap's own dissolve: what scrolls down toward the pane fades into the sheet's ink over the 28 px
-   above the pane's top, so no line, widget or step list stands cut at full ink on the composer, also a
-   little way from the end where "Jump to latest" does not show yet. At the end the last row rests above
-   it (the end gap is 40 px): nothing is laid over what is read. Static, no pointer, over the column only
-   (the margins keep the ground's light), like the away layer below. */
+/* The end gap's own dissolve: a little way from the end (scrolled up, short of "Jump to latest"), what
+   comes down toward the pane fades into the sheet's ink over the 28 px above the pane's top, so no line,
+   widget or step list stands cut at full ink on the composer. At the end it is not there: the last row
+   rests 40 px above the pane and the band's light under the dock is never covered. Static, no pointer,
+   over the column, falling off beyond its sides as the away layer below does; it comes and goes by a
+   short fade of its opacity. */
 .tl-foot-fade {
   position: absolute;
   left: 50%;
   bottom: calc(var(--dock-h, 150px) - 34px);
   z-index: 1;
-  width: min(calc(var(--column) + 48px), 100%);
+  width: min(calc(var(--column) + 120px), 100%);
   height: 28px;
   translate: -50% 0;
-  background: linear-gradient(to top, var(--sheet) 3px, color-mix(in srgb, var(--sheet) 70%, transparent) 12px, transparent);
+  background:
+    radial-gradient(60px 28px at 100% 100%, var(--sheet) 10%, color-mix(in srgb, var(--sheet) 60%, transparent) 45%, transparent 98%) 0 100% / 60px 28px no-repeat,
+    linear-gradient(to top, var(--sheet) 3px, color-mix(in srgb, var(--sheet) 70%, transparent) 12px, transparent) 50% 100% / min(var(--column), calc(100% - 120px)) 28px no-repeat,
+    radial-gradient(60px 28px at 0% 100%, var(--sheet) 10%, color-mix(in srgb, var(--sheet) 60%, transparent) 45%, transparent 98%) 100% 100% / 60px 28px no-repeat;
   pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 140ms var(--ease),
+    visibility 0s linear 140ms;
+}
+
+.tl[data-near] > .tl-foot-fade {
+  opacity: 1;
+  visibility: visible;
+  transition:
+    opacity 140ms var(--ease),
+    visibility 0s;
 }
 
 /* Away from the end ("Jump to latest" shows): the conversation sinks into the sheet's ink above the

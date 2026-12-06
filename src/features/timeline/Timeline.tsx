@@ -31,6 +31,8 @@ import './timeline.css';
 const STICK = 48;
 /** Further than this from the end, the "jump to latest" button shows. */
 const AWAY = 160;
+/** Scrolled this far from the end, the end gap's own dissolve shows over the pane's top edge (timeline.css `.tl-foot-fade`). */
+const NEAR = 6;
 /** The follower's natural frequency (rad/s): critically damped, so it never overshoots the end. */
 const FOLLOW_W = 24;
 /** The longest an open keeps its text unseen while a widget in view takes its first height (ms; `holdForWidgets`). */
@@ -254,6 +256,8 @@ export function Timeline({ sessionId }: { sessionId: string }) {
   const scrolled = useRef(0);
   const live = useRef(false);
   const [away, setAway] = useState(false);
+  // A little way from the end (the reader scrolled up, short of "Jump to latest"): the end gap's dissolve shows.
+  const [near, setNear] = useState(false);
   // The conversation's map is not part of a first message's frames: it mounts after the landing.
   const mapped = useStaged('landed');
   // Nor is it drawn while older pages of the chat still come (store.ts `readOlder`, nav-model.ts
@@ -459,6 +463,7 @@ export function Timeline({ sessionId }: { sessionId: string }) {
     lastTop.current = el.scrollTop;
     glide.current.pos = el.scrollTop;
     setAway(dist > AWAY);
+    setNear(dist > NEAR);
     return true;
   }, []);
 
@@ -774,7 +779,11 @@ export function Timeline({ sessionId }: { sessionId: string }) {
           // at once and on a spring of its own while the tray still waited for the page).
           pin();
         } else keepEndFollowing(prevWords, prevView);
-      } else setAway(el.scrollHeight - el.scrollTop - el.clientHeight > AWAY);
+      } else {
+        const off = el.scrollHeight - el.scrollTop - el.clientHeight;
+        setAway(off > AWAY);
+        setNear(off > NEAR);
+      }
       viewed();
     });
     // Border box: the end padding follows the dock's height and must re-pin too.
@@ -921,6 +930,7 @@ export function Timeline({ sessionId }: { sessionId: string }) {
     } else if (dist <= STICK && top >= lastTop.current) stuck.current = true;
     lastTop.current = top;
     setAway(!stuck.current && dist > AWAY);
+    setNear(!stuck.current && dist > NEAR);
   }, [pin]);
 
   // A plain passive listener: a scroll event arrives every frame of a scroll, and React's synthetic
@@ -937,6 +947,7 @@ export function Timeline({ sessionId }: { sessionId: string }) {
     if (!el) return;
     stuck.current = true;
     setAway(false);
+    setNear(false);
     lastTop.current = el.scrollTop;
     // The view travels there in sight (`wordsView`).
     jumped.current = performance.now();
@@ -959,6 +970,7 @@ export function Timeline({ sessionId }: { sessionId: string }) {
       const away = !stuck.current;
       stuck.current = true;
       setAway(false);
+      setNear(false);
       // From the end too (a steer into a running turn: its card is laid out at the end, the view kept
       // there): the scroll is at the end in this frame and the conversation rises by translate on the
       // rise's curve, as for a message sent at rest. The follower wrote those 83 px as scroll on the main
@@ -1009,7 +1021,7 @@ export function Timeline({ sessionId }: { sessionId: string }) {
   return (
     <TimelineCtx.Provider value={ctx}>
       {/* Away from the end the conversation sinks into ink above the dock (`.tl[data-away]::after`, a layer of the timeline's own that fades by a transition: an element with an animation of its own there sent every wheel step to the main thread). */}
-      <div className="tl" data-away={away || undefined}>
+      <div className="tl" data-away={away || undefined} data-near={(near && !away) || undefined}>
         {sizing && (
           <div className="tl-sizing" aria-hidden>
             <Reading sessionId={sessionId} stall={false} />
