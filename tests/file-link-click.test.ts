@@ -23,7 +23,7 @@ vi.mock('@/state/store', () => ({
 }));
 vi.stubGlobal('window', { open: () => null });
 
-const { openFileLink } = await import('@/lib/file-links');
+const { answerChat, openFileLink } = await import('@/lib/file-links');
 
 const click = (mods: { ctrlKey?: boolean; shiftKey?: boolean } = {}) => ({ preventDefault() {}, stopPropagation() {}, ctrlKey: false, metaKey: false, shiftKey: false, ...mods }) as never;
 
@@ -51,6 +51,23 @@ describe('a plain click on a file link', () => {
     expect(h.ui).toEqual([]);
   });
 
+  it('names its chat with every call, so the bridge looks at the path again (review 1)', () => {
+    openFileLink(click(), '/w/vier-bilder.zip', '/w', 's1');
+    openFileLink(click(), '/w/out/', '/w', 's1');
+    openFileLink(click({ ctrlKey: true }), '/w/notes.txt', '/w', 's1');
+    openFileLink(click(), '/w/page.html', '/w', 's1');
+    openFileLink(click(), '/w/notes.txt', '/w', 's1');
+    expect(h.calls).toEqual([
+      { method: 'fs.open', params: { path: '/w/vier-bilder.zip', reveal: false, sessionId: 's1' } },
+      { method: 'fs.open', params: { path: '/w/out/', reveal: true, sessionId: 's1' } },
+      { method: 'fs.open', params: { path: '/w/notes.txt', reveal: false, sessionId: 's1' } },
+      { method: 'fs.share', params: { path: '/w/page.html', root: '/w', sessionId: 's1' } },
+    ]);
+    // The side panel reads a file a link put there by that chat's rules; one it was not given by a link, as ever.
+    expect(answerChat('/w/notes.txt')).toBe('s1');
+    expect(answerChat('/w/other.txt')).toBeUndefined();
+  });
+
   it('shows a folder where it is, whatever the keys', () => {
     openFileLink(click(), '/w/out/', '/w');
     openFileLink(click({ ctrlKey: true }), 'D:/w/out' + String.fromCharCode(92), 'D:/w');
@@ -62,11 +79,16 @@ describe('a plain click on a file link', () => {
   });
 
   it('with Ctrl goes to the bridge, which decides (Ctrl+Shift shows the folder)', () => {
+    openFileLink(click({ ctrlKey: true }), '/w/notes.txt', '/w');
+    openFileLink(click({ ctrlKey: true, shiftKey: true }), '/w/notes.txt', '/w');
+    // A script or source file never goes to the system's own app: its folder.
     openFileLink(click({ ctrlKey: true }), '/w/main.py', '/w');
-    openFileLink(click({ ctrlKey: true, shiftKey: true }), '/w/main.py', '/w');
+    openFileLink(click({ ctrlKey: true }), '/w/server/app.ts', '/w');
     expect(h.calls).toEqual([
-      { method: 'fs.open', params: { path: '/w/main.py', reveal: false } },
+      { method: 'fs.open', params: { path: '/w/notes.txt', reveal: false } },
+      { method: 'fs.open', params: { path: '/w/notes.txt', reveal: true } },
       { method: 'fs.open', params: { path: '/w/main.py', reveal: true } },
+      { method: 'fs.open', params: { path: '/w/server/app.ts', reveal: true } },
     ]);
   });
 });

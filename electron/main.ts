@@ -1,5 +1,5 @@
 import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, Menu, nativeImage, powerMonitor, powerSaveBlocker, screen, session, shell, webContents, type MenuItemConstructorOptions, type Rectangle, type WebContents } from 'electron';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { writeDurableSync } from '../server/util/durable';
 import nodeModule from 'node:module';
 import path from 'node:path';
@@ -441,8 +441,6 @@ function guardGuest(contents: WebContents) {
 const agentHands = new Map<number, number>();
 /** Downloads (electron/downloads.ts): who may download on each page, those on their way and those saved this run, by token. */
 const downloadGate = new DownloadGate();
-/** The input that begins a gesture of the person's (a press, a key, a tap). */
-const PERSON_INPUT = new Set(['mouseDown', 'rawKeyDown', 'keyDown', 'touchStart', 'gestureTap']);
 const liveDownloads = new Map<string, { item: DownloadItemLike; file: string }>();
 const savedDownloads = new Map<string, string>();
 let downloadSeq = 0;
@@ -756,12 +754,23 @@ function hardenBrowser() {
       live: liveDownloads,
       saved: savedDownloads,
       token: () => String(++downloadSeq),
+      remove: (file) => {
+        try {
+          rmSync(file, { force: true });
+        } catch {
+          /* still there: it was said as not saved */
+        }
+      },
     });
   });
-  // The person asked a tab for an address themselves (its address field, a link in the conversation): if it is a file, it is theirs.
-  ipcMain.on('sable:browser-asked', (e, url: unknown) => {
+  // The person asked a tab for an address themselves (its address field, a link in the conversation): if that
+  // navigation is a file, it is theirs. Bound to the tab's own page; a tab with no page yet (0) gets it when its page attaches.
+  ipcMain.on('sable:browser-asked', (e, id: unknown, url: unknown) => {
     if (!fromApp(e) || typeof url !== 'string' || url.length > 4096) return;
-    downloadGate.personAsked(url, Date.now());
+    if (!id) return void downloadGate.personAsked(undefined, url, Date.now());
+    const guest = webContents.fromId(Number(id));
+    if (!guest || guest.isDestroyed() || guest.getType() !== 'webview' || guest.hostWebContents !== e.sender) return;
+    downloadGate.personAsked(guest.id, url, Date.now());
   });
   // Cancel and "Show in folder" from a download's toast: only a download of this run, by its token.
   ipcMain.on('sable:download-cancel', (e, token: unknown) => {
@@ -908,16 +917,28 @@ function harden() {
       // allowpopups only lets window.open reach guardGuest's handler, which never opens a window.
       delete params.preload;
       params.partition = BROWSER_PARTITION;
+      // The address the page about to attach starts on (an ask of the person's for a new tab is bound to it).
+      attachingSrc = typeof params.src === 'string' ? params.src : '';
     });
+    let attachingSrc = '';
     contents.on('did-attach-webview', (_e, guest) => {
       if (contents === win?.webContents) batchConsole(guest);
       guestDialogs(guest);
       // The person's own input on the page: what lets a download start (electron/downloads.ts). Agents
       // act through page scripts, which are not input; the gate counts their touch apart.
       const gid = guest.id;
+      if (contents === win?.webContents && attachingSrc) downloadGate.attached(gid, attachingSrc, Date.now());
+      attachingSrc = '';
       guest.on('input-event', (_ev, input) => {
-        if (PERSON_INPUT.has(input.type)) downloadGate.personInput(gid, Date.now());
+        const i = input as { type: string; isAutoRepeat?: boolean; modifiers?: string[] };
+        downloadGate.personEvent(gid, { type: i.type, repeat: i.isAutoRepeat === true || !!i.modifiers?.some((m) => /^isautorepeat$/i.test(m)) }, Date.now());
       });
+      // Another navigation of the page ends the person's ask for it; a document that loads ends the ask and the gesture.
+      guest.on('did-start-navigation', (ev, url, isInPlace, isMainFrame) => {
+        const d = ev as unknown as { url?: string; isSameDocument?: boolean; isMainFrame?: boolean };
+        if ((d.isMainFrame ?? isMainFrame) && !(d.isSameDocument ?? isInPlace)) downloadGate.navigationStarted(gid, d.url ?? url);
+      });
+      guest.on('did-navigate', () => downloadGate.committed(gid));
       guest.once('destroyed', () => downloadGate.forget(gid));
     });
     contents.setWindowOpenHandler(({ url }) => {

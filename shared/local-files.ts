@@ -28,17 +28,27 @@ function baseName(name: string): string {
 
 /**
  * Whether opening this file would run it as a program. A name with a stream (`a.txt:b.exe`) or no
- * readable name counts as one: when unsure, the folder is shown instead.
+ * readable name counts as one: when unsure, the folder is shown instead. A name that is only an
+ * ending (".exe", ".cmd") is that kind of file to the system too.
  */
 export function runsAsProgram(name: string): boolean {
   const base = baseName(name);
   if (!base || base.includes(':')) return true;
   const dot = base.lastIndexOf('.');
-  if (dot <= 0) return false;
+  if (dot < 0) return false;
   return PROGRAMS.has(base.slice(dot + 1).toLowerCase());
 }
 
-const RESERVED = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(\..*)?$/i;
+/** A device's name, with or without an ending, also with spaces before the dot ("con .txt" is the console too). */
+const RESERVED = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]) *(\..*)?$/i;
+
+/** The last look at a name before it is used: no closing dot or space (Windows drops them: "a.exe." is a.exe), never empty, never a device. */
+function finalName(name: string): string {
+  let out = name.replace(/[. ]+$/, '');
+  if (!out) out = 'download';
+  if (RESERVED.test(out)) out = `_${out}`;
+  return out;
+}
 
 /** A file name a page or a server gave, safe as a name in a folder: no folders, no characters Windows refuses, never empty or a device name. */
 export function safeFileName(name: string): string {
@@ -50,9 +60,10 @@ export function safeFileName(name: string): string {
   if (out.length > 180) {
     const dot = out.lastIndexOf('.');
     const ext = dot > 0 && out.length - dot <= 16 ? out.slice(dot) : '';
-    out = out.slice(0, 180 - ext.length) + ext;
+    // The cut can end on a dot or a space, before the ending or as the name's own end.
+    out = out.slice(0, 180 - ext.length).replace(/[. ]+$/, '') + ext;
   }
-  return out;
+  return finalName(out);
 }
 
 /**
@@ -67,10 +78,10 @@ export function freeName(name: string, taken: (n: string) => boolean, tries = 10
   const stem = m[1] || safe;
   const ext = m[1] ? (m[2] ?? '') : '';
   for (let i = 1; i <= tries; i++) {
-    const next = `${stem} (${i})${ext}`;
+    const next = finalName(`${stem} (${i})${ext}`);
     if (!taken(next)) return next;
   }
-  return `${stem} (${Date.now()})${ext}`;
+  return finalName(`${stem} (${Date.now()})${ext}`);
 }
 
 /** Endings of an address that serve a page. */
@@ -104,21 +115,33 @@ export function isPageUrl(url: string): boolean {
  * Types the system may open for the person (`fs.open`): documents, pictures, sound and video, archives,
  * and text that opens in a viewer or editor. An allowlist: anything else (a program, a script whose
  * default app runs it, a disk image, a remote-desktop or sandbox file, a theme, a type not named here)
- * is shown in its folder instead of opened.
+ * is shown in its folder instead of opened. Scripts and source (`SOURCE`: .ts, .tsx, .mjs and the
+ * like) are never on it: what the system does with one is whatever is installed for it, which may
+ * run it. They are read in the side panel or shown in their folder.
  */
 const OPENS = new Set([
   'pdf', 'txt', 'md', 'markdown', 'rtf', 'csv', 'tsv', 'log', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'odt', 'ods', 'odp', 'epub', 'pages', 'numbers', 'key',
   'png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'tif', 'tiff', 'ico', 'heic', 'heif', 'svg', 'psd', 'ai', 'sketch', 'fig', 'xcf',
   'mp3', 'wav', 'ogg', 'oga', 'flac', 'm4a', 'aac', 'opus', 'mp4', 'm4v', 'mov', 'webm', 'mkv', 'avi', 'wmv',
   'zip', '7z', 'rar', 'tar', 'gz', 'tgz', 'bz2', 'xz', 'zst',
-  'json', 'jsonc', 'yaml', 'yml', 'toml', 'xml', 'ini', 'cfg', 'conf', 'html', 'htm', 'css', 'scss', 'less', 'ts', 'tsx', 'jsx', 'mts', 'cts',
+  'json', 'jsonc', 'yaml', 'yml', 'toml', 'xml', 'ini', 'cfg', 'conf', 'html', 'htm', 'css', 'scss', 'less',
   'c', 'h', 'cc', 'cpp', 'hpp', 'rs', 'go', 'java', 'kt', 'swift', 'cs', 'sql', 'graphql', 'proto', 'lock', 'diff', 'patch',
   'blend', 'fbx', 'stl', 'glb', 'gltf', 'obj',
 ]);
 
-/** Whether the system may open this file for the person (`OPENS`); a file with no name ending never is. */
+/** Scripts and source a runtime on this machine may run when the system opens them: preview or reveal only. */
+const SOURCE = new Set(['ts', 'mts', 'cts', 'tsx', 'jsx', 'js', 'mjs', 'cjs', 'ps1', 'bat', 'cmd', 'vbs', 'py', 'sh', 'php', 'lua', 'tcl', 'awk', 'groovy', 'gradle', 'kts', 'swift', 'go', 'java', 'cs', 'csx', 'fsx', 'ipynb']);
+
+/** Whether a file is a script or source (`SOURCE`). */
+export function isSource(name: string): boolean {
+  const base = baseName(name);
+  const dot = base.lastIndexOf('.');
+  return dot >= 0 && SOURCE.has(base.slice(dot + 1).toLowerCase());
+}
+
+/** Whether the system may open this file for the person (`OPENS`); a file with no name ending, a program, a script or source never is. */
 export function opensWithSystem(name: string): boolean {
-  if (runsAsProgram(name)) return false;
+  if (runsAsProgram(name) || isSource(name)) return false;
   const base = baseName(name);
   const dot = base.lastIndexOf('.');
   return dot > 0 && OPENS.has(base.slice(dot + 1).toLowerCase());

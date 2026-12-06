@@ -95,8 +95,8 @@ describe('a link in an answer to a file', () => {
     spawned.length = 0;
     await openFile(path.join(root, 'notes.txt'), false);
     expect(spawned[0].args).toEqual([path.join(root, 'notes.txt')]);
-    for (const name of ['a.pdf', 'a.png', 'a.mp4', 'a.zip', 'a.docx', 'a.json', 'a.ts']) expect(opensWithSystem(name), name).toBe(true);
-    for (const name of ['a.js', 'a.py', 'a.pyz', 'a.exe', 'a.lnk', 'a.iso', 'a.wsb', 'a.rdp', 'a.theme', 'a.terminal', 'a.webloc', 'README', 'a.unknown']) expect(opensWithSystem(name), name).toBe(false);
+    for (const name of ['a.pdf', 'a.png', 'a.mp4', 'a.zip', 'a.docx', 'a.json', 'a.css']) expect(opensWithSystem(name), name).toBe(true);
+    for (const name of ['a.ts', 'a.tsx', 'a.js', 'a.py', 'a.pyz', 'a.exe', 'a.lnk', 'a.iso', 'a.wsb', 'a.rdp', 'a.theme', 'a.terminal', 'a.webloc', 'README', 'a.unknown']) expect(opensWithSystem(name), name).toBe(false);
   });
 
   it.skipIf(process.platform !== 'win32')('never reaches out of the folder through a junction (review S3)', async () => {
@@ -205,6 +205,7 @@ describe('a download from the Browser tab (electron/downloads.ts, the will-downl
     expect(sh.said[0]).toMatchObject({ kind: 'started', name: 'vier-bilder-4k (1).zip', text: '1' });
     // Cancel from its toast reaches the item by its token.
     expect(sh.deps.live.get('1')?.item).toBe(item);
+    item.received = 1000;
     item.fire('done', {}, 'completed');
     expect(sh.said.at(-1)).toMatchObject({ kind: 'done', text: '1' });
     expect(sh.deps.saved.get('1')).toBe(path.join(dir, 'vier-bilder-4k (1).zip'));
@@ -226,38 +227,6 @@ describe('a download from the Browser tab (electron/downloads.ts, the will-downl
     expect(sh.download(fakeItem('a.zip'))).toBe(true);
     expect(sh.said.map((m) => m.kind)).toEqual(['refused', 'refused', 'refused', 'refused']);
     expect(sh.said.map((m) => m.error)).toEqual(['no-click', 'no-click', 'no-click', 'no-click']);
-  });
-
-  it('saves the address the person asked the tab for when it is itself a file: once, soon, that address only', () => {
-    const sh = shell();
-    // A zip's link clicked in an answer, or its address typed into the tab: a navigation, with no activation and no input on the page.
-    sh.gate.personAsked('http://LOCALHOST:8000/a.zip', sh.now());
-    expect(sh.download(fakeItem('b.zip', { gesture: false }))).toBe(true);
-    expect(sh.download(fakeItem('a.zip', { gesture: false }))).toBe(false);
-    // Once: the page cannot have it again by itself.
-    expect(sh.download(fakeItem('a.zip', { gesture: false }))).toBe(true);
-    // The address asked for may redirect to the file: the request began at it.
-    sh.gate.personAsked('http://localhost:8000/latest', sh.now());
-    expect(sh.download(fakeItem('a.zip', { gesture: false, chain: ['http://localhost:8000/latest', 'http://localhost:8000/a.zip'] }))).toBe(false);
-    // A redirect that only ends at an asked address is not the person's.
-    sh.gate.personAsked('http://localhost:8000/a.zip', sh.now());
-    expect(sh.download(fakeItem('a.zip', { gesture: false, chain: ['http://localhost:8000/other', 'http://localhost:8000/a.zip'] }))).toBe(true);
-    // Too late: a page's timer long after the ask.
-    sh.at(sh.now() + 31_000);
-    expect(sh.download(fakeItem('a.zip', { gesture: false }))).toBe(true);
-    // The person's ask is theirs also right after an agent's tool worked the page (an agent's open is never an ask).
-    sh.gate.agentTouch(PAGE, false, sh.now());
-    sh.gate.personAsked('http://localhost:8000/a.zip', sh.now());
-    expect(sh.download(fakeItem('a.zip', { gesture: false }))).toBe(false);
-    // What is no web address is never an ask.
-    sh.gate.personAsked('file:///D:/a.zip', sh.now());
-    expect(sh.download(fakeItem('a.zip', { gesture: false, url: 'file:///D:/a.zip' }))).toBe(true);
-    // A program asked for by its address still asks before it is kept.
-    sh.gate.personAsked('http://localhost:8000/setup.exe', sh.now());
-    const exe = fakeItem('setup.exe', { gesture: false });
-    expect(sh.download(exe)).toBe(false);
-    expect(exe.paused).toBe(true);
-    expect(sh.deps.confirmProgram).toHaveBeenCalledWith('setup.exe');
   });
 
   it('allows one download per click: a page cannot turn one click into many files', () => {

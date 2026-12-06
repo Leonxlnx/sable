@@ -4,6 +4,7 @@ import { CopyButton } from '@/components/CopyButton';
 import { Markdown } from '@/components/Markdown';
 import { Icon } from '@/icons';
 import { bridge } from '@/lib/bridge';
+import { answerChat } from '@/lib/file-links';
 import { formatBytes, langFromPath, relPath } from '@/lib/format';
 import { focusComposer } from '@/state/hooks';
 import { useStore } from '@/state/store';
@@ -33,7 +34,8 @@ export function FilePreview({ path, cwd, status, onBack }: { path: string; cwd: 
     setData(null);
     setError(null);
     bridge
-      .call('fs.read', { path, maxBytes: MAX_READ })
+      // A file an answer's link opened here is read by its chat's rules: checked again by the bridge, from the opened handle.
+      .call('fs.read', { path, maxBytes: MAX_READ, ...(answerChat(path) ? { sessionId: answerChat(path) } : {}) })
       .then((r) => live && setData(r))
       .catch((err: Error) => live && setError(err.message || String(err)));
     return () => {

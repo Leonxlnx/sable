@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { DropdownMenu as RM } from 'radix-ui';
+import { downloadNav } from './download-nav';
 import { downloadNote } from './download-words';
 import { watchDownloads } from './download-toasts';
 import type { Attachment } from '@shared/protocol';
@@ -82,6 +83,8 @@ interface BrowserEvent extends PageLogEvent {
   kind?: string;
   answer?: string;
   text?: string;
+  /** 'download': the address the download's request began at (before any redirect). */
+  from?: string;
 }
 
 interface DesktopApi {
@@ -94,8 +97,8 @@ interface DesktopApi {
     setShown?(webContentsId: number, shown: boolean): void;
     pending?(webContentsId: number): Promise<{ count: number; quietMs: number; urls: string[] }>;
     run?(webContentsId: number, code: string, gesture?: boolean): Promise<unknown>;
-    /** The person asked a tab for this address themselves: a file at that very address is theirs to download (electron/downloads.ts). */
-    asked?(url: string): void;
+    /** The person asked a tab for this address themselves: if that navigation of the tab's page (0: no page yet) is a file, it is theirs to download (electron/downloads.ts). */
+    asked?(webContentsId: number, url: string): void;
     onEvent(cb: (e: BrowserEvent) => void): () => void;
   };
 }
@@ -138,6 +141,8 @@ interface View {
   restarting?: boolean;
   navTimer?: ReturnType<typeof setTimeout>;
   visitTimer?: ReturnType<typeof setTimeout>;
+  /** The address the tab was last asked for, until a document commits: a download of it is this navigation's (download-nav.ts). */
+  pending?: string;
   unregister: () => void;
 }
 
@@ -229,6 +234,9 @@ export function BrowserTab({ sessionId, active }: { sessionId: string; active: b
   // The shell can commit before the webview tells the window its guest id. Keep those first
   // events in channel order until attachment, bounded even if a view never attaches.
   const attachingLog = useRef<BrowserEvent[]>([]);
+  /** Download events of a page whose view has not learned its id yet, and what handles one (set below). */
+  const attachingDl = useRef<BrowserEvent[]>([]);
+  const onDownload = useRef<(e: BrowserEvent, v: View) => void>(() => {});
   const input = useRef<HTMLInputElement>(null);
   const toast = useStore((s) => s.toast);
   const [finding, setFinding] = useState(false);
@@ -373,6 +381,9 @@ export function BrowserTab({ sessionId, active }: { sessionId: string; active: b
         if (v.wcId) {
           for (const e of attachingLog.current) if (e.id === v.wcId) receivePageLog(tid, e);
           attachingLog.current = attachingLog.current.filter((e) => e.id !== v.wcId);
+          const mine = attachingDl.current.filter((e) => e.id === v.wcId);
+          attachingDl.current = attachingDl.current.filter((e) => e.id !== v.wcId);
+          for (const e of mine) onDownload.current(e, v);
           syncShown();
           pageAttached(tid);
         }
@@ -420,6 +431,7 @@ export function BrowserTab({ sessionId, active }: { sessionId: string; active: b
       });
       on('did-navigate', (e) => {
         if (!e.url) return;
+        v.pending = undefined;
         // What the old document reported last lands before the new one starts.
         flushSoon();
         // The log starts empty once, on the shell's own `doc` event, in order with the batches.
@@ -582,22 +594,29 @@ export function BrowserTab({ sessionId, active }: { sessionId: string; active: b
       for (const v of views.current.values()) if (v.wcId === id) return v;
       return undefined;
     };
+    onDownload.current = (e, from) => {
+      const note = downloadNote(e);
+      if (note) pageHappened(from.tabId, { note });
+      // Only a download that is this tab's own pending navigation changes the tab (download-nav.ts).
+      const url = from.el.getURL?.() ?? '';
+      const act = downloadNav(e, { pending: from.pending, shown: url, canGoBack: !!from.el.canGoBack?.(), named: getPage(from.tabId).url });
+      if (!act) return;
+      from.pending = undefined;
+      if (act === 'close') return void closeTab(sessionId, from.tabId);
+      // The address asked for was a file, not a page: the tab still shows the page it showed, and says so.
+      const was = shownBefore.current.get(from.tabId);
+      setPage(from.tabId, { url, loading: false, title: was?.url === url ? was.title : (from.el.getTitle?.() ?? ''), favicon: was?.url === url ? was.favicon : undefined });
+    };
     const off = desktop?.browser?.onEvent((e) => {
       if (e.type === 'download') {
         // The toasts are the app's, for every chat (download-toasts.ts); the tab whose page it was tells
         // the agent, and a tab opened for a download alone goes instead of staying white.
         const from = byWc(e.id);
-        if (!from) return;
-        const note = downloadNote(e);
-        if (note) pageHappened(from.tabId, { note });
-        if (e.kind === 'started' || e.kind === 'refused') {
-          const url = from.el.getURL?.() ?? '';
-          if ((!url || url === 'about:blank' || url === e.url) && !from.el.canGoBack?.()) closeTab(sessionId, from.tabId);
-          else if (url && url !== 'about:blank' && getPage(from.tabId).url !== url) {
-            // The address asked for was a file, not a page: the tab still shows the page it showed, and says so.
-            const was = shownBefore.current.get(from.tabId);
-            setPage(from.tabId, { url, loading: false, title: was?.url === url ? was.title : (from.el.getTitle?.() ?? ''), favicon: was?.url === url ? was.favicon : undefined });
-          }
+        if (from) return void onDownload.current(e, from);
+        // A new tab's page can download before its view has learned its id: kept for that view (a few, briefly).
+        if (e.id && [...views.current.values()].some((view) => !view.wcId)) {
+          attachingDl.current.push(e);
+          if (attachingDl.current.length > 16) attachingDl.current.shift();
         }
         return;
       }
@@ -690,12 +709,14 @@ export function BrowserTab({ sessionId, active }: { sessionId: string; active: b
         // An address the person gives while an ask's page is still on its way ends that ask.
         const nav = ask ? navAsked(url, ask.seq) : navLeft(getPage(tid));
         // The person's own ask (the address field, a link in the conversation, never an agent's open): the shell saves that address if it is a file.
-        if (!ask) desktop?.browser?.asked?.(url);
+        if (!ask) desktop?.browser?.asked?.(views.current.get(tid)?.wcId ?? 0, url);
         // What the tab shows now: an address that turns out to be a file leaves it on show (see the 'download' event).
         const was = getPage(tid);
         if (was.url && !was.error) shownBefore.current.set(tid, { url: was.url, title: was.title, favicon: was.favicon });
         setPage(tid, { url, title: '', favicon: undefined, error: undefined, errorCode: undefined, crashed: undefined, hung: undefined, loading: true, phase: 1, nav });
         if (!ensureView(tid, url)) load(tid, url);
+        const view = views.current.get(tid);
+        if (view) view.pending = url;
       } else {
         pushHistory(tid, url);
         // A framed page reports no navigation of its own: its load's end is the document.

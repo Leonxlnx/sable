@@ -29,6 +29,8 @@ interface BrowserEvent {
   kind?: string;
   answer?: string;
   text?: string;
+  /** 'download': the address the download's request began at (before any redirect). */
+  from?: string;
 }
 
 interface WindowState {
@@ -102,8 +104,8 @@ contextBridge.exposeInMainWorld('sableDesktop', {
     revealDownload: (token: string) => ipcRenderer.send('sable:download-reveal', String(token)),
     /** Cancels a download of this run that is still on its way. */
     cancelDownload: (token: string) => ipcRenderer.send('sable:download-cancel', String(token)),
-    /** The person asked a tab for this address themselves (the address field, a link in the conversation): a file at that very address is saved. Never for an agent's open. */
-    asked: (url: string) => ipcRenderer.send('sable:browser-asked', String(url)),
+    /** The person asked a tab for this address themselves (the address field, a link in the conversation): if that navigation of the tab's page (0: a tab with no page yet) is a file, it is saved. Never for an agent's open. */
+    asked: (webContentsId: number, url: string) => ipcRenderer.send('sable:browser-asked', Number(webContentsId) || 0, String(url)),
     /** Which page is in front: the others are muted and slowed down by the shell. */
     setShown: (webContentsId: number, shown: boolean) => ipcRenderer.send('sable:browser-shown', Number(webContentsId), !!shown),
     /** An agent's tool starts (`on`) or ends its work on a page: a dialog the page raises meanwhile is answered at once and reported ('dialog'). */
@@ -142,6 +144,7 @@ contextBridge.exposeInMainWorld('sableDesktop', {
           kind: str(msg?.kind)?.slice(0, 20),
           answer: str(msg?.answer)?.slice(0, 20),
           text: str(msg?.text)?.slice(0, 500),
+          from: str(msg?.from)?.slice(0, 4096),
         });
       const listener = (_e: unknown, msg: unknown) => {
         if (Array.isArray(msg)) for (const m of msg) one(m);

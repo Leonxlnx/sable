@@ -159,6 +159,15 @@ export async function fsRead(
   } catch (err) {
     throw new Error(`Cannot open ${file}: ${(err as Error).message}`);
   }
+  return readFrom(fh, file, maxBytes);
+}
+
+/** `fsRead` from a file already opened (and checked by whoever opened it); closes it. */
+export async function readFrom(
+  fh: import('node:fs/promises').FileHandle,
+  file: string,
+  maxBytes = 512 * 1024,
+): Promise<{ path: string; content: string; truncated: boolean; size: number; binary: boolean }> {
   try {
     const st = await fh.stat();
     if (st.isDirectory()) throw new Error(`Cannot read ${file}: it is a folder`);
@@ -417,6 +426,7 @@ export function registerFs(app: App, opts: { home?: string } = {}) {
   const home = opts.home ?? os.homedir();
   app.register('fs.roots', () => fsRoots(home));
   app.register('fs.list', ({ path: p }) => fsList(p));
-  app.register('fs.read', ({ path: p, maxBytes }) => fsRead(p, maxBytes));
+  // A file an answer's link names is read by the chat's own rules (files.ts `readChatFile`): looked at again now, from its opened handle.
+  app.register('fs.read', async ({ path: p, maxBytes, sessionId }) => (sessionId ? (await import('./files')).readChatFile(app, sessionId, p, maxBytes) : fsRead(p, maxBytes)));
   app.register('fs.search', ({ cwd, query, limit }) => fsSearch(cwd, query, limit));
 }

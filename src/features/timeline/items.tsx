@@ -178,8 +178,8 @@ export const LiveText = memo(function LiveText({ text, streaming, id }: { text: 
     return () => window.clearTimeout(t);
   }, [live, resting]);
   // Once settled, the files the answer names become links.
-  const { cwd } = useTimeline();
-  const files = useResolvedFiles(text, cwd || undefined, !live);
+  const { cwd, sessionId } = useTimeline();
+  const files = useResolvedFiles(text, cwd || undefined, !live, sessionId);
   return (
     <FileLinksProvider value={files}>
       <Markdown text={live ? steadyTail(text.slice(0, len)) : text} streaming={live} head={live ? (resting ? 'rest' : 'live') : leaving ? 'out' : undefined} />
