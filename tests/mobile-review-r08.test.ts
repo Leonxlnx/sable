@@ -178,8 +178,9 @@ describe.skipIf(!EDGE)('laid out with the phone\'s own stylesheets (review r08)'
         const fade = getComputedStyle(document.querySelector('.screen.diff')!, '::after');
         return { last: document.querySelector('[data-i="79"]')!.getBoundingClientRect().bottom, fadeTop: innerHeight - parseFloat(fade.height) };
       });
-      // the fade begins at the screen's bottom less the inset and 44 px: the last line ends above it
-      expect(r.fadeTop, `${sab}`).toBeCloseTo(915 - sab - 44, 0);
+      // the fade begins at the screen's bottom less the inset and 66 px (cook r11: solid where the field's cells
+      // begin, 36 px): the last line ends above it
+      expect(r.fadeTop, `${sab}`).toBeCloseTo(915 - sab - 66, 0);
       expect(r.last, `inset ${sab}`).toBeLessThanOrEqual(r.fadeTop + 0.5);
       await page.close();
     }

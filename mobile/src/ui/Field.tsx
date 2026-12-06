@@ -414,7 +414,9 @@ export function Field({
       const el = clearEl();
       if (!el) return 0;
       const r = el.getBoundingClientRect();
-      let end = r.bottom;
+      // cook r11, part two: a list that scrolls to the screen's foot under an ink fade of its own (the diff: changes.css
+      // `--clear-foot`) lets the cells into that fade, where no word reads: before, its field drew nothing at all
+      let end = r.bottom - (parseFloat(getComputedStyle(el).getPropertyValue('--clear-foot')) || 0);
       if (el.scrollHeight <= el.clientHeight + 1) {
         end = r.top;
         for (const c of Array.from(el.children)) end = Math.max(end, c.getBoundingClientRect().bottom);

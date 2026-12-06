@@ -112,7 +112,8 @@
   right: 0;
   bottom: calc(100% - var(--r-sheet) - 1px);
   width: 100%;
-  height: calc(200px + var(--r-sheet) + 1px);
+  /* (lib/haze.ts SHEET_LIGHT_UP: cook r11, 340 px) */
+  height: calc(340px + var(--r-sheet) + 1px);
   image-rendering: pixelated;
   pointer-events: none;
 }

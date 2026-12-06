@@ -115,10 +115,12 @@ export const BEAT_OVER_WORDS = false;
  * `SHEET_CELLS_UP` px over the edge (where the shade above a sheet is whole, so no word reads there) a few of the
  * field's cells, thinning with height. Low: it is seen through no scrim, so its own strength is the whole of it.
  */
-export const SHEET_LIGHT_UP = 200;
+/* cook r11, part two: the tint rises higher, so the field reads over the scrim beyond the foot (it went black a
+   short way over a sheet, critic r16 #1); its cells a little fuller in the strip where the shade is whole */
+export const SHEET_LIGHT_UP = 340;
 export const SHEET_LIGHT_FULL = 0.3;
-export const SHEET_CELLS_UP = 52;
-export const SHEET_CELLS_FULL = 0.16;
+export const SHEET_CELLS_UP = 56;
+export const SHEET_CELLS_FULL = 0.2;
 /** The tint's cover `up` px over the sheet's edge at `x` across a sheet `width` wide. */
 export function sheetTint(up: number, x: number, width: number): number {
   if (up >= SHEET_LIGHT_UP) return 0;

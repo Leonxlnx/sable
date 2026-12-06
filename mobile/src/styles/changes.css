@@ -320,8 +320,24 @@ button.chg-row:active {
   flex: 1;
   overflow-y: auto;
   overscroll-behavior: contain;
-  /* review r08 #1: the last line scrolls clear of the foot's ink fade (sab + 44 px, solid from sab + 8): 8 px over it */
-  padding: calc(var(--sat) + var(--bar-h) + 6px) 0 max(calc(var(--foot-h, 0px) + 20px), calc(var(--sab) + 52px));
+  /* review r08 #1: the last line scrolls clear of the foot's ink fade (sab + 66 px since cook r11): 8 px over it */
+  padding: calc(var(--sat) + var(--bar-h) + 6px) 0 max(calc(var(--foot-h, 0px) + 20px), calc(var(--sab) + 74px));
+  /* cook r11, part two: the foot's light stands in the ink at the screen's foot (ui/Field.tsx `clear`): its cells begin
+     where the foot's fade (`.screen.diff::after`) has taken the lines to ink, 36 px over the inset, never over a line
+     that reads; with the field on, the screen is no longer the same as with it off */
+  --clear-foot: calc(var(--sab) + 36px);
+}
+
+/* (a length, so the field reads it in px whatever it is made of) */
+@property --clear-foot {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+/* the light over the foot's ink, under the comment pane: under the ink it could not be seen at all */
+.screen.diff > .foot-light {
+  z-index: 2;
 }
 
 .dl {
@@ -855,8 +871,10 @@ button.chg-row:active {
   left: 0;
   right: 0;
   bottom: 0;
-  height: calc(var(--sab) + 44px);
-  background: linear-gradient(rgb(7 7 8 / 0), var(--bg) calc(100% - var(--sab) - 8px));
+  /* cook r11, part two: solid from 36 px over the inset, where the field's cells begin (`--clear-foot`), so no cell
+     stands on a line half gone (line 35 stood at a tenth under them) */
+  height: calc(var(--sab) + 66px);
+  background: linear-gradient(rgb(7 7 8 / 0), var(--bg) calc(100% - var(--sab) - 36px));
   pointer-events: none;
 }
 

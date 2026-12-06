@@ -107,6 +107,8 @@ class NoObserver {
 vi.stubGlobal('ResizeObserver', NoObserver);
 vi.stubGlobal('MutationObserver', NoObserver);
 vi.stubGlobal('Element', class {});
+// a box's custom properties (Field reads a list's `--clear-foot`, changes.css)
+vi.stubGlobal('getComputedStyle', (el: { clearFoot?: number }) => ({ getPropertyValue: (name: string) => (name === '--clear-foot' && el.clearFoot ? `${el.clearFoot}px` : '') }));
 
 /** Runs the frames asked for, a vsync (16 ms) apart, until none is asked or `max` ran; how many ran. */
 function drain(max = 400): number {
@@ -122,7 +124,7 @@ function drain(max = 400): number {
 }
 
 /** A canvas 120 x 200 CSS px with a screen (its parent) that holds `kids` (selector to a box). */
-function fakeCanvas(kids: Record<string, { top: number; bottom: number; scrolls?: boolean; rows?: number[] }> = {}) {
+function fakeCanvas(kids: Record<string, { top: number; bottom: number; scrolls?: boolean; rows?: number[]; clearFoot?: number }> = {}) {
   const ctx = { createImageData: vi.fn((w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4), width: w, height: h })), putImageData: vi.fn() };
   let w = 0;
   let sized = 0;
@@ -135,6 +137,7 @@ function fakeCanvas(kids: Record<string, { top: number; bottom: number; scrolls?
         scrollHeight: k.scrolls ? 9999 : k.bottom - k.top,
         clientHeight: k.bottom - k.top,
         children: (k.rows ?? []).map((b) => ({ getBoundingClientRect: () => ({ bottom: b }) })),
+        clearFoot: k.clearFoot,
       };
     },
     addEventListener() {},
@@ -308,6 +311,16 @@ describe('#3 a foot under a list on the ink lights no cell above its rows', () =
     mount(Field, canvas)({ ...foot, clear: '.diff-scroll' });
     drain();
     expect(litRowsOf(ctx).rows).toEqual([]);
+  });
+
+  it("a list that scrolls under an ink fade of its own (the diff's foot): cells only inside that fade, under its gap", () => {
+    const { canvas, ctx } = fakeCanvas({ '.diff-scroll': { top: 0, bottom: 200, scrolls: true, clearFoot: 60 } });
+    mount(Field, canvas)({ ...foot, clear: '.diff-scroll' });
+    drain();
+    const { rows } = litRowsOf(ctx);
+    expect(rows.length).toBeGreaterThan(0);
+    // canvas rows are 2 px: the first lit cell stands at or under the fade's top (140) and its gap (12)
+    expect(rows[0] * 2).toBeGreaterThanOrEqual(200 - 60 + 12);
   });
 });
 
