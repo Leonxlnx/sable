@@ -599,7 +599,7 @@ export function useRecent(): Visit[] {
 
 /* ── local pages mentioned in this session ── */
 
-type Target = { url: string; label: string };
+export type Target = { url: string; label: string };
 const targetCache = new WeakMap<object, Target[]>();
 
 function itemTargets(item: TimelineItem): Target[] {
@@ -616,6 +616,25 @@ function itemTargets(item: TimelineItem): Target[] {
 }
 
 /**
+ * The pages to list, newest first, each once by its label and by its address. A page an answer named
+ * with a path ("localhost:5173/app") and a run in the Terminal tab announced (labelled by its host
+ * alone, "localhost:5173") came twice with one address: two rows keyed alike, whose old rows React
+ * may leave standing.
+ */
+export function pickPreviews(found: { t: Target; ts: number; order: number }[], limit: number): Target[] {
+  const sorted = [...found].sort((a, b) => b.ts - a.ts || a.order - b.order);
+  const out: Target[] = [];
+  const seen = new Set<string>();
+  for (const f of sorted) {
+    if (seen.has(`l:${f.t.label}`) || seen.has(`u:${f.t.url}`)) continue;
+    seen.add(`l:${f.t.label}`);
+    seen.add(`u:${f.t.url}`);
+    if (out.push(f.t) >= limit) break;
+  }
+  return out;
+}
+
+/**
  * Local pages this session's answers mention or its commands and the panel terminal printed, one
  * per host and port, newest first. Only call it while the start view shows: it follows streaming.
  */
@@ -629,15 +648,7 @@ export function usePreviews(sessionId: string, limit = 4): Target[] {
     let order = 0;
     for (const item of Object.values(items ?? {})) for (const t of itemTargets(item)) found.push({ t, ts: item.ts, order: order++ });
     for (const run of getRuns(sessionId)) for (const u of [...run.urls].reverse()) found.push({ t: { url: u.url, label: u.label }, ts: run.startedAt, order: order++ });
-    found.sort((a, b) => b.ts - a.ts || a.order - b.order);
-    const out: Target[] = [];
-    const seen = new Set<string>();
-    for (const f of found) {
-      if (seen.has(f.t.label)) continue;
-      seen.add(f.t.label);
-      if (out.push(f.t) >= limit) break;
-    }
-    return out;
+    return pickPreviews(found, limit);
     // rev marks changes of the items, termV of terminal output (the transcript lives outside React).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rev, sessionId, termV]);

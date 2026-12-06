@@ -234,8 +234,9 @@ function Route({ ctx }: { ctx: GitPullContext }) {
         <>
           <p>Pushes {what} to {urls.length} addresses:</p>
           <ul className="pr-urls">
-            {urls.map((u) => (
-              <li key={u}>{u}</li>
+            {/* By place too: git may list one address twice, and two that differ only in credentials read alike. */}
+            {urls.map((u, i) => (
+              <li key={`${i}:${u}`}>{u}</li>
             ))}
           </ul>
           <p>{into.charAt(0).toUpperCase() + into.slice(1)}</p>

@@ -346,8 +346,9 @@ export function ToolDetails({ item }: { item: ToolItem }) {
                 <div className="qa-q">{q.question}</div>
                 {picked?.length ? (
                   <div className="qa-a">
-                    {picked.map((a) => (
-                      <span className="qa-chip" key={a}>
+                    {/* By place too: the person's own words may repeat a picked option's. */}
+                    {picked.map((a, j) => (
+                      <span className="qa-chip" key={`${j}:${a}`}>
                         <Icon name="check" size={11} />
                         {a}
                       </span>

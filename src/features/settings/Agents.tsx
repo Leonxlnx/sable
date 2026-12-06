@@ -49,8 +49,9 @@ export function Agents() {
       ) : (
         <UseList items={shown} icon="robot" />
       )}
-      {warnings?.map((w) => (
-        <p key={w.text} className="set-foot-note set-agent-warning">
+      {/* By place too: two warnings may share a first line and differ below it (the list only grows). */}
+      {warnings?.map((w, i) => (
+        <p key={`${i}:${w.text}`} className="set-foot-note set-agent-warning">
           <Icon name="info" size={14} />
           <span title={w.detail}>
             {w.text}
