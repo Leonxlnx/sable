@@ -19,8 +19,9 @@
   left: 0;
   right: 0;
   bottom: 0;
-  /* --dock-band: the dock's height a frame after --dock-h (SessionView.tsx, the field's observer). */
-  height: min(64%, calc((var(--dock-band, var(--dock-h, 126px)) - 3px) * 1.6));
+  /* --dock-band: the dock's height a frame after --dock-h (SessionView.tsx, the field's observer), less the
+     room of a waiting card that has risen to its turn (--dock-seat, prompts/seat.ts). */
+  height: min(64%, calc((var(--dock-band, var(--dock-h, 126px)) - var(--dock-seat, 0px) - 3px) * 1.6));
   pointer-events: none;
 }
 
@@ -136,7 +137,7 @@
    a mask is allowed here); over the bare stage it read as a ruled sheet. */
 .session-light > .dither-grid::after {
   top: auto;
-  height: min(100%, calc((var(--dock-band, var(--dock-h, 126px)) - 3px) * 1.6));
+  height: min(100%, calc((var(--dock-band, var(--dock-h, 126px)) - var(--dock-seat, 0px) - 3px) * 1.6));
   mask-image: linear-gradient(to top, #000 0%, rgb(0 0 0 / 0.9) 52%, rgb(0 0 0 / 0.3) 80%, transparent 100%);
 }
 

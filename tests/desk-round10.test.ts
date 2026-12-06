@@ -81,6 +81,15 @@ describe('a waiting card seated under its turn', () => {
     expect(seat).toContain('seat.style.translate');
     expect(seat).not.toMatch(/slot\.style/);
   });
+
+  // The first r13 still: measured to the dock's whole height, the band's crest glowed in mid-air under the card.
+  it('the band of light under the dock leaves out the room of a card that has risen', () => {
+    const seat = read('src/features/prompts/seat.ts');
+    expect(seat).toContain("host.style.setProperty('--dock-seat'");
+    expect(seat).toContain("host.style.removeProperty('--dock-seat')");
+    const css = read('src/features/session/session.css');
+    expect(css.match(/var\(--dock-band, var\(--dock-h, 126px\)\) - var\(--dock-seat, 0px\) - 3px/g)).toHaveLength(2);
+  });
 });
 
 describe('quieter figures and content', () => {

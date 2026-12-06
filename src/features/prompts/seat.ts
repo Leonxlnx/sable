@@ -9,7 +9,9 @@
  * The lift is a `translate` on the card's own holder inside the slot (`.pd-seat`), never on the slot:
  * the dock's measures (`dockTop`, `--dock-h`) read layout offsets and stay as they were, and the dead
  * copy a leaving card leaves (prompts/leave.ts, lib/dissolve.ts) is laid at the slot's box with the
- * holder's translate inside it, so it leaves from where the card was drawn.
+ * holder's translate inside it, so it leaves from where the card was drawn. The band of light under the
+ * dock reaches over the composer's stack only while the card has risen (`--dock-seat`, the card's room in
+ * the dock, session.css): measured to the dock's whole height it glowed in mid-air under the card.
  */
 export const SEAT_GAP = 40;
 
@@ -49,16 +51,27 @@ function layoutTop(el: HTMLElement, dock: HTMLElement): number {
  */
 export function seatCard(seat: HTMLElement): () => void {
   const dock = seat.closest<HTMLElement>('.dock');
-  const scroller = dock?.closest<HTMLElement>('.stage-body')?.querySelector<HTMLElement>('.tl-scroll');
+  const host = dock?.closest<HTMLElement>('.stage-body');
+  const scroller = host?.querySelector<HTMLElement>('.tl-scroll');
   const content = scroller?.querySelector<HTMLElement>('.tl-content');
-  if (!dock || !scroller || !content || typeof ResizeObserver !== 'function') return () => undefined;
+  if (!dock || !host || !scroller || !content || typeof ResizeObserver !== 'function') return () => undefined;
   let lift = -1;
+  let room = -1;
+  let band = 0;
   const read = () => {
     const fits = scroller.scrollHeight <= scroller.clientHeight + 1;
     const next = seatLift(layoutTop(seat, dock), rowsEnd(content), fits);
-    if (next === lift) return;
-    lift = next;
-    seat.style.translate = next ? `0 ${-next}px` : '';
+    // The card's room in the dock (its holder and the dock's 8 px gap), while it has risen.
+    const nextRoom = next ? seat.offsetHeight + 8 : 0;
+    if (next !== lift) {
+      lift = next;
+      seat.style.translate = next ? `0 ${-next}px` : '';
+    }
+    if (nextRoom === room) return;
+    room = nextRoom;
+    // A frame later, as the dock's own --dock-band is (SessionView.tsx): the field's observer stands higher.
+    cancelAnimationFrame(band);
+    band = requestAnimationFrame(() => host.style.setProperty('--dock-seat', `${room}px`));
   };
   const ro = new ResizeObserver(read);
   ro.observe(seat);
@@ -66,6 +79,8 @@ export function seatCard(seat: HTMLElement): () => void {
   ro.observe(scroller);
   return () => {
     ro.disconnect();
+    cancelAnimationFrame(band);
     seat.style.translate = '';
+    host.style.removeProperty('--dock-seat');
   };
 }
