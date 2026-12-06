@@ -19,7 +19,7 @@ import { keptAt } from './build-window';
 import { DOCK_GLIDE_EASE, takeCardLeft, takeTrayMoved } from '@/features/session/dock-glide';
 import { cardTop } from '@/features/session/dock-top';
 import { drawnY, followOwed, followY, frameTime, glideMs, glideY, RISE, riseMs, type FollowLimit } from '@/features/composer/stack-glide';
-import { END_EASY, endFollow, endMoved, endSnap, endStiffness, glideFrame, sendFollower, tailGlide, tailPlace, unheardReader } from './follow';
+import { END_EASY, endFollow, endMoved, endSnap, endStiffness, glideFrame, sendFollower, pinTarget, tailGlide, tailPlace, unheardReader } from './follow';
 import { waitForRoom } from './smooth';
 import { drawnOff } from './gather';
 import { useStaged } from '@/features/session/staged';
@@ -268,12 +268,13 @@ export function Timeline({ sessionId }: { sessionId: string }) {
   const pin = useCallback(() => {
     const el = scroller.current;
     if (!el) return;
-    el.scrollTop = endOf(el);
+    // Past the end unless a glide draws the conversation lower: the browser's own exact end (follow.ts `pinTarget`).
+    el.scrollTop = pinTarget(el.scrollHeight, el.clientHeight, drawnOff(content.current));
     lastTop.current = el.scrollTop;
     glide.current.pos = el.scrollTop;
     glide.current.wrote = el.scrollTop;
     glide.current.v = 0;
-  }, [endOf]);
+  }, []);
 
   const previousBefore = useRef(before);
   useLayoutEffect(() => {
@@ -310,7 +311,9 @@ export function Timeline({ sessionId }: { sessionId: string }) {
       g.last = now;
       // Exact for a long frame, and it goes on from a move anyone else made meanwhile (follow.ts).
       const step = glideFrame(g, el.scrollTop, endOf(el), FOLLOW_W, dt);
-      el.scrollTop = step.top;
+      // Arrived: at the end itself (`pin`), not at the whole pixel `endOf` names.
+      if (step.done) pin();
+      else el.scrollTop = step.top;
       lastTop.current = g.wrote = el.scrollTop;
       if (!step.done) g.raf = requestAnimationFrame(tick);
     };

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { drawnY, followY, glideY, springAt, springPath } from '../src/features/composer/stack-glide';
-import { END_W, END_W_MAX, endFollow, endMoved, endStiffness } from '../src/features/timeline/follow';
+import { END_W, END_W_MAX, endFollow, endMoved, endStiffness, pinTarget } from '../src/features/timeline/follow';
 import { steadyTail } from '../src/features/timeline/smooth';
 
 /** An element whose animations are recorded; each runs on the given start time. */
@@ -132,6 +132,23 @@ describe('what the scroll moved since the newest words were drawn (follow.ts end
     expect(tl).not.toContain('const was = lastTop.current');
     // Recorded at the end of every change, as that change drew it.
     expect(tl).toContain('const viewed = () => (wordsView = { scroll: el.scrollTop, snap });');
+  });
+});
+
+describe('the end the view is kept at (follow.ts pinTarget)', () => {
+  it('asks past the end, so the browser clamps to its own exact end, unless a glide draws the conversation lower', () => {
+    // scrollHeight and clientHeight are whole pixels: at 150% the end they name stood 1/3 to 2/3 px off the real
+    // one, and a fraction of a pixel changed above (an older turn built) moved every word in view by a device pixel.
+    expect(pinTarget(15495, 717, 0)).toBe(15495);
+    expect(pinTarget(15495, 717, -12)).toBe(15495);
+    expect(pinTarget(15495, 717, 0.3)).toBe(15495);
+    // A glide draws it 40 px lower: the scroller is that much longer, and its end is not the view's.
+    expect(pinTarget(15495, 717, 40)).toBe(15495 - 717 - 40);
+  });
+  it('is how the conversation keeps its end, and where a follow arrives', () => {
+    const tl = readFileSync('src/features/timeline/Timeline.tsx', 'utf8');
+    expect(tl).toContain('el.scrollTop = pinTarget(el.scrollHeight, el.clientHeight, drawnOff(content.current));');
+    expect(tl).toContain('if (step.done) pin();');
   });
 });
 

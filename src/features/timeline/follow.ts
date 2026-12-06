@@ -95,6 +95,19 @@ export function unheardReader(s: { heard: boolean; overFrame: boolean; laidOut: 
   return !s.heard && s.top < s.lastTop - 1 && (s.overFrame || !s.laidOut);
 }
 
+/**
+ * The scroll position that keeps the view at its end (Timeline.tsx `pin`): with nothing drawing the
+ * conversation lower (`drawn`, a glide's translate, which lengthens the scroller by as much), past the
+ * end, so the browser takes its own exact end. `scrollHeight` and `clientHeight` are whole pixels, and at
+ * 125% and 150% the end they give lies up to a device pixel off the real one: the view stood that far
+ * short of its end, the browser's clamp never came, and anything that changed above it by a fraction (an
+ * older turn built at its real height, the room `endSnap` keeps above the conversation) moved every word
+ * in view by a device pixel (0.67 px at 150%, once per change, measured in the packaged app).
+ */
+export function pinTarget(scrollHeight: number, clientHeight: number, drawn: number): number {
+  return drawn >= 0.5 ? scrollHeight - clientHeight - drawn : scrollHeight;
+}
+
 /** The follower's frequency (rad/s) for a way up to `END_EASY` px: a line of 28 px from rest rises at 103 px/s at most. */
 export const END_W = 10;
 /** Up to this way (px) the follower keeps `END_W`: a line or two. */
