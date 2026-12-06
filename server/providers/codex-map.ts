@@ -30,6 +30,7 @@ import { agentOfTool, callModel, describeAgentCall } from './agent-tool';
 import { describeProfileCall, isProfileTool } from './profile-tool';
 import { describeTrackCall, isTrackTool } from './track-tool';
 import { describeLimitsCall, isLimitsTool } from './limits-tool';
+import { describeSelfCall, selfToolOf } from './self-tool';
 import type {
   RateLimitResetCreditsSummary,
   AskForApproval,
@@ -703,6 +704,16 @@ export function draftItem(item: ThreadItem, opts: { streaming?: boolean } = {}):
         return tool({
           name: item.tool,
           ...describeTrackCall(item.arguments),
+          status,
+          input: item.arguments,
+          ...(status !== 'running' ? { result: { text, isError: status === 'error' || undefined }, endedAt: done(status) } : {}),
+        });
+      }
+      // Sable's own tools: one line with what it does (the bridge puts what changed on the step).
+      if (!item.namespace && selfToolOf(item.tool)) {
+        return tool({
+          name: item.tool,
+          ...describeSelfCall(item.tool, item.arguments),
           status,
           input: item.arguments,
           ...(status !== 'running' ? { result: { text, isError: status === 'error' || undefined }, endedAt: done(status) } : {}),

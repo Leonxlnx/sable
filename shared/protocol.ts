@@ -1077,6 +1077,8 @@ export interface ToolDetail {
   /** `share`: the files handed over (absolute paths; size when it could be read) and the agent's caption. */
   files?: SharedFile[];
   caption?: string;
+  /** A request of Sable's own tools, whole (a permission card's subject). */
+  selfAsk?: SelfAsk;
 }
 
 export interface SharedFile {
@@ -1242,6 +1244,8 @@ export interface ToolItem extends BaseItem {
   task?: TaskMark;
   /** A `track_work` call: the process the agent asked Sable to watch, and where it stands (the bridge owns it). */
   tracked?: TrackedWork;
+  /** A call of Sable's own tools that changed Sable (`sable_chats`, `sable_accounts`, `sable_app`): what changed, set by the bridge only. */
+  self?: SelfMark;
   /**
    * The person stopped this sub-agent or workflow by its row (`session.stopAgent`): it reads
    * "Stopped" whatever its call's own end then says (a stopped call can come back as an error).
@@ -1254,6 +1258,45 @@ export interface ToolItem extends BaseItem {
    */
   more?: boolean;
 }
+
+/**
+ * What one of Sable's own tools changed for the agent (server/core/self-control.ts): the words its row
+ * says ("Pinned 3 chats", "Backdrop: Vivid"), and how the row's Undo puts it back. Written by the bridge
+ * only; `self.undo` reads the undo from the bridge's own copy of the step, never from a window.
+ */
+export interface SelfMark {
+  /** What changed, in a few words. */
+  change: string;
+  /** The row's mark. */
+  icon?: SelfIcon;
+  /** The calls that put it back, in order (each one of `SELF_UNDO_METHODS`). */
+  undo?: SelfCall[];
+  /** Undone by the row's Undo. */
+  undone?: boolean;
+  /** A chat the change made or moved: the row opens it. */
+  chat?: string;
+}
+
+export type SelfIcon = 'pin' | 'archive' | 'rename' | 'chat' | 'send' | 'read' | 'mute' | 'project' | 'account' | 'reset' | 'backdrop' | 'settings' | 'model' | 'panel';
+
+/** The only methods an undo may call. */
+export const SELF_UNDO_METHODS = ['session.update', 'session.rename', 'group.remove', 'group.rename', 'project.arrange', 'app.setSettings', 'session.setModel', 'session.setEffort', 'session.setSpeed'] as const;
+export type SelfUndoMethod = (typeof SELF_UNDO_METHODS)[number];
+export interface SelfCall {
+  method: SelfUndoMethod;
+  params: Record<string, unknown>;
+}
+
+/** A request of Sable's own tools that needs the person (starting chats, sending to one, moving a chat), as its card shows it whole. */
+export interface SelfAsk {
+  lines: { head: string; text?: string }[];
+}
+
+/** What a window is asked to show for the agent (`app.show`): a chat, a side panel tab, a Settings page. */
+export type AppShow =
+  | { kind: 'chat'; sessionId: string }
+  | { kind: 'panel'; sessionId: string; tab: 'changes' | 'files' | 'browser' | 'terminal' | 'tasks' | 'context' | 'agents' }
+  | { kind: 'settings'; page: string };
 
 /**
  * "Check with Codex" (or Claude Code): the other agent reviews a finished turn's changes read-only,
@@ -1906,6 +1949,13 @@ export interface AppSettings {
   accountCaps?: Record<string, AccountCap>;
   /** The person's own stylesheet (`<data>/custom/styles.css`) is applied over the app. Absent means on (when the file exists). */
   customStyles?: boolean;
+  /**
+   * "Let agents use Sable": a chat's agent may change Sable for the person with Sable's own tools
+   * (`sable_chats`, `sable_accounts`, `sable_app`; server/core/self-control.ts). Off, it can still
+   * read Sable (`sable_read`). Absent means on; applies to the tools when an agent process starts,
+   * and every call is checked again.
+   */
+  selfControl?: boolean;
 }
 
 /** One permission rule set from an agent's settings file (read-only view). */
@@ -2170,7 +2220,9 @@ export type BridgeEvent =
   /** Customize Sable changed: the person's styles (a new `styles.rev`: the page reloads the sheet), the build's state or work. */
   | { type: 'custom.updated'; state: CustomState }
   /** A turn's before / after pictures of a local page were taken or changed state (server/services/capture.ts). */
-  | { type: 'capture.updated'; sessionId: string; capture: TurnCapture };
+  | { type: 'capture.updated'; sessionId: string; capture: TurnCapture }
+  /** The agent asked a desktop window to show something (Sable's own tools): never sent to phones or browsers. */
+  | { type: 'app.show'; show: AppShow };
 
 // ───────────────────────────── before / after ─────────────────────────────
 
@@ -2831,7 +2883,8 @@ export interface RpcMethods {
   'app.hello': { params: Record<string, never>; result: AppState };
   'app.setSettings': { params: { patch: Partial<AppSettings> }; result: AppSettings };
   /** The chats this window shows now (the open one, or both of a race); forgotten when its socket closes. */
-  'app.onScreen': { params: { sessionIds: string[] }; result: { ok: boolean } };
+  /** `view`: what the window shows besides (the side panel's tab, null when closed; the Settings page, null when closed), read by `sable_read`. */
+  'app.onScreen': { params: { sessionIds: string[]; view?: { panel?: string | null; settings?: string | null } }; result: { ok: boolean } };
 
   'auth.journal': { params: { limit?: number }; result: string[] };
   /**
@@ -2982,6 +3035,8 @@ export interface RpcMethods {
   'session.item': { params: { sessionId: string; itemId: string }; result: { item: TimelineItem } };
   /** Stops watching a tracked process (`ToolItem.tracked`): the row reads "Not tracked", the agent is told nothing. Never touches the process. */
   'track.stop': { params: { sessionId: string; itemId: string }; result: { ok: boolean } };
+  /** Puts back what a step of Sable's own tools changed (`ToolItem.self.undo`), once. */
+  'self.undo': { params: { sessionId: string; itemId: string }; result: { ok: boolean; error?: string } };
   /**
    * Stops one piece of a chat's work by its step: a sub-agent or workflow, a background command or
    * monitor, a handed-over task, a turn check. Nothing else of the chat is touched and its own turn
@@ -3454,6 +3509,21 @@ export const REPLY_FIRST_PROMPT = 'When the person messages you directly in the 
 
 export function chatReplyInstruction(settings?: Pick<AppSettings, 'replyFirst'>, session?: { id?: string; options?: SessionOptions }) {
   return settings?.replyFirst === false || session?.options?.readOnly || session?.id?.startsWith('sub-') ? '' : REPLY_FIRST_PROMPT;
+}
+
+/** Sable's own tools for a chat's agent (server/providers/self-tool.ts): what it may do with them and what never. */
+export const SELF_CONTROL_PROMPT = 'You run inside Sable, the desktop app the person uses for coding agents, and can see and operate it with its own tools when they ask: sable_read shows this chat, the sidebar, accounts with their limits, and settings; sable_chats opens, starts, messages and organizes chats and projects; sable_accounts moves a chat to another account, sets where new chats start and opens a limit reset; sable_app changes the backdrop, a few settings, this chat\'s model, effort and speed, and shows a side panel tab or Settings. To work a web page for the person, show the Browser tab and use the browser_ tools; without them, the chat\'s Browser tab is off and the person turns it on in the top bar. Use these tools only for what the person asks of Sable itself, read before you change, and say in one sentence what you changed. Never try to reach a mode that never asks, delete anything, sign in or out, add or remove accounts, spend credits, push, or read another chat\'s conversation.';
+/** The same with the acting tools off (Settings › General › "Let agents use Sable"). */
+export const SELF_READ_PROMPT = 'You run inside Sable, the desktop app the person uses for coding agents. sable_read shows this chat, the sidebar, accounts with their limits, and settings. The person turned off changes by agents (Settings › General › Let agents use Sable): say what they would change by hand.';
+
+/** Whether a chat's agent gets Sable's own tools: never a delegated child, a read-only check or the Customize chat. */
+export function selfToolsFor(session?: { id?: string; options?: SessionOptions; custom?: boolean }): boolean {
+  return !!session && !session.options?.readOnly && !session.id?.startsWith('sub-') && !session.custom;
+}
+
+export function selfControlInstruction(settings?: Pick<AppSettings, 'selfControl'>, session?: { id?: string; options?: SessionOptions; custom?: boolean }) {
+  if (!selfToolsFor(session)) return '';
+  return settings?.selfControl === false ? SELF_READ_PROMPT : SELF_CONTROL_PROMPT;
 }
 
 /**

@@ -135,5 +135,28 @@ export function migrateBackdrop(old: { ambience?: unknown; backdrop?: unknown; t
   return base;
 }
 
+/**
+ * Home's light for a pattern at the default's focus and reach (round 7): under the composer, a little
+ * left of the middle, and shorter, so the far corners fall toward ink. The default itself (the stage's
+ * lower edge right of the middle, reach 72) put the brightest cells in the lower right corner, 600 px
+ * from the mark and the heading. Only the untouched default is drawn so: a focus or a reach the person
+ * set is theirs. In the rendering, not in the stored config: no migration, and a chat's ground, the
+ * presets and Settings' sliders read the config as it is. Here (not in src/art/backdrop-look.ts, which
+ * re-exports it) so the bridge writes a change the way Settings does (`sable_app backdrop`).
+ */
+export const HOME_FOCUS: readonly [number, number, number] = [0.47, 0.84, 0.46];
+export const homeDefault = (cfg: Pick<BackdropConfig, 'focus' | 'reach'>) => cfg.focus.x === DEFAULT_BACKDROP.focus.x && cfg.focus.y === DEFAULT_BACKDROP.focus.y && cfg.reach === DEFAULT_BACKDROP.reach;
+
+/**
+ * The focus and reach Settings shows (the Home preview's handle, the Reach slider) and writes from: home's
+ * light where home draws it (a pattern at the untouched default), else the config's own. A change
+ * writes all three from here, so the first nudge moves the light on from where it stands, never 15% of the
+ * stage over at a larger reach; from then on they are the person's and stored as such.
+ */
+export function settingsSpot(cfg: Pick<BackdropConfig, 'focus' | 'reach' | 'source'>): Pick<BackdropConfig, 'focus' | 'reach'> {
+  if (cfg.source === 'image' || !homeDefault(cfg)) return { focus: cfg.focus, reach: cfg.reach };
+  return { focus: { x: HOME_FOCUS[0], y: HOME_FOCUS[1] }, reach: Math.round(HOME_FOCUS[2] * 100) };
+}
+
 /** Cell size in CSS px for the dither texture (detail 100 = 3px, 0 = 14px). */
 export const backdropCell = (detail: number) => Math.round(3 + ((100 - detail) / 100) * 11);
