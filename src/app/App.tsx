@@ -3,7 +3,7 @@ import { lazy, memo, startTransition, Suspense, useCallback, useEffect, useLayou
 import { AnimatePresence, cancelFrame, frame, motion, MotionConfig, useMotionValue, usePresence, type MotionValue, type Variants } from 'motion/react';
 import { Launch, launchPlays } from '@/art/LaunchLayer';
 import { LogoMark } from '@/art/Logo';
-import { veil, veilCover, veilFramed, veilHeld, veilReveal, type VeilRun } from '@/art/veil';
+import { veil, veilCover, veilFramed, veilHeld, veilReveal, viewRise, type VeilRun } from '@/art/veil';
 import { anchorCorrection, reducedMotion, uiZoom } from '@/lib/motion';
 import { Home } from '@/features/home/Home';
 import { handoffActive, handoffPhase, subscribeHandoff } from '@/features/home/handoff';
@@ -372,7 +372,8 @@ function useShownView(live: StageView, body: RefObject<HTMLElement | null>): { s
     // A chat still being read shows its own skeleton (Timeline.tsx `Reading`): the veil's waiting state goes
     // with the veil as ever. (0.2.38 kept the veil's on top for the view's to take over; never proven in a
     // film, it is out again: a plain skeleton that comes and is replaced by the conversation is enough.)
-    const run = veilReveal(el, { hide, show, rise: 8 });
+    // A conversation resolves in its place, never rising: its text stands still from its first frame (veil.ts `viewRise`).
+    const run = veilReveal(el, { hide, show, rise: viewRise(shown.key) });
     swapRun = run;
     void run.done.then(() => swapRun === run && settle(el));
   }, [shown, body]);

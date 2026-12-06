@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { coverSteps, quartersOn, VEIL_QUICK, VEIL_STEP_IN, VEIL_WAIT_AFTER } from '../src/art/veil';
+import { coverSteps, HOME_RISE, quartersOn, VEIL_QUICK, VEIL_STEP_IN, VEIL_WAIT_AFTER, viewRise } from '../src/art/veil';
 
 const read = (p: string) => readFileSync(p, 'utf8');
 
@@ -100,6 +100,18 @@ describe('a change of view: one veil, one clock, one direction', () => {
     expect(hook).toContain('quick: !!shown.sessionId && warmChat(live.sessionId)');
     expect(hook).toContain('const quick = !!now.shown.sessionId && warmChat(id);');
     expect(veil).toContain('if (!wait && opts.waiting && !quick) {');
+  });
+
+  it('resolves a conversation in its place: only home rises (the owner, 6 Dec: the words wobbled going into a chat)', () => {
+    expect(viewRise('home')).toBe(HOME_RISE);
+    expect(HOME_RISE).toBeGreaterThan(0);
+    // A chat and a race never move as they resolve.
+    expect(viewRise('5f0c2a')).toBe(0);
+    expect(viewRise('race:r1')).toBe(0);
+    expect(viewRise(null)).toBe(0);
+    const hook = app.slice(app.indexOf('function useShownView'), app.indexOf('export function App()'));
+    expect(hook).toContain('veilReveal(el, { hide, show, rise: viewRise(shown.key) })');
+    expect(hook).not.toMatch(/rise: \d/);
   });
 
   it('starts the cover before the new view is built', () => {
