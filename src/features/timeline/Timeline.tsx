@@ -19,7 +19,7 @@ import { keptAt } from './build-window';
 import { DOCK_GLIDE_EASE, takeCardLeft, takeTrayMoved } from '@/features/session/dock-glide';
 import { cardTop } from '@/features/session/dock-top';
 import { drawnY, followOwed, followY, frameTime, glideMs, glideY, RISE, riseMs, type FollowLimit } from '@/features/composer/stack-glide';
-import { END_EASY, INTENT_MS, endFollow, endMoved, endSnap, endStiffness, followsByGlide, frameWheel, glideFrame, laidOutSince, openHold, sendFollower, pinTarget, snapStyle, tailGlide, tailPlace, travelledInSight, unheardReader, wordsPlace, type ScrollShape } from './follow';
+import { END_EASY, INTENT_MS, endFollow, endMoved, endSnap, endStiffness, followsByGlide, frameWheel, carriedEnd, drawsOff, glideFrame, laidOutSince, openHold, sendFollower, pinTarget, snapStyle, tailGlide, tailPlace, travelledInSight, unheardReader, wordsPlace, type ScrollShape, type SeenEnd } from './follow';
 import { waitForRoom } from './smooth';
 import { drawnOff } from './gather';
 import { useStaged } from '@/features/session/staged';
@@ -269,25 +269,49 @@ export function Timeline({ sessionId }: { sessionId: string }) {
   /** The follower's state; `wrote` is the scroll position it set last, to notice a move made by anyone else. */
   const glide = useRef({ raf: 0, pos: 0, v: 0, last: 0, wrote: 0 });
 
+  /** The room above the conversation as the browser laid it out (follow.ts `endSnap`, `snapStyle`; the size observer writes it). */
+  const roomAbove = useRef(0);
+  /** The browser's own end as last read with nothing drawn (`pin`, follow.ts `SeenEnd`). */
+  const seenEnd = useRef<SeenEnd | null>(null);
+  /** The conversation's end (the room above it and its box), the view's height and the scale, as fractions. Reads only. */
+  const endShape = useCallback((el: HTMLElement) => {
+    const inner = content.current;
+    const z = uiZoom();
+    return { end: inner ? roomAbove.current + inner.getBoundingClientRect().height / z : NaN, view: el.getBoundingClientRect().height / z, k: (window.devicePixelRatio || 1) * z };
+  }, []);
+  /** The browser's own end now, without a glide that draws the conversation off its place (follow.ts `carriedEnd`), or null. */
+  const exactEnd = useCallback((el: HTMLElement): number | null => {
+    const s = endShape(el);
+    return carriedEnd(seenEnd.current, s.end, s.view, s.k);
+  }, [endShape]);
+
   /**
    * The end of the conversation's own layout, as a scroll position. Drawn lower by a glide (the dock's,
    * a send's travel: a translate on the content), the content lengthens the scroller by as much, and
    * keeping that end while it ran pinned the view to a place the glide then took away: the conversation
    * jumped by what was left of the glide (+170 px, then clamped back frame by frame) whenever something
-   * grew meanwhile. Drawn higher, nothing is added (overflow above the start is not scrollable).
+   * grew meanwhile. Drawn higher, nothing is added (overflow above the start is not scrollable). The
+   * browser's own end carried since it was last read (`exactEnd`); the whole pixels less the glide where it
+   * was not read.
    */
-  const endOf = useCallback((el: HTMLElement) => el.scrollHeight - el.clientHeight - Math.max(0, drawnOff(content.current)), []);
+  const endOf = useCallback((el: HTMLElement) => exactEnd(el) ?? el.scrollHeight - el.clientHeight - Math.max(0, drawnOff(content.current)), [exactEnd]);
 
   const pin = useCallback(() => {
     const el = scroller.current;
     if (!el) return;
-    // Past the end unless a glide draws the conversation lower: the browser's own exact end (follow.ts `pinTarget`).
-    el.scrollTop = pinTarget(el.scrollHeight, el.clientHeight, drawnOff(content.current));
+    // Past the end with nothing drawn: the browser's own exact end, read and kept (`seenEnd`). While a glide
+    // draws the conversation off its place, that end carried by what grew since: never a device pixel into what
+    // the glide lends, which the browser takes back as it runs out (follow.ts `pinTarget`, `carriedEnd`).
+    const inner = content.current;
+    const drawn = drawnOff(inner);
+    el.scrollTop = pinTarget(el.scrollHeight, el.clientHeight, drawn, drawsOff(drawn) ? exactEnd(el) : null);
+    // Read only with nothing running on the conversation at all (a send's lift is no glide of the follow's).
+    if (!drawsOff(drawn) && inner && !inner.getAnimations().some((a) => a.playState === 'running')) seenEnd.current = { scroll: el.scrollTop, ...endShape(el) };
     lastTop.current = el.scrollTop;
     glide.current.pos = el.scrollTop;
     glide.current.wrote = el.scrollTop;
     glide.current.v = 0;
-  }, []);
+  }, [exactEnd, endShape]);
 
   /**
    * Where the view stood when the newest words were last read (the observer below), as it was drawn at the
@@ -555,7 +579,7 @@ export function Timeline({ sessionId }: { sessionId: string }) {
     let wide = el.clientWidth;
     let tall = el.clientHeight;
     // The room above the conversation, below one device pixel, that keeps its end on whole device pixels (follow.ts `endSnap`).
-    let snap = 0;
+    let snap = roomAbove.current;
     // The newest words and where they stood in the layout at the last change (follow.ts `endFollow`).
     let words: Mark[] = [];
     /**
@@ -695,7 +719,7 @@ export function Timeline({ sessionId }: { sessionId: string }) {
         const k = (window.devicePixelRatio || 1) * z;
         const e = scrolls ? endSnap(inner.getBoundingClientRect().height / z - padNow, k, snap) : 0;
         if (Math.abs(e - snap) > 1e-6) {
-          snap = e;
+          snap = roomAbove.current = e;
           // In whole layout units, as the browser cuts it (follow.ts `snapStyle`): `snap` is then what it laid out.
           inner.style.marginTop = snapStyle(e, k);
         }

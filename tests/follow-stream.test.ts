@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { drawnY, followY, glideY, springAt, springPath } from '../src/features/composer/stack-glide';
-import { END_W, END_W_MAX, endFollow, endMoved, endStiffness, laidOutSince, pinTarget, travelledInSight, wordsPlace } from '../src/features/timeline/follow';
+import { END_W, END_W_MAX, endFollow, endMoved, endStiffness, carriedEnd, laidOutSince, pinTarget, travelledInSight, wordsPlace } from '../src/features/timeline/follow';
 import { steadyTail } from '../src/features/timeline/smooth';
 
 /** An element whose animations are recorded; each runs on the given start time. */
@@ -246,8 +246,102 @@ describe('the end the view is kept at (follow.ts pinTarget)', () => {
   });
   it('is how the conversation keeps its end, and where a follow arrives', () => {
     const tl = readFileSync('src/features/timeline/Timeline.tsx', 'utf8');
-    expect(tl).toContain('el.scrollTop = pinTarget(el.scrollHeight, el.clientHeight, drawnOff(content.current));');
+    expect(tl).toContain('el.scrollTop = pinTarget(el.scrollHeight, el.clientHeight, drawn, drawsOff(drawn) ? exactEnd(el) : null);');
     expect(tl).toContain('if (step.done) pin();');
+  });
+});
+
+describe('while a glide draws the conversation off its place, the end is the browser’s own (follow.ts pinTarget, carriedEnd; wobble round 3, item 3)', () => {
+  /**
+   * The browser as measured (2A at 100%, 125%, 150%): what scrolls is the conversation's end (`c`, device pixels)
+   * and a glide's translate lengthens it; the largest offset is that length less the view, each rounded to a
+   * device pixel (at 125% the view was 1095.5 device pixels and the end with nothing drawn was 14519, not
+   * 14519.5); a scroll past it is taken back to it. The text is drawn at its layout place less the scroll plus
+   * the glide. All in device pixels.
+   */
+  function browser(c: number, view: number) {
+    let scroll = 0;
+    const max = (t: number) => Math.max(0, Math.round(c + Math.max(0, t)) - Math.round(view));
+    return {
+      max,
+      /** `scrollHeight`, in device pixels rounded to a layout pixel at `k`. */
+      sh: (t: number, k: number) => Math.round((c + Math.max(0, t)) / k) * k,
+      set(v: number, t: number) {
+        scroll = Math.min(Math.round(v), max(t));
+      },
+      /** A frame with the glide at `t`: the browser takes back what the glide no longer lends. */
+      frame(t: number) {
+        scroll = Math.min(scroll, max(t));
+        return scroll;
+      },
+    };
+  }
+  /** A follow of `from` device pixels running out, a frame at a time, the view pinned at its start by `aim`: frames where the text stepped down. */
+  function run(c: number, view: number, from: number, aim: (b: ReturnType<typeof browser>, t: number) => number) {
+    const b = browser(c, view);
+    b.set(aim(b, from), from);
+    const start = b.frame(from) - b.max(0);
+    let drops = 0;
+    let prev: number | null = null;
+    for (let t = from; t >= 0; t -= 0.1) {
+      // A line 300 device pixels above the end: its place less the scroll plus the glide.
+      const y = c - 300 - b.frame(t) + t;
+      // A step down (the glide only ever brings it up): the browser took back a device pixel of scroll.
+      if (prev !== null && y - prev > 0.3) drops++;
+      prev = y;
+    }
+    return { drops, start };
+  }
+  const VIEWS = [1020, 1095.5, 1212.25];
+  const ENDS = [14750, 15615, 18000.5];
+  it('pinned from the whole pixels, the view stood a device pixel into the glide and the text stepped down as it ran out', () => {
+    let total = 0;
+    for (const k of [1, 1.25, 1.5])
+      for (const view of VIEWS)
+        for (const c of ENDS)
+          for (let i = 0; i < 30; i++) {
+            const from = 0.3 + i * 0.17;
+            // The pin as it was: past the end under half a pixel of glide, else the whole pixels less the glide (read a few ms late).
+            total += run(c, view, from, (b, t) => pinTarget(b.sh(t, k) / k, view / k, (t * 0.92) / k) * k).drops;
+          }
+    expect(total).toBeGreaterThan(20);
+  });
+  it('the layout’s own end read as fractions (round 3 as first built): half a device pixel of view put it past the browser’s', () => {
+    // 125%, a view of 1095.5 device pixels: the layout says 14519.5, the browser 14519.
+    const r = run(15615, 1095.5, 3, () => Math.round(15615 - 1095.5));
+    expect(r.start).toBe(1);
+    expect(r.drops).toBe(1);
+  });
+  it('carried from the browser’s own end read with nothing drawn, the text never steps down while the glide runs out', () => {
+    for (const k of [1, 1.25, 1.5])
+      for (const view of VIEWS)
+        for (const c of ENDS)
+          for (let i = 0; i < 30; i++) {
+            const from = 0.3 + i * 0.17;
+            // Read at rest when the conversation ended 700 device pixels earlier; it grew by whole layout units since.
+            const seen = { scroll: browser(c - 700, view).max(0) / k, end: (c - 700) / k, view: view / k, k };
+            const r = run(c, view, from, (b, t) => pinTarget(b.sh(t, k) / k, view / k, t / k, carriedEnd(seen, c / k, view / k, k)) * k);
+            expect(r.drops, `x${k} view ${view} end ${c} from ${from}`).toBe(0);
+            expect(r.start).toBeCloseTo(0, 6);
+          }
+  });
+  it('is read only where it can be: the same view and scale, a conversation that reached past the view', () => {
+    const seen = { scroll: 11615.2, end: 12492, view: 876.4, k: 1.25 };
+    expect(carriedEnd(seen, 12534.4, 876.4, 1.25)).toBeCloseTo(11657.6, 6);
+    expect(carriedEnd(seen, 12534, 877, 1.25)).toBeNull();
+    expect(carriedEnd(seen, 12534, 876.4, 1.5)).toBeNull();
+    expect(carriedEnd({ ...seen, scroll: 0 }, 12534, 876.4, 1.25)).toBeNull();
+    expect(carriedEnd(null, 12534, 876.4, 1.25)).toBeNull();
+    // Nothing drawn: past the end, the browser's own; drawn either way: the end carried, else as before.
+    expect(pinTarget(15495, 717, 0, 14777.6)).toBe(15495);
+    expect(pinTarget(15495, 717, -12, 14777.6)).toBe(14777.6);
+    expect(pinTarget(15495, 717, 0.3, 14777.6)).toBe(14777.6);
+    expect(pinTarget(15495, 717, 40, null)).toBe(15495 - 717 - 40);
+    expect(pinTarget(15495, 717, 0.3, null)).toBe(15495);
+  });
+  it('is read and kept where the conversation pins its end', () => {
+    const tl = readFileSync('src/features/timeline/Timeline.tsx', 'utf8');
+    expect(tl).toContain("if (!drawsOff(drawn) && inner && !inner.getAnimations().some((a) => a.playState === 'running')) seenEnd.current = { scroll: el.scrollTop, ...endShape(el) };");
   });
 });
 

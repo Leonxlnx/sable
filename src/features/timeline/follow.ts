@@ -179,9 +179,49 @@ export function followsByGlide(s: { d: number; live: boolean; opening: boolean; 
  * short of its end, the browser's clamp never came, and anything that changed above it by a fraction (an
  * older turn built at its real height, the room `endSnap` keeps above the conversation) moved every word
  * in view by a device pixel (0.67 px at 150%, once per change, measured in the packaged app).
+ *
+ * While a glide draws it off its place by any amount, the end is `exact` (`carriedEnd`: the browser's own end
+ * as last read with nothing drawn, carried by what the conversation grew since), never past it and never from
+ * `scrollHeight`: the browser's end then counts the glide's translate, and the whole pixels named one more
+ * device pixel than the end without it now and then. The view stood in the part the glide lends, and as the
+ * glide ran out the browser took that back, a device pixel at a time: the settled text stepped down in 2 or 3
+ * frames at a turn's end (sequence 2A, measured as the scroll going down a pixel with the glide's translate).
+ * `exact` null (never read, or the view changed since): as before.
  */
-export function pinTarget(scrollHeight: number, clientHeight: number, drawn: number): number {
+export function pinTarget(scrollHeight: number, clientHeight: number, drawn: number, exact: number | null = null): number {
+  if (!drawsOff(drawn)) return scrollHeight;
+  if (exact !== null) return exact;
   return drawn >= 0.5 ? scrollHeight - clientHeight - drawn : scrollHeight;
+}
+
+/** Whether a glide drawn `drawn` px from its place draws anything (a thousandth of a pixel or less: it stands on its place). */
+export function drawsOff(drawn: number): boolean {
+  return Math.abs(drawn) > 0.001;
+}
+
+/**
+ * The browser's own end as the conversation last read it with nothing drawn (Timeline.tsx `pin`, past the end):
+ * the scroll it took, the conversation's end then (the room above it and its box, as fractions), the view's
+ * height and the scale (`k`: device pixels to the layout pixel).
+ */
+export interface SeenEnd {
+  scroll: number;
+  end: number;
+  view: number;
+  k: number;
+}
+
+/**
+ * The browser's own end now, without the glide that draws the conversation off its place: the end it took the
+ * last time nothing was drawn (`seen`), moved by what the conversation's end (`end`) moved since, on whole device
+ * pixels. Read from the layout alone (the room `endSnap` keeps and the box's height, fractions), it missed how the
+ * browser rounds the view: at 125% a view of 1095.5 device pixels put that end half a pixel past the browser's,
+ * a pixel past it on the device, and the glide's end took it back. Null when the view or the scale changed since,
+ * or the conversation did not reach past the view then.
+ */
+export function carriedEnd(seen: SeenEnd | null, end: number, view: number, k: number): number | null {
+  if (!seen || !(k > 0) || !Number.isFinite(end) || Math.abs(seen.k - k) > 1e-9 || Math.abs(seen.view - view) > 0.001 || !(seen.scroll > 0)) return null;
+  return Math.max(0, seen.scroll + Math.round((end - seen.end) * k) / k);
 }
 
 /** The follower's frequency (rad/s) for a way up to `END_EASY` px: a line of 28 px from rest rises at 103 px/s at most. */
