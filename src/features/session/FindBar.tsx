@@ -10,7 +10,9 @@ import { uiZoom } from '@/lib/motion';
 import { drawnOff } from '@/features/timeline/gather';
 import { useStore } from '@/state/store';
 import { IconButton } from '@/ui';
-import { findHits, jumpTarget, ordinal, startAt, step, totalOf, type Cursor, type FindSource } from './find';
+import { findHits, FIND_REFRESH_MS, FindTally, jumpTarget, nextIn, onReaderInput, ordinal, ownEvents, spansIn, startAt, step, totalOf, type Cursor, type FindHit, type FindSource } from './find';
+import { changedSince } from '@/state/revision';
+import type { TimelineItem } from '@shared/protocol';
 import './find.css';
 
 const ALL = 'sable-find';
@@ -31,15 +33,14 @@ const builtRow = (id: string) => [...document.querySelectorAll<HTMLElement>(`[da
 
 /** Every occurrence of the query in an element's text, as ranges (matches inside one text node). */
 function rangesIn(el: HTMLElement, query: string): Range[] {
-  const q = query.toLowerCase();
   const out: Range[] = [];
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-    const text = (n.nodeValue ?? '').toLowerCase();
-    for (let i = text.indexOf(q); i >= 0; i = text.indexOf(q, i + q.length)) {
+    // Offsets in the node's own text, whatever lowercasing does to its length (find.ts `spansIn`).
+    for (const [start, end] of spansIn(n.nodeValue ?? '', query)) {
       const r = document.createRange();
-      r.setStart(n, i);
-      r.setEnd(n, i + q.length);
+      r.setStart(n, start);
+      r.setEnd(n, end);
       out.push(r);
     }
   }
@@ -59,12 +60,73 @@ function sourcesOf(sessionId: string): { sources: FindSource[]; users: string[] 
       // and are not stops for Alt+Up/Down, as on the conversation's map; a command the person ran is.
       const s = syntheticOf(item);
       if (item.state !== 'queued' && (!s || s.role === 'command')) users.push(id);
-      const words = userItemText(item);
-      if (words) sources.push({ id, text: words });
-    } else if (item.type === 'text' && item.text) sources.push({ id, text: item.text });
+    }
+    const words = searchedText(item);
+    if (words) sources.push({ id, text: words });
   }
   return { sources, users };
 }
+
+/** What Find reads of a root item: your message's own words, the agent's text; nothing else. */
+function searchedText(item: TimelineItem | undefined): string | undefined {
+  if (item?.type === 'user') return userItemText(item) || undefined;
+  if (item?.type === 'text') return item.text || undefined;
+  return undefined;
+}
+
+/**
+ * The hits of an open search, kept as the conversation changes (an answer streaming): the bar listens
+ * to every write while it searches, gathers the ids that changed (`changedSince`), and at most every
+ * `FIND_REFRESH_MS` counts only those again (`FindTally`); a write whose changes are not known
+ * counts everything again. The list keeps its identity while nothing in it changed.
+ */
+function useFindHits(sessionId: string, open: boolean, q: string, reading: boolean): FindHit[] {
+  const live = open && !!q;
+  const [, bump] = useState(0);
+  const tally = useMemo(() => {
+    if (!live) return null;
+    const t = new FindTally(q, (id) => {
+      const d = useStore.getState().data[sessionId];
+      const it = d?.items[id];
+      return it && !it.parentId ? searchedText(it) : undefined;
+    });
+    const d = useStore.getState().data[sessionId];
+    if (d && !d.incomplete) t.all(d.roots);
+    return t;
+  }, [live, q, sessionId, reading]);
+  useEffect(() => {
+    if (!tally) return;
+    const dirty = new Set<string>();
+    let all = false;
+    let timer = 0;
+    let last = 0;
+    const flush = () => {
+      timer = 0;
+      last = performance.now();
+      const d = useStore.getState().data[sessionId];
+      if (!d || d.incomplete) return;
+      const changed = all ? tally.all(d.roots) : tally.some(dirty, d.roots);
+      dirty.clear();
+      all = false;
+      if (changed) bump((n) => n + 1);
+    };
+    const off = useStore.subscribe((s, prev) => {
+      const d = s.data[sessionId];
+      const p = prev.data[sessionId];
+      if (!d || d === p || (p && d.rev === p.rev && d.roots === p.roots)) return;
+      const ids = p ? changedSince(d, p.rev) : null;
+      if (ids === null) all = true;
+      else for (const id of ids) dirty.add(id);
+      if (!timer) timer = window.setTimeout(flush, nextIn(last, performance.now(), FIND_REFRESH_MS));
+    });
+    return () => {
+      off();
+      window.clearTimeout(timer);
+    };
+  }, [tally, sessionId]);
+  return tally?.hits ?? NO_HITS;
+}
+const NO_HITS: FindHit[] = [];
 
 /** Null while the source is partial, including when none of the loaded rows match. */
 export function conversationHits(sessionId: string, query: string) {
@@ -84,18 +146,18 @@ export function ConversationFind({ sessionId }: { sessionId: string }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [cursor, setCursor] = useState<Cursor | null>(null);
+  /** The cursor whose match was last brought into view (`paint`). */
+  const broughtFor = useRef<Cursor | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const back = useRef<HTMLElement | null>(null);
   // The bar marks its session while it is in the page (its leaving too): the conversation starts
   // under it (find.css `.session[data-find]`, in place of a :has()).
   const [barRef] = useState(() => holderRef((el) => (el.parentElement?.matches('.session') ? el.parentElement : null), 'data-find'));
-  // New items while the bar is open (a turn streaming) join the search.
-  const size = useStore((s) => (open ? (s.data[sessionId]?.roots.length ?? 0) : 0));
-  const settled = useStore((s) => (open ? s.sessions[sessionId]?.status : undefined));
 
   const reading = useStore(s => open && !!s.data[sessionId]?.incomplete);
   const q = query.trim();
-  const hits = useMemo(() => (open && q ? conversationHits(sessionId, q) ?? [] : []), [open, q, sessionId, size, settled, reading]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Kept as the conversation changes, words streamed into an answer already shown included (`useFindHits`).
+  const hits = useFindHits(sessionId, open, q, reading);
   const hitsRef = useRef(hits);
   hitsRef.current = hits;
 
@@ -117,6 +179,8 @@ export function ConversationFind({ sessionId }: { sessionId: string }) {
   useEffect(() => {
     if (!open || !q || !current || !cursor) {
       clearMarks();
+      // Closed or empty: the next match shown is brought into view again, even the same one.
+      broughtFor.current = null;
       return;
     }
     const reg = registry();
@@ -158,16 +222,29 @@ export function ConversationFind({ sessionId }: { sessionId: string }) {
         const top = r.top - off;
         if (top >= s.top + 72 && r.bottom - off <= s.bottom - 180) return;
         // The reader moves the view here: the timeline must not pull it back to the end.
-        scroller.dispatchEvent(new KeyboardEvent('keydown', { key: 'PageUp' }));
+        const page = new KeyboardEvent('keydown', { key: 'PageUp' });
+        ownEvents.add(page);
+        scroller.dispatchEvent(page);
         scroller.scrollBy({ top: top - s.top - s.height * 0.38, behavior: smooth ? 'smooth' : 'auto' });
       };
+      // Only a move of the cursor (a new search, Enter, the arrows) brings the match into view: hits that
+      // arrive while an answer streams are marked, and the reader who scrolled away stays where they are.
+      if (broughtFor.current === cursor) return;
+      broughtFor.current = cursor;
       bring(!window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-      late = window.setTimeout(() => bring(false), 760);
+      // A second look once the layout around the match settled, unless the reader moved on meanwhile.
+      late = window.setTimeout(() => {
+        unwatch();
+        bring(false);
+      }, 760);
+      if (scroller) unwatch = onReaderInput(scroller, () => window.clearTimeout(late));
     };
+    let unwatch = () => {};
     raf = requestAnimationFrame(paint);
     return () => {
       cancelAnimationFrame(raf);
       window.clearTimeout(late);
+      unwatch();
     };
   }, [open, q, sessionId, current?.itemId, cursor?.nth, cursor?.hit, hits.length]); // eslint-disable-line react-hooks/exhaustive-deps
 

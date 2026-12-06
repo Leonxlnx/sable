@@ -63,6 +63,8 @@ export interface SessionData {
    * were let go does not close the gap without them.
    */
   next?: string;
+  /** The message the pages here were opened around (a search hit): a background read refreshes them around it. */
+  anchor?: string;
   late?: string[];
   lateDrops?: number;
   /**
@@ -598,7 +600,7 @@ const staleRun = reconciler(
   async (key) => {
     if (state.conn !== 'open') return;
     if (key === HELLO_KEY) return refresh(Object.keys(state.data));
-    return openSession(key);
+    return openSession(key, undefined, true);
   },
   {
     report: (key) =>
@@ -731,7 +733,7 @@ export async function refresh(openIds: string[]): Promise<{ complete: boolean }>
     if (!j.replay()) complete = false;
     saveHome();
     void refreshLimits();
-    await Promise.all(openIds.filter((id) => state.sessions[id]).map((id) => openSession(id).catch(() => {})));
+    await Promise.all(openIds.filter((id) => state.sessions[id]).map((id) => openSession(id, undefined, true).catch(() => {})));
     return { complete };
   } finally {
     j.drop();
@@ -753,7 +755,10 @@ export async function refreshLimits() {
   }
 }
 
-/** A desktop from before pages answers only `session.snapshot` (all of it). */
+/**
+ * A desktop from before pages answers only `session.snapshot` (all of it). Learned per connection: a
+ * new pairing, or a new connection (the desktop may have been updated meanwhile), asks again.
+ */
 let pages = true;
 
 /**
@@ -765,7 +770,25 @@ let pages = true;
  * page is kept as one from the cache (`cached`: not the truth for the live card, read again back on
  * screen, App.tsx).
  */
-export async function openSession(id: string, to?: string) {
+/**
+ * The newest open asked per chat (`openSession`, `openAt`): only its answer is applied, whatever comes
+ * back last. A read the person did not ask for (`background`: a reconnect's refresh, a stale page)
+ * leaves a chat opened at a message alone, also while that open is on its way: it would put the
+ * newest page in the place of the message they searched for.
+ */
+const opens = new Map<string, number>();
+const aiming = new Map<string, number>();
+let openSeq = 0;
+const openTicket = (id: string) => {
+  const n = ++openSeq;
+  opens.set(id, n);
+  return () => opens.get(id) === n;
+};
+
+export async function openSession(id: string, to?: string, background = false) {
+  if (background && aiming.has(id)) return;
+  if (background && state.data[id]?.next) return refreshWindow(id);
+  const mine = openTicket(id);
   const e0 = epoch();
   showCached(id);
   const peek = !onScreen();
@@ -779,11 +802,45 @@ export async function openSession(id: string, to?: string) {
     }
   }
   snap ??= await conn.call('session.snapshot', peek ? { sessionId: id, peek: true } : { sessionId: id });
-  // Forgotten meanwhile: nothing of that desktop comes back.
-  if (!still(e0)) return;
+  // Forgotten meanwhile: nothing of that desktop comes back. Another open asked since: its answer stands.
+  if (!still(e0) || !mine()) return;
   applySnapshot(snap, peek);
   // More waits in this chat than its page holds: the rest is read on and added.
   void morePrompts(id, snap as Partial<PhoneTail>, e0);
+}
+
+/**
+ * A background read (a reconnect, a stale page) of a chat opened at a message: the page around that
+ * message again, laid over what is shown without moving it (the items it has are refreshed, steps
+ * under its roots added; the roots stay). Asked without `peek` on screen, so the desktop streams the
+ * chat to the phone again (a new socket watches nothing until a page is read).
+ */
+async function refreshWindow(id: string) {
+  const d = state.data[id];
+  if (!d) return;
+  const e0 = epoch();
+  const seq = opens.get(id);
+  const anchor = d.anchor ?? d.roots[0];
+  if (!anchor) return;
+  const page: PhoneTail = await conn.call('phone.tail', { sessionId: id, around: anchor, ...(onScreen() ? {} : { peek: true }) });
+  // Forgotten, opened anew, or the window closed meanwhile: what shows now stands.
+  if (!still(e0) || opens.get(id) !== seq) return;
+  const now = state.data[id];
+  if (!now?.next || now.roots[0] !== d.roots[0]) return;
+  const items = { ...now.items };
+  const children = { ...now.children };
+  const put: TimelineItem[] = [];
+  for (const it of page.items) {
+    if (items[it.id]) put.push(it);
+    else if (it.parentId && items[it.parentId]) {
+      put.push(it);
+      children[it.parentId] = [...(children[it.parentId] ?? []), it.id];
+    }
+  }
+  if (!put.length) return;
+  const next = { ...now, items, children };
+  const marks = putItems(next, put);
+  setState({ data: { ...state.data, [id]: { ...next, ...marks } } });
 }
 
 /** A message that opens a turn (not a steer, not a command's output or a reminder Claude Code wrote). */
@@ -818,15 +875,23 @@ export async function openAt(id: string, itemId: string): Promise<'here' | 'gone
   if (state.data[id]?.items[itemId] && !state.data[id].cached) return 'here';
   if (!pages) return (await reachItem(id, itemId)) ? 'here' : 'gone';
   const e0 = epoch();
+  const mine = openTicket(id);
   let snap: PhoneTail;
+  const aim = openSeq;
+  aiming.set(id, aim);
   try {
     snap = await conn.call('phone.tail', { sessionId: id, around: itemId });
   } catch (err) {
     if (/no longer in this chat/i.test((err as Error).message)) return 'gone';
     throw err;
+  } finally {
+    if (aiming.get(id) === aim) aiming.delete(id);
   }
   if (!still(e0)) return 'gone';
+  // The person asked for something else since (the newest, another message): that stands.
+  if (!mine()) return state.data[id]?.items[itemId] ? 'here' : 'gone';
   applySnapshot(snap);
+  if (snap.next) patchData(id, () => ({ anchor: itemId }));
   void morePrompts(id, snap, e0);
   if (snap.at === itemId) return state.data[id]?.items[itemId] ? 'here' : 'gone';
   // An older desktop gave the newest page: the pages back to it, as before.
@@ -954,7 +1019,10 @@ readLastRootWith((sid) => sessionData(state, sid).roots.at(-1) ?? null);
 conn.on(applyEventSoon);
 // Forgotten, or replaced by another computer: what is in memory of the old one goes too (lib/erase.ts sweeps the storage).
 onForget(() => forgetDesktop());
+let wasOpen = false;
 conn.onState(() => {
+  if (conn.state === 'open' && !wasOpen) pages = true;
+  wasOpen = conn.state === 'open';
   if (conn.state === 'unpaired') return forgetDesktop();
   setState({ conn: conn.state, connError: conn.error, desktop: conn.pairing?.desktop ?? state.desktop, ...(conn.state !== 'open' && { listAt: undefined }) });
 });
@@ -967,6 +1035,7 @@ conn.onState(() => {
 export function forgetDesktop() {
   clearTimeout(homeTimer);
   homeTimer = 0;
+  pages = true;
   for (const t of tailTimers.values()) clearTimeout(t);
   tailTimers.clear();
   deltas.clear();

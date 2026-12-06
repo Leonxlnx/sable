@@ -996,7 +996,8 @@ export function Toasts() {
   const dismiss = useStore((s) => s.dismissToast);
   const box = useRef<HTMLDivElement>(null);
   const places = useRef(new Map<string, ToastPlace>());
-  const order = toasts.map((t) => t.id).join(' ');
+  // A keyed toast whose words changed in place (a download's progress) is placed again too: its size may change.
+  const order = toasts.map((t) => (t.key ? `${t.id}:${t.text}` : t.id)).join(' ');
 
   // The stack moves as one body, on one spring, started in one task (opacity, translate and
   // transform only, so it runs on the compositor): a toast that arrives where others stand comes up
@@ -1081,11 +1082,27 @@ export function Toasts() {
   return createPortal(
     <div ref={box} className="toasts" aria-live="polite" onPointerDown={(e) => e.nativeEvent.stopPropagation()} onMouseDown={(e) => e.preventDefault()}>
       {toasts.map((t) => (
-        <button key={t.id} type="button" className="toast" tabIndex={-1} data-toast={t.id} data-level={t.level} aria-label={`${t.text}. Dismiss`} onClick={() => dismiss(t.id)}>
-          <Icon name={t.level === 'error' ? 'error' : t.level === 'warn' ? 'warning' : t.level === 'success' ? 'check-circle' : 'info'} size={16} />
-          {/* Said again while it stands: the same words in a new node, so the live region reads them out again. */}
-          <span key={t.again ?? 0}>{t.text}</span>
-        </button>
+        <div key={t.id} className="toast" data-toast={t.id} data-level={t.level} data-act={t.action ? '' : undefined}>
+          {/* The toast itself dismisses it, as every toast does; its action is a control of its own. */}
+          <button type="button" className="toast-main" tabIndex={-1} aria-label={`${t.text}. Dismiss`} onClick={() => dismiss(t.id)}>
+            <Icon name={t.level === 'error' ? 'error' : t.level === 'warn' ? 'warning' : t.level === 'success' ? 'check-circle' : 'info'} size={16} />
+            {/* Said again while it stands: the same words in a new node, so the live region reads them out again. */}
+            <span key={t.again ?? 0} aria-live={t.quiet ? 'off' : undefined}>{t.text}</span>
+          </button>
+          {t.action && (
+            <button
+              type="button"
+              className="toast-act"
+              tabIndex={-1}
+              onClick={() => {
+                t.action!.run();
+                dismiss(t.id);
+              }}
+            >
+              {t.action.label}
+            </button>
+          )}
+        </div>
       ))}
     </div>,
     document.body,

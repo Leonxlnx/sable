@@ -214,7 +214,7 @@ export function App() {
           if (id) clearNotification(id);
           conn.wake();
           // A chat opened while nobody looked was only peeked at (lib/store.ts openSession): read now, and followed.
-          if (conn.state === 'open') for (const r of nav.stack) if (r.name === 'chat' && getState().data[r.id]?.cached) void openSession(r.id).catch(() => {});
+          if (conn.state === 'open') for (const r of nav.stack) if (r.name === 'chat' && getState().data[r.id]?.cached) void openSession(r.id, undefined, true).catch(() => {});
         } else {
           conn.sleep();
           // Off screen the page runs only while a chat works (android/…/PageLife.java): once a minute the

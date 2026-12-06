@@ -14,7 +14,7 @@ import { Kbd } from '@/ui';
 import { useTimeline } from './ctx';
 import { estimate } from './items';
 import { findMarks, onFindMarks, takeConversation, takeSteps, type NavFeed, type NavLayout } from './nav-bus';
-import { firstLine, groupAt, groupBoxes, navigatorShape, indexLines, indexWindow, isBuilt, markAt, marksOf, markY, matchPrompt, placeMarks, railAt, railOf, railShown, RAIL_HIDE, RAIL_SHOW, rowsMoved, runOf, runsOf, stackHeight, stepTarget, type NavMark, type NavRun, type Rail } from './nav-model';
+import { firstLine, groupAt, groupBoxes, navigatorShape, indexLines, indexWindow, isBuilt, markAt, marksOf, markY, matchPrompt, placeMarks, railAt, railOf, railShown, RAIL_HIDE, RAIL_SHOW, rowsMoved, runOf, runsOf, stackHeight, stepTarget, jumpTicket, type NavMark, type NavRun, type Rail } from './nav-model';
 import { revealItem, rootOf } from './reveal';
 import type { Group } from './turns';
 import { stampParts } from './util';
@@ -317,6 +317,8 @@ export const Navigator = memo(function Navigator({ sessionId, feed, scroller, co
     const off = () => {
       pin.current = null;
       aimed.current = -1;
+      // A jump still looking for its row is called off too: the reader has taken over.
+      jumps.current++;
     };
     const opts = { capture: true, passive: true } as const;
     for (const t of ['wheel', 'pointerdown', 'keydown', 'touchstart'] as const) sc.addEventListener(t, off, opts);
@@ -376,6 +378,9 @@ export const Navigator = memo(function Navigator({ sessionId, feed, scroller, co
   }, []);
   /** A jump on its way: where it goes, so keys pressed meanwhile step on from there, and the rail waits for it to land. */
   const flight = useRef<{ index: number; at: number }>({ index: -1, at: 0 });
+  /** Each jump's number: one that waits for its row to be built lands only while it is still the newest (nav-model.ts jumpTicket). */
+  const jumps = useRef(0);
+  useEffect(() => () => void jumps.current++, []);
   /**
    * The message last jumped to, until the reader moves the view: while it stands in the view it is
    * the one in view (near the end of the conversation a message cannot land at the top, and the
@@ -481,6 +486,7 @@ export const Navigator = memo(function Navigator({ sessionId, feed, scroller, co
       const rowOf = () =>
         (m.steered ? sc.querySelector<HTMLElement>(`[data-item-id="${CSS.escape(m.id)}"]`) : content.current?.querySelector<HTMLElement>(`:scope > section[data-turn="${CSS.escape(m.id)}"]`)) ?? null;
       const el = rowOf();
+      const live = jumpTicket(jumps);
       flight.current = { index, at: performance.now() };
       aimed.current = index;
       // The rail says where the view goes at once, not where it happens to pass.
@@ -491,7 +497,7 @@ export const Navigator = memo(function Navigator({ sessionId, feed, scroller, co
       revealItem(sessionId, m.id, { quiet: true });
       let tries = 0;
       const look = () => {
-        if (flight.current.index !== index) return;
+        if (flight.current.index !== index || !live()) return;
         const row = rowOf();
         if (row) land(row);
         else if (++tries < 40) requestAnimationFrame(look);
@@ -507,6 +513,7 @@ export const Navigator = memo(function Navigator({ sessionId, feed, scroller, co
     flight.current = { index: marksRef.current.length, at: performance.now() };
     aimed.current = -1;
     pin.current = null;
+    jumps.current++;
     sc.scrollTo({ top: sc.scrollHeight, behavior: reducedMotion() ? 'instant' : 'smooth' });
   }, [scroller]);
 
@@ -730,9 +737,10 @@ export const Navigator = memo(function Navigator({ sessionId, feed, scroller, co
       const sc = scroller.current;
       if (!sc || e.ctrlKey) return;
       e.preventDefault();
-      // The reader moves the view: a jump lets go of its row.
+      // The reader moves the view: a jump lets go of its row, and one still on its way is called off.
       pin.current = null;
       aimed.current = -1;
+      jumps.current++;
       if (e.deltaY < 0) hold();
       sc.scrollBy({ top: e.deltaMode === 1 ? e.deltaY * 40 : e.deltaY, behavior: 'instant' });
     };

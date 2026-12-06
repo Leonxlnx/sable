@@ -1,10 +1,12 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { createReadStream, statSync } from 'node:fs';
+import { createReadStream, realpathSync, statSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import path from 'node:path';
 import type { App } from '../app';
 import { fsSearch } from './fs';
+import { opensWithSystem } from '../../shared/local-files';
+import { within } from '../core/contain';
 
 /**
  * Files named in the conversation, made clickable:
@@ -70,6 +72,20 @@ const inside = (root: string, p: string) => {
   return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel);
 };
 
+/**
+ * The file's real place (links and junctions followed) lies in the folder's real place: what a chat may
+ * show. A path that only looks inside (a junction in the folder to the person's home) is not.
+ */
+export function realInside(root: string, file: string): boolean {
+  try {
+    const r = realpathSync.native(root);
+    const f = realpathSync.native(file);
+    return f !== r && within(r, f);
+  } catch {
+    return false;
+  }
+}
+
 export class FileShare {
   private server?: Server;
   private port?: Promise<number>;
@@ -121,7 +137,7 @@ export class FileShare {
     const root = this.roots.get(parts[0] ?? '');
     if (!root) return void res.writeHead(404).end();
     const file = path.resolve(root, ...parts.slice(1));
-    if (!inside(root, file) || !isFile(file)) return void res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('Not found');
+    if (!inside(root, file) || !isFile(file) || !realInside(root, file)) return void res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('Not found');
     const size = statSync(file).size;
     const headers: Record<string, string | number> = {
       'content-type': TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream',
@@ -162,8 +178,11 @@ export async function resolveFiles(cwd: string, names: string[]): Promise<Record
     const name = raw.trim().replace(/^["'`(]+|["'`),.:;]+$/g, '');
     if (!name || name.length > 260 || /^[a-z][a-z0-9+.-]*:\/\//i.test(name)) continue;
     const direct = path.isAbsolute(name) ? path.resolve(name) : path.resolve(root, name);
-    if (isFile(direct)) {
-      out[raw] = direct;
+    // Only what the chat may show: a file in its folder, never a path out of it (an answer is the agent's words).
+    if (!inside(root, direct)) {
+      if (path.isAbsolute(name) || /(^|[\\/])\.\.([\\/]|$)/.test(name)) continue;
+    } else if (isFile(direct)) {
+      if (realInside(root, direct)) out[raw] = direct;
       continue;
     }
     // A bare name ("Rangefinder.mp4") or a path from somewhere inside the folder: find it there.
@@ -172,7 +191,7 @@ export async function resolveFiles(cwd: string, names: string[]): Promise<Record
       const hits = (await fsSearch(root, name, 8)).filter((h) => !h.dir);
       const exact = hits.filter((h) => h.rel.toLowerCase() === want || h.rel.toLowerCase().endsWith(`/${want}`));
       if (exact.length === 1) {
-        out[raw] = exact[0].path;
+        if (realInside(root, exact[0].path)) out[raw] = exact[0].path;
         continue;
       }
       if (exact.length > 1) continue;
@@ -182,7 +201,7 @@ export async function resolveFiles(cwd: string, names: string[]): Promise<Record
     // The file index leaves build output out (dist, out, build): where rendered files often land.
     outputs ??= await outputDirs(root);
     const found = await findInOutput(root, want, outputs);
-    if (found) out[raw] = found;
+    if (found && realInside(root, found)) out[raw] = found;
   }
   return out;
 }
@@ -235,10 +254,15 @@ async function findInOutput(root: string, want: string, dirs: string[] = OUTPUT_
   return hits.length === 1 ? hits[0] : undefined;
 }
 
-/** Opens a file with the system's default app, or shows it selected in the file manager. */
+/**
+ * Opens a file with the system's default app, or shows it selected in the file manager. Only the types
+ * the system may open for the person are opened (an allowlist: shared/local-files.ts `opensWithSystem`);
+ * anything else (a program, a script, a shortcut, a type not named) is shown in its folder, whoever asks.
+ */
 export async function openFile(file: string, reveal: boolean): Promise<void> {
   const abs = path.resolve(file);
   if (!isFile(abs)) throw new Error(`Not a file: ${abs}`);
+  if (!opensWithSystem(abs)) reveal = true;
   // Inside the desktop app the shell does it properly (and reports a missing handler).
   if (process.versions.electron) {
     const { shell } = await import('electron');

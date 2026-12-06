@@ -1934,10 +1934,14 @@ export class App {
     };
     rt.onQueueReleased = (r) => {
       this.scheduleLossWake(r);
-      if (!this.drainWaiting.delete(r.id)) return;
+      if (!this.drainWaiting.has(r.id)) return;
+      // A drain the person's Stop let go waited for the take: still let go, unless another stop came since.
+      const stops = this.drainWaiting.get(r.id);
+      this.drainWaiting.delete(r.id);
       setTimeout(() => {
-        if (r.turnActive || r.stopRequested || this.sessions.get(r.id) !== r) return;
-        this.sendNextQueued(r);
+        const afterStop = stops !== undefined && stops === this.stopsOf(r);
+        if (r.turnActive || r.stopRequested && !afterStop || this.sessions.get(r.id) !== r) return;
+        this.sendNextQueued(r, afterStop);
       }, 0);
     };
     rt.onTurnStart = (r) => {
@@ -5952,8 +5956,11 @@ export class App {
     }, 0);
   }
 
-  /** Sessions whose next queued message is being taken back by a phone: the queue goes on when that take settles. */
-  private drainWaiting = new Set<string>();
+  /**
+   * Sessions whose next queued message is being taken back by a phone: the queue goes on when that take
+   * settles. The value: the stop count of the person's Stop that let the queue go (`drainAfterStop`), if one did.
+   */
+  private drainWaiting = new Map<string, number | undefined>();
   /**
    * The person stopped while the agent was still opening with this message: it was never written,
    * and it is neither queued nor steered (it would go by itself later, after a message they sent
@@ -6053,7 +6060,7 @@ export class App {
     const next = this.nextAutomaticMessage(rt, true);
     const nextId = next?.id;
     // A phone is taking it back right now: it neither goes nor is skipped; the queue goes on once that settles.
-    if (rt.isReserved(nextId)) return void this.drainWaiting.add(rt.id);
+    if (rt.isReserved(nextId)) return void this.drainWaiting.set(rt.id, afterStop ? this.stopsOf(rt) : this.drainWaiting.get(rt.id));
     // Older in-process callers supply a transient guard only. Paired submissions carry phoneSender.
     if (next && !next.phoneSender && rt.transientQueueGuards.get(next.id)?.() === false) {
       rt.takeQueued(next.id);
@@ -6286,6 +6293,18 @@ export class App {
         rt.updateQueued(id, entry.text);
         rt.onQueueRunnable?.();
       }
+    } else if (rt.queue.includes(entry) && entry.byHand) {
+      // Stopped while it was saved: the hold was this send's alone and never outlives it. An ordinary
+      // queued message now, under the Stop's own rule: the person's Stop lets the queue go (a Stop of
+      // every chat keeps it for them).
+      delete entry.byHand;
+      delete entry.steerWait;
+      rt.updateQueued(id, entry.text);
+      if (this.personStops.get(rt) === this.stopsOf(rt) && rt.stopRequested) this.drainAfterStop(rt);
+      // A Stop of every chat keeps the queue for the person, and says so in the tray's head.
+      else if (this.heldStops.get(rt) === this.stopsOf(rt)) {
+        if (!rt.meta.queuePaused) rt.update({ queuePaused: 'ended' });
+      } else rt.onQueueRunnable?.();
     }
     await rt.persistInput!();
     return { ok: true, ...(rt.queue.some(q => q.id === id) && { queued: true }) };

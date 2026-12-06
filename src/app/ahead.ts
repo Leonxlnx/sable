@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react';
 import type { SessionStatus } from '@shared/protocol';
+import { onOpenCue } from './open-cue';
 
 /**
  * A chat's view built ahead of its click.
@@ -50,12 +51,35 @@ export function dropAhead(sessionId?: string) {
  * press. Inertness is inherited: taking it off restyles every element of the conversation (400 to 550
  * elements, 20 to 40 ms in the packaged app), which in the click's own commit was most of what that
  * commit had left to do. Between a press and its click nothing can reach the view anyway: it lies
- * under the view on screen, unseen, and the hand is on the mouse. A press that ends in no click leaves
- * it so until the pointer leaves the row and the view goes.
+ * under the view on screen, unseen, and the hand is on the mouse. A press that opens nothing (one the
+ * system cancelled, a press on one of the row's own controls, a rename) makes it inert again as it
+ * ends: a view that is hidden from a screen reader must never take Tab.
  */
 export function releaseAhead() {
   if (typeof document === 'undefined') return;
-  document.querySelector('.stage-view[data-ahead][inert]')?.removeAttribute('inert');
+  const view = document.querySelector('.stage-view[data-ahead][inert]');
+  if (!view) return;
+  view.removeAttribute('inert');
+  inertAgainUnlessOpened(view);
+}
+
+/**
+ * The press ends (its click, wherever it lands, or a cancel): unless a chat was opened in it (`cueOpen`,
+ * told in the click before this hears it), the view built ahead is inert again, if it is still one.
+ */
+function inertAgainUnlessOpened(view: Element) {
+  let opened = false;
+  const offCue = onOpenCue(() => void (opened = true));
+  const end = () => {
+    window.removeEventListener('pointerup', later, true);
+    window.removeEventListener('pointercancel', end, true);
+    offCue();
+    if (!opened && view.isConnected && view.hasAttribute('data-ahead')) view.setAttribute('inert', '');
+  };
+  // The click comes right after the press is let go, in the same input: looked at once it has run.
+  const later = () => void setTimeout(end, 0);
+  window.addEventListener('pointerup', later, true);
+  window.addEventListener('pointercancel', end, true);
 }
 
 export function onAhead(l: Listener): () => void {

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { DropdownMenu as RM } from 'radix-ui';
+import { downloadNote } from './download-words';
+import { watchDownloads } from './download-toasts';
 import type { Attachment } from '@shared/protocol';
 import { Icon, type IconName } from '@/icons';
 import { devUrlLabel } from '@/lib/dev-url';
@@ -186,6 +188,8 @@ function failure(code: number | undefined, url: string): string {
 
 const desktop = (window as { sableDesktop?: DesktopApi }).sableDesktop;
 const native = !!desktop?.browser;
+// Every download of the Browser tab is said by the app, whatever chat is on screen.
+watchDownloads();
 const PARTITION = 'persist:sable-browser';
 
 // Verification runs of the desktop app (started with --eval) get the store, since production has no console helpers.
@@ -574,6 +578,19 @@ export function BrowserTab({ sessionId, active }: { sessionId: string; active: b
       return undefined;
     };
     const off = desktop?.browser?.onEvent((e) => {
+      if (e.type === 'download') {
+        // The toasts are the app's, for every chat (download-toasts.ts); the tab whose page it was tells
+        // the agent, and a tab opened for a download alone goes instead of staying white.
+        const from = byWc(e.id);
+        if (!from) return;
+        const note = downloadNote(e);
+        if (note) pageHappened(from.tabId, { note });
+        if (e.kind === 'started' || e.kind === 'refused') {
+          const url = from.el.getURL?.() ?? '';
+          if ((!url || url === 'about:blank' || url === e.url) && !from.el.canGoBack?.()) closeTab(sessionId, from.tabId);
+        }
+        return;
+      }
       if (e.type === 'download-blocked') {
         // Said by the tab whose page asked for it (an older shell names no page: then by the one on show).
         const from = byWc(e.id);
