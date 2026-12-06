@@ -200,7 +200,7 @@ export function capabilities(): Capabilities {
  * How a demo account's plan limits stand, so the Usage view can be built against every state:
  * calm, near a cap, at a cap (with its reset), light, and an API-key account without plan limits.
  */
-export type DemoLimitProfile = 'calm' | 'near' | 'cap' | 'light' | 'none' | 'modelcap' | 'fresh';
+export type DemoLimitProfile = 'calm' | 'near' | 'cap' | 'light' | 'none' | 'modelcap' | 'fresh' | 'spent' | 'deep';
 
 /** The model whose own week the `modelcap` profile has used up: Demo Large (its window `seven_day_large`). */
 export const DEMO_HELD_MODEL = 'demo-large';
@@ -229,7 +229,7 @@ const MIN = 60_000;
 export function rateLimits(now = Date.now(), profile: DemoLimitProfile = 'calm'): RateLimit[] {
   const week = nextMonday(now);
   const five = (percent: number, left: number): RateLimit => ({ id: 'five_hour', label: '5-hour limit', percent, resetsAt: now + left * MIN, windowMins: 300 });
-  const weekly = (percent: number, id = 'seven_day', label = 'Weekly · all models'): RateLimit => ({ id, label, percent, resetsAt: week, windowMins: 10_080 });
+  const weekly = (percent: number, id = 'seven_day', label = 'Weekly · all models', resetsAt = week): RateLimit => ({ id, label, percent, resetsAt, windowMins: 10_080 });
   switch (profile) {
     case 'none':
       return [];
@@ -245,6 +245,13 @@ export function rateLimits(now = Date.now(), profile: DemoLimitProfile = 'calm')
     case 'fresh':
       // A 5-hour window that has not started yet (nothing used, no reset time).
       return [{ id: 'five_hour', label: '5-hour limit', percent: 0, windowMins: 300 }, weekly(12)];
+    case 'spent':
+      // The week of all models used up but for a sliver (under the use-first floor), back in about 30 hours.
+      return [five(18, 240), weekly(97, 'seven_day', 'Weekly · all models', now + 30 * 60 * MIN)];
+    case 'deep':
+      // One model's own week used more than the week of all models (a Claude account's Fable week at 40%
+      // beside 35% of all models), the week ending in about three days.
+      return [five(22, 190), weekly(35, 'seven_day', 'Weekly · all models', now + 77 * 60 * MIN), weekly(40, 'model_Demo Deep', 'Weekly · Demo Deep', now + 77 * 60 * MIN)];
     default:
       return [five(34, 133), weekly(61)];
   }
