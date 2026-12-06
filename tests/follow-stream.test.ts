@@ -122,6 +122,13 @@ describe('what the scroll moved since the newest words were drawn (follow.ts end
     // A widget above that grew a pixel and a half: still nothing (it was followed by 1.5 px before).
     expect(endFollow(endMoved(1001.5, 0.4, then), 3000, 3001.5, 700)).toBe(0);
   });
+  it('takes no pixel of rounding for growth: the words’ place is read in whole pixels', () => {
+    // An older turn above the view got 28.615 px shorter; the scroll followed exactly, the words’ offsets by 28 or 29.
+    expect(endFollow(-28.615, 3000, 2972, 700)).toBe(0);
+    expect(endFollow(-28.615, 3000, 2971, 700)).toBe(0);
+    // A line that came at the end while a fold took a few pixels above is still followed.
+    expect(endFollow(19, 2933, 2929, 700)).toBe(23);
+  });
   it('still follows a line that came at the end, whatever the room above the conversation did', () => {
     const then = { scroll: 1000, snap: 0.4 };
     expect(endFollow(endMoved(1000 + 28 - 0.2, 0.2, then), 3000, 3000, 700)).toBeCloseTo(28, 6);

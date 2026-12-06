@@ -64,7 +64,11 @@ export function endFollow(moved: number, prevAt: number | null, nowAt: number | 
   // also for a pixel or two: a widget above the view that grew 1.5 px while its text stood still was
   // followed by 1.5 px, and the text in view slid down and back (`endMoved`).
   const grew = moved - shift;
-  if (Math.abs(grew) < 0.5 || Math.abs(grew) > view * 0.5) return 0;
+  // Where the words stand is read from offsets (Timeline.tsx `layoutTop`), which are whole pixels: when
+  // something above them moved them, up to a pixel of `grew` is that rounding, never growth. Taken for
+  // growth, an older turn above the view that got 28.6 px shorter was followed by 0.6 px and the text in
+  // view slid by a device pixel and back, again and again while it settled (150%, measured).
+  if (Math.abs(grew) < (shift !== 0 ? 1 : 0.5) || Math.abs(grew) > view * 0.5) return 0;
   return grew;
 }
 
