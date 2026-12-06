@@ -4,7 +4,11 @@ import {
   DEFAULT_ACCOUNT,
   PHONE_METHODS,
   SELF_UNDO_METHODS,
+  SELF_UNDO_MS,
   WEB_METHODS,
+  agentMessage,
+  agentOrigin,
+  selfToolsFor,
   type AppSettings,
   type AppShow,
   type BridgeEvent,
@@ -19,6 +23,7 @@ import {
   type RpcName,
   type SelfAsk,
   type SelfCall,
+  type SelfExpect,
   type SelfIcon,
   type SelfMark,
   type SessionMeta,
@@ -26,34 +31,43 @@ import {
   type ToolItem,
   type UserItem,
 } from '../../shared/protocol';
-import { BACKDROP_PRESETS, normalizeBackdrop, settingsSpot } from '../../shared/backdrop';
+import { BACKDROP_PATTERNS, BACKDROP_PRESETS, normalizeBackdrop, settingsSpot } from '../../shared/backdrop';
 import { labelWord } from '../../shared/account-word';
+import { syntheticOf } from '../../shared/synthetic';
 import { workLabel } from '../../shared/work-label';
 import { useFirst } from '../../shared/use-first';
 import { isSessionWindow, isAllModelsWeekly } from '../../shared/limit-windows';
 import { windowLine } from '../providers/limits-tool';
 import { allowsEverything } from '../providers/browser-tool';
 import { ALLOW_ALL_MODE } from '../providers/opencode-map';
-import { oneLine } from '../providers/track-tool';
+import { cleanText, oneLine } from '../providers/track-tool';
 import { AGENT_NAMES, PANEL_TABS, SETTINGS_PAGES, type SelfTool, selfToolOf } from '../providers/self-tool';
 import type { SessionRuntime } from './runtime';
 
 /**
  * Sable's own tools, run in the bridge (`server/providers/self-tool.ts` names and describes them): the
  * chat's agent sees and operates the app by the same bridge methods the window calls, never a second
- * way to do a thing. The rules, decided with the owner (cook/briefs/self-r01.md):
- * - Reading (`sable_read`) always runs; it tells titles and states, never another chat's words, an
- *   email, a sign-in, or a path the sidebar does not show.
- * - Acting needs `AppSettings.selfControl` (absent means on), a step of the chat's own agent (a
- *   sub-agent's call, nested under a step, only reads), a mode that is not Plan, and for a turn begun
- *   from a phone or a browser only what that device may call itself.
- * - Starting a chat with a message, sending to another chat, moving a chat to another account and
- *   holding a Spare message ask the person on Sable's own card (in a mode that never asks it is
- *   answered as every other ask is); at most 3 chats started and 5 messages sent per turn.
- * - Never: a mode that never asks, deleting, accounts added or removed, sign-ins, credits, pushes,
- *   custom styles, another agent's model (a switch is the person's).
- * - Every change stands in the conversation as its step's words (`ToolItem.self`), with the calls that
- *   put it back where it can be undone (`self.undo`).
+ * way to do a thing. The rules, decided with the owner (cook/briefs/self-r01.md) and closed after the
+ * review of round 1 (cook/compare/self-r01-review.md):
+ * - Reading (`sable_read`) always runs; it tells titles and states, never another chat's words or what
+ *   its running step is, an email, a sign-in, or a path the sidebar does not show.
+ * - Acting needs `AppSettings.selfControl` (absent means on), a chat's own agent (never a delegated child
+ *   or a check), a step it names by id (a sub-agent's call, nested under a step, only reads), a mode that
+ *   is not Plan, and for a turn asked from a phone or the browser only what that device may call itself.
+ *   A turn begun by another chat's agent's message may do no more than a phone (or the browser, when
+ *   that message came from a browser's turn): an agent's message never carries the desktop's rights.
+ * - Starting a chat with a message, sending to another chat, moving a chat to another account, holding a
+ *   Spare message and a speed above standard ask the person on Sable's own card (in a mode that never asks
+ *   it is answered as every other ask is). The card shows the request whole: agent text cleaned
+ *   (`cleanText`), a message at most 24 lines and 2,000 characters, Sable's own facts on a line of their own.
+ * - Counts per message of the person's (`MESSAGE_CAPS`; a turn the agent begins by itself keeps them), and
+ *   at most `HOUR_STARTS` chats started per chat in an hour where no person answered a card.
+ * - A message goes only into a chat whose mode asks (tone ask or plan), never into one renamed since the
+ *   person's message, and begins with Sable's line naming the chat it came from (`agentMessage`).
+ * - Never: a mode that does not ask, deleting, accounts added or removed, sign-ins, credits, an API key or
+ *   a signed-out account as a chat's or new chats' account, pushes, custom styles, another agent's model.
+ * - Every change stands in the conversation as its step's words (`ToolItem.self`), with the calls that put
+ *   back exactly what it changed (`self.undo`), refused once any of it changed since or after a day.
  */
 
 export interface SelfAccount {
@@ -62,6 +76,8 @@ export interface SelfAccount {
   label: string;
   plan?: string;
   signedIn: boolean;
+  /** Billed per token (an API key, or an account with no plan limits): never a place Sable moves a chat. */
+  perToken?: boolean;
   planLimits?: boolean;
   readAt?: number;
   limits: RateLimit[];
@@ -94,13 +110,22 @@ type Result = { ok: boolean; text: string };
 /** One chat to start, read and checked. */
 interface StartPlan { provider: ProviderId; cwd?: string; chat: boolean; model?: string; mode: string; effort?: Effort; title?: string; message?: string; where: string; caps?: Capabilities }
 type Act = Result & { mark?: SelfMark };
+/** Whom a call acts for: the person's message it answers (`key`, '' for none), the device it was asked from, and whether another chat's agent began the turn. */
+interface Who { key: string; device?: 'phone' | 'web'; agent: boolean }
 
 const no = (text: string): Act => ({ ok: false, text });
 const MAX_LIST = 50;
 const PAGE = 40;
-const MESSAGE_MAX = 20_000;
+/** A message Sable carries for an agent, so the person reads it whole on the card (and the phone shows it whole). */
+export const MESSAGE_MAX = 2_000;
+export const MESSAGE_LINES = 24;
+/** A card's request in words, whole: a phone shows 4,000 characters of it. */
+const CARD_MAX = 3_800;
 const TITLE_MAX = 80;
-export const TURN_CAPS = { started: 3, sent: 5 } as const;
+/** Per message of the person's: chats started, messages sent, chats changed by the bulk flags. */
+export const MESSAGE_CAPS = { started: 3, sent: 5, changed: 100 } as const;
+/** Chats one chat starts in an hour where no person answered a card (no message, or a mode that never asks). */
+export const HOUR_STARTS = 6;
 export const SELF_OFF = 'Changes by agents are off in Settings › General (Let agents use Sable): nothing was changed. Tell the person what to change by hand.';
 
 /** The waiting-message choices as Settings offers them (`STEER_AFTER` in src/features/timeline/steer-wait.ts). */
@@ -124,15 +149,23 @@ const CAPABILITIES: Record<string, { key: keyof SessionOptions; what: string }> 
   chrome: { key: 'browser', what: 'Claude in Chrome' },
   computer_use: { key: 'computerUse', what: 'Computer use' },
 };
+/** The settings an undo may write back (its first key). */
+const UNDO_KEYS = new Set<string>(['defaultAccounts', 'sessionOptions', 'backdropConfig', ...Object.values(SETTINGS).map((d) => d.key as string)]);
+/** The backdrop's words an agent may name, each checked against its list. */
+const BACKDROP_WORDS: Record<'pattern' | 'style' | 'colour', readonly string[]> = { pattern: BACKDROP_PATTERNS, style: ['dither', 'ascii', 'halftone', 'soft'], colour: ['agent', 'mono', 'custom'] };
 
-/** The methods each action calls: a turn begun from a phone or a browser may only do what that device may call. */
-const METHODS: Record<string, readonly RpcName[]> = {
+/**
+ * The methods each action calls: a turn asked from a phone or a browser may only do what that device may
+ * call. `desktop`: what only the desktop does for the person (the window's own view, muting a chat).
+ */
+const DESKTOP = 'desktop';
+const METHODS: Record<string, readonly string[]> = {
   new: ['session.create', 'session.send'], send: ['session.send'], pin: ['session.update'], unpin: ['session.update'], archive: ['session.update'], unarchive: ['session.update'],
-  read: ['session.update'], unread: ['session.update'], mute: ['session.update'], unmute: ['session.update'], rename: ['session.rename'],
+  read: ['session.update'], unread: ['session.update'], mute: ['session.update', DESKTOP], unmute: ['session.update', DESKTOP], rename: ['session.rename'],
   new_project: ['group.create'], rename_project: ['group.rename'], move_folder: ['project.arrange'], order: ['project.arrange'],
   move: ['session.switchAccount', 'session.setSwitchDue'], default: ['app.setSettings'], reset: ['limit.resetInAgent'], continue_at_reset: ['spare.atReset'], spare: ['spare.send'],
   backdrop: ['app.setSettings'], setting: ['app.setSettings'], model: ['session.setModel', 'session.setEffort', 'session.setSpeed'], customize: ['custom.open'],
-  open: [], show: [],
+  open: [DESKTOP], show: [DESKTOP],
 };
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -151,16 +184,44 @@ const ago = (ms: number) => {
   const h = Math.round(m / 60);
   return h < 48 ? `${h}h ago` : `${Math.round(h / 24)}d ago`;
 };
+const same = (x: unknown, y: unknown) => JSON.stringify(x ?? null) === JSON.stringify(y ?? null);
+const getIn = (o: unknown, at: readonly string[]): unknown => at.reduce<unknown>((v, k) => (v && typeof v === 'object' ? (v as Record<string, unknown>)[k] : undefined), o);
+/** `o` with the value at `at` set (or removed when `has` is false), as a new object. */
+function setIn(o: unknown, at: readonly string[], has: boolean, value: unknown): unknown {
+  const base: Record<string, unknown> = o && typeof o === 'object' && !Array.isArray(o) ? { ...(o as Record<string, unknown>) } : {};
+  const [k, ...rest] = at;
+  if (!rest.length) {
+    if (has) base[k] = value;
+    else delete base[k];
+    return base;
+  }
+  base[k] = setIn(base[k], rest, has, value);
+  return base;
+}
+/** An undo call that writes one setting back as it was (removed when it was not set). */
+const settingBack = (at: string[], prev: unknown): SelfCall => ({ method: 'app.setSettings', params: prev === undefined ? { path: at } : { path: at, value: prev } });
 
 /** A mode that never asks (Bypass, Full access, Allow all). */
 export function neverAsks(mode: string | undefined, caps?: Capabilities): boolean {
   return caps?.modes.find((m) => m.id === mode)?.tone === 'danger' || allowsEverything(mode) || mode === ALLOW_ALL_MODE;
 }
 
-/** A chat's state in the sidebar's words: what it does, else waiting, failed or at rest. */
-export function chatState(s: SessionMeta): string {
+/**
+ * A mode that asks before it acts (tone `ask`, or `plan`, which changes nothing): the only modes Sable
+ * starts a chat in or carries an agent's message into. Auto modes (Claude Code's classifier, Codex's
+ * Auto, which runs commands in the project unasked) and edit modes mostly do not ask; unknown caps tell
+ * nothing, so they count as not asking.
+ */
+export function asksFirst(mode: string | undefined, caps?: Capabilities): boolean {
+  if (!mode || neverAsks(mode, caps)) return false;
+  const tone = caps?.modes.find((m) => m.id === mode)?.tone;
+  return tone === 'ask' || tone === 'plan';
+}
+
+/** A chat's state in the sidebar's words: what it does, else waiting, failed or at rest. `own`: the caller's chat, whose running step it may hear; another chat's never. */
+export function chatState(s: SessionMeta, own = false): string {
   const work = workLabel(s);
-  if (s.status === 'running' || s.status === 'starting') return `working${s.activity ? `: ${oneLine(s.activity, 60)}` : ''}${work ? ` (${work})` : ''}`;
+  if (s.status === 'running' || s.status === 'starting') return `working${own && s.activity ? `: ${oneLine(s.activity, 60)}` : ''}${work ? ` (${work})` : ''}`;
   if (s.status === 'awaiting') return 'waiting for the person';
   if (work) return work;
   if (s.limitWait) return 'waiting on a limit';
@@ -169,19 +230,24 @@ export function chatState(s: SessionMeta): string {
 }
 
 export class SelfControl {
-  /** What the running turn of each chat has started and sent (`TURN_CAPS`), keyed by the turn's start. */
-  private counts = new WeakMap<SessionRuntime, { turn: number; started: number; sent: number }>();
+  /** What has been done for the newest message of the person's in each chat (`MESSAGE_CAPS`), by chat id. */
+  private counts = new Map<string, { key: string; started: number; sent: number; changed: number; renamed: Set<string> }>();
+  /** When each chat started a chat no person answered a card for (`HOUR_STARTS`). */
+  private free = new Map<string, number[]>();
 
   constructor(private host: SelfHost) {}
 
-  /** One call of a tool. `stepId`: the call's own step, when the agent says it. */
+  /** One call of a tool. `stepId`: the call's own step, as the agent's own runtime names it. */
   async run(rt: SessionRuntime, tool: SelfTool, args: unknown, stepId?: string, signal?: AbortSignal): Promise<Result> {
     try {
       if (rt.meta.custom) return no('The Customize chat has none of these tools.');
       const a = (args && typeof args === 'object' ? args : {}) as Record<string, unknown>;
       if (tool === 'sable_read') return { ok: true, text: await this.read(rt, a) };
+      // A delegated child or a check only reads, whatever reached the tool.
+      if (!selfToolsFor(rt.meta)) return no('A sub-agent or a check only reads Sable (sable_read). Nothing was changed.');
       if (this.host.settings().selfControl === false) return no(SELF_OFF);
-      const step = await this.findStep(rt, tool, stepId);
+      // A call that names no step of its own could be anyone's: it changes nothing.
+      const step = stepId ? await this.findStep(rt, stepId) : undefined;
       if (!step) return no('Sable could not tell which step asked: nothing was changed.');
       // A sub-agent's call stands under its parent's step: it only reads.
       if (step.parentId) return no('A sub-agent only reads Sable (sable_read). Nothing was changed: leave the change to the main agent.');
@@ -190,30 +256,57 @@ export class SelfControl {
       // Plan mode changes nothing: only what the window shows may change.
       const planning = rt.caps?.modes.find((m) => m.id === rt.workMode)?.tone === 'plan' || rt.workMode === 'plan';
       if (planning && action !== 'open' && action !== 'show') return no('This chat is in Plan mode, where Sable changes nothing. Ask again once the plan is approved.');
-      const device = this.sender(rt, step);
-      if (device) {
-        const allowed: readonly string[] = device === 'web' ? WEB_METHODS : PHONE_METHODS;
-        if (!METHODS[action].every((m) => allowed.includes(m))) return no(`This turn was asked from the ${device === 'web' ? 'browser' : 'phone'}, where Sable does not do that: the person does it at the desktop.`);
+      const who = this.who(rt, step);
+      if (who.device) {
+        const allowed: readonly string[] = who.device === 'web' ? WEB_METHODS : PHONE_METHODS;
+        if (!METHODS[action].every((m) => allowed.includes(m)))
+          return no(who.agent
+            ? "This turn began with another chat's agent's message, which never carries the desktop's rights: Sable does not do that for it. The person does it at the desktop."
+            : `This turn was asked from the ${who.device === 'web' ? 'browser' : 'phone'}, where Sable does not do that: the person does it at the desktop.`);
       }
-      const r = await this.act(rt, tool, action, a, step, signal);
-      if (r.mark) rt.patch<ToolItem>(step.id, { self: r.mark });
+      const r = await this.act(rt, tool, action, a, step, who, signal);
+      if (r.mark) rt.patch<ToolItem>(step.id, { self: { ...r.mark, at: Date.now(), madeIn: rt.id } });
       return { ok: r.ok, text: r.text };
     } catch (err) {
       this.host.log('self tool failed', err);
-      return no(`Nothing was changed: ${(err as Error)?.message ?? String(err)}`);
+      return no(`It failed: ${(err as Error)?.message ?? String(err)}`);
     }
   }
 
-  /** Puts back what a step changed (`ToolItem.self.undo`), once; the calls come from the bridge's own copy of the step. */
+  /**
+   * Puts back what a step changed (`ToolItem.self.undo`), once, from the bridge's own copy of the step:
+   * only in the chat that made it, within a day, and only while everything it changed still stands as
+   * it left it (`expect`); else nothing is put back.
+   */
   async undo(rt: SessionRuntime, itemId: string): Promise<{ ok: boolean; error?: string }> {
     const step = rt.get<ToolItem>(itemId);
     const mark = step?.type === 'tool' && selfToolOf(step.name) ? step.self : undefined;
     if (!mark?.undo?.length) return { ok: false, error: 'There is nothing to undo here.' };
     if (mark.undone) return { ok: false, error: 'It was undone already.' };
+    if (mark.madeIn && mark.madeIn !== rt.id) return { ok: false, error: 'This step came from another chat: nothing is undone from a copy.' };
+    if (mark.at && Date.now() - mark.at >= SELF_UNDO_MS) return { ok: false, error: 'Undo is kept for a day: change it back by hand.' };
     for (const c of mark.undo) if (!(SELF_UNDO_METHODS as readonly string[]).includes(c.method)) return { ok: false, error: 'There is nothing to undo here.' };
+    for (const e of mark.expect ?? []) if (!same(this.current(e), e.kind === 'group' ? e.name : e.value)) return { ok: false, error: 'It changed since: nothing was undone. Change it back by hand.' };
     rt.patch<ToolItem>(itemId, { self: { ...mark, undone: true } });
     try {
-      for (const c of mark.undo) await this.host.call(c.method, c.params as never);
+      const settings = mark.undo.filter((c) => c.method === 'app.setSettings');
+      let wrote = false;
+      for (const c of mark.undo) {
+        if (c.method === 'app.setSettings') {
+          // Every setting the step changed goes back in one write, field by field over what holds now.
+          if (!wrote) await this.settingsBack(settings);
+          wrote = true;
+          continue;
+        }
+        if (c.method === 'session.rename') {
+          const { sessionId, title, titleSource } = c.params as { sessionId: string; title: string; titleSource?: 'auto' | 'user' };
+          await this.host.call('session.rename', { sessionId, title });
+          // A title Sable named is named again by Sable later (`session.rename` makes it the person's).
+          if (titleSource !== 'user') this.host.runtime(sessionId)?.update({ titleSource: titleSource ?? 'auto' });
+          continue;
+        }
+        await this.host.call(c.method, c.params as never);
+      }
       return { ok: true };
     } catch (err) {
       rt.patch<ToolItem>(itemId, { self: { ...mark, undone: false } });
@@ -221,56 +314,131 @@ export class SelfControl {
     }
   }
 
+  private async settingsBack(calls: SelfCall[]) {
+    const st = this.host.settings() as unknown as Record<string, unknown>;
+    const patch: Record<string, unknown> = {};
+    for (const c of calls) {
+      const p = c.params as { path?: unknown; value?: unknown };
+      const at = Array.isArray(p.path) && p.path.every((k) => typeof k === 'string') ? (p.path as string[]) : undefined;
+      if (!at?.length || !UNDO_KEYS.has(at[0])) throw new Error('That setting is not one Sable changes.');
+      const top = at[0];
+      const cur = top in patch ? patch[top] : st[top];
+      patch[top] = at.length === 1 ? ('value' in p ? p.value : undefined) : setIn(cur, at.slice(1), 'value' in p, p.value);
+    }
+    await this.host.call('app.setSettings', { patch: patch as Partial<AppSettings> });
+  }
+
+  /** What one thing a change left reads now. */
+  private current(e: SelfExpect): unknown {
+    if (e.kind === 'meta') {
+      const s = this.host.sessions().find((x) => x.id === e.sessionId);
+      const v = s?.[e.field];
+      return e.field === 'pinned' || e.field === 'archived' || e.field === 'unread' || e.field === 'muted' ? !!v : v;
+    }
+    if (e.kind === 'setting') return getIn(this.host.settings(), e.path);
+    if (e.kind === 'arrange') return this.arrangement();
+    return this.host.groups().find((g) => g.id === e.id)?.name ?? null;
+  }
+
+  private metaExpect(id: string, field: Extract<SelfExpect, { kind: 'meta' }>['field']): SelfExpect {
+    return { kind: 'meta', sessionId: id, field, value: this.current({ kind: 'meta', sessionId: id, field, value: null }) };
+  }
+
+  private settingExpect(at: string[]): SelfExpect {
+    return { kind: 'setting', path: at, value: getIn(this.host.settings(), at) };
+  }
+
   // ── who asked ──
 
-  /** The call's step: by its id (waiting a moment for the stream to bring it), else the newest unclaimed call of this tool. */
-  private async findStep(rt: SessionRuntime, tool: SelfTool, stepId?: string): Promise<ToolItem | undefined> {
+  /** The call's step by its id, waiting a moment for the stream to bring it. */
+  private async findStep(rt: SessionRuntime, stepId: string): Promise<ToolItem | undefined> {
     for (let i = 0; i < 30; i++) {
-      if (stepId) {
-        const it = rt.get<ToolItem>(stepId);
-        if (it?.type === 'tool') return it;
-      } else {
-        const it = rt.items.findLast((x): x is ToolItem => x.type === 'tool' && selfToolOf(x.name) === tool && !x.self && (x.status === 'running' || x.status === 'pending'));
-        if (it) return it;
-      }
+      const it = rt.get<ToolItem>(stepId);
+      if (it?.type === 'tool') return it;
       await new Promise((r) => setTimeout(r, 50));
     }
     return undefined;
   }
 
-  /** The device the person used for the turn's message, when not the desktop. */
-  private sender(rt: SessionRuntime, step: ToolItem): 'phone' | 'web' | undefined {
+  /**
+   * Whom the call acts for: the newest root message before its step that someone sent (Sable's own texts,
+   * the agent's own notifications and an `/until` check pass over), from which device, and whether another
+   * chat's agent sent it; the caps count per the newest message of the person's own (`key`).
+   */
+  private who(rt: SessionRuntime, step: ToolItem): Who {
     const at = rt.items.indexOf(step);
+    let first: Omit<Who, 'key'> | undefined;
     for (let i = (at < 0 ? rt.items.length : at) - 1; i >= 0; i--) {
       const it = rt.items[i];
       if (it.type !== 'user' || it.parentId || it.state === 'queued') continue;
-      const ph = (it as UserItem).phoneSender;
-      return ph ? (ph.kind === 'web' ? 'web' : 'phone') : undefined;
+      const u = it as UserItem;
+      if (u.until || (!u.phoneSender && syntheticOf(u))) continue;
+      const from = u.phoneSender ? undefined : agentOrigin(u.text);
+      if (!first) {
+        const device = u.phoneSender ? (u.phoneSender.kind === 'web' ? 'web' : 'phone') : from ? (from.device === 'web' ? 'web' : 'phone') : undefined;
+        first = { ...(device ? { device } : {}), agent: !!from };
+      }
+      if (!from) return { key: u.id, ...first };
     }
-    return undefined;
+    return { key: '', ...(first ?? { agent: false }) };
   }
 
-  /** Counts a start or a send of the running turn; false past the cap. */
-  private take(rt: SessionRuntime, what: 'started' | 'sent', n = 1): boolean {
-    let c = this.counts.get(rt);
-    if (!c || c.turn !== rt.turnStartedAt) this.counts.set(rt, (c = { turn: rt.turnStartedAt, started: 0, sent: 0 }));
-    if (c[what] + n > TURN_CAPS[what]) return false;
+  private tally(rt: SessionRuntime, who: Who) {
+    let c = this.counts.get(rt.id);
+    if (!c || c.key !== who.key) this.counts.set(rt.id, (c = { key: who.key, started: 0, sent: 0, changed: 0, renamed: new Set() }));
+    return c;
+  }
+
+  /** Counts starts, sends or changes for the person's message; false past the cap. */
+  private take(rt: SessionRuntime, who: Who, what: 'started' | 'sent' | 'changed', n = 1): boolean {
+    const c = this.tally(rt, who);
+    if (c[what] + n > MESSAGE_CAPS[what]) return false;
     c[what] += n;
     return true;
   }
 
+  private giveBack(rt: SessionRuntime, who: Who, what: 'started' | 'sent' | 'changed', n = 1) {
+    const c = this.tally(rt, who);
+    c[what] = Math.max(0, c[what] - n);
+  }
+
+  /** Counts chats started with no person's answer on a card; false past `HOUR_STARTS` in the last hour. */
+  private takeFree(rt: SessionRuntime, n: number): boolean {
+    const now = Date.now();
+    const list = (this.free.get(rt.id) ?? []).filter((t) => now - t < 3_600_000);
+    if (list.length + n > HOUR_STARTS) {
+      this.free.set(rt.id, list);
+      return false;
+    }
+    for (let i = 0; i < n; i++) list.push(now);
+    this.free.set(rt.id, list);
+    return true;
+  }
+
+  private atOnce(rt: SessionRuntime): boolean {
+    return rt.answersAtOnce(neverAsks(rt.workMode, rt.caps));
+  }
+
   /** Sable's own card for a request that needs the person; in a mode that never asks, answered as every ask is. */
   private async ask(rt: SessionRuntime, step: ToolItem, title: string, allow: string, ask: SelfAsk, signal?: AbortSignal): Promise<{ yes: boolean; said?: string }> {
-    if (rt.answersAtOnce(neverAsks(rt.workMode, rt.caps))) return { yes: true };
+    if (this.atOnce(rt)) return { yes: true };
     rt.patch<ToolItem>(step.id, { status: 'awaiting' });
-    const description = ask.lines.map((l) => (l.text ? `${l.head}:\n${l.text}` : l.head)).join('\n\n');
     const answer = await rt.requestPermission(
-      { itemId: step.id, toolName: step.name, kind: 'other', title, description, detail: { selfAsk: ask }, options: [{ id: 'allow', label: allow, tone: 'allow' }, { id: 'deny', label: 'Deny', hint: 'Tell the agent what to do instead', tone: 'deny' }], allowFeedback: true },
+      { itemId: step.id, toolName: step.name, kind: 'other', title, description: cardWords(ask), detail: { selfAsk: ask }, options: [{ id: 'allow', label: allow, tone: 'allow' }, { id: 'deny', label: 'Deny', hint: 'Tell the agent what to do instead', tone: 'deny' }], allowFeedback: true },
       signal,
     );
     if (rt.get<ToolItem>(step.id)?.status === 'awaiting') rt.patch<ToolItem>(step.id, { status: 'running' });
-    if (!answer || answer.optionId === 'deny') return { yes: false, said: answer?.message?.trim() };
+    if (!answer || answer.optionId === 'deny') return { yes: false, said: answer?.message ? oneLine(answer.message, 300) : undefined };
     return { yes: true };
+  }
+
+  /** A message the agent gives Sable to carry: cleaned, never a command, short enough to read whole. */
+  private message(v: unknown): { text: string } | string {
+    const text = typeof v === 'string' ? cleanText(v) : '';
+    if (!text) return 'The message is empty.';
+    if (/^[/!]/.test(text)) return 'A message from an agent never starts with / or ! (the agent there would take it as a command): reword it.';
+    if (text.length > MESSAGE_MAX || text.split('\n').length > MESSAGE_LINES) return `A message Sable carries for an agent is at most ${MESSAGE_LINES} lines and ${MESSAGE_MAX} characters, so the person reads it whole: shorten it, or leave it for the person to send.`;
+    return { text };
   }
 
   // ── names ──
@@ -305,16 +473,20 @@ export class SelfControl {
 
   private folderName(dir: string): string {
     const p = this.host.projects().find((x) => norm(x.path) === norm(dir));
-    return p ? `${p.name} (${p.path})` : dir;
+    return p ? `${oneLine(p.name, 60)} (${p.path})` : dir;
   }
 
-  /** A folder the sidebar shows: a project's folder or the folder of a chat. */
+  private modeName(mode: string | undefined, caps?: Capabilities): string {
+    return caps?.modes.find((m) => m.id === mode)?.name ?? oneLine(mode ?? 'its mode', 30);
+  }
+
+  /** A folder the sidebar shows, by its path: a project's folder or the folder of a chat that is not archived. */
   private knownFolder(want: string): string | undefined {
     if (!want) return undefined;
     const n = norm(want);
-    const p = this.host.projects().find((x) => !x.hidden && (norm(x.path) === n || x.name.toLowerCase() === want.toLowerCase()));
+    const p = this.host.projects().find((x) => !x.hidden && norm(x.path) === n);
     if (p) return p.path;
-    return this.host.sessions().find((s) => !s.chat && !s.lane && !s.custom && norm(s.cwd) === n)?.cwd;
+    return this.host.sessions().find((s) => !s.chat && !s.lane && !s.custom && !s.archived && norm(s.cwd) === n)?.cwd;
   }
 
   private group(want: string): FolderGroup | undefined {
@@ -341,7 +513,7 @@ export class SelfControl {
 
   private async read(rt: SessionRuntime, a: Record<string, unknown>): Promise<string> {
     const about = str(a.about) || 'chat';
-    if (about === 'chats') return await this.readChats(a);
+    if (about === 'chats') return await this.readChats(rt, a);
     if (about === 'accounts') return this.readAccounts(rt);
     if (about === 'settings') return this.readSettings(rt);
     const other = a.chat !== undefined ? this.chat(a.chat) : undefined;
@@ -361,7 +533,7 @@ export class SelfControl {
       `Agent: ${this.agentName(s.provider)}. Model: ${model ? `${model.name} (${model.id})` : s.model || 'the default'}. Effort: ${s.effort ?? 'default'}. Speed: ${s.speed ?? 'standard'}. Mode: ${mode ? `${mode.name} (${mode.id})` : s.mode}.`,
       `Account: ${this.accountName(accounts, s.accountId)}${accounts.length > 1 ? ` (of ${accounts.length})` : ''}.${s.switchDue?.kind === 'account' ? ` Moves to ${this.accountName(accounts, s.switchDue.accountId)} after this turn.` : ''}`,
       `Folder: ${this.folderOf(s)}.`,
-      `Status: ${chatState(s)}.${s.pinned ? ' Pinned.' : ''}${s.archived ? ' Archived.' : ''}${s.unread ? ' Unread.' : ''}${s.muted ? ' Muted.' : ''}`,
+      `Status: ${chatState(s, !other)}.${s.pinned ? ' Pinned.' : ''}${s.archived ? ' Archived.' : ''}${s.unread ? ' Unread.' : ''}${s.muted ? ' Muted.' : ''}`,
       `Capabilities: Browser tab ${o.browserTab === false ? 'off' : 'on'}, Android device ${o.device ? 'on' : o.device === false ? 'off' : 'when found'}, Remote Control ${o.remoteControl === false ? 'off' : 'on'}${s.provider === 'claude' ? `, Claude in Chrome ${o.browser ? 'on' : 'off'}` : ''}.`,
     ];
     if (!other) {
@@ -376,7 +548,7 @@ export class SelfControl {
     return lines.join('\n');
   }
 
-  private async readChats(a: Record<string, unknown>): Promise<string> {
+  private async readChats(rt: SessionRuntime, a: Record<string, unknown>): Promise<string> {
     const archived = a.archived === true;
     const q = str(a.query).toLowerCase().slice(0, 80);
     const offset = Math.max(0, Math.min(100_000, Math.floor(Number(a.offset) || 0)));
@@ -407,7 +579,7 @@ export class SelfControl {
     for (const p of new Set(page.filter((s) => s.accountId && s.accountId !== DEFAULT_ACCOUNT).map((s) => s.provider))) names.set(p, await this.host.accounts(p));
     for (const s of page) {
       const flags = [s.pinned && 'pinned', s.unread && 'unread', s.muted && 'muted', s.archived && 'archived'].filter(Boolean).join(', ');
-      lines.push(`- ${s.id} ${quote(s.title)} · ${this.agentName(s.provider)} · ${this.folderOf(s)} · ${chatState(s)}${flags ? ` · ${flags}` : ''}${s.accountId && s.accountId !== DEFAULT_ACCOUNT ? ` · account ${names.get(s.provider) ? this.accountName(names.get(s.provider)!, s.accountId) : s.accountId}` : ''} · ${ago(now - s.updatedAt)}`);
+      lines.push(`- ${s.id} ${quote(s.title)} · ${this.agentName(s.provider)} · ${this.folderOf(s)} · ${chatState(s, s.id === rt.id)}${flags ? ` · ${flags}` : ''}${s.accountId && s.accountId !== DEFAULT_ACCOUNT ? ` · account ${names.get(s.provider) ? this.accountName(names.get(s.provider)!, s.accountId) : s.accountId}` : ''} · ${ago(now - s.updatedAt)}`);
     }
     if (offset + page.length < all.length) lines.push(`More: offset ${offset + page.length}.`);
     return lines.join('\n');
@@ -426,7 +598,8 @@ export class SelfControl {
         const marks = [rt.meta.provider === agent.id && (rt.meta.accountId ?? DEFAULT_ACCOUNT) === acc.id && 'this chat', def === acc.id && 'new chats start here'].filter(Boolean).join(', ');
         const rank = (l: RateLimit) => (isSessionWindow(l) ? 0 : isAllModelsWeekly(l) ? 1 : 2);
         const windows = acc.signedIn ? [...acc.limits].sort((x, y) => rank(x) - rank(y)).map((l) => windowLine(l, now, false)).join('; ') : '';
-        lines.push(`- ${this.accountName(list, acc.id)} (id ${acc.id})${acc.plan ? `, ${oneLine(acc.plan, 30)}` : ''}${marks ? ` [${marks}]` : ''}: ${acc.signedIn ? windows || 'no plan windows known' : 'not signed in'}`);
+        const state = !acc.signedIn ? 'not signed in' : acc.perToken ? 'an API key, billed per token (chats are not moved there)' : windows || 'no plan windows known';
+        lines.push(`- ${this.accountName(list, acc.id)} (id ${acc.id})${acc.plan ? `, ${oneLine(acc.plan, 30)}` : ''}${marks ? ` [${marks}]` : ''}: ${state}`);
       }
     }
     return lines.join('\n');
@@ -444,26 +617,26 @@ export class SelfControl {
     lines.push('', `Backdrop (sable_app backdrop): ${b.source === 'off' ? 'off' : `${b.source === 'image' ? 'a picture' : b.pattern}, style ${b.style}, colour ${b.colour}${b.colour === 'custom' ? ` (hue ${b.hue}, saturation ${b.saturation})` : ''}, amount ${b.amount}, chat_amount ${b.sessionAmount}, speed ${b.speed}, detail ${b.detail}, angle ${b.angle}, reach ${b.reach}, focus ${b.focus.x},${b.focus.y}, react ${b.react ? 'on' : 'off'}`}. Presets: ${BACKDROP_PRESETS.map((p) => p.name).join(', ')}.`);
     const caps = rt.caps;
     const models = caps?.models.filter((m) => m.picker !== false).slice(0, 30) ?? [];
-    lines.push('', `This chat's model (sable_app model): ${models.length ? models.map((m) => `${m.name} (${m.id})${m.efforts?.length ? ` efforts ${m.efforts.join('/')}` : ''}${m.speeds?.length ? ` speeds standard/${m.speeds.map((x) => x.id).join('/')}` : ''}`).join('; ') : 'the list is not known yet'}.`);
-    const modes = caps?.modes.filter((m) => !neverAsks(m.id, caps)) ?? [];
-    if (modes.length) lines.push(`Modes a new ${this.agentName(rt.meta.provider)} chat may start in: ${modes.map((m) => `${m.name} (${m.id})`).join(', ')}.`);
+    lines.push('', `This chat's model (sable_app model): ${models.length ? models.map((m) => `${m.name} (${m.id})${m.efforts?.length ? ` efforts ${m.efforts.join('/')}` : ''}${m.speeds?.length ? ` speeds standard/${m.speeds.map((x) => x.id).join('/')}` : ''}`).join('; ') : 'the list is not known yet'}. A speed above standard asks the person.`);
+    const modes = caps?.modes.filter((m) => asksFirst(m.id, caps)) ?? [];
+    if (modes.length) lines.push(`Modes a new ${this.agentName(rt.meta.provider)} chat may start in, and modes a chat must be in for a message from you: ${modes.map((m) => `${m.name} (${m.id})`).join(', ')}.`);
     lines.push('', `Side panel tabs (sable_app show panel): ${PANEL_TABS.join(', ')}. Settings pages (show settings): ${SETTINGS_PAGES.join(', ')}.`);
     return lines.join('\n');
   }
 
   // ── acting ──
 
-  private act(rt: SessionRuntime, tool: SelfTool, action: string, a: Record<string, unknown>, step: ToolItem, signal?: AbortSignal): Promise<Act> {
+  private act(rt: SessionRuntime, tool: SelfTool, action: string, a: Record<string, unknown>, step: ToolItem, who: Who, signal?: AbortSignal): Promise<Act> {
     const ok = (tool === 'sable_chats' && ['open', 'new', 'send', 'pin', 'unpin', 'rename', 'archive', 'unarchive', 'read', 'unread', 'mute', 'unmute', 'new_project', 'rename_project', 'move_folder', 'order'].includes(action))
       || (tool === 'sable_accounts' && ['move', 'default', 'reset', 'continue_at_reset', 'spare'].includes(action))
       || (tool === 'sable_app' && ['backdrop', 'setting', 'model', 'show', 'customize'].includes(action));
     if (!ok) return Promise.resolve(no(`${tool} has no action "${oneLine(action, 30)}".`));
     switch (action) {
       case 'open': return this.open(a);
-      case 'new': return this.start(rt, a, step, signal);
-      case 'send': return this.send(rt, a, step, signal);
-      case 'pin': case 'unpin': case 'archive': case 'unarchive': case 'read': case 'unread': case 'mute': case 'unmute': return this.flag(action, a);
-      case 'rename': return this.rename(a);
+      case 'new': return this.start(rt, a, step, who, signal);
+      case 'send': return this.send(rt, a, step, who, signal);
+      case 'pin': case 'unpin': case 'archive': case 'unarchive': case 'read': case 'unread': case 'mute': case 'unmute': return this.flag(rt, who, action, a);
+      case 'rename': return this.rename(rt, who, a);
       case 'new_project': return this.newProject(a);
       case 'rename_project': return this.renameProject(a);
       case 'move_folder': return this.moveFolder(a);
@@ -472,10 +645,10 @@ export class SelfControl {
       case 'default': return this.setDefault(rt, a);
       case 'reset': return this.reset(rt, a);
       case 'continue_at_reset': return this.atReset(rt, a);
-      case 'spare': return this.spare(rt, a, step, signal);
+      case 'spare': return this.spare(rt, a, step, who, signal);
       case 'backdrop': return this.backdrop(a);
       case 'setting': return this.setting(a);
-      case 'model': return this.model(rt, a);
+      case 'model': return this.model(rt, a, step, signal);
       case 'show': return this.show(rt, a);
       default: return this.customize();
     }
@@ -493,119 +666,169 @@ export class SelfControl {
   }
 
   /** One chat to start, read and checked: its agent, folder, model, mode, effort, title and first message. */
-  private async plan(rt: SessionRuntime, a: Record<string, unknown>): Promise<StartPlan | string> {
+  private async plan(a: Record<string, unknown>): Promise<StartPlan | string> {
     const agents = this.host.agents().filter((x) => x.installed);
     const provider = (str(a.agent) || this.host.settings().defaultProvider) as ProviderId;
-    if (!AGENT_NAMES.includes(provider as never) || !agents.some((x) => x.id === provider)) return `${str(a.agent) || 'That agent'} is not installed here: ${agents.map((x) => x.id).join(', ')}.`;
+    if (!AGENT_NAMES.includes(provider as never) || !agents.some((x) => x.id === provider)) return `${oneLine(str(a.agent), 30) || 'That agent'} is not installed here: ${agents.map((x) => x.id).join(', ')}.`;
     const want = str(a.folder);
     const chat = !want || want.toLowerCase() === 'none';
     const cwd = chat ? undefined : this.knownFolder(want);
-    if (!chat && !cwd) return `${quote(want)} is not a folder in the sidebar: give one from sable_read chats, or "none" for a chat of its own.`;
+    if (!chat && !cwd) return `${quote(want)} is not a folder in the sidebar: give its path from sable_read chats, or "none" for a chat of its own.`;
     const caps = await this.host.caps(provider, cwd ?? this.host.chatsRoot()).catch(() => undefined);
+    if (!caps?.modes.length) return `Sable cannot read ${this.agentName(provider)}'s modes now, so it cannot start a chat that surely asks first.`;
     let model: string | undefined;
     if (str(a.model)) {
-      const m = findModel(caps?.models, str(a.model));
-      if (!m) return `${this.agentName(provider)} has no model ${quote(str(a.model))}${caps?.models.length ? `: ${caps.models.slice(0, 12).map((x) => x.id).join(', ')}` : ''}.`;
+      const m = findModel(caps.models, str(a.model));
+      if (!m) return `${this.agentName(provider)} has no model ${quote(str(a.model))}${caps.models.length ? `: ${caps.models.slice(0, 12).map((x) => x.id).join(', ')}` : ''}.`;
       model = m.id;
     }
     const st = this.host.settings();
     const askedMode = str(a.mode);
-    if (askedMode && (neverAsks(askedMode, caps) || (caps && !caps.modes.some((m) => m.id === askedMode)))) return neverAsks(askedMode, caps) ? 'A chat Sable starts for you never starts in a mode that never asks: pick a mode that asks.' : `${this.agentName(provider)} has no mode ${quote(askedMode)}.`;
+    if (askedMode && !caps.modes.some((m) => m.id === askedMode)) return `${this.agentName(provider)} has no mode ${quote(askedMode)}.`;
+    if (askedMode && !asksFirst(askedMode, caps)) return `A chat Sable starts for you runs in a mode that asks first (${caps.modes.filter((m) => asksFirst(m.id, caps)).map((m) => m.id).join(', ')}), never in ${this.modeName(askedMode, caps)}.`;
+    // The person's default mode when it asks first, else the agent's first mode that asks.
     const fallback = st.defaultModes[provider];
-    const safe = (m?: string) => !!m && !neverAsks(m, caps) && (!caps || caps.modes.some((x) => x.id === m));
-    const mode = askedMode || (safe(fallback) ? fallback! : caps?.modes.find((m) => m.tone === 'ask')?.id ?? 'default');
+    const mode = askedMode || (asksFirst(fallback, caps) ? fallback! : caps.modes.find((m) => m.tone === 'ask')?.id);
+    if (!mode) return `${this.agentName(provider)} has no mode that asks first here.`;
     let effort: Effort | undefined;
     if (str(a.effort)) {
-      const m = findModel(caps?.models, model ?? st.defaultModels[provider] ?? '') ?? caps?.models.find((x) => x.isDefault);
+      const m = findModel(caps.models, model ?? st.defaultModels[provider] ?? '') ?? caps.models.find((x) => x.isDefault);
       const e = str(a.effort).toLowerCase() as Effort;
-      if (m?.efforts?.length && !m.efforts.includes(e)) return `${m.name} has no effort ${quote(e)}: ${m.efforts.join(', ')}.`;
+      if (!m?.efforts?.length || !m.efforts.includes(e)) return `${m?.name ?? 'The model'} has ${m?.efforts?.length ? `the efforts ${m.efforts.join(', ')}` : 'no effort levels'}.`;
       effort = e;
     }
-    const title = str(a.title) ? oneLine(str(a.title), TITLE_MAX) : undefined;
-    const message = typeof a.message === 'string' && a.message.trim() ? a.message.trim() : undefined;
-    if (message && message.length > MESSAGE_MAX) return `The message is too long (at most ${MESSAGE_MAX} characters).`;
-    const where = chat ? 'a chat of its own' : this.folderName(cwd!);
+    const title = str(a.title) ? oneLine(str(a.title), TITLE_MAX) || undefined : undefined;
+    let message: string | undefined;
+    if (typeof a.message === 'string' && a.message.trim()) {
+      const m = this.message(a.message);
+      if (typeof m === 'string') return m;
+      message = m.text;
+    }
+    const where = chat ? 'a folder of its own' : this.folderName(cwd!);
     return { provider, cwd, chat, model, mode, effort, title, message, where, caps };
   }
 
-  private async start(rt: SessionRuntime, a: Record<string, unknown>, step: ToolItem, signal?: AbortSignal): Promise<Act> {
+  private async start(rt: SessionRuntime, a: Record<string, unknown>, step: ToolItem, who: Who, signal?: AbortSignal): Promise<Act> {
     const many = Array.isArray(a.starts) ? a.starts : [a];
     if (!many.length) return no('Nothing to start.');
-    if (many.length > TURN_CAPS.started) return no(`At most ${TURN_CAPS.started} chats are started in a turn.`);
+    if (many.length > MESSAGE_CAPS.started) return no(`At most ${MESSAGE_CAPS.started} chats are started for one message of the person's.`);
     const plans: StartPlan[] = [];
     for (const one of many) {
-      const p = await this.plan(rt, (one && typeof one === 'object' ? one : {}) as Record<string, unknown>);
+      const p = await this.plan((one && typeof one === 'object' ? one : {}) as Record<string, unknown>);
       if (typeof p === 'string') return no(`Nothing was started: ${p}`);
       plans.push(p);
     }
-    if (!this.take(rt, 'started', plans.length)) return no(`At most ${TURN_CAPS.started} chats are started in a turn: nothing was started.`);
-    const words = (p: StartPlan) => {
+    // Sable's own facts for each chat, on a line of their own: the account it starts on too.
+    const lines: SelfAsk['lines'] = [];
+    for (const p of plans) {
+      const accounts = await this.host.accounts(p.provider);
       const model = p.model ? findModel(p.caps?.models, p.model)?.name ?? p.model : undefined;
-      const mode = p.caps?.modes.find((m) => m.id === p.mode)?.name ?? p.mode;
-      return [p.title ? quote(p.title) : 'A new chat', this.agentName(p.provider), p.chat ? 'a folder of its own' : p.where, model, p.effort && `${p.effort} effort`, mode].filter(Boolean).join(' · ');
-    };
-    if (plans.some((p) => p.message)) {
+      const facts = [this.agentName(p.provider), p.where, model, p.effort && `${p.effort} effort`, this.modeName(p.mode, p.caps), `on ${this.accountName(accounts, this.host.defaultAccount(p.provider))}`].filter(Boolean).join(' · ');
+      lines.push({ head: p.title ? quote(p.title) : 'A new chat', facts, ...(p.message ? { text: p.message } : {}) });
+    }
+    const asks = plans.some((p) => p.message);
+    if (asks && cardWords({ lines }).length > CARD_MAX) return no(`Nothing was started: the messages together are too long for one card (at most ${CARD_MAX} characters). Start fewer chats at once, or shorten them.`);
+    if (!this.take(rt, who, 'started', plans.length)) return no(`At most ${MESSAGE_CAPS.started} chats are started for one message of the person's: nothing was started.`);
+    // Starts no person answered a card for are bounded over time as well.
+    if ((!asks || this.atOnce(rt)) && !this.takeFree(rt, plans.length)) {
+      this.giveBack(rt, who, 'started', plans.length);
+      return no(`At most ${HOUR_STARTS} chats are started in an hour from one chat without the person's answer: nothing was started.`);
+    }
+    if (asks) {
       const title = plans.length === 1 ? 'Start a chat' : `Start ${plans.length} chats`;
-      const answer = await this.ask(rt, step, title, title, { lines: plans.map((p) => ({ head: words(p), ...(p.message ? { text: p.message } : {}) })) }, signal);
+      const answer = await this.ask(rt, step, title, title, { lines }, signal);
       if (!answer.yes) {
-        const c = this.counts.get(rt);
-        if (c) c.started -= plans.length;
+        this.giveBack(rt, who, 'started', plans.length);
         return no(`The person did not allow it: nothing was started.${answer.said ? ` They said: ${answer.said}` : ''}`);
       }
     }
-    const made: { id: string; title: string; sent: boolean }[] = [];
+    const made: { id: string; title: string; sent?: boolean; error?: string; text?: string }[] = [];
+    const failed: string[] = [];
     for (const p of plans) {
-      const snap = await this.host.call('session.create', { provider: p.provider, cwd: p.cwd ?? this.host.chatsRoot(), ...(p.chat ? { chat: { text: p.message ?? p.title } } : {}), ...(p.model ? { model: p.model } : {}), mode: p.mode, ...(p.effort ? { effort: p.effort } : {}), ...(p.title ? { title: p.title } : {}), early: true });
-      const id = snap.session.id;
-      let sent = false;
-      if (p.message) {
-        const r = await this.host.call('session.send', { sessionId: id, text: p.message, submitId: randomUUID() });
-        sent = r.ok;
+      let id: string;
+      try {
+        const snap = await this.host.call('session.create', { provider: p.provider, cwd: p.cwd ?? this.host.chatsRoot(), ...(p.chat ? { chat: { text: p.message ?? p.title } } : {}), ...(p.model ? { model: p.model } : {}), mode: p.mode, ...(p.effort ? { effort: p.effort } : {}), ...(p.title ? { title: p.title } : {}), early: true });
+        id = snap.session.id;
+      } catch (err) {
+        failed.push(`${p.title ? quote(p.title) : 'a new chat'} (${oneLine((err as Error)?.message ?? String(err), 160)})`);
+        continue;
       }
-      made.push({ id, title: this.host.runtime(id)?.meta.title ?? p.title ?? 'New chat', sent });
+      const one: (typeof made)[number] = { id, title: p.title ?? 'New chat' };
+      made.push(one);
+      if (p.message) {
+        one.text = p.message;
+        try {
+          const r = await this.host.call('session.send', { sessionId: id, text: agentMessage(rt.meta.title, p.message, who.device), submitId: randomUUID() });
+          one.sent = r.ok;
+          if (!r.ok) one.error = r.error ?? 'the chat refused it';
+        } catch (err) {
+          one.sent = false;
+          one.error = oneLine((err as Error)?.message ?? String(err), 160);
+        }
+      }
+      one.title = this.host.runtime(id)?.meta.title ?? one.title;
     }
-    if (a.show === true && made.length) this.show1({ kind: 'chat', sessionId: made[made.length - 1].id });
-    const list = made.map((m) => `${m.id} ${quote(m.title)}${m.sent ? ', its first message sent' : ''}`).join('; ');
+    if (failed.length) this.giveBack(rt, who, 'started', failed.length);
+    if (!made.length) return no(`Nothing was started: ${failed.join('; ')}.`);
+    if (a.show === true) this.show1({ kind: 'chat', sessionId: made[made.length - 1].id });
+    const list = made.map((m) => `${m.id} ${quote(m.title)}${m.sent ? ', its first message sent' : m.error ? `, its first message not sent (${m.error})` : ''}`).join('; ');
     return {
-      ok: true,
-      text: `Started ${plural(made.length, 'chat')}: ${list}. To take one back, archive it (sable_chats archive).`,
-      mark: { change: made.length === 1 ? `Started ${quote(made[0].title)}` : `Started ${made.length} chats`, icon: 'chat', chat: made[made.length - 1].id },
+      ok: !failed.length,
+      text: `Started ${plural(made.length, 'chat')}: ${list}.${failed.length ? ` Not started: ${failed.join('; ')}.` : ''} To take one back, archive it (sable_chats archive).`,
+      mark: {
+        change: made.length === 1 ? `Started ${quote(made[0].title)}` : `Started ${made.length} chats`,
+        icon: 'chat',
+        chat: made[made.length - 1].id,
+        ...(made.some((m) => m.text && m.sent) ? { said: made.filter((m) => m.text && m.sent).map((m) => m.text!) } : {}),
+      },
     };
   }
 
-  private async send(rt: SessionRuntime, a: Record<string, unknown>, step: ToolItem, signal?: AbortSignal): Promise<Act> {
+  private async send(rt: SessionRuntime, a: Record<string, unknown>, step: ToolItem, who: Who, signal?: AbortSignal): Promise<Act> {
     const s = this.chat(a.chat);
     if (!s) return no('No chat has that id: read about "chats" for the ids.');
     if (s.id === rt.id) return no('That is this chat: answer here instead.');
     if (s.custom) return no('The Customize chat takes messages from the person only.');
-    const text = typeof a.message === 'string' ? a.message.trim() : '';
-    if (!text) return no('The message is empty.');
-    if (text.length > MESSAGE_MAX) return no(`The message is too long (at most ${MESSAGE_MAX} characters).`);
-    if (!this.take(rt, 'sent')) return no(`At most ${TURN_CAPS.sent} messages are sent to other chats in a turn: this one was not sent.`);
+    const m = this.message(a.message);
+    if (typeof m === 'string') return no(`It was not sent: ${m}`);
+    // Only into a chat that asks before it acts, in the mode its running work has and in the one its next message gets.
+    const target = this.host.runtime(s.id);
+    const caps = target?.caps ?? (await this.host.caps(s.provider, s.cwd).catch(() => undefined));
+    const modes = [...new Set([s.mode, target?.workMode ?? s.mode])];
+    const loose = modes.find((x) => !asksFirst(x, caps));
+    if (loose !== undefined) return no(`It was not sent: ${quote(s.title)} runs in ${this.modeName(loose, caps)}, which does not ask before it acts, so Sable never carries an agent's message there. The person sends it themselves.`);
+    const tally = this.tally(rt, who);
+    if (tally.renamed.has(s.id)) return no('It was not sent: that chat was renamed since the person\'s message, so the person sends to it themselves.');
+    if (!this.take(rt, who, 'sent')) return no(`At most ${MESSAGE_CAPS.sent} messages are sent to other chats for one message of the person's: this one was not sent.`);
     const steer = a.steer === true;
-    const answer = await this.ask(rt, step, `Send a message to ${quote(s.title)}`, 'Send', { lines: [{ head: `To ${quote(s.title)} (${this.agentName(s.provider)}, ${chatState(s)})${steer ? ', into its running turn' : ''}`, text }] }, signal);
+    const facts = [this.agentName(s.provider), this.folderOf(s), this.modeName(s.mode, caps), chatState(s), steer ? 'into its running turn' : '', `id ${s.id}`].filter(Boolean).join(' · ');
+    const answer = await this.ask(rt, step, `Send a message to ${quote(s.title)}`, 'Send', { lines: [{ head: `To ${quote(s.title)}`, facts, text: m.text }] }, signal);
     if (!answer.yes) {
-      const c = this.counts.get(rt);
-      if (c) c.sent -= 1;
+      this.giveBack(rt, who, 'sent');
       return no(`The person did not allow it: nothing was sent.${answer.said ? ` They said: ${answer.said}` : ''}`);
     }
-    const r = await this.host.call('session.send', { sessionId: s.id, text, submitId: randomUUID(), ...(steer ? { steer: true } : {}) });
+    const r = await this.host.call('session.send', { sessionId: s.id, text: agentMessage(rt.meta.title, m.text, who.device), submitId: randomUUID(), ...(steer ? { steer: true } : {}) });
     if (!r.ok) return no(`It was not sent: ${r.error ?? 'the chat refused it'}.`);
     const how = r.queued ? 'queued behind its running turn' : steer ? 'steered into its running turn' : 'sent';
-    return { ok: true, text: `Message ${how} in ${quote(s.title)}. Its answer stays in that chat: you do not see it.`, mark: { change: `Sent a message to ${quote(s.title)}`, icon: 'send', chat: s.id } };
+    return { ok: true, text: `Message ${how} in ${quote(s.title)}, under a line saying it came from this chat's agent. Its answer stays in that chat: you do not see it.`, mark: { change: `Sent a message to ${quote(s.title)}`, icon: 'send', chat: s.id, said: [m.text] } };
   }
 
-  private async flag(action: string, a: Record<string, unknown>): Promise<Act> {
+  private async flag(rt: SessionRuntime, who: Who, action: string, a: Record<string, unknown>): Promise<Act> {
     const ids = strs(a.chats ?? a.chat);
     if (typeof ids === 'string') return no(ids);
     if (!ids.length) return no('Name the chats (`chats`: ids from sable_read chats).');
     const metas = ids.map((id) => this.chat(id));
     const missing = ids.filter((_, i) => !metas[i] || metas[i]!.custom);
-    if (missing.length) return no(`No chat has the id ${missing.slice(0, 3).join(', ')}: nothing was changed.`);
+    if (missing.length) return no(`No chat has the id ${missing.slice(0, 3).map((x) => oneLine(x, 40)).join(', ')}: nothing was changed.`);
     const FIELD: Record<string, ['pinned' | 'archived' | 'unread' | 'muted', boolean]> = { pin: ['pinned', true], unpin: ['pinned', false], archive: ['archived', true], unarchive: ['archived', false], read: ['unread', false], unread: ['unread', true], mute: ['muted', true], unmute: ['muted', false] };
     const [key, value] = FIELD[action];
     const changed = metas.filter((s): s is SessionMeta => !!s && !!s[key] !== value);
+    const VERB: Record<string, string> = { pin: 'Pinned', unpin: 'Unpinned', archive: 'Archived', unarchive: 'Unarchived', read: 'Marked read', unread: 'Marked unread', mute: 'Muted', unmute: 'Unmuted' };
+    const ICON: Record<string, SelfIcon> = { pin: 'pin', unpin: 'pin', archive: 'archive', unarchive: 'archive', read: 'read', unread: 'read', mute: 'mute', unmute: 'mute' };
+    if (!changed.length) return { ok: true, text: `Nothing to change: ${ids.length === 1 ? 'it was' : 'they were'} already ${VERB[action].toLowerCase()}.` };
+    if (!this.take(rt, who, 'changed', changed.length)) return no(`At most ${MESSAGE_CAPS.changed} chats are changed this way for one message of the person's: nothing was changed.`);
     const undo: SelfCall[] = [];
+    const expect: SelfExpect[] = [];
     for (const s of changed) {
       const before = { pinned: !!s.pinned, archived: !!s.archived, unread: !!s.unread, muted: !!s.muted };
       // Pinning an archived chat takes it out of the archive, as the window does.
@@ -613,24 +836,25 @@ export class SelfControl {
       await this.host.call('session.update', { sessionId: s.id, patch });
       const back = Object.fromEntries(Object.keys(patch).map((k) => [k, before[k as keyof typeof before]]));
       undo.push({ method: 'session.update', params: { sessionId: s.id, patch: back } });
+      for (const k of Object.keys(patch)) expect.push(this.metaExpect(s.id, k as 'pinned'));
     }
-    const VERB: Record<string, string> = { pin: 'Pinned', unpin: 'Unpinned', archive: 'Archived', unarchive: 'Unarchived', read: 'Marked read', unread: 'Marked unread', mute: 'Muted', unmute: 'Unmuted' };
-    const ICON: Record<string, SelfIcon> = { pin: 'pin', unpin: 'pin', archive: 'archive', unarchive: 'archive', read: 'read', unread: 'read', mute: 'mute', unmute: 'mute' };
-    if (!changed.length) return { ok: true, text: `Nothing to change: ${ids.length === 1 ? 'it was' : 'they were'} already ${VERB[action].toLowerCase()}.` };
     const what = changed.length === 1 ? quote(changed[0].title) : plural(changed.length, 'chat');
-    return { ok: true, text: `${VERB[action]} ${what}. The step's Undo puts it back.`, mark: { change: `${VERB[action]} ${what}`, icon: ICON[action], undo, ...(changed.length === 1 ? { chat: changed[0].id } : {}) } };
+    return { ok: true, text: `${VERB[action]} ${what}. The step's Undo puts it back.`, mark: { change: `${VERB[action]} ${what}`, icon: ICON[action], undo, expect, ...(changed.length === 1 ? { chat: changed[0].id } : {}) } };
   }
 
-  private async rename(a: Record<string, unknown>): Promise<Act> {
+  private async rename(rt: SessionRuntime, who: Who, a: Record<string, unknown>): Promise<Act> {
     const s = this.chat(a.chat);
     if (!s || s.custom) return no('No chat has that id: read about "chats" for the ids.');
     const title = oneLine(str(a.title), TITLE_MAX);
     if (!title) return no('Give the new `title`.');
     // The chat's record changes in place: what it was is read first.
     const old = s.title;
+    const source = s.titleSource;
     if (title === old) return { ok: true, text: 'It already has that title.' };
     await this.host.call('session.rename', { sessionId: s.id, title });
-    return { ok: true, text: `Renamed ${quote(old)} to ${quote(title)}. The step's Undo puts the old title back.`, mark: { change: `Renamed ${quote(old)} to ${quote(title)}`, icon: 'rename', chat: s.id, undo: [{ method: 'session.rename', params: { sessionId: s.id, title: old } }] } };
+    // A chat renamed now takes no message from this agent until the person's next message.
+    if (s.id !== rt.id) this.tally(rt, who).renamed.add(s.id);
+    return { ok: true, text: `Renamed ${quote(old)} to ${quote(title)}. The step's Undo puts the old title back.`, mark: { change: `Renamed ${quote(old)} to ${quote(title)}`, icon: 'rename', chat: s.id, undo: [{ method: 'session.rename', params: { sessionId: s.id, title: old, titleSource: source } }], expect: [this.metaExpect(s.id, 'title')] } };
   }
 
   private folders(v: unknown): string[] | string {
@@ -645,19 +869,28 @@ export class SelfControl {
     return out;
   }
 
+  /** Folders a change unpins (projects are not pinned, as the window does it), and the calls that pin them again. */
+  private async unpin(paths: string[]): Promise<SelfCall[]> {
+    const back: SelfCall[] = [];
+    for (const p of this.host.projects().filter((x) => x.pinned && paths.some((f) => norm(f) === norm(x.path)))) {
+      await this.host.call('project.pin', { path: p.path, pinned: false });
+      back.push({ method: 'project.pin', params: { path: p.path, pinned: true } });
+    }
+    return back;
+  }
+
   private async newProject(a: Record<string, unknown>): Promise<Act> {
     const name = oneLine(str(a.name), 60);
     if (!name) return no('Give the project a `name`.');
     const paths = this.folders(a.folders);
     if (typeof paths === 'string') return no(`No project was made: ${paths}`);
     const before = this.arrangement();
-    // Projects are not pinned: a pinned folder that starts one is unpinned, as the window does.
-    for (const p of this.host.projects().filter((x) => x.pinned && paths.some((f) => norm(f) === norm(x.path)))) await this.host.call('project.pin', { path: p.path, pinned: false });
+    const pins = await this.unpin(paths);
     const g = await this.host.call('group.create', { name, paths });
     return {
       ok: true,
       text: `Made the project ${quote(g.name)} (id ${g.id})${paths.length ? ` with ${plural(paths.length, 'folder')}` : ''}. The step's Undo removes it again (its folders stay).`,
-      mark: { change: `Made the project ${quote(g.name)}`, icon: 'project', undo: [{ method: 'group.remove', params: { id: g.id } }, { method: 'project.arrange', params: before }] },
+      mark: { change: `Made the project ${quote(g.name)}`, icon: 'project', undo: [{ method: 'group.remove', params: { id: g.id } }, { method: 'project.arrange', params: before }, ...pins], expect: [{ kind: 'arrange', value: this.arrangement() }, { kind: 'group', id: g.id, name: g.name }] },
     };
   }
 
@@ -668,18 +901,20 @@ export class SelfControl {
     if (!name) return no('Give the new `name`.');
     const old = g.name;
     await this.host.call('group.rename', { id: g.id, name });
-    return { ok: true, text: `Renamed the project ${quote(old)} to ${quote(name)}.`, mark: { change: `Renamed the project ${quote(old)} to ${quote(name)}`, icon: 'project', undo: [{ method: 'group.rename', params: { id: g.id, name: old } }] } };
+    const now = this.host.groups().find((x) => x.id === g.id)?.name ?? name;
+    return { ok: true, text: `Renamed the project ${quote(old)} to ${quote(now)}.`, mark: { change: `Renamed the project ${quote(old)} to ${quote(now)}`, icon: 'project', undo: [{ method: 'group.rename', params: { id: g.id, name: old } }], expect: [{ kind: 'group', id: g.id, name: now }] } };
   }
 
   private async moveFolder(a: Record<string, unknown>): Promise<Act> {
     const folder = this.knownFolder(str(a.folder));
-    if (!folder) return no('That is not a folder in the sidebar: give one from sable_read chats.');
+    if (!folder) return no('That is not a folder in the sidebar: give its path from sable_read chats.');
     const want = str(a.project);
     const out = !want || want.toLowerCase() === 'none';
     const g = out ? undefined : this.group(want);
     if (!out && !g) return no('No project has that id: read about "chats" for the projects.');
     const before = this.arrangement();
     const current = this.host.projects().find((p) => norm(p.path) === norm(folder));
+    let pins: SelfCall[] = [];
     if (out) {
       if (!current?.group) return { ok: true, text: 'The folder is in no project already.' };
       const top = [...before.top];
@@ -688,12 +923,12 @@ export class SelfControl {
       await this.host.call('project.arrange', { top });
     } else {
       if (current?.group === g!.id) return { ok: true, text: `It is in ${quote(g!.name)} already.` };
-      if (current?.pinned) await this.host.call('project.pin', { path: folder, pinned: false });
+      pins = await this.unpin([folder]);
       await this.host.call('project.arrange', { inside: { [g!.id]: [...(before.inside[g!.id] ?? []).filter((p) => norm(p) !== norm(folder)), folder] } });
     }
     const name = this.host.projects().find((p) => norm(p.path) === norm(folder))?.name ?? path.basename(folder);
     const change = out ? `Took ${quote(name)} out of its project` : `Moved ${quote(name)} into ${quote(g!.name)}`;
-    return { ok: true, text: `${change}. The step's Undo puts it back.`, mark: { change, icon: 'project', undo: [{ method: 'project.arrange', params: before }] } };
+    return { ok: true, text: `${change}. The step's Undo puts it back.`, mark: { change, icon: 'project', undo: [{ method: 'project.arrange', params: before }, ...pins], expect: [{ kind: 'arrange', value: this.arrangement() }] } };
   }
 
   private async order(a: Record<string, unknown>): Promise<Act> {
@@ -713,14 +948,17 @@ export class SelfControl {
       }
     }
     const undo: SelfCall[] = [{ method: 'project.arrange', params: before }];
+    const expect: SelfExpect[] = [];
     const st = this.host.settings();
     if ((st.folderOrder ?? 'manual') !== 'manual') {
       // A manual order shows only in the manual folder order, as a drop in the sidebar switches it.
       await this.host.call('app.setSettings', { patch: { folderOrder: 'manual' } });
-      undo.push({ method: 'app.setSettings', params: { patch: { folderOrder: st.folderOrder } } });
+      undo.push(settingBack(['folderOrder'], st.folderOrder));
+      expect.push(this.settingExpect(['folderOrder']));
     }
     await this.host.call('project.arrange', { top });
-    return { ok: true, text: `Ordered the sidebar: ${plural(top.length, 'entry', 'entries')} first, the rest after them.`, mark: { change: `Ordered the sidebar`, icon: 'project', undo } };
+    expect.push({ kind: 'arrange', value: this.arrangement() });
+    return { ok: true, text: `Ordered the sidebar: ${plural(top.length, 'entry', 'entries')} first, the rest after them.`, mark: { change: `Ordered the sidebar`, icon: 'project', undo, expect } };
   }
 
   private async move(rt: SessionRuntime, a: Record<string, unknown>, step: ToolItem, signal?: AbortSignal): Promise<Act> {
@@ -730,18 +968,25 @@ export class SelfControl {
     const to = this.findAccount(list, str(a.account));
     if (!to) return no(`${this.agentName(s.provider)} has no account ${quote(str(a.account))}: ${list.map((x, i) => labelWord(x.label) ?? `Account ${i + 1}`).join(', ')}.`);
     if (to.id === (s.accountId ?? DEFAULT_ACCOUNT)) return { ok: true, text: `It already runs on ${this.accountName(list, to.id)}.` };
-    if (!to.signedIn) return no(`${this.accountName(list, to.id)} is not signed in: the person signs in from the account menu.`);
     const name = this.accountName(list, to.id);
+    if (!to.signedIn) return no(`${name} is not signed in: the person signs in from the account menu.`);
+    if (to.perToken) return no(`${name} is an API key, billed per token: Sable never moves a chat there. The person moves it in the account menu if they want that.`);
     const self = s.id === rt.id;
     const target = self ? 'this chat' : quote(s.title);
     const target2 = self ? 'This chat' : quote(s.title);
     const busy = this.host.runtime(s.id)?.turnActive || s.status === 'running' || s.status === 'starting' || self;
-    const answer = await this.ask(rt, step, `Move ${target} to ${name}`, 'Move', { lines: [{ head: `${target2} moves from ${this.accountName(list, s.accountId)} to ${name}${busy ? ' once its turn is over' : ''}` }] }, signal);
+    // A switch the person picked for after the turn is theirs: Sable never replaces it.
+    if (busy && s.switchDue) return no(`${target2} already has a switch picked for after its turn: Sable leaves it. Tell the person.`);
+    const facts = [`${this.agentName(s.provider)} · from ${this.accountName(list, s.accountId)} to ${name}`, to.plan ? oneLine(to.plan, 30) : '', busy ? 'once its turn is over' : ''].filter(Boolean).join(' · ');
+    const answer = await this.ask(rt, step, `Move ${target} to ${name}`, 'Move', { lines: [{ head: `${target2} moves to another account`, facts }] }, signal);
     if (!answer.yes) return no(`The person did not allow it: the chat stays where it is.${answer.said ? ` They said: ${answer.said}` : ''}`);
     if (busy) {
       // A chat at work moves when its turn is over, as a pick in the account menu does ("After this turn").
       const r = await this.host.call('session.setSwitchDue', { sessionId: s.id, due: { kind: 'account', accountId: to.id } });
-      if (!r.ok) return no('It will not move: the move was refused.');
+      const now = this.host.sessions().find((x) => x.id === s.id);
+      const due = now?.switchDue?.kind === 'account' && now.switchDue.accountId === to.id;
+      if ((now?.accountId ?? DEFAULT_ACCOUNT) === to.id) return { ok: true, text: `Moved ${target} to ${name}.`, mark: { change: `Moved ${target} to ${name}`, icon: 'account', chat: s.id } };
+      if (!r.ok || !due) return no('It will not move: the move was refused.');
       return { ok: true, text: `${target2} moves to ${name} once its turn is over (yours ends when you stop). To move it back, ask the person or move it again.`, mark: { change: `${target2} moves to ${name} after this turn`, icon: 'account', chat: s.id } };
     }
     const r = await this.host.call('session.switchAccount', { sessionId: s.id, accountId: to.id });
@@ -762,11 +1007,14 @@ export class SelfControl {
     const list = await this.host.accounts(provider);
     const to = this.findAccount(list, str(a.account));
     if (!to) return no(`${this.agentName(provider)} has no account ${quote(str(a.account))}.`);
-    const prev = this.host.settings().defaultAccounts;
-    if (this.host.defaultAccount(provider) === to.id && prev?.[provider] === to.id) return { ok: true, text: `New ${this.agentName(provider)} chats start on ${this.accountName(list, to.id)} already.` };
-    await this.host.call('app.setSettings', { patch: { defaultAccounts: { ...prev, [provider]: to.id } } });
-    const change = `New ${this.agentName(provider)} chats start on ${this.accountName(list, to.id)}`;
-    return { ok: true, text: `${change}. The step's Undo puts it back.`, mark: { change, icon: 'account', undo: [{ method: 'app.setSettings', params: { patch: { defaultAccounts: prev ?? {} } } }] } };
+    const name = this.accountName(list, to.id);
+    if (!to.signedIn) return no(`${name} is not signed in: new chats do not start there. The person signs in from the account menu.`);
+    if (to.perToken) return no(`${name} is an API key, billed per token: Sable never makes it where new chats start. The person chooses that in the account menu if they want it.`);
+    const prev = this.host.settings().defaultAccounts?.[provider];
+    if (this.host.defaultAccount(provider) === to.id && prev === to.id) return { ok: true, text: `New ${this.agentName(provider)} chats start on ${name} already.` };
+    await this.host.call('app.setSettings', { patch: { defaultAccounts: { ...this.host.settings().defaultAccounts, [provider]: to.id } } });
+    const change = `New ${this.agentName(provider)} chats start on ${name}`;
+    return { ok: true, text: `${change}. The step's Undo puts it back.`, mark: { change, icon: 'account', undo: [settingBack(['defaultAccounts', provider], prev)], expect: [this.settingExpect(['defaultAccounts', provider])] } };
   }
 
   private async reset(rt: SessionRuntime, a: Record<string, unknown>): Promise<Act> {
@@ -794,15 +1042,14 @@ export class SelfControl {
     return { ok: true, text: `${quote(s.title)} carries on by itself when the window resets.`, mark: { change: `${quote(s.title)} continues at the reset`, icon: 'reset', chat: s.id } };
   }
 
-  private async spare(rt: SessionRuntime, a: Record<string, unknown>, step: ToolItem, signal?: AbortSignal): Promise<Act> {
-    const text = typeof a.message === 'string' ? a.message.trim() : '';
-    if (!text) return no('The message is empty.');
-    if (text.length > MESSAGE_MAX) return no(`The message is too long (at most ${MESSAGE_MAX} characters).`);
-    const answer = await this.ask(rt, step, 'Hold a message for spare quota', 'Hold it', { lines: [{ head: 'Sent to this chat once an account has quota that would expire unused', text }] }, signal);
+  private async spare(rt: SessionRuntime, a: Record<string, unknown>, step: ToolItem, who: Who, signal?: AbortSignal): Promise<Act> {
+    const m = this.message(a.message);
+    if (typeof m === 'string') return no(`Nothing is held: ${m}`);
+    const answer = await this.ask(rt, step, 'Hold a message for spare quota', 'Hold it', { lines: [{ head: 'Sent to this chat once an account has quota that would expire unused', facts: `${this.agentName(rt.meta.provider)} · from this chat's agent, not from you`, text: m.text }] }, signal);
     if (!answer.yes) return no(`The person did not allow it: nothing is held.${answer.said ? ` They said: ${answer.said}` : ''}`);
-    const r = await this.host.call('spare.send', { sessionId: rt.id, text });
+    const r = await this.host.call('spare.send', { sessionId: rt.id, text: agentMessage(rt.meta.title, m.text, who.device) });
     if (!r.ok) return no(r.error ?? 'It could not be held.');
-    return { ok: true, text: 'The message waits in the queue until an account has spare quota; the person can send or cancel it there.', mark: { change: 'Held a message for spare quota', icon: 'send' } };
+    return { ok: true, text: 'The message waits in the queue until an account has spare quota; the person can send or cancel it there.', mark: { change: 'Held a message for spare quota', icon: 'send', said: [m.text] } };
   }
 
   private async backdrop(a: Record<string, unknown>): Promise<Act> {
@@ -818,34 +1065,56 @@ export class SelfControl {
       said.push(p.name);
     }
     const next: Record<string, unknown> = { ...base };
-    // Figures are said as stored (normalized), after the config is checked.
+    // Every word against its list and every figure a number, before anything changes; figures are said as stored.
+    for (const k of ['pattern', 'style', 'colour'] as const) {
+      if (b[k] === undefined) continue;
+      const w = str(b[k]).toLowerCase();
+      if (!BACKDROP_WORDS[k].includes(w)) return no(`The backdrop's ${k} is one of ${BACKDROP_WORDS[k].join(', ')}: nothing was changed.`);
+      next[k] = w;
+      said.push(`${k} ${w}`);
+    }
     const figures: [string, string][] = [];
-    const num = (k: string, field: string, words: string) => {
-      if (b[k] === undefined) return;
-      const v = Number(b[k]);
-      if (!Number.isFinite(v)) return;
+    const FIGURES: [string, string, string][] = [['hue', 'hue', 'hue'], ['saturation', 'saturation', 'saturation'], ['amount', 'amount', 'amount'], ['chat_amount', 'sessionAmount', 'chat amount'], ['speed', 'speed', 'speed'], ['detail', 'detail', 'detail'], ['angle', 'angle', 'angle']];
+    const figure = (k: string): number | undefined | string => {
+      if (b[k] === undefined) return undefined;
+      const v = typeof b[k] === 'number' ? (b[k] as number) : typeof b[k] === 'string' && (b[k] as string).trim() ? Number(b[k]) : NaN;
+      return Number.isFinite(v) ? v : `The backdrop's ${k} is a number: nothing was changed.`;
+    };
+    for (const [k, field, words] of FIGURES) {
+      const v = figure(k);
+      if (typeof v === 'string') return no(v);
+      if (v === undefined) continue;
       next[field] = v;
       figures.push([field, words]);
-    };
-    for (const k of ['pattern', 'style', 'colour'] as const) if (typeof b[k] === 'string') { next[k] = str(b[k]).toLowerCase(); said.push(`${k} ${str(b[k]).toLowerCase()}`); }
-    num('hue', 'hue', 'hue'); num('saturation', 'saturation', 'saturation'); num('amount', 'amount', 'amount'); num('chat_amount', 'sessionAmount', 'chat amount');
-    num('speed', 'speed', 'speed'); num('detail', 'detail', 'detail'); num('angle', 'angle', 'angle');
+    }
     if (b.reach !== undefined || b.focus_x !== undefined || b.focus_y !== undefined) {
+      const [fx, fy, reach] = [figure('focus_x'), figure('focus_y'), figure('reach')];
+      for (const v of [fx, fy, reach]) if (typeof v === 'string') return no(v);
       // Where home draws its light, as Settings writes it: the first change starts from what home shows.
       const spot = settingsSpot(base);
-      next.focus = { x: b.focus_x !== undefined ? Number(b.focus_x) : spot.focus.x, y: b.focus_y !== undefined ? Number(b.focus_y) : spot.focus.y };
-      next.reach = b.reach !== undefined ? Number(b.reach) : spot.reach;
-      said.push(b.reach !== undefined ? `reach ${next.reach}` : 'focus moved');
+      next.focus = { x: (fx as number | undefined) ?? spot.focus.x, y: (fy as number | undefined) ?? spot.focus.y };
+      next.reach = (reach as number | undefined) ?? spot.reach;
+      if (reach !== undefined) figures.push(['reach', 'reach']);
+      else said.push('focus moved');
     }
     if (typeof b.react === 'boolean') { next.react = b.react; said.push(`react ${b.react ? 'on' : 'off'}`); }
     if (b.off === true) { next.source = 'off'; said.push('off'); }
-    else if (b.off === false || (b.preset !== undefined && before.source === 'off')) next.source = before.source === 'image' && b.off !== false ? 'image' : 'pattern';
+    else if (before.source === 'off' && (b.off === false || b.preset !== undefined)) { next.source = 'pattern'; if (b.off === false) said.push('on'); }
+    else if (b.off === false) next.source = before.source;
     if (!said.length && !figures.length) return no('Say what to change in `backdrop` (a preset, or fields such as amount or speed).');
     const config = normalizeBackdrop(next, st.backdropImages.map((i) => i.id));
     for (const [field, words] of figures) said.push(`${words} ${(config as unknown as Record<string, unknown>)[field]}`);
     await this.host.call('app.setSettings', { patch: { backdropConfig: config } });
+    // The Undo puts back the fields this step changed, each over what holds then.
+    const now = this.host.settings().backdropConfig as unknown as Record<string, unknown>;
+    const old = before as unknown as Record<string, unknown>;
+    const fields = [...new Set([...Object.keys(old), ...Object.keys(now)])].filter((k) => !same(old[k], now[k]));
     const change = `Backdrop: ${said.join(', ')}`;
-    return { ok: true, text: `${change}. Settings › Appearance shows it; the step's Undo puts the old backdrop back.`, mark: { change: oneLine(change, 80), icon: 'backdrop', undo: [{ method: 'app.setSettings', params: { patch: { backdropConfig: before } } }] } };
+    return {
+      ok: true,
+      text: `${change}. Settings › Appearance shows it; the step's Undo puts the old backdrop back.`,
+      mark: { change: oneLine(change, 80), icon: 'backdrop', ...(fields.length ? { undo: fields.map((k) => settingBack(['backdropConfig', k], old[k])), expect: fields.map((k) => this.settingExpect(['backdropConfig', k])) } : {}) },
+    };
   }
 
   private async setting(a: Record<string, unknown>): Promise<Act> {
@@ -858,10 +1127,12 @@ export class SelfControl {
       const agent = str(a.agent) as ProviderId;
       if (!this.host.agents().some((x) => x.id === agent && x.installed) || agent === 'opencode') return no('Name the agent (`agent`) the default is for: claude, codex or demo.');
       if (bool === undefined) return no('The value is on or off.');
-      const prev = st.sessionOptions;
-      await this.host.call('app.setSettings', { patch: { sessionOptions: { ...prev, [agent]: { ...prev?.[agent], [cap.key]: bool } } } });
+      const at = ['sessionOptions', agent, cap.key as string];
+      const prev = getIn(st, at);
+      if (prev === bool) return { ok: true, text: `${cap.what} is ${bool ? 'on' : 'off'} for new ${this.agentName(agent)} chats already.` };
+      await this.host.call('app.setSettings', { patch: { sessionOptions: { ...st.sessionOptions, [agent]: { ...st.sessionOptions?.[agent], [cap.key]: bool } } } });
       const change = `${cap.what} ${bool ? 'on' : 'off'} for new ${this.agentName(agent)} chats`;
-      return { ok: true, text: `${change}. This chat keeps its own (the person switches it in the top bar).`, mark: { change, icon: 'settings', undo: [{ method: 'app.setSettings', params: { patch: { sessionOptions: prev ?? {} } } }] } };
+      return { ok: true, text: `${change}. This chat keeps its own (the person switches it in the top bar).`, mark: { change, icon: 'settings', undo: [settingBack(at, prev)], expect: [this.settingExpect(at)] } };
     }
     const def = SETTINGS[name];
     if (!def) return no(`${quote(name)} is not a setting an agent may change: ${[...Object.keys(SETTINGS), ...Object.keys(CAPABILITIES)].join(', ')}.`);
@@ -872,48 +1143,62 @@ export class SelfControl {
     if (def.read(st) === value) return { ok: true, text: `${def.what} is ${typeof value === 'boolean' ? (value ? 'on' : 'off') : value} already.` };
     await this.host.call('app.setSettings', { patch: def.write(value) });
     const change = `${def.what}: ${typeof value === 'boolean' ? (value ? 'on' : 'off') : value}`;
-    return { ok: true, text: `${change}. The step's Undo puts it back.`, mark: { change: oneLine(change, 80), icon: 'settings', undo: [{ method: 'app.setSettings', params: { patch: { [def.key]: prev ?? null } } }] } };
+    return { ok: true, text: `${change}. The step's Undo puts it back.`, mark: { change: oneLine(change, 80), icon: 'settings', undo: [settingBack([def.key as string], prev)], expect: [this.settingExpect([def.key as string])] } };
   }
 
-  private async model(rt: SessionRuntime, a: Record<string, unknown>): Promise<Act> {
-    // The chat's record changes in place: what it was is read first.
+  private async model(rt: SessionRuntime, a: Record<string, unknown>, step: ToolItem, signal?: AbortSignal): Promise<Act> {
+    // The chat's record changes in place: what it was is read first; everything is checked before anything changes.
     const s = { ...rt.meta };
     const models = rt.caps?.models ?? [];
-    const undo: SelfCall[] = [];
-    const said: string[] = [];
     let model: ModelInfo | undefined = findModel(models, s.model) ?? models.find((m) => m.isDefault);
+    let toModel: ModelInfo | undefined;
     if (str(a.model)) {
       const m = findModel(models, str(a.model));
       if (!m) return no(`${this.agentName(s.provider)} has no model ${quote(str(a.model))} here${models.length ? `: ${models.slice(0, 12).map((x) => `${x.name} (${x.id})`).join(', ')}` : ''}. Another agent's model is the person's choice in the model menu.`);
-      if (m.id !== s.model) {
-        undo.push({ method: 'session.setModel', params: { sessionId: s.id, model: s.model } });
-        await this.host.call('session.setModel', { sessionId: s.id, model: m.id });
-        said.push(`Model: ${m.name}`);
-      }
+      if (m.id !== s.model) toModel = m;
       model = m;
     }
+    let effort: Effort | undefined;
     if (str(a.effort)) {
       const e = str(a.effort).toLowerCase() as Effort;
-      if (!model?.efforts?.length || !model.efforts.includes(e)) return no(`${model?.name ?? 'This model'} has ${model?.efforts?.length ? `the efforts ${model.efforts.join(', ')}` : 'no effort levels'}.`);
-      if (e !== s.effort) {
-        undo.push({ method: 'session.setEffort', params: { sessionId: s.id, effort: s.effort } });
-        await this.host.call('session.setEffort', { sessionId: s.id, effort: e });
-        said.push(`Effort: ${e}`);
-      }
+      if (!model?.efforts?.length || !model.efforts.includes(e)) return no(`${model?.name ?? 'This model'} has ${model?.efforts?.length ? `the efforts ${model.efforts.join(', ')}` : 'no effort levels'}: nothing was changed.`);
+      if (e !== s.effort) effort = e;
     }
+    let speed: string | undefined;
     if (str(a.speed)) {
       const want = str(a.speed).toLowerCase();
-      const ok = want === 'standard' || model?.speeds?.some((x) => x.id === want);
-      if (!ok) return no(`${model?.name ?? 'This model'} runs at ${['standard', ...(model?.speeds?.map((x) => x.id) ?? [])].join(' or ')}.`);
-      if (want !== (s.speed ?? 'standard')) {
-        undo.push({ method: 'session.setSpeed', params: { sessionId: s.id, speed: s.speed ?? 'standard' } });
-        await this.host.call('session.setSpeed', { sessionId: s.id, speed: want });
-        said.push(`Speed: ${want}`);
-      }
+      const known = want === 'standard' || model?.speeds?.some((x) => x.id === want);
+      if (!known) return no(`${model?.name ?? 'This model'} runs at ${['standard', ...(model?.speeds?.map((x) => x.id) ?? [])].join(' or ')}: nothing was changed.`);
+      if (want !== (s.speed ?? 'standard')) speed = want;
     }
-    if (!said.length) return { ok: true, text: 'Nothing to change: it runs so already.' };
+    if (!toModel && !effort && !speed) return { ok: true, text: 'Nothing to change: it runs so already.' };
+    // A speed above standard costs more of the person's quota (or is billed outside the plan): the person says yes.
+    if (speed && speed !== 'standard') {
+      const info = model?.speeds?.find((x) => x.id === speed);
+      const facts = [info?.note ? oneLine(info.note, 80) : 'Costs more than standard', info?.paid ? 'billed outside the plan' : ''].filter(Boolean).join(' · ');
+      const answer = await this.ask(rt, step, `Run this chat at ${info?.name ?? speed}`, 'Allow', { lines: [{ head: `This chat runs at ${info?.name ?? speed} from the person's next message`, facts }] }, signal);
+      if (!answer.yes) return no(`The person did not allow it: nothing was changed.${answer.said ? ` They said: ${answer.said}` : ''}`);
+    }
+    const undo: SelfCall[] = [];
+    const said: string[] = [];
+    if (toModel) {
+      undo.push({ method: 'session.setModel', params: { sessionId: s.id, model: s.model } });
+      await this.host.call('session.setModel', { sessionId: s.id, model: toModel.id });
+      said.push(`Model: ${toModel.name}`);
+    }
+    if (effort) {
+      undo.push({ method: 'session.setEffort', params: { sessionId: s.id, effort: s.effort } });
+      await this.host.call('session.setEffort', { sessionId: s.id, effort });
+      said.push(`Effort: ${effort}`);
+    }
+    if (speed) {
+      undo.push({ method: 'session.setSpeed', params: { sessionId: s.id, speed: s.speed ?? 'standard' } });
+      await this.host.call('session.setSpeed', { sessionId: s.id, speed });
+      said.push(`Speed: ${speed}`);
+    }
+    const expect = [toModel && this.metaExpect(s.id, 'model'), effort && this.metaExpect(s.id, 'effort'), speed && this.metaExpect(s.id, 'speed')].filter((x): x is SelfExpect => !!x);
     const change = said.join(', ');
-    return { ok: true, text: `${change}, from the person's next message on (your turn keeps what it started with). The step's Undo puts it back.`, mark: { change, icon: 'model', undo: undo.reverse() } };
+    return { ok: true, text: `${change}, from the person's next message on (your turn keeps what it started with). The step's Undo puts it back.`, mark: { change, icon: 'model', undo: undo.reverse(), expect } };
   }
 
   private async show(rt: SessionRuntime, a: Record<string, unknown>): Promise<Act> {
@@ -940,6 +1225,11 @@ export class SelfControl {
     this.show1({ kind: 'chat', sessionId: snap.session.id });
     return { ok: true, text: "Opened the Customize chat: the person tells that chat's agent how Sable should look. You cannot change custom styles yourself.", mark: { change: 'Opened Customize Sable', icon: 'settings', chat: snap.session.id } };
   }
+}
+
+/** A card's request in words (its description, which a phone shows): each part's head, Sable's facts, then the message. */
+export function cardWords(ask: SelfAsk): string {
+  return ask.lines.map((l) => [l.head, l.facts, l.text && `\n${l.text}`].filter(Boolean).join('\n')).join('\n\n');
 }
 
 /** A model by its id, the CLI's resolved id, or its name. */

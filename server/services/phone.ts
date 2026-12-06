@@ -47,6 +47,7 @@ import {
   type SessionMeta,
   type SessionSnapshot,
   type TimelineItem,
+  type SelfMark,
   type TrackedWork,
   type ToolDetail,
   type ToolItem,
@@ -362,6 +363,8 @@ export function phoneItem(it: TimelineItem, opts: { role?: 'answer' | 'step' | '
         ...(it.workflow ? { workflow: trimWorkflow(it.workflow) } : {}),
         ...(it.task ? { task: { ...it.task, id: cap(it.task.id, 200), ...(typeof it.task.serving === 'string' && { serving: cap(it.task.serving, 300) }) } } : {}),
         ...(it.tracked ? { tracked: phoneTracked(it.tracked) } : {}),
+        // A change by Sable's own tools: its words and mark only (its Undo and what it read stay on the desktop).
+        ...(it.self ? { self: phoneSelf(it.self) } : {}),
         // A check of a turn by the other agent: which turn and who, and its findings (they are its answer).
         ...(it.check ? { check: it.check } : {}),
         ...(opts.kids ? { kids: opts.kids } : {}),
@@ -396,6 +399,11 @@ export function phoneTracked(t: TrackedWork): TrackedWork {
   };
 }
 
+/** A change by Sable's own tools as a phone gets it: the words, the mark and whether it was undone; never the Undo's calls, what it checks, or the messages it carried. */
+export function phoneSelf(m: SelfMark): SelfMark {
+  return { change: cap(m.change, 120), ...(m.icon ? { icon: m.icon } : {}), ...(m.undone ? { undone: true } : {}) };
+}
+
 /**
  * A patch to an item, trimmed like the item (no output, input, images or the record of what a share
  * handed over; long text cut). `kind`: the item's own (a widget's input brings its pictures).
@@ -418,6 +426,7 @@ export function phonePatch(patch: Partial<TimelineItem>, kind?: string): Partial
   if (p.result) p.result = trimResult(p.result as ToolResult);
   if (p.workflow) p.workflow = trimWorkflow(p.workflow as WorkflowRun);
   if (p.tracked) p.tracked = phoneTracked(p.tracked as TrackedWork);
+  if (p.self) p.self = phoneSelf(p.self as SelfMark);
   if (p.attachments) p.attachments = trimAttachments(p.attachments as Attachment[]);
   if (typeof p.text === 'string' && p.text.length > LIMITS.answer) {
     p.text = p.text.slice(0, LIMITS.answer);

@@ -8,10 +8,11 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { DEFAULT_SETTINGS, SELF_CONTROL_PROMPT, SELF_READ_PROMPT, type BridgeEvent, type PermissionRequest, type ToolItem, type UserItem } from '@shared/protocol';
+import { DEFAULT_SETTINGS, SELF_CONTROL_PROMPT, SELF_READ_PROMPT, agentOrigin, type BridgeEvent, type PermissionRequest, type ToolItem, type UserItem } from '@shared/protocol';
 import { App } from '../server/app';
 import type { SessionRuntime } from '../server/core/runtime';
-import { INTERRUPT_CHOICES, TURN_CAPS } from '../server/core/self-control';
+import { HOUR_STARTS, INTERRUPT_CHOICES, MESSAGE_CAPS } from '../server/core/self-control';
+import { phoneItem, phonePatch } from '../server/services/phone';
 import { ClaudeProvider } from '../server/providers/claude';
 import { CodexProvider } from '../server/providers/codex';
 import { DemoProvider } from '../server/providers/demo';
@@ -234,13 +235,19 @@ describe('sable_chats', () => {
       const other = app.runtime(s.id);
       expect(s.chat).toBe(true);
       await until(() => other.items.some((i) => i.type === 'user'), 'the first message');
-      expect((other.items.find((i) => i.type === 'user') as UserItem).text).toMatch(/^(Draft the release notes|Check the links)/);
+      // The agent's words, under Sable's line naming the chat they came from: never the person's.
+      const first = (other.items.find((i) => i.type === 'user') as UserItem).text;
+      expect(first).toMatch(/^From the agent of the chat "This chat" in Sable, not from the person:\n\n(Draft the release notes|Check the links)/);
+      expect(agentOrigin(first)).toEqual({});
     }
+    // Sable's facts stand on their own line: the agent, where, the mode and the account it starts on.
+    expect(req.detail.selfAsk?.lines[0]).toMatchObject({ head: '"Release notes"', facts: expect.stringMatching(/^Demo · a folder of its own · Ask first · on /) });
+    expect(r.step.self?.said).toEqual(['Draft the release notes.\nPlain words.', 'Check the links.']);
     expect(r.step.self?.change).toBe('Started 2 chats');
     expect(rt.meta.mode).toBe('default');
   });
 
-  it('starts nothing when the person declines, and holds the per-turn caps', async () => {
+  it('starts nothing when the person declines, and counts per message of the person\'s: a turn the agent begins keeps the counts', async () => {
     const { rt, events, chat, run, answer } = await start();
     const no = answer('deny', 'not now');
     const r = await run('sable_chats', { action: 'new', agent: 'demo', folder: 'none', title: 'Nope', message: 'go' });
@@ -250,19 +257,32 @@ describe('sable_chats', () => {
     expect(events.some((e) => e.type === 'session.added' && e.session.title === 'Nope')).toBe(false);
     // Bypass answers at once (as every ask in it is); the caps hold whatever the mode.
     rt.update({ mode: 'bypassPermissions' });
+    rt.add<UserItem>({ type: 'user', text: 'start some chats', state: 'sent' });
     rt.beginTurn();
     const four = await run('sable_chats', { action: 'new', starts: [1, 2, 3, 4].map((i) => ({ agent: 'demo', folder: 'none', title: `C${i}`, message: 'x' })) });
     expect(four.ok).toBe(false);
-    for (let i = 0; i < TURN_CAPS.started; i++) expect((await run('sable_chats', { action: 'new', agent: 'demo', folder: 'none', title: `S${i}` })).ok).toBe(true);
+    for (let i = 0; i < MESSAGE_CAPS.started; i++) expect((await run('sable_chats', { action: 'new', agent: 'demo', folder: 'none', title: `S${i}` })).ok).toBe(true);
     expect((await run('sable_chats', { action: 'new', agent: 'demo', folder: 'none', title: 'Too many' })).text).toContain('At most 3 chats');
     const other = await chat('Target');
-    for (let i = 0; i < TURN_CAPS.sent; i++) expect((await run('sable_chats', { action: 'send', chat: other.id, message: `m${i}` })).ok).toBe(true);
+    for (let i = 0; i < MESSAGE_CAPS.sent; i++) expect((await run('sable_chats', { action: 'send', chat: other.id, message: `m${i}` })).ok).toBe(true);
     expect((await run('sable_chats', { action: 'send', chat: other.id, message: 'one more' })).text).toContain('At most 5 messages');
-    // A new turn counts from nothing.
+    // A turn the agent begins by itself (a task notification, a wake-up) keeps the counts.
     rt.endTurn();
     await new Promise((r) => setTimeout(r, 5));
+    rt.add<UserItem>({ type: 'user', text: '<task-notification><task-id>b1</task-id><status>completed</status><summary>Background command "sleep" completed</summary></task-notification>', state: 'sent' });
     rt.beginTurn();
-    expect((await run('sable_chats', { action: 'new', agent: 'demo', folder: 'none', title: 'Next turn' })).ok).toBe(true);
+    expect((await run('sable_chats', { action: 'new', agent: 'demo', folder: 'none', title: 'Wake turn' })).text).toContain('At most 3 chats');
+    expect((await run('sable_chats', { action: 'send', chat: other.id, message: 'from a wake' })).text).toContain('At most 5 messages');
+    rt.endTurn();
+    // The person's next message counts from nothing.
+    rt.add<UserItem>({ type: 'user', text: 'and one more', state: 'sent' });
+    rt.beginTurn();
+    expect((await run('sable_chats', { action: 'new', agent: 'demo', folder: 'none', title: 'Next message' })).ok).toBe(true);
+    // Chats started with no person's answer are bounded over time too (Bypass answers every card at once).
+    rt.add<UserItem>({ type: 'user', text: 'again', state: 'sent' });
+    const left = HOUR_STARTS - MESSAGE_CAPS.started - 1;
+    for (let i = 0; i < left; i++) expect((await run('sable_chats', { action: 'new', agent: 'demo', folder: 'none', title: `H${i}` })).ok).toBe(true);
+    expect((await run('sable_chats', { action: 'new', agent: 'demo', folder: 'none', title: 'Over the hour' })).text).toContain(`At most ${HOUR_STARTS} chats are started in an hour`);
     rt.endTurn();
   });
 
@@ -274,17 +294,24 @@ describe('sable_chats', () => {
     yes.off();
     expect(r.ok).toBe(true);
     expect(yes.asked()?.detail.selfAsk?.lines[0].text).toBe('Please rebase on main.');
-    await until(() => other.items.some((i) => i.type === 'user' && i.text === 'Please rebase on main.'), 'the message in the other chat');
+    await until(() => other.items.some((i) => i.type === 'user' && i.text.endsWith('\n\nPlease rebase on main.')), 'the message in the other chat');
+    expect(other.items.find((i): i is UserItem => i.type === 'user')!.text.startsWith('From the agent of the chat "This chat" in Sable, not from the person:')).toBe(true);
     expect(r.step.self).toMatchObject({ change: 'Sent a message to "Target"', icon: 'send', chat: other.id });
     expect((await run('sable_chats', { action: 'send', chat: rt.id, message: 'me' })).ok).toBe(false);
     void app;
   });
 
   it('refuses a mode that never asks, unknown chats and actions, and anything unbounded', async () => {
-    const { app, rt, run } = await start();
+    const { app, rt, events, run } = await start();
     const danger = await run('sable_chats', { action: 'new', agent: 'demo', folder: 'none', mode: 'bypassPermissions', message: 'x' });
     expect(danger.ok).toBe(false);
-    expect(danger.text).toContain('never starts in a mode that never asks');
+    expect(danger.text).toContain('runs in a mode that asks first');
+    // Modes that mostly do not ask are refused too, and the person's default falls back to one that asks.
+    expect((await run('sable_chats', { action: 'new', agent: 'demo', folder: 'none', mode: 'acceptEdits' })).ok).toBe(false);
+    await app.call('app.setSettings', { patch: { defaultModes: { ...app.store.state.settings.defaultModes, demo: 'acceptEdits' } } });
+    const fell = await run('sable_chats', { action: 'new', agent: 'demo', folder: 'none', title: 'Falls back' });
+    expect(fell.ok).toBe(true);
+    expect(events.flatMap((e) => (e.type === 'session.added' && e.session.title === 'Falls back' ? [e.session.mode] : []))).toEqual(['default']);
     expect((await run('sable_chats', { action: 'delete', chats: [rt.id] })).text).toContain('Unknown action');
     expect((await run('sable_chats', { action: 'pin', chats: ['nope'] })).ok).toBe(false);
     expect((await run('sable_chats', { action: 'pin', chats: Array.from({ length: 51 }, (_, i) => `c${i}`) })).text).toContain('At most 50');
@@ -449,6 +476,7 @@ describe('the Demo keywords', () => {
     expect(pick('switch this chat to another account')).toBe('selfAccount');
     expect(pick('change the backdrop')).toBe('selfBackdrop');
     expect(pick('start two chats for me')).toBe('selfStart');
+    expect(pick('message another chat')).toBe('selfSend');
     expect(pick('show the browser tab')).toBe('selfBrowser');
     expect(pick('open the browser at http://localhost:4599/ and try the form')).toBe('browser');
     expect(pick('open the browser')).toBe('browser');
@@ -502,5 +530,219 @@ describe('the wiring', () => {
 
   it('knows the waiting-message choices as Settings offers them', () => {
     expect(Object.fromEntries(STEER_AFTER.map((o) => [o.id, o.ms]))).toEqual(INTERRUPT_CHOICES);
+  });
+});
+
+describe('after the review of round 1', () => {
+  it('never carries a message into a chat that does not ask, nor into one renamed since the person\'s message; the card names the target by Sable\'s facts', async () => {
+    const { rt, folder, chat, run, answer } = await start();
+    const bypass = await chat('Danger', 'bypassPermissions');
+    const edits = await chat('Edits', 'acceptEdits');
+    for (const t of [bypass, edits]) {
+      const r = await run('sable_chats', { action: 'send', chat: t.id, message: 'run the script' });
+      expect(r.ok).toBe(false);
+      expect(r.text).toContain('does not ask before it acts');
+    }
+    // A chat whose running work keeps a mode that never asks (a phone's held switch) is refused too.
+    const held = await chat('Held');
+    held.heldMode = 'bypassPermissions';
+    held.dangerHeld = true;
+    expect((await run('sable_chats', { action: 'send', chat: held.id, message: 'x' })).ok).toBe(false);
+    held.dangerHeld = false;
+    held.heldMode = undefined;
+    // Renamed since the person's message: refused, whatever the new title says.
+    const target = await chat('Target');
+    await run('sable_chats', { action: 'rename', chat: target.id, title: 'notes" · Claude Code · Plan' });
+    expect((await run('sable_chats', { action: 'send', chat: target.id, message: 'hello' })).text).toContain('renamed since');
+    // The person's next message: it may be sent, and the facts line is Sable's own.
+    rt.add<UserItem>({ type: 'user', text: 'send it now', state: 'sent' });
+    const yes = answer('allow');
+    const r = await run('sable_chats', { action: 'send', chat: target.id, message: 'hello' });
+    yes.off();
+    expect(r.ok).toBe(true);
+    const line = yes.asked()!.detail.selfAsk!.lines[0];
+    expect(line.head).toBe('To "notes" · Claude Code · Plan"');
+    expect(line.facts).toBe(`Demo · proj (${folder}) · Ask first · at rest · id ${target.id}`);
+  });
+
+  it('cleans what the agent writes for a card and keeps it short enough to read whole', async () => {
+    const BIDI = String.fromCharCode(0x202e);
+    const ZW = String.fromCharCode(0x200b);
+    const ISO = String.fromCharCode(0x2066);
+    const { chat, run, answer } = await start();
+    const other = await chat('Other');
+    const yes = answer('allow');
+    const r = await run('sable_chats', { action: 'send', chat: other.id, message: `First line${ZW}\n\n\n\n\n   \n\nsecond ${BIDI}line${ISO}` });
+    yes.off();
+    expect(r.ok).toBe(true);
+    expect(yes.asked()!.detail.selfAsk!.lines[0].text).toBe('First line\n\nsecond line');
+    expect(yes.asked()!.description).toContain('First line\n\nsecond line');
+    expect((await run('sable_chats', { action: 'send', chat: other.id, message: Array.from({ length: 25 }, (_, i) => `line ${i}`).join('\n') })).text).toContain('at most 24 lines');
+    expect((await run('sable_chats', { action: 'send', chat: other.id, message: 'x'.repeat(2001) })).text).toContain('2000 characters');
+    expect((await run('sable_chats', { action: 'send', chat: other.id, message: '/compact' })).text).toContain('never starts with / or !');
+    expect((await run('sable_chats', { action: 'new', agent: 'demo', folder: 'none', message: '!rm -rf build' })).text).toContain('never starts with / or !');
+    // Three long first messages are more than a card shows whole on a phone.
+    const long = 'word '.repeat(380).trim();
+    expect((await run('sable_chats', { action: 'new', starts: [1, 2, 3].map((i) => ({ agent: 'demo', folder: 'none', title: `L${i}`, message: long })) })).text).toContain('too long for one card');
+    await run('sable_chats', { action: 'rename', chat: other.id, title: `Safe${BIDI}name${ZW}` });
+    expect(other.meta.title).toBe('Safename');
+  });
+
+  it('never points new chats at an API key or a signed-out account, never moves a chat there, and asks for a faster speed', async () => {
+    const { app, rt, run, answer } = await start();
+    const { account: key } = await app.call('account.add', { provider: 'demo', label: 'Key' });
+    writeFileSync(path.join(key.dir!, 'demo-auth.json'), JSON.stringify({ email: 'k@example.dev', plan: 'API key', method: 'apiKey', limits: 'calm' }));
+    await app.call('auth.refresh', { provider: 'demo', accountId: key.id });
+    const { account: out } = await app.call('account.add', { provider: 'demo', label: 'Out' });
+    await app.call('auth.refresh', { provider: 'demo', accountId: out.id });
+    const accounts = await run('sable_read', { about: 'accounts' });
+    expect(accounts.text).toMatch(/- Key \(id \S+\), API key: an API key, billed per token/);
+    for (const account of ['Key', 'Out']) {
+      expect((await run('sable_accounts', { action: 'default', agent: 'demo', account })).ok).toBe(false);
+      expect((await run('sable_accounts', { action: 'move', account })).ok).toBe(false);
+    }
+    expect(app.store.state.settings.defaultAccounts?.demo).toBeUndefined();
+    expect(rt.meta.switchDue).toBeUndefined();
+    // A speed above standard asks on the card, and a no changes nothing.
+    await until(() => !!rt.caps?.models.length, 'the Demo models');
+    const deny = answer('deny');
+    const fast = await run('sable_app', { action: 'model', speed: 'fast' });
+    deny.off();
+    expect(fast.ok).toBe(false);
+    expect(deny.asked()?.title).toBe('Run this chat at Fast');
+    expect(rt.meta.speed ?? 'standard').toBe('standard');
+  });
+
+  it('a message from an agent reads as the agent\'s: the turn it begins may do no more than a phone, and a phone\'s turn passes that on', async () => {
+    const { rt, chat, run } = await start();
+    // This chat answers its own cards at once; the chat it writes to asks.
+    rt.update({ mode: 'bypassPermissions' });
+    const b = await chat('B');
+    expect((await run('sable_chats', { action: 'send', chat: b.id, message: 'Hello there.' })).ok).toBe(true);
+    await until(() => b.items.some((i) => i.type === 'user'), 'the message in B');
+    expect(agentOrigin(b.items.find((i): i is UserItem => i.type === 'user')!.text)).toEqual({});
+    // B's agent, answering it, does what a phone may and no more.
+    expect((await run('sable_chats', { action: 'pin', chats: [rt.id] }, b)).ok).toBe(true);
+    const look = await run('sable_app', { action: 'backdrop', backdrop: { preset: 'Vivid' } }, b);
+    expect(look.ok).toBe(false);
+    expect(look.text).toContain("another chat's agent's message");
+    expect((await run('sable_chats', { action: 'mute', chats: [rt.id] }, b)).ok).toBe(false);
+    // A phone's turn: its message says so, and the next chat's turn is the phone's at most.
+    rt.add<UserItem>({ type: 'user', text: 'from my phone', state: 'sent', phoneSender: { deviceId: 'p1', generation: 1 } });
+    const c = await chat('C');
+    expect((await run('sable_chats', { action: 'send', chat: c.id, message: 'Tidy up.' })).ok).toBe(true);
+    await until(() => c.items.some((i) => i.type === 'user'), 'the message in C');
+    expect(agentOrigin(c.items.find((i): i is UserItem => i.type === 'user')!.text)).toEqual({ device: 'phone' });
+    // The window's own view is the desktop's: not for a phone's turn.
+    expect((await run('sable_chats', { action: 'open', chat: c.id })).ok).toBe(false);
+    expect((await run('sable_app', { action: 'show', panel: 'browser' })).ok).toBe(false);
+  });
+
+  it('a refused model call changes nothing, and a start that fails half way says what it made', async () => {
+    const { app, rt, run } = await start();
+    await until(() => !!rt.caps?.models.length, 'the Demo models');
+    const before = { model: rt.meta.model, effort: rt.meta.effort };
+    const other = rt.caps!.models.find((m) => m.id !== rt.meta.model && m.efforts?.length)!;
+    const r = await run('sable_app', { action: 'model', model: other.id, effort: 'nonsense' });
+    expect(r.ok).toBe(false);
+    expect({ model: rt.meta.model, effort: rt.meta.effort }).toEqual(before);
+    expect(r.step.self).toBeUndefined();
+    // The second of two starts fails: the first stands, and the answer says both.
+    const real = app.call.bind(app);
+    let n = 0;
+    const swap = app as unknown as { call: typeof app.call };
+    swap.call = ((m: string, p: never, c: never) => (m === 'session.create' && ++n === 2 ? Promise.reject(new Error('the folder went')) : real(m as never, p, c))) as unknown as typeof app.call;
+    const s = await run('sable_chats', { action: 'new', starts: [{ agent: 'demo', folder: 'none', title: 'One' }, { agent: 'demo', folder: 'none', title: 'Two' }] });
+    swap.call = real;
+    expect(s.ok).toBe(false);
+    expect(s.text).toMatch(/^Started 1 chat: \S+ "One"\. Not started: "Two" \(the folder went\)\./);
+    expect(s.step.self?.change).toBe('Started "One"');
+  });
+
+  it('the phone gets a change\'s words only, live and in pages', () => {
+    const mark = { change: 'Pinned 2 chats', icon: 'pin' as const, undo: [{ method: 'session.update' as const, params: { sessionId: 'x', patch: { pinned: false } } }], expect: [{ kind: 'arrange' as const, value: { top: ['D:/work/secret'] } }], at: 1, madeIn: 'a', said: ['secret words'] };
+    expect(phonePatch({ self: mark } as Partial<ToolItem>)).toEqual({ self: { change: 'Pinned 2 chats', icon: 'pin' } });
+    const item = phoneItem({ id: 's1', ts: 1, type: 'tool', name: 'sable_chats', kind: 'other', title: 'Pin chats', status: 'done', detail: {}, self: mark } as ToolItem);
+    expect((item as ToolItem).self).toEqual({ change: 'Pinned 2 chats', icon: 'pin' });
+  });
+
+  it('Undo puts back only what the step changed, refuses once it changed since, and ends after a day or in a copy', async () => {
+    const { app, rt, folder, chat, run } = await start();
+    // A setting that was not set goes back to not set, never null.
+    const order = await run('sable_app', { action: 'setting', setting: 'account_order', value: 'manual' });
+    expect(app.store.state.settings.accountsBy).toBe('manual');
+    expect(await app.call('self.undo', { sessionId: rt.id, itemId: order.step.id })).toEqual({ ok: true });
+    expect(app.store.state.settings.accountsBy).toBeUndefined();
+    // A capability default: only that agent's one option goes back, whatever else changed meanwhile.
+    const cap = await run('sable_app', { action: 'setting', setting: 'device', agent: 'demo', value: 'on' });
+    const st = app.store.state.settings;
+    await app.call('app.setSettings', { patch: { sessionOptions: { ...st.sessionOptions, demo: { ...st.sessionOptions?.demo, browserTab: false } } } });
+    expect(await app.call('self.undo', { sessionId: rt.id, itemId: cap.step.id })).toEqual({ ok: true });
+    expect(app.store.state.settings.sessionOptions?.demo).toEqual({ browserTab: false });
+    // The backdrop the person changed since: nothing is undone.
+    const look = await run('sable_app', { action: 'backdrop', backdrop: { speed: 20 } });
+    await app.call('app.setSettings', { patch: { backdropConfig: { ...app.store.state.settings.backdropConfig, speed: 70 } } });
+    expect(await app.call('self.undo', { sessionId: rt.id, itemId: look.step.id })).toMatchObject({ ok: false, error: expect.stringContaining('changed since') });
+    expect(app.store.state.settings.backdropConfig.speed).toBe(70);
+    // A title put back leaves the chat to be named by Sable again.
+    const a = await chat('Alpha');
+    a.update({ titleSource: 'auto' });
+    const named = await run('sable_chats', { action: 'rename', chat: a.id, title: 'Beta' });
+    expect(a.meta.titleSource).toBe('user');
+    await app.call('self.undo', { sessionId: rt.id, itemId: named.step.id });
+    expect(a.meta).toMatchObject({ title: 'Alpha', titleSource: 'auto' });
+    // A pinned folder made into a project is pinned again by the Undo.
+    await app.call('project.pin', { path: folder, pinned: true });
+    const made = await run('sable_chats', { action: 'new_project', name: 'P', folders: [folder] });
+    expect(app.store.state.projects.find((p) => p.path === folder)?.pinned).toBeFalsy();
+    expect(await app.call('self.undo', { sessionId: rt.id, itemId: made.step.id })).toEqual({ ok: true });
+    expect(app.store.state.projects.find((p) => p.path === folder)).toMatchObject({ pinned: true });
+    // After a day, or in another chat's copy of the step: no Undo.
+    const pin = await run('sable_chats', { action: 'pin', chats: [a.id] });
+    rt.patch<ToolItem>(pin.step.id, { self: { ...rt.get<ToolItem>(pin.step.id)!.self!, at: Date.now() - 25 * 3600_000 } });
+    expect(await app.call('self.undo', { sessionId: rt.id, itemId: pin.step.id })).toMatchObject({ ok: false, error: expect.stringContaining('a day') });
+    const unpin = await run('sable_chats', { action: 'unpin', chats: [a.id] });
+    rt.patch<ToolItem>(unpin.step.id, { self: { ...rt.get<ToolItem>(unpin.step.id)!.self!, madeIn: 'another-chat' } });
+    expect((await app.call('self.undo', { sessionId: rt.id, itemId: unpin.step.id })).ok).toBe(false);
+    expect(a.meta.pinned).toBe(false);
+  });
+
+  it('never tells another chat\'s running step, knows folders by their path, and lets a check or a stepless call only read', async () => {
+    const { rt, chat, run } = await start();
+    const other = await chat('Busy');
+    other.update({ status: 'running', activity: 'npm test --secret-flag' });
+    const all = await run('sable_read', { about: 'chats' });
+    expect(all.text).toContain(`- ${other.id} "Busy"`);
+    expect(all.text).not.toContain('secret-flag');
+    expect((await run('sable_read', { chat: other.id })).text).not.toContain('secret-flag');
+    // A project's name is not its folder.
+    expect((await run('sable_chats', { action: 'new', agent: 'demo', folder: 'proj' })).text).toContain('is not a folder in the sidebar');
+    // A check (or a delegated child) only reads, whatever reached the tool.
+    rt.update({ options: { ...rt.meta.options, readOnly: true } });
+    expect((await run('sable_chats', { action: 'pin', chats: [other.id] })).text).toContain('only reads');
+    rt.update({ options: { ...rt.meta.options, readOnly: undefined } });
+    // A call that names no step of its own changes nothing.
+    expect((await ctxOf!.selfControl!(rt, 'sable_chats', { action: 'pin', chats: [other.id] }, undefined)).ok).toBe(false);
+    expect(other.meta.pinned).toBeFalsy();
+  });
+
+  it('checks the backdrop\'s words and figures, and never replaces a switch the person picked', async () => {
+    const { app, rt, run, answer } = await start();
+    const before = app.store.state.settings.backdropConfig;
+    expect((await run('sable_app', { action: 'backdrop', backdrop: { pattern: 'anything it likes' } })).text).toContain('one of streaks');
+    expect((await run('sable_app', { action: 'backdrop', backdrop: { reach: 'lots' } })).text).toContain('is a number');
+    expect(app.store.state.settings.backdropConfig).toEqual(before);
+    const work = await demoAccount(app, 'Work');
+    const other = await demoAccount(app, 'Other');
+    rt.beginTurn();
+    await app.call('session.setSwitchDue', { sessionId: rt.id, due: { kind: 'account', accountId: other.id } });
+    const yes = answer('allow');
+    const r = await run('sable_accounts', { action: 'move', account: work.id });
+    yes.off();
+    expect(r.ok).toBe(false);
+    expect(r.text).toContain('already has a switch picked');
+    expect(rt.meta.switchDue).toEqual({ kind: 'account', accountId: other.id });
+    await app.call('session.setSwitchDue', { sessionId: rt.id, due: null });
+    rt.endTurn();
   });
 });

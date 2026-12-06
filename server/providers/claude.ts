@@ -1825,6 +1825,8 @@ class ClaudeSession implements ProviderSession {
    * it has said that it waits for background work.
    */
   private restartPending?: string | true; // true for a sign-in, which resumes on the next message
+  /** Sable's own tools the running process was given (`ClaudeProvider.selfTools`), as one key. */
+  private selfKey?: string;
   private restartTold = false;
   /** The running process has reported its own capabilities (better than the probe's). */
   liveCaps = false;
@@ -2110,6 +2112,8 @@ class ClaudeSession implements ProviderSession {
     this.lastActive = Date.now();
     if (meta.options?.remoteControl) holdRemote(this.remoteHolder);
     this.applied = { ...meta.options };
+    // Sable's own tools and their guidance as this process has them ("Let agents use Sable" at its start).
+    this.selfKey = this.provider.selfTools(meta).join(',');
     // Its running total starts where the conversation it resumes left it (D-cost): what this chat last
     // saw for that conversation; not known for one it never counted. A new conversation starts at 0.
     const counted = meta.usage.cliCost;
@@ -2773,6 +2777,9 @@ class ClaudeSession implements ProviderSession {
         this.recheckHeld();
       } else this.setAside();
     }
+    // "Let agents use Sable" changed since this process started: its tools and their guidance are its start's,
+    // so the message goes to a new process (the conversation resumes there), never while anything works in it.
+    if (this.q && this.selfKey !== undefined && this.selfKey !== this.provider.selfTools(this.rt.meta).join(',') && !this.holdsWork()) this.tellLost(this.shutdown(), 'process');
     this.ensure();
     // The suggestion after this turn: a turn this message begins is the person's only when the message
     // is; a personal message steered into a turn of the agent's own makes that turn the person's.

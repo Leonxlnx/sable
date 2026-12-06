@@ -2321,6 +2321,7 @@ export const SCENARIOS = {
   selfBackdrop: ({ s, self }) => SELF.backdrop(s, self),
   selfStart: ({ s, self }) => SELF.startChats(s, self),
   selfBrowser: ({ s, self }) => SELF.showBrowser(s, self),
+  selfSend: ({ s, self }) => SELF.messageChat(s, self),
   outlive,
   tracked,
   reported,
@@ -2375,6 +2376,7 @@ const KEYWORDS: [RegExp, ScenarioId][] = [
   [/\b(switch|move)\b.*\b(another|other|different)\s+(account|subscription)\b/i, 'selfAccount'],
   [/\b(change|switch|new)\b.*\bbackdrop\b/i, 'selfBackdrop'],
   [/\bstart\b.*\b(two|2|three|3)\s+chats?\b/i, 'selfStart'],
+  [/^\s*message another chat\b/i, 'selfSend'],
   // Only the tab shown: "open the browser (at <page> and …)" is the Browser tab tools' own scenario.
   [/^\s*show the browser( tab)?\s*$/i, 'selfBrowser'],
   // The Browser tab tools in an exact, listed order (tests and films).

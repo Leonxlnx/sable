@@ -60,11 +60,36 @@ export interface TrackCall {
   by?: string;
 }
 
-/** One plain line of at most `max` characters: control characters and line breaks out, runs of space one. */
+/**
+ * Characters that change how text reads without being seen: bidi controls and marks, zero-width
+ * characters, the soft hyphen, the byte order mark. Every agent-supplied string that reaches a card or a
+ * step line loses them (`oneLine`, `cleanText`), so what the person reads is what is sent.
+ */
+// eslint-disable-next-line no-misleading-character-class
+const UNSEEN = /[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0]/g;
+
+/** One plain line of at most `max` characters: unseen and control characters and line breaks out, runs of space one. */
 export function oneLine(s: string, max: number): string {
   // eslint-disable-next-line no-control-regex
-  const one = s.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const one = s.replace(UNSEEN, '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim();
   return one.length > max ? `${one.slice(0, max - 1).trimEnd()}…` : one;
+}
+
+/**
+ * Agent text that a card or a step shows whole (a message for another chat): unseen characters out, other
+ * control characters out (line breaks and tabs kept), each line's trailing space off, runs of blank lines one.
+ */
+export function cleanText(s: string): string {
+  return (
+    s
+      .replace(UNSEEN, '')
+      .replace(/\r\n?|[\u0085\u2028\u2029]/g, '\n')
+      // eslint-disable-next-line no-control-regex
+      .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '')
+      .replace(/[^\S\n]+$/gm, '')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim()
+  );
 }
 
 /** Reads a call's arguments: the call, or the sentence that says why they are not usable. */

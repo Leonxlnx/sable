@@ -86,3 +86,16 @@ export async function showBrowser(s: Script, self?: SelfRun) {
   await s.say(done.ok ? 'The Browser tab is open beside the chat. Tell me the page and what to do there, and I will work it with the browser tools.' : `I could not open it: ${done.text}`);
   s.finish();
 }
+
+export async function messageChat(s: Script, self?: SelfRun) {
+  await s.say('I will find the other chat and send it the message. You see it whole on the card first.');
+  const read = await call(s, self, 'sable_read', { about: 'chats' });
+  const to = chatIds(read.text).find((id) => id !== s.rt.id);
+  if (!to) {
+    await s.say('There is no other chat to write to.');
+    return s.finish();
+  }
+  const sent = await call(s, self, 'sable_chats', { action: 'send', chat: to, message: 'Please rebase this branch on main and run the tests again.\nSay in your chat what failed, if anything.' });
+  await s.say(sent.ok ? 'Sent. Its answer stays in that chat.' : `It was not sent: ${sent.text}`);
+  s.finish();
+}

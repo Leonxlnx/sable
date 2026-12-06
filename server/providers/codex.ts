@@ -3098,8 +3098,8 @@ class CodexSession implements ProviderSession {
           // Sable's own tools: the bridge reads and changes the app for this chat (and asks the person where it must).
           const self = selfCallOf(p?.tool, p?.namespace);
           if (self) {
-            // A sub-agent's thread (not this chat's own) only reads.
-            const own = !p?.threadId || !this.threadId || p.threadId === this.threadId;
+            // Only this chat's own thread acts: a sub-agent's thread, or a call that names none, only reads.
+            const own = typeof p?.threadId === 'string' && !!this.threadId && p.threadId === this.threadId;
             if (!own && self !== 'sable_read') return selfDynamicAnswer({ ok: false, text: 'A sub-agent only reads Sable (sable_read). Nothing was changed: leave the change to the main agent.' });
             return selfDynamicAnswer(await this.provider.selfControl(this.rt, self, p?.arguments, p.turnId && p.callId ? `${p.turnId}:${p.callId}` : undefined, ac.signal));
           }

@@ -995,7 +995,9 @@ export class App {
       const known = report?.limits ?? [];
       const limits = live?.length ? (this.limitsPartial.has(key) && known.length ? mergeWindows(known, live) : live) : known;
       const auth = info?.accounts?.find(row => row.id === a.id)?.auth ?? (a.id === DEFAULT_ACCOUNT ? info?.auth : undefined);
-      return { id: a.id, label: a.label, plan: auth?.plan, signedIn: !!auth?.loggedIn, readAt: report?.readAt, limits, ...(report && typeof report.planLimits === 'boolean' ? { planLimits: report.planLimits } : {}) };
+      // Billed per token: an API key by its sign-in now, or an account whose report says it has no plan limits.
+      const perToken = (!!auth && isApiKeyAuth(auth)) || report?.planLimits === false;
+      return { id: a.id, label: a.label, plan: auth?.plan, signedIn: !!auth?.loggedIn, ...(perToken ? { perToken } : {}), readAt: report?.readAt, limits, ...(report && typeof report.planLimits === 'boolean' ? { planLimits: report.planLimits } : {}) };
     });
   }
 
