@@ -16,7 +16,7 @@ vi.mock('@m/ui/icon-data', async () => await import('../mobile/src/ui/icon-data'
 const MD = '../mobile/src/lib/md';
 const { closeOpenMarks, renderMarkdown } = (await import(/* @vite-ignore */ MD)) as { closeOpenMarks: (t: string) => string; renderMarkdown: (t: string, streaming?: boolean) => string };
 
-import { FOLLOW_JUMP, FOLLOW_MIN, FOLLOW_TAU_MS, followStep } from '../mobile/src/lib/follow';
+import { FOLLOW_JUMP, FOLLOW_MIN, FOLLOW_ROOM, FOLLOW_STEP_MAX, FOLLOW_TAU_MS, followFrame, followPace, followRests, followStep, followUntil } from '../mobile/src/lib/follow';
 import { PASS_MS, passState, settledRows } from '../mobile/src/lib/queue-pass';
 
 const src = (rel: string) => readFileSync(path.join(__dirname, '..', rel), 'utf8');
@@ -108,11 +108,69 @@ describe('the view travels to the newest line', () => {
     expect(FOLLOW_JUMP).toBeGreaterThan(64);
   });
 
-  it('the thread travels only while a turn works, and gives way to a touch', () => {
+  it('the thread follows only while a turn works (or a follow is still under way), and gives way to a touch', () => {
     const chat = src('mobile/src/screens/Chat.tsx');
     expect(chat).toMatch(/if \(atBottom\.current\) followEnd\(\);/);
-    expect(chat).toMatch(/!busyRef\.current \|\| left > FOLLOW_JUMP \|\| reduced\(\)/);
-    expect(chat).toMatch(/!atBottom\.current \|\| touch\.current\.down\) return;/);
+    expect(chat).toMatch(/\(!busyRef\.current && !tr\.raf\) \|\| left > FOLLOW_JUMP \|\| reduced\(\)/);
+    expect(chat).toMatch(/!atBottom\.current \|\| touch\.current\.down\) \{/);
+    expect(chat).toMatch(/followFrame\(tr\.pace, rest, grew, dt\)/);
+  });
+});
+
+describe('the follow moves at the stream own pace (cook r09, M06)', () => {
+  /** A stream: a line of `line` px every `every` frames (and a block of `block` px at `blockAt`), then rest; 60 Hz. */
+  function run(opts: { line?: number; every?: number; frames?: number; block?: number; blockAt?: number } = {}) {
+    const { line = 26, every = 6, frames = 240, block = 0, blockAt = -1 } = opts;
+    const f = followPace();
+    let content = 600;
+    const client = 600;
+    let top = 0;
+    const steps: number[] = [];
+    const heads: number[] = [];
+    for (let i = 0; i < frames + 120; i++) {
+      let grew = 0;
+      if (i < frames && i % every === 0) grew += line;
+      if (i === blockAt) grew += block;
+      content += grew;
+      const left = content - client - top;
+      const step = followFrame(f, left, grew, 1000 / 60);
+      top += step;
+      steps.push(step);
+      // where the newest line's foot stands under the reading place (0: the view is at its end)
+      if (i > 120 && i < frames) heads.push(content - client - top);
+    }
+    return { steps, heads, left: content - client - top, f };
+  }
+
+  it('never moves more than its bound in a frame, never past the end, and rests exactly at the end', () => {
+    const r = run({ block: 64, blockAt: 100 });
+    expect(Math.max(...r.steps)).toBeLessThanOrEqual(FOLLOW_STEP_MAX);
+    expect(FOLLOW_STEP_MAX).toBeLessThan(8);
+    expect(r.left).toBe(0);
+    expect(followRests(r.f, r.left)).toBe(true);
+  });
+
+  it('a steady stream is one even speed, not a glide per line: no frame stands still, the speed varies by under 2 px', () => {
+    const r = run();
+    const mid = r.steps.slice(80, 230);
+    expect(Math.min(...mid)).toBeGreaterThan(0.5);
+    expect(Math.max(...mid) - Math.min(...mid)).toBeLessThan(2);
+    // the line being written stays within a line of its place (it is written one line under the last)
+    expect(Math.max(...r.heads) - Math.min(...r.heads)).toBeLessThanOrEqual(26 + 4);
+  });
+
+  it('the reveal is given a room, and how long the follow takes to owe no more than a way', () => {
+    expect(FOLLOW_ROOM).toBeGreaterThan(30);
+    expect(followUntil(10, 20)).toBe(0);
+    expect(followUntil(40, 26)).toBeCloseTo((14 / FOLLOW_STEP_MAX) * (1000 / 60), 5);
+    const chat = src('mobile/src/screens/Chat.tsx');
+    expect(chat).toMatch(/waitForRoom\(FOLLOWS, \(\) => \{/);
+    expect(chat).toMatch(/return \(\) => waitForRoom\(FOLLOWS, null\)/);
+  });
+
+  it('the follow own scroll never sheds the prompt bar glass', () => {
+    const chat = src('mobile/src/screens/Chat.tsx');
+    expect(chat).toMatch(/if \(!moving\.current && Math\.abs\(\(scroller\.current\?\.scrollTop \?\? 0\) - travel\.current\.wrote\) < 1\) return;/);
   });
 });
 

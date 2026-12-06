@@ -1770,8 +1770,9 @@ function useStreamed(box: React.RefObject<HTMLDivElement | null>, text: string, 
   }, [box, text, on, closing]);
 }
 
-/** The reveal always paces: a reader scrolled away sees the same words a moment later, at no cost. */
-const FOLLOWS = { current: true };
+/** The reveal always paces: a reader scrolled away sees the same words a moment later, at no cost. Its room (smooth.ts
+ *  `waitForRoom`) is the chat's follow (Chat.tsx): a block opens once the view has caught up with the last one. */
+export const FOLLOWS = { current: true };
 
 const Answer = memo(function Answer({ sid, id, tone = 'answer' }: { sid: string; id: string; tone?: 'answer' | 'mid' }) {
   const got = useItem<TimelineItem>(sid, id);
