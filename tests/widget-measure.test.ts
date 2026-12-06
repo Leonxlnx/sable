@@ -50,7 +50,9 @@ addEventListener('message', async (e) => {
 
 type Entry = { type: string; h?: number; final?: boolean; late?: boolean };
 
-describe.skipIf(!EDGE)('a widget’s first height is the one it keeps (public/widget-frame.html)', () => {
+// Each case waits for its frame to settle (up to 10 s, then half a second with nothing new): far past the default
+// 5 s under a loaded run, where the cut-off test closed its page under a pending read ("page closed").
+describe.skipIf(!EDGE)('a widget’s first height is the one it keeps (public/widget-frame.html)', { timeout: 120_000 }, () => {
   let browser: Browser;
   let server: http.Server;
   let origin = '';
