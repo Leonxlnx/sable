@@ -71,7 +71,9 @@ describe('the Worked line', () => {
 
   // Round 10: the fade ends about 10 px under the bar; at 48 px it greyed the first block's title or line.
   it('the conversation dissolves under the top bar within 12 px, and its first message starts clear of it', () => {
-    const fade = Number(/height: (\d+)px/.exec(rule(css, '.tl::before'))?.[1]);
+    // 2 px of ink and the dissolve (10 px; round 11: at rest a cut line is covered whole, whole-edges.ts).
+    const m = /height: calc\((\d+)px \+ var\(--tl-head, 0px\) \+ var\(--tl-head-fade, (\d+)px\)\)/.exec(rule(css, '.tl::before'));
+    const fade = Number(m?.[1]) + Number(m?.[2]);
     const top = Number(/padding: (\d+)px 0 /.exec(rule(css, '.tl-content'))?.[1]);
     expect(fade).toBeGreaterThanOrEqual(8);
     expect(fade).toBeLessThanOrEqual(14);
