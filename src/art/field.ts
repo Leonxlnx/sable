@@ -379,6 +379,8 @@ export function sideGains(P: { w: number; h: number; lum: Float32Array }): [numb
 const IMAGE_ROWS = 480;
 /** The widest a picture is sampled (a 21:9 stage at IMAGE_ROWS). */
 const IMAGE_COLS = 1200;
+/** The least time between two samples of one picture while the stage's shape keeps changing. */
+const IMAGE_RESAMPLE_MS = 150;
 
 function rasterize(src: CanvasImageSource & { width: number; height: number }, aspect: number): ImagePixels | null {
   const h = IMAGE_ROWS;
@@ -845,6 +847,10 @@ export class Field {
   // The image that replaces the pattern, and its pixels for the current aspect.
   private imageSrc: (CanvasImageSource & { width: number; height: number }) | null = null;
   private px: ImagePixels | null = null;
+  /** When `px` was sampled (the field's clock). */
+  private pxAt = 0;
+  /** The sample drawn is of another shape than the stage's: a new one is due (see `step`). */
+  stalePicture = false;
   private imgColour = false;
   /** Strength of the moving pattern over an image (Look.overlay). */
   private overlay = 0;
@@ -1064,7 +1070,16 @@ export class Field {
     this.imgTop = s.imageTop && s.imageTop > 0.5 && s.imageTop < 1 ? s.imageTop : 0;
     this.overlay = s.overlay && s.overlay > 0 ? Math.min(1, s.overlay) : 0;
     this.ogFrame = (this.ogFrame + 1) >>> 0 || 1;
-    if (this.imageSrc && (!this.px || Math.abs(this.px.aspect - aspect) > 0.01)) this.px = rasterize(this.imageSrc, aspect);
+    // A picture is sampled again for a new shape at most every IMAGE_RESAMPLE_MS: a window dragged wider
+    // changes the aspect every frame, and each sample is a few tens of ms in this thread. Meanwhile the old
+    // sample is drawn stretched to the stage (`image` reads it in 0..1), and the loop keeps drawing until
+    // the shape it settled on is sampled (`stalePicture`).
+    const due = this.imageSrc && (!this.px || Math.abs(this.px.aspect - aspect) > 0.01);
+    if (due && (!this.px || now - this.pxAt >= IMAGE_RESAMPLE_MS || now < this.pxAt)) {
+      this.px = rasterize(this.imageSrc!, aspect);
+      this.pxAt = now;
+    }
+    this.stalePicture = !!this.imageSrc && !!this.px && Math.abs(this.px.aspect - aspect) > 0.01;
     this.sides = this.imageSrc && s.imageSides && s.imageSides > 0 ? Math.min(1, s.imageSides) : 0;
     if (this.sides && this.px && this.sidesOf !== this.px) {
       this.sidesOf = this.px;
@@ -1144,7 +1159,7 @@ export class Field {
     this.hy = -1;
 
     this.planBeats(now, aspect);
-    this.still = moved < 2e-4 && this.fn === 0;
+    this.still = moved < 2e-4 && this.fn === 0 && !this.stalePicture;
     // Nothing but the bloom moved since a frame in which nothing else moved either: its rows alone
     // differ from that frame (where it stood then, and where it stands now).
     const calm = moved - bloomMoved < 2e-4 && this.fn === 0;
@@ -2936,6 +2951,8 @@ export class FieldEngine {
     this.renderer.resize(m);
     if (atlas) this.renderer.setAtlas?.(atlas);
     this.draw();
+    // A resize at rest draws once; a picture whose new shape waits for its sample needs the loop again.
+    if (this.field.stalePicture) this.wake();
   }
 
   /**
