@@ -125,6 +125,8 @@ describe('the widget’s head', () => {
     expect(block).toContain('className="gw-head" role="toolbar"');
     // The frame makes room for it: the content's top padding is the head's.
     expect(read('src/features/genui/theme.ts')).toContain('html[data-sable-head] body{padding-top:4px}');
+    // The head goes when the pointer leaves the frame, also when the frame never heard it leave.
+    expect(frame).toContain("document.addEventListener('pointermove', () => gw.removeAttribute('data-hover'), { capture: true, passive: true, once: true });");
   });
 
   it('at rest a tall widget is cut between two lines and fades into the block', () => {

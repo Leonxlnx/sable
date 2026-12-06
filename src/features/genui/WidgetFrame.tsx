@@ -221,10 +221,16 @@ export const WidgetFrame = memo(function WidgetFrame({ cacheKey, code, final, ti
               }
             });
             return;
-          case 'hover':
-            // The bar shows while the pointer is over the frame (the app's :hover cannot see into it).
-            box.current?.closest('.gw')?.toggleAttribute('data-hover', m.on === true);
+          case 'hover': {
+            // The head shows while the pointer is over the frame (the app's :hover cannot see into it).
+            const gw = box.current?.closest('.gw');
+            gw?.toggleAttribute('data-hover', m.on === true);
+            // The frame may never hear the pointer leave (a fast move out of it): the first move the app
+            // itself sees is outside the frame, and ends it (the block's own :hover covers the head).
+            if (m.on === true && gw)
+              document.addEventListener('pointermove', () => gw.removeAttribute('data-hover'), { capture: true, passive: true, once: true });
             return;
+          }
           case 'rendered':
             if (m.final) {
               guard.settle();

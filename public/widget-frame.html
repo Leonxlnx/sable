@@ -322,9 +322,13 @@
 
           /* The app cannot see the pointer over this frame: say when it enters and leaves (for its bar). */
           var over = false;
+          var saidOver = 0;
           addEventListener('mouseover', function () {
-            if (over) return;
+            /* Said again now and then while over it: the app forgets it when the pointer left too fast for a mouseleave. */
+            var now = Date.now();
+            if (over && now - saidOver < 400) return;
             over = true;
+            saidOver = now;
             send({ type: 'hover', on: true });
           });
           document.documentElement.addEventListener('mouseleave', function () {
