@@ -72,7 +72,9 @@
   min-height: 100%;
   /* The first message starts where the top fade (.tl::before) has cleared: at 30 px its hairline and
      first line lay under 45% of the fade on every chat not scrolled yet. */
-  padding: 48px 0 calc(var(--dock-h, 150px) - 4px);
+  /* The end gap: the last row of the conversation (a turn's acts, a widget's foot, a step list) rests about
+     40 px above the pane, never closer (round 9: a widget's end stood 4 px over the composer). */
+  padding: 48px 0 calc(var(--dock-h, 150px) + 6px);
 }
 
 .tl-content[data-empty] {
@@ -3264,6 +3266,23 @@ button:hover > .row-caret {
 
 .story .tl-sub[data-t='text'] .md :is(strong, .md-code, .md-link) {
   color: var(--text-3);
+}
+
+/* The end gap's own dissolve: what scrolls down toward the pane fades into the sheet's ink over the 28 px
+   above the pane's top, so no line, widget or step list stands cut at full ink on the composer, also a
+   little way from the end where "Jump to latest" does not show yet. At the end the last row rests above
+   it (the end gap is 40 px): nothing is laid over what is read. Static, no pointer, over the column only
+   (the margins keep the ground's light), like the away layer below. */
+.tl-foot-fade {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--dock-h, 150px) - 34px);
+  z-index: 1;
+  width: min(calc(var(--column) + 48px), 100%);
+  height: 28px;
+  translate: -50% 0;
+  background: linear-gradient(to top, var(--sheet) 3px, color-mix(in srgb, var(--sheet) 70%, transparent) 12px, transparent);
+  pointer-events: none;
 }
 
 /* Away from the end ("Jump to latest" shows): the conversation sinks into the sheet's ink above the

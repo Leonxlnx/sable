@@ -78,15 +78,46 @@ export function runsOn(items: Record<string, TimelineItem | undefined>, first: s
   return agentsOwn(items, first) && agentsOwn(items, nextFirst);
 }
 
+/** An answer a run may carry on past (a sentence or two): a longer one keeps its own Copy and Fork. */
+export const SHORT_ANSWER = 280;
+
+function shortTurn(items: Record<string, TimelineItem | undefined>, turn: TurnGroup): boolean {
+  let n = 0;
+  for (const s of turn.segments) {
+    const it = s.answer ? items[s.answer] : undefined;
+    if (it?.type === 'text') n += it.text.length;
+  }
+  return n <= SHORT_ANSWER;
+}
+
 /**
- * Copy and Fork stand once under a run of the agent's own turns (task notifications one after another):
- * a turn hands them on only to a next turn of the run that is settled and has an answer, so they show
- * under it (or under the one it hands them to). While the next turn runs, or when it ends with no answer
- * or fails, this turn keeps them. Check, Before / after and Preview are never handed on: they act on
- * this turn alone.
+ * Copy and Fork stand once under a run of short messages (task notifications one after another, and the
+ * short answer the agent's own run follows): a turn hands them on only to a later turn of the agent's own
+ * that is settled and has an answer, so they show under it (or under the one it hands them to). An own
+ * turn with nothing to answer (a notification the next one takes up) is passed over; the person's own turn
+ * joins only with a short answer. While the next turn runs, or when it fails or is the person's, this turn
+ * keeps them. Check, Before / after and Preview are never handed on: they act on this turn alone.
  */
-export function handsActsOn(items: Record<string, TimelineItem | undefined>, turn: TurnGroup, next: Group | undefined): boolean {
-  return next?.kind === 'turn' && next.state !== 'running' && next.state !== 'failed' && next.segments.some((s) => s.answer) && runsOn(items, turn.key, next.key);
+export function handsActsOn(items: Record<string, TimelineItem | undefined>, groups: readonly (Group | undefined)[], i: number): boolean {
+  const turn = groups[i];
+  if (turn?.kind !== 'turn') return false;
+  if (!agentsOwn(items, turn.key) && !shortTurn(items, turn)) return false;
+  for (let j = i + 1; j < groups.length; j++) {
+    const next = groups[j];
+    if (next?.kind !== 'turn' || !agentsOwn(items, next.key) || next.state === 'running' || next.state === 'failed') return false;
+    if (next.segments.some((s) => s.answer)) return true;
+  }
+  return false;
+}
+
+/**
+ * A turn that is only a command the person ran in the agent's own terminal (a slash command, `!` output)
+ * with nothing the agent wrote: its output stands, with no Copy and Fork of its own under it.
+ */
+export function commandOnly(items: Record<string, TimelineItem | undefined>, turn: TurnGroup): boolean {
+  const head = items[turn.key];
+  if (head?.type !== 'user' || syntheticOf(head)?.role !== 'command') return false;
+  return !turn.ids.some((id) => items[id]?.type === 'text');
 }
 
 /**
@@ -143,7 +174,7 @@ export const TurnFoot = memo(function TurnFoot({ turn, runs = false }: { turn: T
   const errorShown = turn.segments.some((s) => s.errors.length > 0);
   // A run of turns the agent began by itself (task notifications one after another) has Copy and Fork
   // once, under the newest (`handsActsOn`): a pair under each cut every notification from its answer.
-  const hasAnswer = answered && !runs;
+  const hasAnswer = answered && !runs && !commandOnly(items(), turn);
 
   // What "Try again" sends: the turn's message, or a slash command as it was typed. A turn a
   // notification opened (a background task finished) has nothing of the person's to send again.

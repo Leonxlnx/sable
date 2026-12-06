@@ -1021,6 +1021,8 @@ export function Timeline({ sessionId }: { sessionId: string }) {
             {loaded && <StandInCards sessionId={sessionId} />}
           </div>
         </div>
+        {/* The end gap's own dissolve over the pane's top edge (timeline.css `.tl-foot-fade`): static, no pointer. */}
+        <div className="tl-foot-fade" aria-hidden />
         {!NO_NAV && mapped && whole && !ahead && <Navigator key={sessionId} sessionId={sessionId} feed={feed} scroller={scroller} content={content} hold={hold} />}
         {/* "Jump to latest": the pill of glass is drawn and takes no pointer; the button is a plain box of the
             pill's size laid over it that paints nothing. The glass (a layer of its own, its blur, its shadow

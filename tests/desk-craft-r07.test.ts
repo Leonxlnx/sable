@@ -5,7 +5,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { TimelineItem } from '@shared/protocol';
 import { Markdown } from '@/components/Markdown';
-import { handsActsOn, runsOn } from '@/features/timeline/Turn';
+import { commandOnly, handsActsOn, runsOn } from '@/features/timeline/Turn';
 import type { TurnGroup } from '@/features/timeline/turns';
 
 /**
@@ -224,18 +224,42 @@ describe('acts under a run of the agent’s own turns', () => {
     expect(runsOn(items, 'n1', 'u1')).toBe(false);
   });
 
-  it('Copy and Fork are handed on only to a next turn of the run that is settled and has its answer', () => {
+  it('Copy and Fork are handed on only to a later turn of the run that is settled and has its answer', () => {
     const t1 = turn('n1', 'done', true);
-    expect(handsActsOn(items, t1, turn('n2', 'done', true))).toBe(true);
-    // The next turn still runs, ended with steps and no text, or failed: this turn keeps them.
-    expect(handsActsOn(items, t1, turn('n2', 'running', false))).toBe(false);
-    expect(handsActsOn(items, t1, turn('n2', 'running', true))).toBe(false);
-    expect(handsActsOn(items, t1, turn('n2', 'done', false))).toBe(false);
-    expect(handsActsOn(items, t1, turn('n2', 'failed', true))).toBe(false);
+    const on = (...next: unknown[]) => handsActsOn(items, [t1, ...(next as TurnGroup[])], 0);
+    expect(on(turn('n2', 'done', true))).toBe(true);
+    // The next turn still runs, or failed: this turn keeps them.
+    expect(on(turn('n2', 'running', false))).toBe(false);
+    expect(on(turn('n2', 'running', true))).toBe(false);
+    expect(on(turn('n2', 'failed', true))).toBe(false);
+    // An own turn with nothing to answer is passed over, to the one that answers; alone at the end it takes nothing.
+    expect(on(turn('n2', 'done', false))).toBe(false);
+    expect(on(turn('n2', 'done', false), turn('n1', 'done', true))).toBe(true);
     // The last turn, a person's next turn, or a row that is no turn.
-    expect(handsActsOn(items, t1, undefined)).toBe(false);
-    expect(handsActsOn(items, t1, turn('u1', 'done', true))).toBe(false);
-    expect(handsActsOn(items, t1, { kind: 'item', key: 't1', id: 't1' } as never)).toBe(false);
+    expect(on()).toBe(false);
+    expect(on(turn('u1', 'done', true))).toBe(false);
+    expect(on({ kind: 'item', key: 't1', id: 't1' })).toBe(false);
+  });
+
+  // Round 9 (X-notifications): a copy-and-fork pair stood under every short message of a run.
+  it('the person’s own turn joins the run with a short answer, and keeps its acts with a long one', () => {
+    const mine = turn('u1', 'done', true);
+    expect(handsActsOn(items, [mine, turn('n1', 'done', true)], 0)).toBe(true);
+    const long: Record<string, TimelineItem> = { ...items, t1: { id: 't1', type: 'text', text: 'x'.repeat(400), ts: 2 } as unknown as TimelineItem };
+    expect(handsActsOn(long, [mine, turn('n1', 'done', true)], 0)).toBe(false);
+  });
+
+  it('a command the person ran in the agent’s terminal, with nothing the agent wrote, has no Copy and Fork', () => {
+    const NL = String.fromCharCode(10);
+    const cmd: Record<string, TimelineItem> = {
+      c1: user('c1', '<command-name>/model</command-name>' + NL + '<command-message>model</command-message>' + NL + '<command-args>opus</command-args>'),
+      o1: user('o1', '<local-command-stdout>Set model to Opus 5.5</local-command-stdout>'),
+      t9: { id: 't9', type: 'text', text: 'Switched.', ts: 3 } as unknown as TimelineItem,
+    };
+    const only = { kind: 'turn', key: 'c1', state: 'done', segments: [{ answer: 'o1' }], ids: ['c1', 'o1'], end: null } as unknown as TurnGroup;
+    expect(commandOnly(cmd, only)).toBe(true);
+    expect(commandOnly(cmd, { ...only, ids: ['c1', 'o1', 't9'] })).toBe(false);
+    expect(commandOnly(items, turn('u1', 'done', true))).toBe(false);
   });
 });
 

@@ -406,8 +406,8 @@ export const TurnList = memo(function TurnList({ ids }: { ids: string[] }) {
       continue;
     }
     const g = groups[i];
-    // A run of turns the agent began by itself has Copy and Fork once, under the newest (Turn.tsx `handsActsOn`).
-    const ownRun = g.kind === 'turn' && handsActsOn(useStore.getState().data[sessionId]?.items ?? emptyIndex, g, groups[i + 1]);
+    // A run of short messages (the agent's own turns, a short answer before them) has Copy and Fork once, under the newest (Turn.tsx `handsActsOn`).
+    const ownRun = g.kind === 'turn' && handsActsOn(useStore.getState().data[sessionId]?.items ?? emptyIndex, groups, i);
     rows.push(g.kind === 'item' ? <ItemRow key={g.key} id={g.id} /> : <TurnView key={g.key} turn={g} ownRun={ownRun} />);
   }
 
