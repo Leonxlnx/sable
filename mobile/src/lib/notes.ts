@@ -176,7 +176,7 @@ export function goneChats(previous: Readonly<Record<string, unknown>>, current: 
 /** The prompts of one chat a waiting notification describes, as one key (their ids in order). */
 export function promptsKey(sessionId: string, pending: { permissions: PermissionRequest[]; questions: QuestionRequest[] }): string {
   const ids = [...pending.permissions.filter((p) => p.sessionId === sessionId).map((p) => p.id), ...pending.questions.filter((q) => q.sessionId === sessionId).map((q) => `q:${q.id}`)];
-  return ids.join(' ');
+  return ids.join('\u0000');
 }
 
 /**
