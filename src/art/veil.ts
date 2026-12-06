@@ -442,6 +442,8 @@ interface Waiting {
   cover: Cover;
   settle: (run: VeilRun) => void;
   cap: number;
+  /** What keeps the view that comes unseen while the cover goes on to solid and waits (dropped once a reveal has taken over). */
+  unseen: Animation[];
 }
 const waitings = new WeakMap<HTMLElement, Waiting>();
 /** The longest a reveal waits for a hold (ms): whoever holds has a shorter bound of its own (Timeline.tsx `SIZING_MAX_MS`). */
@@ -484,6 +486,7 @@ function revealWaiting(host: HTMLElement, force = false) {
   waitings.delete(host);
   window.clearTimeout(w.cap);
   w.settle(revealNow(host, w.cover, w.sw));
+  for (const a of w.unseen) a.cancel();
 }
 
 /** A reveal asked for while another still waited takes that one's switch along: what it hid stays hidden, what comes is the newer. */
@@ -521,10 +524,17 @@ export function veilReveal(host: HTMLElement | null, sw: VeilSwitch = {}): VeilR
       let settle!: (r: VeilRun) => void;
       const real = new Promise<VeilRun>((r) => (settle = r));
       const cap = window.setTimeout(() => revealWaiting(host, true), VEIL_HOLD_MAX);
-      waitings.set(host, { sw, cover, settle, cap });
+      // What comes is unseen from this frame, as under a reveal: a cover still on its way to solid would show it
+      // through. By opacity alone (a frame that is not drawn is throttled and its widget would never measure).
+      const unseen = (sw.show ?? []).map((el) => el.animate([{ opacity: 0 }, { opacity: 0 }], { duration: 1, fill: 'both' }));
+      for (const a of waited?.unseen ?? []) a.cancel();
+      waitings.set(host, { sw, cover, settle, cap, unseen });
       run = { solid: quiet(real.then((r) => r.solid)), done: quiet(real.then((r) => r.done)) };
-    } else run = revealNow(host, cover, sw);
-  }
+    } else {
+      run = revealNow(host, cover, sw);
+      for (const a of waited?.unseen ?? []) a.cancel();
+    }
+  } else for (const a of waited?.unseen ?? []) a.cancel();
   waited?.settle(run);
   return run;
 }

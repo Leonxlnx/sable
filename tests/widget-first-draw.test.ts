@@ -208,7 +208,9 @@ describe('the veil holds its cover while an open waits for a widget’s height (
     // Solid now, with the waiting state on it for a long wait; neither chat was switched; the reveal is still to come.
     expect(s.solid()).toBe(true);
     expect(s.cover().children).toContain(waiting);
-    expect(s.a.anims.length + s.b.anims.length).toBe(0);
+    // The chat that goes is untouched; the one that comes is unseen (by opacity alone) while it waits.
+    expect(s.a.anims.length).toBe(0);
+    expect(endsAt(s.b)).toBe(0);
     expect(await s.settled(run.solid)).toBe(false);
     // Asked for and waiting: no cover is "held" for a lift to open.
     expect(s.veil.veilHeld(el(s.host))).toBe(false);
@@ -217,13 +219,13 @@ describe('the veil holds its cover while an open waits for a widget’s height (
     expect(await s.settled(run.solid)).toBe(false);
     // The widget has its height: the views switch under the solid cover and the quarters go off. Once.
     release();
-    expect(s.b.anims.length).toBe(1);
+    expect(s.b.getAnimations().length).toBe(1);
     expect(endsAt(s.b)).toBe(1);
     expect(endsAt(s.a)).toBe(0);
     expect(s.cover().children.slice(0, 4).every((layer) => endsAt(layer) === 0)).toBe(true);
     expect(await s.settled(run.solid)).toBe(true);
     release();
-    expect(s.b.anims.length).toBe(1);
+    expect(s.b.getAnimations().length).toBe(1);
   });
 
   it('never waits for a hold in another view, nor without a hold', async () => {
@@ -242,9 +244,10 @@ describe('the veil holds its cover while an open waits for a widget’s height (
     s.veil.veilHold(el(s.host), el(s.scroller));
     const run = s.veil.veilReveal(el(s.host), { hide: [el(s.a)], show: [el(s.b)] });
     await vi.advanceTimersByTimeAsync(s.veil.VEIL_HOLD_MAX - 10);
-    expect(s.b.anims.length).toBe(0);
+    expect(endsAt(s.b)).toBe(0);
     await vi.advanceTimersByTimeAsync(20);
-    expect(s.b.anims.length).toBe(1);
+    expect(endsAt(s.b)).toBe(1);
+    expect(s.b.getAnimations().length).toBe(1);
     expect(await s.settled(run.solid)).toBe(true);
   });
 
@@ -257,7 +260,7 @@ describe('the veil holds its cover while an open waits for a widget’s height (
     s.veil.veilCover(el(s.host));
     // The widget of `b` gets its height meanwhile: the cover is the newer change's, nothing opens for `b`.
     release();
-    expect(s.b.anims.length).toBe(0);
+    expect(endsAt(s.b)).toBe(0);
     expect(s.solid()).toBe(true);
     const second = s.veil.veilReveal(el(s.host), { hide: [el(s.b)], show: [el(s.c)] });
     // `a` and `b` are both hidden, `c` shows.
