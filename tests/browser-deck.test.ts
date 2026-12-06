@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { deckEntry, evictable, placedBox, type DeckEntry } from '@/features/rail/deck-model';
-import { toSlow } from '../electron/guest-busy';
+import { RequestFlood, toSlow } from '../electron/guest-busy';
 
 const e = (id: string, usedAt: number, o: Partial<DeckEntry> = {}): DeckEntry => ({ id, usedAt, shown: false, working: false, ...o });
 
@@ -87,5 +87,27 @@ describe('the panel never makes a page of its own', () => {
     expect(tab).not.toMatch(/releaseBackstage|backstageViews|backstage\s*[?=]/);
     const deck = readFileSync('src/features/rail/browser-backstage.ts', 'utf8');
     expect(deck).toMatch(/export const BROWSER_LIVE_MAX = 4;/);
+  });
+});
+
+describe('request floods are counted per live page only', () => {
+  it('a page above the limit for two seconds is stopped once', () => {
+    const f = new RequestFlood(3);
+    const alive = () => true;
+    for (let s = 0; s < 2; s++) for (let i = 0; i < 5; i++) expect(f.count(7, s * 1000 + i, alive)).toBe(false);
+    expect(f.count(7, 2000, alive)).toBe(true);
+    expect(f.size).toBe(0);
+  });
+
+  it('a closed page leaves no counter behind, and a request that ends after it makes none', () => {
+    const f = new RequestFlood(1_200);
+    f.count(1, 0, () => true);
+    f.count(2, 0, () => true);
+    expect(f.size).toBe(2);
+    f.forget(1);
+    expect(f.size).toBe(1);
+    // A late completion of the closed page's request: nothing is counted for it.
+    expect(f.count(1, 10, () => false)).toBe(false);
+    expect(f.size).toBe(1);
   });
 });

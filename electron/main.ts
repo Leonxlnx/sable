@@ -6,7 +6,7 @@ import path from 'node:path';
 import { closeForQuit } from './quit';
 import { startServer, type RunningServer } from '../server/serve';
 import { cancelSignInRequest, installSignIn, signInHeld } from './sign-in';
-import { toSlow } from './guest-busy';
+import { RequestFlood, toSlow } from './guest-busy';
 import { GuestLog, watchGuestRequests } from './guest-log';
 import { bootMark } from '../server/util/boot';
 import { fixPathFromLoginShell } from '../server/util/login-env';
@@ -417,6 +417,7 @@ function guardGuest(contents: WebContents) {
     hidden.delete(contents.id);
     agentHands.delete(contents.id);
     lastNet.delete(contents.id);
+    reqCount.forget(contents.id);
     for (const [r, f] of flying) if (f.wc === contents.id) flying.delete(r);
   });
   contents.setWindowOpenHandler(({ url }) => {
@@ -626,25 +627,15 @@ function stopFlood(guest: WebContents) {
  * seconds in a row is stopped like a console flood (its tab shows that, with Reload).
  */
 const REQ_STOP = 1_200;
-const reqCount = new Map<number, { since: number; n: number; over: number }>();
+const reqCount = new RequestFlood(REQ_STOP);
 
 function countRequest(id: number | undefined) {
   if (typeof id !== 'number') return;
-  const now = Date.now();
-  let c = reqCount.get(id);
-  if (!c) reqCount.set(id, (c = { since: now, n: 0, over: 0 }));
-  if (now - c.since >= 1000) {
-    c.over = c.n > REQ_STOP ? c.over + 1 : 0;
-    c.since = now;
-    c.n = 0;
-    if (c.over >= 2) {
-      reqCount.delete(id);
-      const guest = webContents.fromId(id);
-      if (guest && !guest.isDestroyed() && guest.getType() === 'webview') stopFlood(guest);
-      return;
-    }
-  }
-  c.n++;
+  // A request that ends after its page went counts nothing (and makes no entry for that page again).
+  const guest = () => webContents.fromId(id);
+  if (!reqCount.count(id, Date.now(), () => !!guest() && !guest()!.isDestroyed())) return;
+  const g = guest();
+  if (g && !g.isDestroyed() && g.getType() === 'webview') stopFlood(g);
 }
 
 /*
