@@ -64,8 +64,30 @@ interface TakeReceipt {
   sid: string;
   at: number;
   staged?: { text: string; row: string; revision: number };
+  /** Nobody could say what became of the row (lib/take.ts `unknown`): its words wait apart from the field, "May have been sent". */
+  unsure?: true;
 }
 let takes: TakeReceipt[] = [];
+/** A take whose words wait apart from the field (`unsure`), for the composer's row. */
+export interface UnsureTake {
+  id: string;
+  sid: string;
+  text: string;
+}
+let unsureList: readonly UnsureTake[] = [];
+const unsureSubs = new Set<() => void>();
+function unsureChanged() {
+  const next = takes.filter((t) => t.unsure && t.staged).map((t) => ({ id: t.id, sid: t.sid, text: t.staged!.text }));
+  if (next.length === unsureList.length && next.every((t, i) => t.id === unsureList[i].id)) return;
+  unsureList = next;
+  for (const fn of [...unsureSubs]) fn();
+}
+/** Every take whose words wait as "May have been sent" (a stable list between changes). */
+export const unsureTakes = () => unsureList;
+export function onUnsure(fn: () => void): () => void {
+  unsureSubs.add(fn);
+  return () => void unsureSubs.delete(fn);
+}
 const staging = new Set<string>();
 /** Chats whose committed copy is behind their draft. */
 const behind = new Set<string>();
@@ -267,6 +289,7 @@ const loaded: Promise<void> = (async () => {
   readOk = true;
   if (!raw) return;
   const changed = recover(raw);
+  unsureChanged();
   if (changed.length) writeDrafts();
   for (const sid of changed) tell(sid, 'recovered');
   // Copies done with (and receipts past their time) go from the storage too.
@@ -314,6 +337,30 @@ export async function stageTaken(sid: string, text: string, take: string, row: s
 
 export const takeReceipt = (id: string) => takes.find(t => t.id === id);
 
+/**
+ * The desktop could not say what became of the row (lib/take.ts `unknown`): the words are kept on the
+ * phone apart from the field, never sent by themselves; the person puts them in the field
+ * (`settleTaken(take, true)`) or lets them go (`settleTaken(take, false)`). No longer confirmed.
+ */
+export async function markUnsure(take: string) {
+  const record = takeReceipt(take);
+  if (!record || staging.has(take) || record.unsure) return;
+  if (!record.staged) return settleTaken(take, false);
+  const e = epoch();
+  const next = { ...record, unsure: true as const };
+  takes = takes.map((t) => (t === record ? next : t));
+  unsureChanged();
+  try {
+    await commit();
+  } catch (err) {
+    if (still(e)) {
+      takes = takes.map((t) => (t === next ? record : t));
+      unsureChanged();
+    }
+    throw err;
+  }
+}
+
 /** Move the staged copy into the draft once, or release it if the complete row is still
  * on the desktop. Older receipts already put their words in the field before confirming. */
 export async function settleTaken(take: string, keepWords: boolean) {
@@ -332,10 +379,14 @@ export async function settleTaken(take: string, keepWords: boolean) {
     tell(sid, 'taken');
   }
   takes = takes.filter(t => t !== record);
+  unsureChanged();
   try {
     await commit();
   } catch (err) {
-    if (still(e)) takes.push(record);
+    if (still(e)) {
+      takes.push(record);
+      unsureChanged();
+    }
     throw err;
   }
   if (still(e) && composition(sid).applied?.includes(take)) {
@@ -345,7 +396,7 @@ export async function settleTaken(take: string, keepWords: boolean) {
   }
 }
 
-export const pendingTakes = async () => (await draftsReady(), takes.filter(t => !staging.has(t.id)).map(t => t.id));
+export const pendingTakes = async () => (await draftsReady(), takes.filter(t => !staging.has(t.id) && !t.unsure).map(t => t.id));
 
 /** A committed copy of `sid`'s draft is kept (tests). */
 export const hasKept = (sid: string) => kept.has(sid);
@@ -363,6 +414,7 @@ onForget(async () => {
   behind.clear();
   editedSinceStart.clear();
   takes = [];
+  unsureChanged();
   await writing;
   // Erase removes this preference even if the interrupted initial read never finished.
   readOk = true;

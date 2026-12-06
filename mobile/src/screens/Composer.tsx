@@ -10,9 +10,9 @@ import { autoSized, fit } from '@m/lib/fit';
 import { onKeyboard } from '@m/lib/keyboard';
 import { onPutDraft } from '@m/lib/put-draft';
 import { notSentHere, sentHere } from '@m/lib/follow';
-import { composition, onDraft, pendingTakes, setDraft, settleTaken, stageTaken, takeReceipt } from '@m/lib/drafts';
+import { composition, markUnsure, onDraft, onUnsure, pendingTakes, setDraft, settleTaken, stageTaken, takeReceipt, unsureTakes, type UnsureTake } from '@m/lib/drafts';
 import { epoch, still } from '@m/lib/epoch';
-import { confirmTake, STILL_QUEUED, stillQueued, takeBack, type TakeDeps } from '@m/lib/take';
+import { confirmTake, MAY_HAVE_BEEN_SENT, reconcile, takeBack, takeWord, type TakeDeps } from '@m/lib/take';
 import { haptic, isNative } from '@m/lib/native';
 import { System } from '@m/lib/system-plugin';
 import { acceptIntent, closeGap, ensureFolderCaps, getState, intend, sessionData, setState, undoIntent, unsureIntent, useStore } from '@m/lib/store';
@@ -35,21 +35,27 @@ const takes: TakeDeps = {
   take: (sid, id) => conn.call('queue.take', { sessionId: sid, id, ack: true }),
   done: (take, kept) => conn.call('phone.takeDone', { take, kept }),
   stage: stageTaken,
-  settle: async (take, taken) => {
+  // By what became of the row (lib/take.ts): the words into the field only when the take went through;
+  // let go when the row is still queued or left the queue another way; when nobody can say (a desktop
+  // that restarted, an older one), still queued by the row's id lets them go, else they wait apart.
+  settle: async (take, outcome) => {
     const e = epoch();
     const record = takeReceipt(take);
-    if (!record) return;
-    const present = !taken && record.staged && await stillQueued(record.staged.row, record.staged.text,
-      from => conn.call('phone.queue', { sessionId: record.sid, from }));
-    if (still(e)) await settleTaken(take, !present);
+    if (!record) return outcome;
+    const out = await reconcile(outcome, record.staged?.row, from => conn.call('phone.queue', { sessionId: record.sid, from }));
+    if (!still(e)) return out;
+    if (out === 'unknown' && record.staged) await markUnsure(take);
+    else await settleTaken(take, out === 'taken');
+    return out;
   },
 };
 // Receipts a cut connection left unanswered: confirmed once connected again (the desktop answers each the same however often).
 const confirmPending = () => {
   const e = epoch();
   void pendingTakes().then(list => list.forEach(t => {
-    if (still(e)) void confirmTake(takes, t).then(taken => {
-      if (taken === false && still(e)) toast(STILL_QUEUED);
+    if (still(e)) void confirmTake(takes, t).then(outcome => {
+      const word = takeWord(outcome);
+      if (word && still(e)) toast(word);
     }).catch(err => { if (still(e)) toast(err.message, 'error'); });
   })).catch(err => { if (still(e)) toast(err.message, 'error'); });
 };
@@ -91,6 +97,7 @@ export function Composer({ sid }: { sid: string }) {
   const sendWithEnter = useStore((st) => st.settings?.sendWithEnter !== false);
   const draft = useSyncExternalStore(fn => onDraft(sid, fn), () => composition(sid));
   const entries = useSyncExternalStore(onOutgoing, outgoing);
+  const unsure = useSyncExternalStore(onUnsure, unsureTakes).filter((t) => t.sid === sid);
   const { field, rows } = offers(entries, sid, draft);
   const text = field?.packet.text ?? draft.t;
   const files = field?.packet.attachments ?? draft.files ?? [];
@@ -349,6 +356,7 @@ export function Composer({ sid }: { sid: string }) {
       {!!rows.length && <div className="queue">{rows.map(row => (
         <QueueRow key={row.packet.submitId} sid={sid} entry={row} retry={() => void submit(row)} online={online} />
       ))}</div>}
+      {!!unsure.length && <div className="queue">{unsure.map(t => <UnsureRow key={t.id} take={t} />)}</div>}
       <div className="composer" data-focus={focused || undefined} onClick={(e) => e.target === e.currentTarget && area.current?.focus()}>
         <AnimatePresence initial={false}>
           {files.length > 0 && (
@@ -551,7 +559,8 @@ function QueueRow(props: { sid: string } & ({ q: QueuedMessage; two: boolean; ru
       .then(
         (r) => {
           if (!r.text || !still(e)) return;
-          if (r.stillQueued) toast(STILL_QUEUED);
+          const word = takeWord(r.outcome);
+          if (word) toast(word);
         },
         (err) => {
           if (!still(e)) return;
@@ -622,6 +631,30 @@ function QueueRow(props: { sid: string } & ({ q: QueuedMessage; two: boolean; ru
               <Icon name="x" size={16} />
             </button>}
           </motion.div>
+  );
+}
+
+/**
+ * Words taken back whose message nobody can say was sent or not (lib/take.ts `unknown`): kept on the
+ * phone apart from the field under "May have been sent", never sent by themselves. A tap on the words
+ * puts them in the field (the person decides to send them again); the cross lets them go.
+ */
+function UnsureRow({ take }: { take: UnsureTake }) {
+  const act = (keep: boolean) => {
+    haptic('tap');
+    const e = epoch();
+    void settleTaken(take.id, keep).catch((err) => { if (still(e)) toast((err as Error).message, 'error'); });
+  };
+  return (
+    <motion.div className="queued glass-liquid" layout initial={{ opacity: 0, y: 16, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -18, scale: 0.97, transition: { duration: 0.18 } }} transition={SNAP}>
+      <button type="button" className="queued-text" data-why="" aria-label={`Edit: ${take.text.slice(0, 80)}. ${MAY_HAVE_BEEN_SENT}`} onClick={() => act(true)}>
+        <span>{take.text}</span>
+        <span className="queued-why">{MAY_HAVE_BEEN_SENT}</span>
+      </button>
+      <button type="button" className="icon-btn sm" aria-label="Discard" onClick={() => act(false)}>
+        <Icon name="x" size={16} />
+      </button>
+    </motion.div>
   );
 }
 
