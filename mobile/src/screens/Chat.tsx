@@ -15,7 +15,7 @@ import { around, growDown, growUp, MOUNT_MAX, rangeOf, SpacerSums, trimTop, type
 import { matchRanges, searchWords } from '@m/lib/find';
 import { canStop, followSent, limitWaitWords, limitWaits, newestSent, waitsOnYou, wholeForFind, worksNow } from '@m/lib/chat-rules';
 import { useCovered } from '@m/ui/covered';
-import { FOLLOW_JUMP, followPace, followTick, gesture, gestureHolds, keepsEnd, liftWaits, momentumSettled, takeSentHere } from '@m/lib/follow';
+import { clearBar, FOLLOW_JUMP, followPace, followTick, gesture, gestureHolds, keepsEnd, liftWaits, momentumSettled, takeSentHere } from '@m/lib/follow';
 import { groupTurns, stabilize, startingTurn } from '@m/lib/turns';
 import { onOutgoing, outgoing } from '@m/lib/phone-send';
 import { standingEntry, standInOf } from '@m/lib/stand-in';
@@ -41,6 +41,8 @@ import { CHAT_BAND } from '@m/lib/band';
 /** The foot's light: one band from the bottom edge to this far above the prompt bar, where the conversation goes into ink (lib/band.ts `CHAT_BAND`). */
 const FOOT_BAND = CHAT_BAND;
 
+/** The room a turn keeps under its last line (chat.css `.turn` padding-bottom): the newest line ends this far over `.thread-foot`. */
+const TURN_FOOT = 22;
 const PAGE = 24;
 const FIRST = 5;
 /** Frames a search hit that was folded away is waited for once its folds were told to open. */
@@ -503,6 +505,31 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
     tr.raf = requestAnimationFrame(tick);
   }, [put]);
   useEffect(() => () => cancelAnimationFrame(travel.current.raf), []);
+  /**
+   * cook r11, part two (lib/follow.ts `clearBar`): in the frame the conversation grows (the content's observer runs
+   * after the layout and before the paint) the newest line is never left under the prompt bar: the view moves at once
+   * by just what stands it `FOLLOW_CLEAR` over the bar's top. Not under a finger or a drag's momentum, not while a
+   * reader is away from the end. The newest line ends where the last turn's own room begins (`.thread-foot`, less the
+   * turn's 22 px under its last line).
+   */
+  const keepClear = useCallback(() => {
+    const sc = scroller.current;
+    const c = content.current;
+    if (!sc || !c || !busyRef.current || gestureHolds(touch.current)) return;
+    const end = c.querySelector<HTMLElement>(':scope > .thread-foot');
+    const bar = sc.parentElement?.querySelector<HTMLElement>('.composer-dock') ?? sc.parentElement?.querySelector<HTMLElement>('.chat-foot');
+    if (!end || !bar) return;
+    // while the agent writes in view its live line steps back but keeps its room under the words (chat.css
+    // `.work[data-quiet]`): the newest line is then the last text's own bottom
+    const turns = c.getElementsByClassName('turn');
+    const last = turns[turns.length - 1];
+    const quiet = last?.querySelector('.work[data-live][data-quiet]');
+    const texts = quiet ? last.getElementsByClassName('md') : null;
+    const line = texts && texts.length ? texts[texts.length - 1].getBoundingClientRect().bottom : end.getBoundingClientRect().top - TURN_FOOT;
+    const left = sc.scrollHeight - sc.clientHeight - sc.scrollTop;
+    const by = clearBar(line, bar.getBoundingClientRect().top, left);
+    if (by > 0.5) put(sc, sc.scrollTop + by);
+  }, [put]);
 
   // Stays at the newest line while it grows, unless you scrolled up to read.
   useLayoutEffect(() => {
@@ -521,6 +548,7 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
       // scrolled up sees nothing move when a line arrives below, so the measure is only asked for again
       if (atBottom.current) {
         followEnd();
+        keepClear();
         linesApi.current.settle();
       } else linesApi.current.rest();
       // A short page that does not fill the screen: the one before it (or after it, opened far back) comes at once.
@@ -532,7 +560,7 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, [toBottom, followEnd, put]);
+  }, [toBottom, followEnd, keepClear, put]);
 
   // The keyboard: the room it takes is added under the newest line, and (when reading the newest)
   // the conversation glides up with it on its curve instead of jumping.

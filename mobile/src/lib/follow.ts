@@ -81,8 +81,9 @@ export const FOLLOW_SPEED_CATCH = 0.48;
 export const FOLLOW_RATE_MS = 900;
 /** cook r11: the lag held under way covers more of the stream's own pauses (a line every 150 to 350 ms): held at 16 px,
  *  the view caught up between lines and stood still for 5 to 10 frames before every new one (M06); held higher, the
- *  newest line sank toward the bar (34 px put it under the bar's top at 120 Hz). */
-export const FOLLOW_HOLD = 22;
+ *  newest line sank toward the bar (34 px put it under the bar's top at 120 Hz; 22 left too little room for a table
+ *  landing at once, round 11 part two). */
+export const FOLLOW_HOLD = 18;
 /** How the hold scales with the rate (ms of growth): a slow stream keeps the view nearer its end. */
 export const FOLLOW_HOLD_MS = 340;
 export const FOLLOW_CORRECT_MS = 240;
@@ -117,6 +118,9 @@ export function followFrame(f: FollowPace, left: number, grew: number, dt: numbe
   const hold = Math.min(FOLLOW_HOLD, f.rate * FOLLOW_HOLD_MS);
   const want = Math.max(0, f.rate + (left - hold) / FOLLOW_CORRECT_MS);
   f.v += (want - f.v) * (1 - Math.exp(-ms / FOLLOW_ACCEL_MS));
+  // cook r11: far behind (a block landed) it leaves at its pace at once, not on the ease (at 120 Hz it crept away at
+  // 1 to 2 px a frame for 60 ms while the table stood under the bar)
+  if (left > FOLLOW_BEHIND) f.v = Math.max(f.v, want);
   if (left <= 0) return 0;
   const cap = left > FOLLOW_BEHIND ? Math.min(8, FOLLOW_SPEED_CATCH * ms) : Math.min(FOLLOW_STEP_MAX, FOLLOW_SPEED_MAX * ms);
   const step = Math.min(left, cap, Math.max(0, f.v) * ms);
@@ -157,6 +161,19 @@ export function followTick(r: FollowRun, end: number, top: number, grew: number,
     return { to: moved ? to : null, stop: true };
   }
   return { to: moved ? to : null, stop: false };
+}
+
+/**
+ * cook r11, part two: the newest line never stands under the prompt bar. When the conversation grows by a block (a
+ * table's head and first row land at once, 89 px) the follow's pace cannot take it before the frame is painted, and
+ * the table stood 8 to 14 px under the bar's top for some frames. So in the frame a block lands (Chat.tsx, the
+ * content's observer, after the layout and before the paint) the view is moved at once by just what puts the newest
+ * line `FOLLOW_CLEAR` px over the bar's top: `line` the newest line's bottom, `bar` the bar's top (viewport px),
+ * `left` what is left to the end. Never past the end, nothing when it stands clear.
+ */
+export const FOLLOW_CLEAR = 6;
+export function clearBar(line: number, bar: number, left: number): number {
+  return Math.min(Math.max(0, left), Math.max(0, line - (bar - FOLLOW_CLEAR)));
 }
 
 /** Within this many px of the end the view is at the newest line. */

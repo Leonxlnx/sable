@@ -333,3 +333,26 @@ export function openCell(text: string, code = false): string {
   if (stars && /\*\*\s*$/.test(cell)) return text;
   return text + (ticks ? '`' : '') + (stars ? '**' : '') + ' |';
 }
+
+/**
+ * cook r11, part two: a table shows its head first. Its head and first row came in one write once the row's first
+ * cell had words (`openCell`): 89 px at once, more than the follow can take before the frame is painted. While the
+ * first body row has no more than `HEAD_FIRST` characters of words (two or three of the reveal's writes), the table
+ * stands with its head alone; the row follows a write or two later. Anything else is returned as it is (pure).
+ */
+export const HEAD_FIRST = 16;
+export function headFirst(text: string, code = false): string {
+  if (code) return text;
+  const cut = text.lastIndexOf('\n') + 1;
+  const tail = text.slice(cut);
+  if (!tail.trimStart().startsWith('|') || cut < 2) return text;
+  // the two lines before: the head and its divider, and nothing of the table before them
+  const d0 = text.lastIndexOf('\n', cut - 2) + 1;
+  const divider = text.slice(d0, cut - 1);
+  if (!/^\s*\|?\s*:?-{3,}/.test(divider) || d0 < 2) return text;
+  const h0 = text.lastIndexOf('\n', d0 - 2) + 1;
+  if (!text.slice(h0, d0 - 1).trimStart().startsWith('|')) return text;
+  if (h0 >= 2 && text.slice(text.lastIndexOf('\n', h0 - 2) + 1, h0 - 1).trimStart().startsWith('|')) return text;
+  const words = tail.replace(/[|`*\s]/g, '').length;
+  return words <= HEAD_FIRST ? text.slice(0, cut) : text;
+}

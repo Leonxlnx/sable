@@ -5,8 +5,8 @@
  * chip it becomes, and a table cell's open code span is closed so its words come one by one.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { FOLLOW_SPEED_CATCH, FOLLOW_STEP_MAX, followPace, followTick, type FollowRun } from '../mobile/src/lib/follow';
-import { cutBefore, openCell, paceText } from '../mobile/src/lib/pace-text';
+import { clearBar, FOLLOW_CLEAR, FOLLOW_SPEED_CATCH, FOLLOW_STEP_MAX, followPace, followTick, type FollowRun } from '../mobile/src/lib/follow';
+import { cutBefore, headFirst, openCell, paceText } from '../mobile/src/lib/pace-text';
 
 vi.mock('@m/ui/icon-data', async () => await import('../mobile/src/ui/icon-data'));
 const MD = '../mobile/src/lib/md';
@@ -65,6 +65,61 @@ describe('the follow keeps time, not frames', () => {
       const mid = s.steps.slice(Math.round((1500 * hz) / 1000), Math.round((3800 * hz) / 1000));
       expect(mid.filter((x) => x === 0).length, `${hz} Hz`).toBe(0);
     }
+  });
+});
+
+describe('the newest line never stands under the bar (round 11, part two)', () => {
+  /** M06's place: the newest line ends at 657.5 at the end, the bar's top at 781. Lines of 26 to 32 px, and blocks. */
+  function landing(hz: number, blocks: number[]) {
+    const REST = 657.5;
+    const BAR = 781;
+    const r: FollowRun = { pos: 0, pace: followPace() };
+    const dt = 1000 / hz;
+    let content = 0;
+    let top = 0;
+    let lowest = 0;
+    let next = 0;
+    let k = 0;
+    for (let t = 0; t < 8000; t += dt) {
+      let grew = 0;
+      if (t >= next) {
+        // a line every 180 ms, and every 900 ms one of the blocks (a table's head and first row, a code block)
+        grew = k % 5 === 4 ? blocks[((k / 5) | 0) % blocks.length] : k % 2 ? 26 : 32;
+        next += 180;
+        k++;
+      }
+      content += grew;
+      // the content's observer, in the frame of the growth: never under the bar
+      const by = clearBar(REST + (content - top), BAR, content - top);
+      top += by;
+      const f = followTick(r, content, top, grew, dt);
+      if (f.to !== null) top = Math.min(content, f.to);
+      lowest = Math.max(lowest, REST + (content - top));
+    }
+    return { lowest, BAR };
+  }
+
+  it('a landed block never leaves the newest line under the bar, at 60 and 120 Hz', () => {
+    for (const hz of [60, 120]) {
+      const r = landing(hz, [89, 120, 160, 80]);
+      expect(r.lowest, `${hz} Hz`).toBeLessThanOrEqual(r.BAR - FOLLOW_CLEAR + 1e-6);
+    }
+  });
+
+  it('nothing moves when the line stands clear, and never past the end', () => {
+    expect(clearBar(700, 781, 40)).toBe(0);
+    expect(clearBar(790, 781, 100)).toBeCloseTo(15, 6);
+    expect(clearBar(790, 781, 4)).toBe(4);
+  });
+
+  it("a table shows its head first while its first row has few words, then the row", () => {
+    const head = lines('| A | B |', '|---|---|');
+    expect(headFirst(lines(head, '| `mis` |'))).toBe(head + NL);
+    expect(headFirst(lines(head, '| `missing_token` | 401 | No cookie |'))).toBe(lines(head, '| `missing_token` | 401 | No cookie |'));
+    // a later row is never held, nor code
+    const two = lines(head, '| one | two |', '| x |');
+    expect(headFirst(two)).toBe(two);
+    expect(headFirst(lines(head, '| ab |'), true)).toBe(lines(head, '| ab |'));
   });
 });
 

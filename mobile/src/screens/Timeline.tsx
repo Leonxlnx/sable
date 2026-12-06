@@ -19,7 +19,7 @@ import { conn } from '@m/lib/conn';
 import { closeOpenMarks, closesNext, diffLines, renderMarkdown, settledCut } from '@m/lib/md';
 import { writeHead } from '@m/lib/write-head';
 import { steadyTail, useSmoothLength } from '@desk/features/timeline/smooth';
-import { cutBefore, inFence, openCell, paceNext, type PaceState } from '@m/lib/pace-text';
+import { cutBefore, headFirst, inFence, openCell, paceNext, type PaceState } from '@m/lib/pace-text';
 import { liveKey, setLiveShown, useLiveShown } from '@m/lib/live-shown';
 import { haptic, openExternal, shareText } from '@m/lib/native';
 import { turnFiles, turnSummary } from '@m/lib/turn-summary';
@@ -1840,7 +1840,7 @@ const Answer = memo(function Answer({ sid, id, tone = 'answer' }: { sid: string;
   const html = useMemo(() => (it && !streaming ? renderMarkdown(it.text) : ''), [it, streaming]);
   const box = useRef<HTMLDivElement>(null);
   // A file chip's "(" at the end waits unseen only when what came after it closes it at once (lib/md.ts closesNext).
-  useStreamed(box, streaming ? steadyTail(proj && shown < whole.length ? openCell(whole.slice(0, shown), inFence(proj, shown)) : whole.slice(0, shown)) : whole, streaming, streaming && closesNext(whole, shown));
+  useStreamed(box, streaming ? steadyTail(proj && shown < whole.length ? headFirst(openCell(whole.slice(0, shown), inFence(proj, shown)), inFence(proj, shown)) : whole.slice(0, shown)) : whole, streaming, streaming && closesNext(whole, shown));
   const [busy, setBusy] = useState(false);
   if (got?.type === 'user') return <UserBubble sid={sid} id={id} />;
   if (!it || !it.text.trim()) return null;

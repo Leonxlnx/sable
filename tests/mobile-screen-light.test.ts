@@ -178,7 +178,10 @@ describe('2.35: small pure pieces', () => {
   it('a send carries its words: they go where they stand and the message comes up with them', () => {
     const flight = src('lib/flight.ts');
     expect(flight).toContain('f.pour = dissolveWords(field, text);');
-    expect(flight).toContain("el.animate([{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 0, transform: 'translateY(12px)', offset: 0.12 }, { opacity: 1, transform: 'none' }], { duration: CARRY_MS / rate");
+    expect(flight).toContain("const CARRY_KEYS: Keyframe[] = [{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 0, transform: 'translateY(12px)', offset: 0.12 }, { opacity: 1, transform: 'none' }];");
+    expect(flight).toContain('if (carried) el.animate(CARRY_KEYS, { duration: CARRY_MS / rate, easing: CARRY_EASE });');
+    // cook r11, part two: the real row goes on with the stand-in's rise on its clock (no step at the hand-off)
+    expect(flight).toContain('if (t < c.carry) el.animate(CARRY_KEYS, { duration: c.carry, delay: -t, easing: CARRY_EASE });');
     // 2.36: the field's words are gone within 90 ms, one half of them with the press.
     expect(Number(/export const DISSOLVE_MS = (\d+);/.exec(flight)![1])).toBeLessThanOrEqual(90);
     expect(flight).toMatch(/export const CARRY_MS = (\d+);/);

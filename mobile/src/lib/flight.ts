@@ -275,9 +275,10 @@ export function claimFlight(text: string, el: HTMLElement, dest: Dest = 'bubble'
   f.dest = dest;
   if (f.calm) {
     // Carried (2.35): the message comes up a short way with its words; reduced motion and a browser: a plain fade.
-    if (CARRY && !reduced() && !import.meta.env.SABLE_WEB) el.animate([{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 0, transform: 'translateY(12px)', offset: 0.12 }, { opacity: 1, transform: 'none' }], { duration: CARRY_MS / rate, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
+    const carried = CARRY && !reduced() && !import.meta.env.SABLE_WEB;
+    if (carried) el.animate(CARRY_KEYS, { duration: CARRY_MS / rate, easing: CARRY_EASE });
     else el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: CALM_MS, easing: 'ease-out' });
-    calm = { key: f.key, el, at: performance.now(), dest };
+    calm = { key: f.key, el, at: performance.now(), dest, carry: carried ? CARRY_MS / rate : 0 };
     current = null;
     return true;
   }
@@ -329,8 +330,12 @@ function releaseLine(f: Flight) {
 
 /** The calm send (reduced motion, a browser): the message fades in over this long. */
 const CALM_MS = 220;
-/** The last calm landing, while its fade runs: a row that takes its place goes on with the fade. */
-let calm: { key: string; el: HTMLElement; at: number; dest: Dest } | null = null;
+/** The last calm landing, while its fade runs: a row that takes its place goes on with the fade. `carry`: the length
+ *  of its carried rise (ms; 0 for a plain fade). */
+let calm: { key: string; el: HTMLElement; at: number; dest: Dest; carry: number } | null = null;
+/** The carried message's rise (2.35): it comes up a short way with its words. */
+const CARRY_KEYS: Keyframe[] = [{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 0, transform: 'translateY(12px)', offset: 0.12 }, { opacity: 1, transform: 'none' }];
+const CARRY_EASE = 'cubic-bezier(0.2, 0.8, 0.2, 1)';
 
 /**
  * A calm landing's element left the page mid-fade (the stand-in made way for the real message): the
@@ -339,8 +344,15 @@ let calm: { key: string; el: HTMLElement; at: number; dest: Dest } | null = null
 function calmHandOver(text: string, el: HTMLElement, dest: Dest): boolean {
   const c = calm;
   const t = c ? performance.now() - c.at : Infinity;
-  if (!c || t >= CALM_MS || c.dest !== dest || c.el.isConnected || !matches(c.key, norm(text))) return false;
+  if (!c || t >= Math.max(CALM_MS, c.carry) || c.dest !== dest || c.el.isConnected || !matches(c.key, norm(text))) return false;
   calm = null;
+  // cook r11, part two: a carried rise goes on in the row that took its place, on the same keys and clock (a negative
+  // delay: it stands where the stand-in stood in that frame). Only its opacity went on, so the real row stood at rest
+  // while the stand-in was still 10 px into its rise: a 10 to 14 px step at the hand-off (M06).
+  if (c.carry) {
+    if (t < c.carry) el.animate(CARRY_KEYS, { duration: c.carry, delay: -t, easing: CARRY_EASE });
+    return true;
+  }
   // Where an ease-out fade stands after `t` (near enough to the curve the first one runs on).
   const x = t / CALM_MS;
   const from = 1 - (1 - x) * (1 - x);
