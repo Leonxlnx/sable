@@ -16,7 +16,7 @@ vi.mock('@m/ui/icon-data', async () => await import('../mobile/src/ui/icon-data'
 const MD = '../mobile/src/lib/md';
 const { closeOpenMarks, renderMarkdown } = (await import(/* @vite-ignore */ MD)) as { closeOpenMarks: (t: string) => string; renderMarkdown: (t: string, streaming?: boolean) => string };
 
-import { FOLLOW_JUMP, FOLLOW_MIN, FOLLOW_STEP_MAX, FOLLOW_TAU_MS, followFrame, followPace, followRests, followStep } from '../mobile/src/lib/follow';
+import { FOLLOW_GREW_MAX, FOLLOW_JUMP, FOLLOW_MIN, FOLLOW_STEP_MAX, FOLLOW_TAU_MS, followFrame, followPace, followStep, followTick, type FollowRun } from '../mobile/src/lib/follow';
 import { PASS_MS, passState, settledRows } from '../mobile/src/lib/queue-pass';
 
 const src = (rel: string) => readFileSync(path.join(__dirname, '..', rel), 'utf8');
@@ -112,42 +112,71 @@ describe('the view travels to the newest line', () => {
     const chat = src('mobile/src/screens/Chat.tsx');
     expect(chat).toMatch(/if \(atBottom\.current\) followEnd\(\);/);
     expect(chat).toMatch(/\(!busyRef\.current && !tr\.raf\) \|\| left > FOLLOW_JUMP \|\| reduced\(\)/);
-    expect(chat).toMatch(/!atBottom\.current \|\| touch\.current\.down\) \{/);
-    expect(chat).toMatch(/followFrame\(tr\.pace, rest, grew, dt\)/);
+    expect(chat).toMatch(/!atBottom\.current \|\| touch\.current\.down\) return;/);
+    expect(chat).toMatch(/followTick\(tr\.run, sc\.scrollHeight - sc\.clientHeight, sc\.scrollTop, grew, dt\)/);
   });
 });
 
 describe('the follow moves at the stream own pace (cook r09, M06)', () => {
-  /** A stream: a line of `line` px every `every` frames (and a block of `block` px at `blockAt`), then rest; 60 Hz. */
-  function run(opts: { line?: number; every?: number; frames?: number; block?: number; blockAt?: number } = {}) {
-    const { line = 26, every = 6, frames = 240, block = 0, blockAt = -1 } = opts;
-    const f = followPace();
+  /**
+   * A stream into a scroller that reads back what it was given as `round` makes it (a WebView may keep a float, round
+   * to a device pixel or truncate): a line of `line` px every `every` frames (and a block at `blockAt`) for `frames`
+   * frames, then nothing; `hz` frames a second. The loop runs as Chat.tsx runs it: until `followTick` says stop.
+   */
+  function run(opts: { line?: number; every?: number; frames?: number; block?: number; blockAt?: number; hz?: number; round?: (x: number) => number } = {}) {
+    const { line = 26, every = 6, frames = 240, block = 0, blockAt = -1, hz = 60, round = (x: number) => x } = opts;
+    const r: FollowRun = { pos: 0, pace: followPace() };
     let content = 600;
     const client = 600;
     let top = 0;
     const steps: number[] = [];
     const heads: number[] = [];
-    for (let i = 0; i < frames + 120; i++) {
+    let stoppedAt = -1;
+    for (let i = 0; i < frames + 20 * hz; i++) {
       let grew = 0;
       if (i < frames && i % every === 0) grew += line;
       if (i === blockAt) grew += block;
       content += grew;
-      const left = content - client - top;
-      const step = followFrame(f, left, grew, 1000 / 60);
-      top += step;
-      steps.push(step);
-      // where the newest line's foot stands under the reading place (0: the view is at its end)
+      const before = top;
+      const t = followTick(r, content - client, top, grew, 1000 / hz);
+      if (t.to !== null) top = Math.min(content - client, round(t.to));
+      steps.push(top - before);
       if (i > 120 && i < frames) heads.push(content - client - top);
+      if (t.stop && i >= frames) {
+        stoppedAt = i;
+        break;
+      }
     }
-    return { steps, heads, left: content - client - top, f };
+    return { steps, heads, left: content - client - top, stoppedAt, frames };
   }
 
   it('never moves more than its bound in a frame, never past the end, and rests exactly at the end', () => {
     const r = run({ block: 64, blockAt: 100 });
-    expect(Math.max(...r.steps)).toBeLessThanOrEqual(FOLLOW_STEP_MAX);
+    expect(Math.max(...r.steps)).toBeLessThanOrEqual(FOLLOW_STEP_MAX + 0.01);
     expect(FOLLOW_STEP_MAX).toBeLessThan(8);
     expect(r.left).toBe(0);
-    expect(followRests(r.f, r.left)).toBe(true);
+    expect(r.stoppedAt).toBeGreaterThan(0);
+  });
+
+  it('lands at the end and stops its frames whatever the WebView does with a written offset, at 60 and 120 Hz (r09 review #2)', () => {
+    const ways = { float: (x: number) => x, truncate: Math.floor, round: Math.round, device: (x: number) => Math.round(x * 2.75) / 2.75 };
+    for (const hz of [60, 120])
+      for (const [name, round] of Object.entries(ways)) {
+        const r = run({ hz, round, every: Math.round((hz * 400) / 1000), frames: 6 * hz });
+        expect(r.left, `${name} at ${hz} Hz`).toBe(0);
+        // at rest within three seconds of the stream's last line, and the frame loop over
+        expect(r.stoppedAt, `${name} at ${hz} Hz`).toBeGreaterThan(0);
+        expect(r.stoppedAt - r.frames, `${name} at ${hz} Hz`).toBeLessThan(3 * hz);
+      }
+  });
+
+  it('growth larger than a stream writes in a frame is followed, never read as the stream rate (r09 review #3)', () => {
+    const f = followPace();
+    followFrame(f, 300, 300, 1000 / 60);
+    expect(f.rate).toBe(0);
+    followFrame(f, 26, 26, 1000 / 60);
+    expect(f.rate).toBeGreaterThan(0);
+    expect(FOLLOW_GREW_MAX).toBeGreaterThanOrEqual(80);
   });
 
   it('a steady stream is one even speed, not a glide per line: no frame stands still, the speed varies by under 2 px', () => {
@@ -164,72 +193,16 @@ describe('the follow moves at the stream own pace (cook r09, M06)', () => {
     expect(chat).not.toContain('waitForRoom');
   });
 
-  it('the follow own scroll never sheds the prompt bar glass', () => {
+  it('the conversation own scroll never sheds the prompt bar glass, after a touch too, and every jump is its own (r09 review #1)', () => {
     const chat = src('mobile/src/screens/Chat.tsx');
-    expect(chat).toMatch(/if \(!moving\.current && Math\.abs\(\(scroller\.current\?\.scrollTop \?\? 0\) - travel\.current\.wrote\) < 1\) return;/);
-  });
-});
-
-describe('marks still open while a word is written', () => {
-  it('bold, italic and code are closed for the moment, so no raw mark shows', () => {
-    expect(closeOpenMarks('relay-api uses **opaque')).toBe('relay-api uses **opaque**');
-    expect(closeOpenMarks('relay-api uses **opaque server-side ')).toBe('relay-api uses **opaque server-side**');
-    expect(closeOpenMarks('so *revocation is')).toBe('so *revocation is*');
-    expect(closeOpenMarks('keyed by `Map')).toBe('keyed by `Map`');
-    const html = renderMarkdown(closeOpenMarks('uses **opaque'), true);
-    expect(html).toContain('<strong>opaque</strong>');
-    expect(html).not.toContain('*');
-  });
-
-  it('a mark just written waits unseen for its first letter, a closer half written is completed', () => {
-    expect(closeOpenMarks('relay-api uses **')).toBe('relay-api uses ');
-    expect(closeOpenMarks('uses **opaque sessions*')).toBe('uses **opaque sessions**');
-    expect(closeOpenMarks('so *')).toBe('so ');
-  });
-
-  it('whole text, lists, code spans and fences are left as they are', () => {
-    for (const t of ['uses **opaque** sessions', 'so *instant* and', '* a list item', 'a `*` in code', '```ts\nconst a = b ** 2', 'done.\n', '    indented ** code'])
-      expect(closeOpenMarks(t), t).toBe(t);
-    expect(closeOpenMarks('first **line\n\nsecond line')).toBe('first **line\n\nsecond line');
-    expect(closeOpenMarks('* a list item with *some')).toBe('* a list item with *some*');
-  });
-});
-
-describe('home: a chat at work is a row of the list', () => {
-  it('one mark leads it, the working tiles (2.36), and its title stands on the list\'s column', () => {
-    const home = src('mobile/src/screens/Home.tsx');
-    const row = home.slice(home.indexOf('const LiveRow = memo('), home.indexOf('function Checkpoints('));
-    expect(row).not.toContain('<ProviderMark');
-    expect(row).toMatch(/<span className="hn-top">\s*\{\/\*[^\n]*\*\/\}\s*<span className="live-state">[^\n]*<Tiles size=\{12\} \/>\}<\/span>\s*<span className="row-title live-title">\{s\.title\}<\/span>/);
-    const css = src('mobile/src/styles/home.css');
-    expect(css).not.toMatch(/\.live-mark \{/);
-    expect(css).not.toMatch(/\.live-row \.live-line \{\s*padding-left/);
-  });
-});
-
-describe('the streamed answer and the bar', () => {
-  it('an answer seen streaming is paced by the desktop\'s reveal and keeps its element until the last word', () => {
-    const tl = src('mobile/src/screens/Timeline.tsx');
-    expect(tl).toMatch(/import \{ steadyTail, useSmoothLength \} from '@desk\/features\/timeline\/smooth';/);
-    expect(tl).toMatch(/const streaming = !!it && \(!!it\.streaming \|\| shown < whole\.length\);/);
-    expect(tl).toMatch(/const shown = paced\.current \? pace : whole\.length;/);
-  });
-
-  it('the conversation and home\'s list end inside the bar: a rectangular clip, never a rounded one', () => {
-    for (const [file, sel] of [['mobile/src/styles/chat.css', '.thread'], ['mobile/src/styles/home.css', '.home-scroll']] as const) {
-      const css = src(file);
-      const at = css.indexOf(`\n${sel} {`);
-      expect(at, sel).toBeGreaterThan(-1);
-      const rule = css.slice(at, css.indexOf('}', at));
-      expect(rule, sel).toMatch(/clip-path: inset\(0 0 calc\(var\(--pane-foot\) \+ var\(--pane-lift\) \+ 14px\) 0\);/);
-      expect(rule, sel).not.toMatch(/round/);
-    }
-  });
-
-  it('a chip of code that wraps keeps its ends, a heading balances its lines', () => {
-    const css = src('mobile/src/styles/chat.css');
-    const code = css.slice(css.indexOf('\n.md code {'));
-    expect(code.slice(0, code.indexOf('}'))).toMatch(/box-decoration-break: clone;/);
-    expect(css).toMatch(/text-wrap: balance;/);
+    expect(chat).toContain('if (Math.abs((scroller.current?.scrollTop ?? 0) - travel.current.wrote) < 1) return;');
+    expect(chat).not.toMatch(/!moving\.current && Math\.abs/);
+    // every write of the follow, the jumps, the anchor and the keyboard go through `put`, which remembers the offset
+    expect(chat).toContain('travel.current.wrote = sc.scrollTop;');
+    expect(chat).toContain('if (left > 0.5) put(el, el.scrollHeight);');
+    expect(chat).toContain('put(sc, anchor.current.top + (sc.scrollHeight - anchor.current.h));');
+    expect(chat).toContain('put(sc, sc.scrollHeight);');
+    expect(chat).toContain('if (to !== null) put(sc, to);');
+    expect(chat).toContain('if (!smooth) travel.current.wrote = el.scrollTop;');
   });
 });

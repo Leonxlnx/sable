@@ -14,7 +14,7 @@ import { around, growDown, growUp, MOUNT_MAX, rangeOf, SpacerSums, trimTop, type
 import { matchRanges, searchWords } from '@m/lib/find';
 import { canStop, followSent, limitWaitWords, limitWaits, newestSent, waitsOnYou, wholeForFind, worksNow } from '@m/lib/chat-rules';
 import { useCovered } from '@m/ui/covered';
-import { FOLLOW_JUMP, followFrame, followPace, followRests, keepsEnd, takeSentHere } from '@m/lib/follow';
+import { FOLLOW_JUMP, followPace, followTick, keepsEnd, takeSentHere } from '@m/lib/follow';
 import { groupTurns, stabilize, startingTurn } from '@m/lib/turns';
 import { onOutgoing, outgoing } from '@m/lib/phone-send';
 import { standingEntry, standInOf } from '@m/lib/stand-in';
@@ -440,17 +440,27 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
     const el = scroller.current;
     if (!el) return;
     el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
+    // (a jump is the conversation's own scroll: the bar keeps its glass, r09 review #1)
+    if (!smooth) travel.current.wrote = el.scrollTop;
   }, []);
 
   // While a turn writes, the view follows the newest line at the stream's own pace (lib/follow.ts
-  // `followFrame`, cook r09): one speed that tracks how fast the conversation grows, eased, never more than
-  // 7.5 px a frame, so the line being written stays where it is read and everything above rises evenly. A
+  // `followTick`, cook r09): one speed that tracks how fast the conversation grows, eased, never more than
+  // 7 px a frame, so the line being written stays where it is read and everything above rises evenly. A
   // reader who scrolled away or growth too large to travel ends it, and a finger down holds it (`cut`: it
   // goes on when the finger lifts, review r04 #2). At rest the view is simply at the end; a follow still
   // under way when the turn ends comes to rest at the end on its own pace (a jump there was the last step).
   const busyRef = useRef(busy);
   busyRef.current = busy;
-  const travel = useRef({ raf: 0, last: 0, cut: false, h: 0, wrote: -1, pace: followPace() });
+  // `run` carries where the follow wants the view as a float (lib/follow.ts `followTick`): a WebView that rounds or
+  // truncates a written offset never leaves it short of the end or its frames running (r09 review #2). `wrote` is the
+  // offset the conversation's own writes left (every one, the jumps too), so the bar knows its own scroll (#1).
+  const travel = useRef({ raf: 0, last: 0, cut: false, h: 0, wrote: -1, run: { pos: 0, pace: followPace() } });
+  /** The conversation's own scroll write: the offset it leaves is remembered, so it never sheds the bar's glass. */
+  const put = useCallback((sc: HTMLElement, top: number) => {
+    sc.scrollTop = top;
+    travel.current.wrote = sc.scrollTop;
+  }, []);
   const followEnd = useCallback(() => {
     const el = scroller.current;
     const c = content.current;
@@ -460,44 +470,30 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
     if ((!busyRef.current && !tr.raf) || left > FOLLOW_JUMP || reduced()) {
       cancelAnimationFrame(tr.raf);
       tr.raf = 0;
-      tr.pace = followPace();
-      if (left > 0.5) el.scrollTop = el.scrollHeight;
+      if (left > 0.5) put(el, el.scrollHeight);
       return;
     }
     if (tr.raf) return;
     tr.last = performance.now();
     tr.h = c.offsetHeight;
+    tr.run = { pos: el.scrollTop, pace: followPace() };
     const tick = (t: number) => {
       tr.raf = 0;
       const sc = scroller.current;
       const cc = content.current;
       travel.current.cut = touch.current.down;
-      if (!sc || !cc || !atBottom.current || touch.current.down) {
-        tr.pace = followPace();
-        return;
-      }
+      if (!sc || !cc || !atBottom.current || touch.current.down) return;
       const dt = Math.min(48, Math.max(1, t - tr.last));
       tr.last = t;
       const h = cc.offsetHeight;
       const grew = h - tr.h;
       tr.h = h;
-      const end = sc.scrollHeight - sc.clientHeight;
-      const rest = end - sc.scrollTop;
-      if (rest > FOLLOW_JUMP) {
-        sc.scrollTop = end;
-        tr.pace = followPace();
-        return;
-      }
-      const step = followFrame(tr.pace, rest, grew, dt);
-      if (step > 0) {
-        sc.scrollTop = step >= rest ? end : sc.scrollTop + step;
-        tr.wrote = sc.scrollTop;
-      }
-      if (followRests(tr.pace, rest - step) && (!busyRef.current || rest - step <= 0.5)) return;
-      tr.raf = requestAnimationFrame(tick);
+      const { to, stop } = followTick(tr.run, sc.scrollHeight - sc.clientHeight, sc.scrollTop, grew, dt);
+      if (to !== null) put(sc, to);
+      if (!stop) tr.raf = requestAnimationFrame(tick);
     };
     tr.raf = requestAnimationFrame(tick);
-  }, []);
+  }, [put]);
   useEffect(() => () => cancelAnimationFrame(travel.current.raf), []);
 
   // Stays at the newest line while it grows, unless you scrolled up to read.
@@ -508,7 +504,7 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
     const ro = new ResizeObserver(() => {
       if (anchor.current && scroller.current) {
         const sc = scroller.current;
-        sc.scrollTop = anchor.current.top + (sc.scrollHeight - anchor.current.h);
+        put(sc, anchor.current.top + (sc.scrollHeight - anchor.current.h));
         anchor.current = null;
         return;
       }
@@ -522,7 +518,7 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, [toBottom, followEnd]);
+  }, [toBottom, followEnd, put]);
 
   // The keyboard: the room it takes is added under the newest line, and (when reading the newest)
   // the conversation glides up with it on its curve instead of jumping.
@@ -535,7 +531,7 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
         c.style.paddingBottom = lift ? `${lift + 28}px` : '';
         if (!atBottom.current) return;
         const before = sc.scrollTop;
-        sc.scrollTop = sc.scrollHeight;
+        put(sc, sc.scrollHeight);
         const d = sc.scrollTop - before;
         if (d && ms > 0) c.animate([{ transform: `translate3d(0, ${d}px, 0)` }, { transform: 'none' }], { duration: ms, easing: `cubic-bezier(${IME_EASE.join(',')})` });
         void prev;
@@ -573,7 +569,8 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
     if (!frame.current) frame.current = requestAnimationFrame(measure);
     const chat = scroller.current?.parentElement;
     if (!chat) return;
-    if (!moving.current && Math.abs((scroller.current?.scrollTop ?? 0) - travel.current.wrote) < 1) return;
+    // (r09 review #1: whatever `moving` says: after a touch the follow's own scroll kept the bar opaque for the stream)
+    if (Math.abs((scroller.current?.scrollTop ?? 0) - travel.current.wrote) < 1) return;
     if (!moving.current) chat.setAttribute('data-moving', '');
     clearTimeout(moving.current);
     moving.current = window.setTimeout(() => {

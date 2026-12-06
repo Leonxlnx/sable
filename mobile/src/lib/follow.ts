@@ -81,8 +81,12 @@ export interface FollowPace {
 
 export const followPace = (): FollowPace => ({ v: 0, rate: 0 });
 
-/** Below this speed and rate (px/ms) with nothing left, a follow has come to rest (its frames can stop). */
+/** Below this rate (px/ms) the stream is at rest: what is left is landed and the frames stop. */
 export const FOLLOW_REST = 0.004;
+/** More than this in one frame (px) is not the stream's own growth (a block of a stream opens 30 to 80 px at once). */
+export const FOLLOW_GREW_MAX = 96;
+/** At rest, this little left (px) is landed in one frame: the end never waits on how a WebView rounds a written offset. */
+export const FOLLOW_LAND = 2;
 
 /**
  * One frame of the paced follow (pure; `f` is updated): `left` px to the end, `grew` px the conversation
@@ -91,7 +95,10 @@ export const FOLLOW_REST = 0.004;
  */
 export function followFrame(f: FollowPace, left: number, grew: number, dt: number): number {
   const ms = Math.max(1, dt);
-  f.rate += (Math.max(0, grew) / ms - f.rate) * (1 - Math.exp(-ms / FOLLOW_RATE_MS));
+  // r09 review #3: growth larger than a stream writes in a frame (the keyboard's room, a page put before, a picture
+  // that got its height) is no stream: it is followed as what is left, never read as the stream's rate
+  const g = grew > FOLLOW_GREW_MAX ? 0 : Math.max(0, grew);
+  f.rate += (g / ms - f.rate) * (1 - Math.exp(-ms / FOLLOW_RATE_MS));
   const hold = Math.min(FOLLOW_HOLD, f.rate * FOLLOW_HOLD_MS);
   const want = Math.max(0, f.rate + (left - hold) / FOLLOW_CORRECT_MS);
   f.v += (want - f.v) * (1 - Math.exp(-ms / FOLLOW_ACCEL_MS));
@@ -100,9 +107,40 @@ export function followFrame(f: FollowPace, left: number, grew: number, dt: numbe
   return left - step < 0.5 && left <= FOLLOW_STEP_MAX ? left : step;
 }
 
-/** Whether a follow has nothing more to do until the conversation grows again. */
-export function followRests(f: FollowPace, left: number): boolean {
-  return left <= 0.5 && f.v < FOLLOW_REST && f.rate < FOLLOW_REST;
+/**
+ * A follow under way (r09 review #2): where it wants the view as a float (`pos`), so it never depends on how the
+ * WebView rounds a written `scrollTop` (one that truncates stood 5 to 14 px short for ever, its frames running),
+ * and its pace. Made again when a follow starts.
+ */
+export interface FollowRun {
+  pos: number;
+  pace: FollowPace;
+}
+
+/**
+ * One frame of a follow (pure; `r` is updated): `end` the scroll's end and `top` its offset as read now, `grew` the
+ * conversation's growth since the last frame, `dt` ms since it. Answers where to write the offset (null: nowhere)
+ * and whether the follow is over: at rest at the end, or a jump past `FOLLOW_JUMP`. An offset more than a pixel and
+ * a half from `pos` was moved by something else (the keyboard, a jump) and is taken as it stands.
+ */
+export function followTick(r: FollowRun, end: number, top: number, grew: number, dt: number): { to: number | null; stop: boolean } {
+  if (Math.abs(top - r.pos) > 1.5) r.pos = top;
+  const rest = end - r.pos;
+  if (rest > FOLLOW_JUMP) {
+    r.pos = end;
+    r.pace = followPace();
+    return { to: end, stop: true };
+  }
+  const step = followFrame(r.pace, rest, grew, dt);
+  let to = r.pos + step;
+  if (r.pace.rate < FOLLOW_REST && end - to <= FOLLOW_LAND) to = end;
+  const moved = Math.abs(to - r.pos) > 1e-6;
+  r.pos = to;
+  if (end - to <= 0.5 && r.pace.rate < FOLLOW_REST) {
+    r.pace = followPace();
+    return { to: moved ? to : null, stop: true };
+  }
+  return { to: moved ? to : null, stop: false };
 }
 
 /** Within this many px of the end the view is at the newest line. */
