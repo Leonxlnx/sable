@@ -524,7 +524,18 @@ const RunPiece = memo(function RunPiece({ sid, p, fold, settled, open, multi, ne
 
 /** A run of steps between two texts: nothing while folded (not even mounted), a card of rows when opened. */
 const Run = memo(function Run({ sid, ids, open, skip }: { sid: string; ids: string[]; open: boolean; /** The live checkpoint's segment: the lead-in its line is titled after is not said again as a row (cook r09). */ skip?: Segment }) {
-  const lead = useStore((s) => (skip && open ? currentLeadId(sessionData(s, sid).items, skip, ids) : ''));
+  // r09 review #4: hidden only while the live line says it (waiting on you, several sub-agents or a title held while
+  // the agent writes, the line says something else, and the sentence stands here)
+  const [held] = useState(() => ({ title: '' }));
+  const line = useMemo(() => (skip ? liveSelector(sid, skip, ids, held) : null), [sid, skip, ids, held]);
+  const lead = useStore((s) => {
+    if (!line || !open || !skip) return '';
+    const items = sessionData(s, sid).items;
+    const id = currentLeadId(items, skip, ids);
+    if (!id) return '';
+    const [waiting, , ...title] = line(s).split('|');
+    return waiting === '0' && title.join('|') === leadTitle((items[id] as TextItem).text) ? id : '';
+  });
   const shown = useMemo(() => (lead ? ids.filter((id) => id !== lead) : ids), [ids, lead]);
   return (
     <AnimatePresence initial={false}>
@@ -760,8 +771,7 @@ function currentLead(items: Record<string, TimelineItem>, seg: Segment, work: st
  * renders only when it changes). Quiet: the agent is writing something in view and no step runs, so
  * the words are the signal and the line steps back until they end.
  */
-function liveSelector(sid: string, seg: Segment, run: StepsChunk | null, held: { title: string }) {
-  const work = run?.ids ?? NO_IDS;
+function liveSelector(sid: string, seg: Segment, work: string[], held: { title: string }) {
   const pieces: string[] = [];
   for (let i = seg.flow.length - 1; i >= 0 && pieces.length < 4; i--) {
     const c = seg.flow[i];
@@ -828,7 +838,7 @@ function useLinger(on: boolean, ms: number): boolean {
  */
 function LiveLine({ sid, seg, run, from, open, onToggle }: { sid: string; seg: Segment; run: StepsChunk | null; from: string | null; open: boolean; onToggle?: () => void }) {
   const [last] = useState(() => ({ title: '' }));
-  const info = useStore(useMemo(() => liveSelector(sid, seg, run, last), [sid, seg, run, last]));
+  const info = useStore(useMemo(() => liveSelector(sid, seg, run?.ids ?? NO_IDS, last), [sid, seg, run, last]));
   const since = useStore(s => checkpointStart(sessionData(s, sid).items, run?.ids ?? [], from));
   const now = useSecond(true);
   const [w, q, ...rest] = info.split('|');

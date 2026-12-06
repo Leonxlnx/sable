@@ -693,7 +693,8 @@ button.chat-work:active .chat-work-text {
 /* cook r09: what the agent said along the way, opened inside a finished turn, is one step quieter than the answer
    (the desktop's --text-2), its inline code with it, so the answer under the opened checkpoints leads */
 .tp[data-nest] .md,
-.tp[data-nest] .md :is(code, strong, a) {
+.tp[data-nest] .md :not(pre) > code,
+.tp[data-nest] .md strong {
   color: var(--text-2);
 }
 
