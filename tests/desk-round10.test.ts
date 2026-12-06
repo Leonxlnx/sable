@@ -76,7 +76,7 @@ describe('a waiting card seated under its turn', () => {
   it('lifts the card’s holder inside the slot, never the slot the dock and the leaving copy measure', () => {
     const dock = read('src/features/prompts/PromptDock.tsx');
     expect(dock).toContain('<div ref={ref} className="pd-seat">');
-    expect(dock).toContain('seatCard(ref.current)');
+    expect(dock).toContain('seatCard(ref.current, sessionId)');
     const seat = read('src/features/prompts/seat.ts');
     expect(seat).toContain('seat.style.translate');
     expect(seat).not.toMatch(/slot\.style/);

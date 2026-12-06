@@ -58,7 +58,7 @@ export function PromptDock({ sessionId }: { sessionId: string }) {
       <AnimatePresence initial={false} mode="wait" onExitComplete={gone}>
         {head && (
           <motion.div key={head.req.id} className="pd-slot" data-req={head.req.id} {...rise}>
-            <Seat>
+            <Seat sessionId={sessionId}>
               {head.kind === 'permission' ? (
                 <PermissionCard sessionId={sessionId} req={head.req} more={more} />
               ) : (
@@ -72,10 +72,10 @@ export function PromptDock({ sessionId }: { sessionId: string }) {
   );
 }
 
-/** The card's holder: under a short conversation it rises to stand under the turn it answers (seat.ts). */
-function Seat({ children }: { children: ReactNode }) {
+/** The card's holder: under a short conversation it rises to stand under the turn it answers, in its own chat's view (seat.ts). */
+function Seat({ sessionId, children }: { sessionId: string; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => (ref.current ? seatCard(ref.current) : undefined), []);
+  useLayoutEffect(() => (ref.current ? seatCard(ref.current, sessionId) : undefined), [sessionId]);
   return (
     <div ref={ref} className="pd-seat">
       {children}
