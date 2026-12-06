@@ -102,8 +102,8 @@
 /* A picture keeps its own air and feather beside the column (art/ground.ts GROUND_IMAGE_AIR, _FEATHER):
    with a pattern's, the hairlines stood at full strength where the picture was at about half. */
 :root[data-picture] .session-ground > .dither-grid::after {
-  --edge: calc(var(--column) / 2 + 40px);
-  --far: calc(var(--column) / 2 + 40px + 190px);
+  --edge: calc(var(--column) / 2 + 24px);
+  --far: calc(var(--column) / 2 + 24px + 190px);
 }
 
 /* The low light under a short conversation (session/void.ts) is the field's own cells: the screen

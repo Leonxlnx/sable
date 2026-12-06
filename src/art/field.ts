@@ -355,6 +355,13 @@ export const IMAGE_CALM = 0.25;
 export const IMAGE_SIDES = 1.45;
 
 /**
+ * A picture under a spot (home's Reach) keeps at least this share of its light at any distance: Reach still
+ * gathers the light round the focus, but never takes a picture to black at the stage's edge (round 11: home's
+ * left edge stood at 13 of 255 where a chat on the same picture runs to its side at 35).
+ */
+export const SPOT_PICTURE_FLOOR = 0.5;
+
+/**
  * The gain of each side of a picture in a chat (left, right) that keeps its brighter side within
  * `IMAGE_SIDES` of the other: the darker side as it is, the brighter one brought down.
  */
@@ -790,6 +797,8 @@ export class Field {
   private spR = 1;
   private spIn = 0;
   private spEven = 0;
+  /** The least of a picture's light the spot leaves anywhere (SPOT_PICTURE_FLOOR; 0 for a pattern). */
+  private spFloor = 0;
   /** Look.rise, or 0. */
   private rise = 0;
   /** Look.hue2, or 0 (a picture never). */
@@ -1016,6 +1025,7 @@ export class Field {
     this.spR = 0.1 + 1.8 * reach ** 1.3;
     this.spIn = 0;
     this.spEven = sstep(0.86, 1, reach);
+    this.spFloor = this.imageSrc ? SPOT_PICTURE_FLOOR : 0;
     this.rise = s.rise && s.rise > 0 && !s.column ? Math.min(1, s.rise) : 0;
     this.hue2 = s.hue2 && s.hue2 > 0 && !this.imageSrc ? Math.min(1, s.hue2) : 0;
     // The clearer band, the faint field and the waiting steps ease with the palette (k): taken at once, the
@@ -1346,7 +1356,7 @@ export class Field {
       out[0] = -1e9;
       out[1] = 1e9;
       // The spot leaves everything past its radius dark (unless it blends into even light).
-      if (this.spotOn && this.spEven <= 0) {
+      if (this.spotOn && this.spEven <= 0 && this.spFloor <= 0) {
         const dy = py - this.spY;
         const r2 = this.spR * this.spR - dy * dy;
         if (r2 <= 0) {
@@ -1533,7 +1543,8 @@ export class Field {
       const ft = qt * qt;
       if (ft > f) f += (ft - f) * this.rise;
     }
-    return f + (1 - f) * this.spEven;
+    const even = this.spEven > this.spFloor ? this.spEven : this.spFloor;
+    return f + (1 - f) * even;
   }
 
   /**
@@ -1680,7 +1691,9 @@ export class Field {
     const bands = n1 * 0.6 + n2 * 0.42 + n3 * 0.16;
     const lit = sstep(0.22, 0.82, bands);
     const L = sample(B, px * 0.16 + sd * 0.5 + t * 0.0016, py * 0.16 - t * 0.0012);
-    const corner = (px / this.aspect) * 0.55 + (1 - py) * 0.45;
+    // Toward the top right on home; beside a chat's reading column the same on both sides (the wide flanks
+    // leaned right, 17.6 against 14.5 of 255), so only its rise toward the top stays.
+    const corner = (this.colD > 0 ? 0.5 : px / this.aspect) * 0.55 + (1 - py) * 0.45;
     v = lit * (0.5 + 0.6 * sstep(0.25, 0.75, L)) * (0.38 + 0.95 * corner) * this.breath;
     this.hue = a * 0.12 + n1 * 0.6 + t * 0.006;
     // The broad light's own drift is where the second hue lies (Look.hue2): where the light pools.

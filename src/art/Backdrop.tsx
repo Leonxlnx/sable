@@ -4,7 +4,7 @@ import { backdropCell, DIRECTIONAL } from '@shared/backdrop';
 import { backdropImageBlob, selectBackdrop } from '@/state/actions';
 import { useStore } from '@/state/store';
 import { DitherField, type DitherPalette } from './DitherField';
-import { GROUND_BAND, GROUND_CELLS, GROUND_IMAGE_BLOOM, GROUND_IMAGE_CALM, GROUND_IMAGE_CELLS, GROUND_IMAGE_DEPTH, groundImageGain, GROUND_PACE, GROUND_PACE_WORKING, GROUND_UPPER, GROUND_UPPER_WAITING, GROUND_WAITING, GROUND_WAITING_CLEAR, groundAmount, groundColumn, groundReach, HOME_IMAGE_TOP, READING_COLUMN } from './ground';
+import { GROUND_BAND, GROUND_CELLS, GROUND_IMAGE_BLOOM, GROUND_IMAGE_CALM, GROUND_IMAGE_CELLS, GROUND_IMAGE_DEPTH, GROUND_IMAGE_LEVEL, groundImageGain, GROUND_PACE, GROUND_PACE_WORKING, GROUND_UPPER, GROUND_UPPER_WAITING, GROUND_WAITING, GROUND_WAITING_CLEAR, groundAmount, groundColumn, groundReach, HOME_IMAGE_TOP, READING_COLUMN } from './ground';
 import { bandHidden, homeDefault, HOME_RISE_DEFAULT, homeSpot, fieldHue2, fieldPalette, fieldStrength, SESSION_PALETTE, SESSION_REFERENCE } from './backdrop-look';
 
 /**
@@ -114,11 +114,13 @@ interface Props {
   narrow?: boolean;
   /** Ground: a low light in the column's empty part (centre above the stage's lower edge, vertical radius, strength, shift right, horizontal radius, tilt; session/void.ts). */
   bloom?: readonly [number, number, number, number, number, number] | null;
+  /** Ground: the stage's width in px (a picture's feather fits its flank, art/ground.ts `pictureFeather`); 0 unknown. */
+  stageWidth?: number;
   /** Ground: the reading column's width as the stage has it (the `--column` token; a tablet's is narrower). */
   reading?: number;
 }
 
-export function Backdrop({ surface, view = 'home', config, provider, status = 'idle', column, narrow = false, bloom = null, reading = READING_COLUMN }: Props) {
+export function Backdrop({ surface, view = 'home', config, provider, status = 'idle', column, narrow = false, bloom = null, reading = READING_COLUMN, stageWidth = 0 }: Props) {
   const stored = useStore(selectBackdrop);
   const homeProvider = useStore((s) => s.ui.homeProvider);
   // Any turn running anywhere: the home field drifts a little quicker and does not rest meanwhile.
@@ -241,7 +243,7 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
         under={wantsImage || column ? undefined : GROUND_BAND}
         // Waiting, a pattern keeps its cells' full warmth and lights fewer of them (less light in, the same out):
         // dimmed as a whole the amber went khaki. A picture, which keeps its colours, steps back as a whole.
-        gain={wantsImage ? gain * groundImageGain(cfg.colour === 'image') : waiting ? gain * GROUND_WAITING : gain}
+        gain={wantsImage ? gain * groundImageGain(cfg.colour === 'image') * (mini ? 1 : GROUND_IMAGE_LEVEL) : waiting ? gain * GROUND_WAITING : gain}
         opacity={waiting && wantsImage ? opacity * GROUND_WAITING : opacity}
         // ... and those lit where nothing is read are clearer, so the band reads as amber, never khaki;
         // the canvas keeps its opacity, which would reach the cells behind the text too.
@@ -260,7 +262,7 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
         image={wantsImage ? bitmap : null}
         imageColour={wantsImage && cfg.colour === 'image'}
         overlay={effect ? cfg.effectAmount / 100 : 0}
-        column={mini ?? groundColumn(reading, wantsImage, narrow)}
+        column={mini ?? groundColumn(reading, wantsImage, narrow, stageWidth)}
         hue2={fieldHue2(palette, wantsImage, waiting)}
         // A picture is let through as a pattern is: in the void it keeps its own drawing (field.ts `image`),
         // at about a quarter of its light; at half that, its trees and water were gone under the column.

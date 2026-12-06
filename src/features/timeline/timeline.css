@@ -81,6 +81,13 @@
   padding: 28px 0 calc(var(--dock-h, 150px) + 6px);
 }
 
+/* Over a picture the ground behind the column carries a little under half of the picture (art/ground.ts
+   GROUND_IMAGE_DEPTH): an answer's body text is full ivory there (on ink it is a step softer, `--md-fg`), so it
+   keeps at least the contrast it had on ink (tests/picture-atmosphere.test.ts). */
+:root[data-picture] .tl-content .md {
+  --md-fg: var(--text);
+}
+
 .tl-content[data-empty] {
   justify-content: center;
   align-items: center;

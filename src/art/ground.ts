@@ -41,42 +41,63 @@ export const GROUND_COLUMN_NARROW: readonly [number, number, number, number, num
 export const GROUND_COLUMN: readonly [number, number, number, number, number] = [READING_COLUMN + 2 * GROUND_AIR, GROUND_FEATHER, GROUND_DEPTH, GROUND_FOOT, GROUND_FOOT_DEPTH];
 
 /**
- * A picture is one picture: it passes behind the column, through a feather a little wider than a
- * pattern's, at about a sixth of what it has beside it (the brightest part of a picture lifts the ink
- * under text by a few levels of 255), and the composer stands in its light.
+ * A picture is one picture across the whole stage (round 11: with the column at a tenth of its light and
+ * the flanks at all of it, a chat was a lit frame round a black tunnel, the stage's rim its brightest
+ * part). It passes behind the column at a little under half of its light, blurred wide (`Field.image`:
+ * no ridge's line runs under text), and beside the column it comes up through a soft feather that is
+ * done by the flank's middle (`pictureFeather`), so the outer part of a flank is never brighter than
+ * its middle. Body text over a picture is full ivory (timeline.css), so it keeps its contrast on the
+ * lifted ground (tests/picture-atmosphere.test.ts).
  */
-export const GROUND_IMAGE_DEPTH = 0.9;
+export const GROUND_IMAGE_DEPTH = 0.55;
+/** The widest feather a picture comes up through beside the column, and the narrowest. */
 export const GROUND_IMAGE_FEATHER = 190;
-/**
- * A picture keeps more air beside the text than a pattern: its brightest part (a ridge, a moon) ran
- * under the words beside the column's edge. From this far outside the text the column is 90% ink, and
- * only then does the picture come up.
- */
-export const GROUND_IMAGE_AIR = 40;
+export const GROUND_IMAGE_FEATHER_MIN = 40;
+/** The air beside the text before the picture comes up (the column's full depth reaches this far). */
+export const GROUND_IMAGE_AIR = 24;
 /**
  * A picture's foot is the dock's, no taller: lines read just above the composer stood over a quarter
  * of the picture (a ridge ran under body text), and under the glass a picture's colour is a cast.
  */
 export const GROUND_IMAGE_FOOT = 190;
-export const GROUND_COLUMN_IMAGE: readonly [number, number, number, number, number] = [READING_COLUMN + 2 * GROUND_IMAGE_AIR, GROUND_IMAGE_FEATHER, GROUND_IMAGE_DEPTH, GROUND_IMAGE_FOOT, 0.6];
+export const GROUND_IMAGE_FOOT_DEPTH = 0.5;
+/** The whole picture's level in a chat against home's at the same Amount: the flanks are a calm wall of it, not a lit frame. */
+export const GROUND_IMAGE_LEVEL = 0.5;
+export const GROUND_COLUMN_IMAGE: readonly [number, number, number, number, number] = [READING_COLUMN + 2 * GROUND_IMAGE_AIR, GROUND_IMAGE_FEATHER, GROUND_IMAGE_DEPTH, GROUND_IMAGE_FOOT, GROUND_IMAGE_FOOT_DEPTH];
 /** How much of the bloom's opening a picture gets under a short conversation (round 8: the picture's dark shapes stood in the column). */
 export const GROUND_IMAGE_BLOOM = 0.55;
 /** How much quieter a picture's colour is in a chat than on home (Look.imageSides). */
 export const GROUND_IMAGE_CALM = 0.2;
 /**
- * A picture on a stage with no room beside the column (see GROUND_COLUMN_NARROW). Its foot is the
- * dock's as on a roomy stage: a stage of up to 1144 px is narrow for a picture (`groundNarrow`), and at
- * 420 the lines above the composer stood over half of the picture there.
+ * A picture on a stage with no room beside the column has the same shape: its feather fits the flank it
+ * has (`pictureFeather`), so a narrow stage is no special case for a picture.
  */
-export const GROUND_COLUMN_IMAGE_NARROW: readonly [number, number, number, number, number] = [READING_COLUMN + 2 * GROUND_AIR, GROUND_IMAGE_FEATHER, 0.78, GROUND_IMAGE_FOOT, 0.3];
+export const GROUND_COLUMN_IMAGE_NARROW = GROUND_COLUMN_IMAGE;
+
+/**
+ * The feather a picture comes up through beside a column of `column` px on a stage `stage` px wide: done
+ * by the middle of the flank (the flank is what stands between the column's text and the stage's side),
+ * between `GROUND_IMAGE_FEATHER_MIN` and `GROUND_IMAGE_FEATHER`. Unknown stage (0): the widest.
+ * At 1440 x 900 (a 1146 px stage) 73 px; at 1920 x 1080 (1626) 192, held to 190; at 1280 (986) 32, held to 40.
+ */
+export function pictureFeather(stage: number, column: number): number {
+  if (!(stage > 0)) return GROUND_IMAGE_FEATHER;
+  const flank = (stage - column) / 2;
+  return Math.round(Math.min(GROUND_IMAGE_FEATHER, Math.max(GROUND_IMAGE_FEATHER_MIN, flank / 2 - GROUND_IMAGE_AIR)));
+}
 
 /**
  * The ground for a reading column of another width than the token's default (a tablet's is 600 px,
- * `web.css`): the same air, feather, depth and foot round the column the text really has.
+ * `web.css`): the same air, feather, depth and foot round the column the text really has. A picture's
+ * feather fits the stage's flank (`pictureFeather`, `stage` the stage's width in px).
  */
-export function groundColumn(column: number, picture: boolean, narrow: boolean): readonly [number, number, number, number, number] {
-  const base = picture ? (narrow ? GROUND_COLUMN_IMAGE_NARROW : GROUND_COLUMN_IMAGE) : narrow ? GROUND_COLUMN_NARROW : GROUND_COLUMN;
-  return column === READING_COLUMN ? base : [column + 2 * (picture && !narrow ? GROUND_IMAGE_AIR : GROUND_AIR), base[1], base[2], base[3], base[4]];
+export function groundColumn(column: number, picture: boolean, narrow: boolean, stage = 0): readonly [number, number, number, number, number] {
+  if (picture) {
+    const feather = pictureFeather(stage, column);
+    return column === READING_COLUMN && feather === GROUND_IMAGE_FEATHER ? GROUND_COLUMN_IMAGE : [column + 2 * GROUND_IMAGE_AIR, feather, GROUND_IMAGE_DEPTH, GROUND_IMAGE_FOOT, GROUND_IMAGE_FOOT_DEPTH];
+  }
+  const base = narrow ? GROUND_COLUMN_NARROW : GROUND_COLUMN;
+  return column === READING_COLUMN ? base : [column + 2 * GROUND_AIR, base[1], base[2], base[3], base[4]];
 }
 
 /**
@@ -139,7 +160,7 @@ export const GROUND_WAITING_CLEAR = 0.6;
  * Of two strengths side by side (0.46 and 0.62, cook stills r10 strength-sheet) this one: at 0.62 the flanks of a wide
  * stage stood as a lit frame round a dark column again.
  */
-export const GROUND_UPPER = 0.46;
+export const GROUND_UPPER = 0.58;
 export const GROUND_UPPER_WAITING = 0;
 
 /** The Settings miniature: its reading column and the feather beyond it, as shares of its stage's width. */

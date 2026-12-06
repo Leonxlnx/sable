@@ -136,7 +136,8 @@ describe('waiting on the person', () => {
     const src = readFileSync(new URL('../src/art/Backdrop.tsx', import.meta.url), 'utf8');
     // A pattern lights fewer cells at their full warmth; only a picture is dimmed as a whole.
     expect(src).toContain('waiting ? gain * GROUND_WAITING : gain}');
-    expect(src).toContain("gain={wantsImage ? gain * groundImageGain(cfg.colour === 'image') : waiting");
+    // (a picture in a chat at GROUND_IMAGE_LEVEL of home's: round 11, tests/picture-atmosphere.test.ts)
+    expect(src).toContain("gain={wantsImage ? gain * groundImageGain(cfg.colour === 'image') * (mini ? 1 : GROUND_IMAGE_LEVEL) : waiting");
     expect(src).toContain('speed={moving && !waiting ?');
     expect(src).toContain("palette={waiting && !wantsImage ? 'amber' : palette}");
   });
@@ -314,8 +315,9 @@ describe('the edge beside the column', () => {
   it('behind the text a tone is left, far less than beside it, and it is tone: many levels', () => {
     expect(GROUND_COLUMN[2]).toBeGreaterThanOrEqual(0.8);
     expect(GROUND_COLUMN[2]).toBeLessThan(1);
-    expect(GROUND_COLUMN_IMAGE[2]).toBeGreaterThanOrEqual(0.8);
-    expect(GROUND_COLUMN_IMAGE[2]).toBeLessThan(1);
+    // A picture is one picture across the stage (round 11): behind the text a little under half of it, blurred.
+    expect(GROUND_COLUMN_IMAGE[2]).toBeGreaterThanOrEqual(0.5);
+    expect(GROUND_COLUMN_IMAGE[2]).toBeLessThan(0.7);
     expect(GROUND_IMAGE_LEVELS).toBeGreaterThanOrEqual(16);
     const f = field(look(chat));
     expect(f.levelsAt(ASPECT / 2, 6)).toBe(GROUND_IMAGE_LEVELS);
@@ -560,13 +562,14 @@ describe('a picture in a chat (round 6)', () => {
   /** How much of the picture's light stands `xPx` from the centre: against the same picture with no column worth the name. */
   const shareAt = (col: readonly number[], xPx: number) => vAt(pictureField(even, col), xPx) / vAt(pictureField(even, [0.1, 0.1, 1e-4]), xPx);
 
-  it('keeps the column 90% ink up to 40 px outside the text, and only then comes up', () => {
+  it('keeps the column at its depth up to its air outside the text, and only then comes up', () => {
     const edge = READING_COLUMN / 2;
-    expect(shareAt(GROUND_COLUMN_IMAGE, 0)).toBeLessThanOrEqual(0.1 + 1e-3);
-    expect(shareAt(GROUND_COLUMN_IMAGE, edge)).toBeLessThanOrEqual(0.1 + 1e-3);
-    expect(shareAt(GROUND_COLUMN_IMAGE, edge + GROUND_IMAGE_AIR)).toBeLessThanOrEqual(0.1 + 1e-3);
+    const inside = 1 - GROUND_COLUMN_IMAGE[2];
+    expect(shareAt(GROUND_COLUMN_IMAGE, 0)).toBeLessThanOrEqual(inside + 1e-3);
+    expect(shareAt(GROUND_COLUMN_IMAGE, edge)).toBeLessThanOrEqual(inside + 1e-3);
+    expect(shareAt(GROUND_COLUMN_IMAGE, edge + GROUND_IMAGE_AIR)).toBeLessThanOrEqual(inside + 1e-3);
     // Beyond, it comes up over the feather to the picture's whole light.
-    expect(shareAt(GROUND_COLUMN_IMAGE, edge + GROUND_IMAGE_AIR + GROUND_IMAGE_FEATHER / 2)).toBeGreaterThan(0.4);
+    expect(shareAt(GROUND_COLUMN_IMAGE, edge + GROUND_IMAGE_AIR + GROUND_IMAGE_FEATHER / 2)).toBeGreaterThan(inside + 0.4 * (1 - inside));
     expect(shareAt(GROUND_COLUMN_IMAGE, edge + GROUND_IMAGE_AIR + GROUND_IMAGE_FEATHER + 4)).toBeCloseTo(1, 3);
     // A tablet's narrower column keeps the same air.
     expect(groundColumn(600, true, false)[0]).toBe(600 + 2 * GROUND_IMAGE_AIR);
@@ -577,8 +580,8 @@ describe('a picture in a chat (round 6)', () => {
     const at = groundNarrow(READING_COLUMN, true);
     expect(at).toBe(READING_COLUMN + 2 * (GROUND_IMAGE_AIR + 0.8 * GROUND_IMAGE_FEATHER));
     expect(shareAt(GROUND_COLUMN_IMAGE, at / 2)).toBeGreaterThan(0.85);
-    // With a pattern's threshold a stage of 961 px showed it at a third of its light: two dim strips.
-    expect(shareAt(GROUND_COLUMN_IMAGE, (GROUND_NARROW + 1) / 2)).toBeLessThan(0.4);
+    // Round 11: a picture's feather fits the stage's flank (pictureFeather, tests/picture-atmosphere.test.ts), so a
+    // narrow stage is no special case for it: the narrow column is the roomy one.
     // A narrow stage's picture keeps the dock's foot: the lines just above the composer stand on the column's ink.
     expect(GROUND_COLUMN_IMAGE_NARROW[3]).toBe(GROUND_IMAGE_FOOT);
   });
