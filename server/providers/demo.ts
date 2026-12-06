@@ -51,6 +51,8 @@ import { stripBrowserLine } from './browser-tool';
 import { RESUME_SUMMARY_TRAILER, stripWrappers } from '../../shared/synthetic';
 import { runsTask, worksInBackground } from '../../shared/background';
 import { Aborted, BASE_CONTEXT, CONTEXT_WINDOW, Denied, Halt, Refused, Script } from './demo-script';
+import { selfToolsFor } from '../../shared/protocol';
+import type { SelfTool } from './self-tool';
 
 export interface DemoOptions {
   /** Delay multiplier: 1 = realistic pacing, 0 = instant (tests). */
@@ -474,7 +476,9 @@ class DemoSession implements ProviderSession {
       await s.sleep(250 + Math.random() * 350);
       if (id !== 'command') s.step();
       const trackWork = this.ctx.trackWork;
-      const result = await SCENARIOS[id]({ s, prompt: item.text, item, model, ...(trackWork ? { track: (args: unknown, stepId?: string) => trackWork(this.rt, args, stepId) } : {}) });
+      // Sable's own tools as a chat's agent gets them: never a delegated child's, a check's or the Customize chat's.
+      const selfControl = this.ctx.selfControl && selfToolsFor(this.rt.meta) ? this.ctx.selfControl : undefined;
+      const result = await SCENARIOS[id]({ s, prompt: item.text, item, model, ...(trackWork ? { track: (args: unknown, stepId?: string) => trackWork(this.rt, args, stepId) } : {}), ...(selfControl ? { self: (tool: SelfTool, args: unknown, stepId?: string) => selfControl(this.rt, tool, args, stepId, ctrl.signal) } : {}) });
       if (result && 'error' in result) error = result.error;
     } catch (err) {
       if (this.current !== ctrl || err instanceof Aborted) {
