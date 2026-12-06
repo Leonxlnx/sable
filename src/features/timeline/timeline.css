@@ -3273,8 +3273,11 @@ button:hover > .row-caret {
    widget or step list stands cut at full ink on the composer. At the end it is not there: the last row
    rests 40 px above the pane and the band's light under the dock is never covered. Static, no pointer,
    over the column, falling off beyond its sides as the away layer below does; it comes and goes by a
-   short fade of its opacity. */
-.tl-foot-fade {
+   short fade of its opacity. A pseudo-element of the box that holds "Jump to latest" (which has no box of
+   its own, `display: contents`, so this stands in `.tl` beside the away layer), never an element: a
+   layer of its own there is what sent wheel steps to the main thread (see the away layer below). */
+.tl-jump-pair::before {
+  content: '';
   position: absolute;
   left: 50%;
   bottom: calc(var(--dock-h, 150px) - 34px);
@@ -3294,7 +3297,7 @@ button:hover > .row-caret {
     visibility 0s linear 140ms;
 }
 
-.tl[data-near] > .tl-foot-fade {
+.tl[data-near] > .tl-jump-pair::before {
   opacity: 1;
   visibility: visible;
   transition:

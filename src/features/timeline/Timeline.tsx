@@ -31,7 +31,7 @@ import './timeline.css';
 const STICK = 48;
 /** Further than this from the end, the "jump to latest" button shows. */
 const AWAY = 160;
-/** Scrolled this far from the end, the end gap's own dissolve shows over the pane's top edge (timeline.css `.tl-foot-fade`). */
+/** Scrolled this far from the end, the end gap's own dissolve shows over the pane's top edge (timeline.css, `.tl-jump-pair::before`). */
 const NEAR = 6;
 /** The follower's natural frequency (rad/s): critically damped, so it never overshoots the end. */
 const FOLLOW_W = 24;
@@ -463,7 +463,8 @@ export function Timeline({ sessionId }: { sessionId: string }) {
     lastTop.current = el.scrollTop;
     glide.current.pos = el.scrollTop;
     setAway(dist > AWAY);
-    setNear(dist > NEAR);
+    // Within STICK of its end the view keeps its end: no dissolve over the pane then.
+    setNear(!stuck.current && dist > STICK && dist > NEAR);
     return true;
   }, []);
 
@@ -1033,8 +1034,6 @@ export function Timeline({ sessionId }: { sessionId: string }) {
             {loaded && <StandInCards sessionId={sessionId} />}
           </div>
         </div>
-        {/* The end gap's own dissolve over the pane's top edge (timeline.css `.tl-foot-fade`): static, no pointer. */}
-        <div className="tl-foot-fade" aria-hidden />
         {!NO_NAV && mapped && whole && !ahead && <Navigator key={sessionId} sessionId={sessionId} feed={feed} scroller={scroller} content={content} hold={hold} />}
         {/* "Jump to latest": the pill of glass is drawn and takes no pointer; the button is a plain box of the
             pill's size laid over it that paints nothing. The glass (a layer of its own, its blur, its shadow

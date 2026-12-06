@@ -17,14 +17,18 @@ describe('space at the conversation’s end', () => {
   });
 
   it('a little way from the end what comes down dissolves over the pane’s top, never at the end over the band', () => {
-    const fade = rule(css, '.tl-foot-fade');
+    // A pseudo-element beside the away layer, never an element of its own over the scroller.
+    const fade = rule(css, '.tl-jump-pair::before');
     expect(fade).toContain('pointer-events: none');
     expect(fade).toContain('opacity: 0');
     expect(fade).not.toMatch(/animation|mask/);
-    expect(rule(css, '.tl[data-near] > .tl-foot-fade')).toContain('opacity: 1');
+    expect(rule(css, '.tl-jump-pair')).toContain('display: contents');
+    expect(rule(css, '.tl[data-near] > .tl-jump-pair::before')).toContain('opacity: 1');
     const tl = read('src/features/timeline/Timeline.tsx');
     expect(tl).toContain('data-near={(near && !away) || undefined}');
-    expect(tl).toContain('<div className="tl-foot-fade" aria-hidden />');
+    expect(tl).not.toContain('tl-foot-fade');
+    // A view restored within STICK of its end keeps its end: no dissolve.
+    expect(tl).toContain('setNear(!stuck.current && dist > STICK && dist > NEAR);');
   });
 });
 
