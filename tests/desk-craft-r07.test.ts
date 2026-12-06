@@ -5,7 +5,8 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { TimelineItem } from '@shared/protocol';
 import { Markdown } from '@/components/Markdown';
-import { commandOnly, handsActsOn, runsOn } from '@/features/timeline/Turn';
+import * as TurnModule from '@/features/timeline/Turn';
+import { commandOnly } from '@/features/timeline/Turn';
 import type { TurnGroup } from '@/features/timeline/turns';
 
 /**
@@ -68,13 +69,14 @@ describe('the Worked line', () => {
     expect(rule(css, '.think-row .tool-title')).toContain('color: var(--text-3)');
   });
 
-  it('the conversation dissolves under the top bar, and its first message starts where the fade is clear', () => {
+  // Round 10: the fade ends about 10 px under the bar; at 48 px it greyed the first block's title or line.
+  it('the conversation dissolves under the top bar within 12 px, and its first message starts clear of it', () => {
     const fade = Number(/height: (\d+)px/.exec(rule(css, '.tl::before'))?.[1]);
     const top = Number(/padding: (\d+)px 0 /.exec(rule(css, '.tl-content'))?.[1]);
-    // About 40 px of dissolve under the bar...
-    expect(fade).toBeGreaterThanOrEqual(40);
-    // ...and nothing of a chat not scrolled yet lies under it.
-    expect(top).toBeGreaterThanOrEqual(fade);
+    expect(fade).toBeGreaterThanOrEqual(8);
+    expect(fade).toBeLessThanOrEqual(14);
+    // Nothing of a chat not scrolled yet lies under it, with air to spare.
+    expect(top).toBeGreaterThanOrEqual(fade + 12);
   });
 });
 
@@ -203,7 +205,7 @@ describe('widgets, the side panel and the sidebar’s foot', () => {
   });
 });
 
-describe('acts under a run of the agent’s own turns', () => {
+describe('acts under every answer, a notification’s too', () => {
   const turn = (key: string, state: TurnGroup['state'], answer: boolean) => ({ kind: 'turn', key, state, segments: [{ answer: answer ? 't1' : undefined }], ids: [key], end: null }) as unknown as TurnGroup;
   const user = (id: string, text: string, extra: object = {}) => ({ id, type: 'user', text, ts: 1, ...extra }) as unknown as TimelineItem;
   const note = '<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n<summary>Background command "Run tests" completed</summary>\n</task-notification>';
@@ -214,33 +216,23 @@ describe('acts under a run of the agent’s own turns', () => {
     t1: { id: 't1', type: 'text', text: 'Done.', ts: 2 } as unknown as TimelineItem,
   };
 
-  it('once, under the newest: a turn a notification began hides them while another follows', () => {
-    expect(runsOn(items, 'n1', 'n2')).toBe(true);
-    expect(runsOn(items, 'n2', undefined)).toBe(false);
+  // Round 10 (a Codex review of 0.3.2): the run hand-off is gone. Two notification turns one after another
+  // each keep their Copy and Fork; the foot hears of no neighbour.
+  it('no turn hands its acts to the next', () => {
+    expect('handsActsOn' in TurnModule).toBe(false);
+    expect('runsOn' in TurnModule).toBe(false);
+    const view = read('src/features/timeline/TurnView.tsx');
+    expect(view).not.toMatch(/handsActsOn|ownRun|runs=\{/);
+    expect(view).toContain('<TurnFoot turn={turn} />');
+    const foot = read('src/features/timeline/Turn.tsx');
+    expect(foot).toContain('export const TurnFoot = memo(function TurnFoot({ turn }: { turn: TurnGroup })');
+    expect(foot).toContain('const hasAnswer = answered && !ranOnly;');
   });
 
-  it('the person’s own turn keeps its acts, and so does the last of the agent’s before the person writes', () => {
-    expect(runsOn(items, 'u1', 'n1')).toBe(false);
-    expect(runsOn(items, 'n1', 'u1')).toBe(false);
-  });
-
-  it('Copy and Fork are handed on only to a next turn of the run that is settled and has its answer', () => {
-    const t1 = turn('n1', 'done', true);
-    expect(handsActsOn(items, t1, turn('n2', 'done', true))).toBe(true);
-    // The next turn still runs, ended with steps and no text, or failed: this turn keeps them.
-    expect(handsActsOn(items, t1, turn('n2', 'running', false))).toBe(false);
-    expect(handsActsOn(items, t1, turn('n2', 'running', true))).toBe(false);
-    expect(handsActsOn(items, t1, turn('n2', 'done', false))).toBe(false);
-    expect(handsActsOn(items, t1, turn('n2', 'failed', true))).toBe(false);
-    // The last turn, a person's next turn, or a row that is no turn.
-    expect(handsActsOn(items, t1, undefined)).toBe(false);
-    expect(handsActsOn(items, t1, turn('u1', 'done', true))).toBe(false);
-    expect(handsActsOn(items, t1, { kind: 'item', key: 't1', id: 't1' } as never)).toBe(false);
-  });
-
-  // Round 9, after review: the person's own turn keeps its row and figures however short its answer (0.2.31).
-  it('the person’s own turn never hands its acts on', () => {
-    expect(handsActsOn(items, turn('u1', 'done', true), turn('n1', 'done', true))).toBe(false);
+  it('a notification’s turn with an answer is no command output: it keeps its row', () => {
+    expect(commandOnly(items, turn('n1', 'done', true))).toBe(false);
+    expect(commandOnly(items, turn('n2', 'done', true))).toBe(false);
+    expect(commandOnly(items, turn('u1', 'done', true))).toBe(false);
   });
 
   it('a command the person ran in the agent’s terminal, with nothing the agent wrote, has no Copy and Fork', () => {

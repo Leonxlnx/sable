@@ -1320,8 +1320,12 @@ export function selfUndoable(mark: SelfMark | undefined, sessionId: string, now:
  * own facts on a line of their own (agent, folder, mode, account: nothing the agent wrote), and the message.
  */
 export interface SelfAsk {
-  /** `parts`: the facts one by one, in a fixed order per kind of request (`facts` is them joined, for older readers). */
-  lines: { head: string; facts?: string; parts?: string[]; text?: string }[];
+  /**
+   * `parts`: the facts one by one, in a fixed order per kind of request (`facts` is them joined, for older readers);
+   * `keys`: beside them, the field each part says (agent, folder, model, effort, mode, account, speed, capabilities),
+   * so facts are compared by their field and a field one line leaves out never shifts another into its place.
+   */
+  lines: { head: string; facts?: string; parts?: string[]; keys?: string[]; text?: string }[];
   /** The card's mark: what is asked (start chats, send a message, move a chat, hold one for spare quota, a speed). */
   icon?: SelfIcon;
 }

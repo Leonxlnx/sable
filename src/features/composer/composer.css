@@ -819,6 +819,16 @@
   color: var(--text-4);
 }
 
+/* The keys' words on a desktop, the touch words on a tablet (web.css swaps them): each a flat run of
+   the hint's own pieces, laid out by the hint's gap. */
+.cmp-hint-keys {
+  display: contents;
+}
+
+.cmp-hint-touch {
+  display: none;
+}
+
 @keyframes cmp-hint-in {
   from {
     opacity: 0;

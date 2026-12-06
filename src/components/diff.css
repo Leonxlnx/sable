@@ -64,11 +64,11 @@
 }
 
 .dv-add {
-  color: var(--add);
+  color: var(--add-text);
 }
 
 .dv-del {
-  color: var(--del);
+  color: var(--del-text);
 }
 
 .dv-caret {

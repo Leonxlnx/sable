@@ -29,6 +29,9 @@ const TOKENS = [
   '--red',
   '--amber',
   '--green',
+  // A count beside words (+42 −12): the diff's two hues a step quieter, one rule with the app's own rows.
+  '--add-text',
+  '--del-text',
   '--focus',
   '--focus-field',
   '--r-xs',
@@ -54,6 +57,8 @@ const TOKENS = [
 ];
 
 const FALLBACK: Record<string, string> = {
+  '--add-text': 'oklch(0.77 0.11 150)',
+  '--del-text': 'oklch(0.7 0.13 24)',
   '--panel': '#121214',
   '--panel-2': '#18181b',
   '--panel-3': '#1f1f23',
@@ -99,8 +104,8 @@ const RULES = `
 :where(figure){margin:0 0 .75em}:where(figure:last-child){margin-bottom:0}
 :where(figure img,body>img,.gallery img,.strip img){display:block;border-radius:var(--r-lg)}
 :where(figcaption){margin-top:7px;font-size:12px;line-height:1.4;color:var(--text-2)}
-img[data-sable-pic]{content:${PLACE};background:rgb(255 255 255/.035);box-shadow:inset 0 0 0 1px var(--line)}
-img[data-sable-pic=off]{background:${NO_PIC} center/22px no-repeat,rgb(255 255 255/.035)}
+img[data-sable-pic]{content:${PLACE};background:rgb(0 0 0/.24);box-shadow:inset 0 0 0 1px var(--line)}
+img[data-sable-pic=off]{background:${NO_PIC} center/20px no-repeat,rgb(0 0 0/.24)}
 :where(.gallery){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:12px;margin:0 0 .9em}
 :where(.gallery:last-child,.strip:last-child){margin-bottom:0}
 :where(.gallery figure,.strip figure){margin:0;min-width:0}

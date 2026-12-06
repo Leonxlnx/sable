@@ -13,7 +13,7 @@ describe('space at the conversation’s end', () => {
   const css = read('src/features/timeline/timeline.css');
 
   it('the last row rests about 40 px over the pane', () => {
-    expect(rule(css, '.tl-content')).toContain('padding: 48px 0 calc(var(--dock-h, 150px) + 6px);');
+    expect(rule(css, '.tl-content')).toContain('padding: 28px 0 calc(var(--dock-h, 150px) + 6px);');
   });
 
   it('a little way from the end what comes down dissolves over the pane’s top, never at the end over the band', () => {

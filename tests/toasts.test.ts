@@ -237,7 +237,9 @@ describe('a queued message removed leaves in the frame of the click', () => {
     // (`hold`: after a row taken out by hand they all wait for the page on one gate, stack-glide.ts `together`.)
     expect(glide).toContain('const edge = glideY(cq, m.tray, t, { ms, ease, hold });');
     expect(glide).toContain('glideY(g, -m.tray, t, { ms, ease, hold });');
-    expect(glide).toContain('for (const el of aboveTray(clip)) glideY(el, share, t, { ms, ease, hold });');
+    // (A card the seat holds under its turn takes the move back: prompts/seat.ts `trayGlide`.)
+    expect(glide).toContain('for (const el of aboveTray(clip)) glideY(el, trayGlide(el, share), t, { ms, ease, hold });');
+    expect(glide).toContain('for (const el of aboveTray(clip)) glideY(el, trayGlide(el, -share), t, { ms, ease: RISE, hold });');
     // The folding copy carries no clip-path: on a moving box it made the GPU paint a masked layer for 36 to 50 ms.
     expect(glide).toContain("if (copy) copy.style.clipPath = 'none';");
     // The last row: the tray goes into the pane as one dead copy, the strips come down with it.

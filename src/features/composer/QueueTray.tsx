@@ -10,6 +10,7 @@ import { PAUSED_WORDS, acknowledgedOrder, bindRow, keepByHandWord, keptByHand, k
 import { landInTray, launchFromTray } from './flight';
 import { RISE, aboveTray, clearFor, glideY, gliding, holdTogether, riseMs, rowMoves, trayShare } from './stack-glide';
 import { cueCardLeft, cueTrayMoved } from '@/features/session/dock-glide';
+import { trayGlide } from '@/features/prompts/seat';
 import { removeQueued, reorderQueue, resumeQueue, sendQueuedNow } from '@/state/actions';
 import { useStore } from '@/state/store';
 
@@ -205,7 +206,8 @@ function glideTray(clip: HTMLElement, session: string, was: { height: number; ro
     // fill of their own: the two lines read over each other for a few frames).
     play(g.firstElementChild, [{ opacity: 1 }, { opacity: 0 }], { duration: WORDS_GONE, easing: 'ease-out', fill: 'forwards' });
   }
-  if (Math.abs(share) > 0.5) for (const el of aboveTray(clip)) glideY(el, share, t, { ms, ease, hold });
+  // A card the seat holds under its turn (prompts/seat.ts) stays where it is drawn: the seat takes the move back.
+  if (Math.abs(share) > 0.5) for (const el of aboveTray(clip)) glideY(el, trayGlide(el, share), t, { ms, ease, hold });
   if (edge && open && list) {
     // Not while a later glide of the tray goes on, also one that still waits for the page (`hold`,
     // paused at its first frame): a second removal right after the first cancelled this glide, and its
@@ -246,7 +248,7 @@ function foldTray(clip: HTMLElement, session: string, height: number, fade: bool
     if (share > 0.5) cueCardLeft();
     holdTogether([slide]);
   }
-  for (const el of aboveTray(clip)) glideY(el, -share, t, { ms, ease: RISE, hold });
+  for (const el of aboveTray(clip)) glideY(el, trayGlide(el, -share), t, { ms, ease: RISE, hold });
   const off = () => ghost.remove();
   if (slide) slide.finished.then(off, off);
   else off();

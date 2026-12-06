@@ -197,7 +197,8 @@ describe('touch', () => {
     expect(rule(composer, '.tb-chip')).toContain('height: 28px');
     // The drawer's scrim leaves the stage about three fifths of its light (40% ink); the drawer has the depth of glass
     // and a shadow on the stage's side.
-    expect(web).toContain('var(--shadow-glass), 6px 0 14px -4px rgb(0 0 0 / 0.5), 22px 0 56px -8px rgb(0 0 0 / 0.72), 0 0 0 100vmax rgb(0 0 0 / 0.4)');
+    // Round 10: the cast is deeper, since at half strength it did not read over a stage already at 40% ink.
+    expect(web).toContain('var(--shadow-glass), 8px 0 18px -6px rgb(0 0 0 / 0.66), 40px 0 96px -12px rgb(0 0 0 / 0.86), 0 0 0 100vmax rgb(0 0 0 / 0.4)');
   });
 
   it('ultracode is a disc of 32 off and keeps its mark’s centre at 16 on; the narrow pane’s discs are 32', () => {
@@ -247,17 +248,19 @@ describe('touch', () => {
     expect(rule(composer, '.cm-mode')).toContain('--chip-bg: var(--fill-2)');
   });
 
-  it('the acts under an answer keep the desktop’s 28 px rhythm, each glyph reached over 40 px', () => {
+  // Round 10 (the brief: touch-sized glyphs): the desktop keeps 26 px boxes 2 apart; touch has 36 px
+  // boxes with 18 px glyphs, the first glyph still on the column's edge, each reached over 44 px.
+  it('the acts under an answer: the desktop’s 26 px boxes, touch-sized glyphs on touch, each reached over 44 px', () => {
     const web = read('src/web/web.css');
     const tl = read('src/features/timeline/timeline.css');
-    // The buttons keep the desktop's size and gap (26 + 2): the reach is a layer over the neighbour's air.
     expect(rule(tl, '.turn-fork')).toContain('--ib: 26px');
     expect(rule(tl, '.turn-acts')).toContain('gap: 2px');
-    expect(web).not.toMatch(/\[data-touch\] :is\(\.turn-copy, \.turn-fork\) \{[^}]*--ib/);
-    expect(web).not.toMatch(/\[data-touch\] \.turn-acts \{/);
+    expect(rule(web, 'html[data-web][data-touch] :is(.turn-copy, .turn-fork)')).toContain('--ib: 36px');
+    // Half of the box's air beyond the glyph hangs into the margin: (36 - 18) / 2.
+    expect(rule(web, 'html[data-web][data-touch] .turn-acts')).toContain('margin-left: -9px');
     const reach = rule(web, 'html[data-web][data-touch] :is(.turn-copy, .turn-fork)::after');
-    expect(reach).toContain('width: 40px');
-    expect(reach).toContain('height: 40px');
+    expect(reach).toContain('width: 44px');
+    expect(reach).toContain('height: 44px');
   });
 
   it('the title stands 12 px after the toggle, on the column’s edge only when that is within about 24 px', () => {

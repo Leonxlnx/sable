@@ -88,6 +88,11 @@
   /* Red reads louder than green at the same share: a removed row is held to an added row's weight. */
   --del-bg: oklch(0.66 0.16 12 / 0.05);
   --del-bg-strong: oklch(0.71 0.175 24 / 0.2);
+  /* A count beside words ("+42 -12" in a Worked line, a file's row, a diff's head): one step quieter than
+     a diff's own marks (about three quarters of their chroma, a hair less light), the same two hues, so
+     a figure never stands as the loudest mark under the answer it belongs to. */
+  --add-text: oklch(0.77 0.11 150);
+  --del-text: oklch(0.7 0.13 24);
 
   /* Accent is neutral: the interface never takes the agent's colour (its mark keeps its own). */
   --accent: var(--text);

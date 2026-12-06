@@ -346,6 +346,32 @@ describe('touch, the keyboard and the drawer', () => {
     expect(keysSidebar(true, false, true, false, false, false)).toEqual({ open: true, folded: false });
   });
 
+  // Round 10 (a Codex review of 0.3.2): keys up wide, the tablet turned to portrait, keys down there, turned back.
+  it('a restore owed by the keys waits through a turn to portrait and is paid once the page is wide again', async () => {
+    const { keysSidebar } = await import('../src/web/viewport');
+    const { turned } = await import('../src/web/drawer');
+    // Wide, the sidebar open: the keys fold it.
+    let st = keysSidebar(true, false, true, false, false, true, false);
+    expect(st).toEqual({ open: false, folded: true });
+    // Turned to portrait with the keys still up: the drawer keeps nothing (the sidebar was already closed).
+    let dr = turned(false, true, st.open, false);
+    expect(dr).toEqual({ open: false, kept: false });
+    st = keysSidebar(true, true, dr.open, st.folded, false, true, true);
+    expect(st).toEqual({ open: false, folded: true });
+    // The keys go in portrait: the drawer stays closed, the restore stays owed.
+    st = keysSidebar(false, true, st.open, st.folded, false, true, true);
+    expect(st).toEqual({ open: false, folded: true });
+    // The keys come up again in portrait: still owed, nothing folds in a drawer.
+    expect(keysSidebar(true, false, false, true, false, true, true)).toEqual({ open: false, folded: true });
+    expect(keysSidebar(true, false, true, false, false, true, true)).toEqual({ open: true, folded: false });
+    // Turned back: the drawer opens nothing, the resize runs the viewport's rule, which pays the restore.
+    dr = turned(true, false, st.open, dr.kept);
+    expect(dr.open).toBe(false);
+    expect(keysSidebar(false, false, dr.open, st.folded, false, true, false)).toEqual({ open: true, folded: false });
+  });
+
+  // That the person's own toggle cancels a restore that waits is run, not read: tests/viewport-restore.test.ts.
+
   it('a change the person makes to the sidebar while the keys are up is theirs: never undone when the keys go', () => {
     const vp = readFileSync('src/web/viewport.ts', 'utf8');
     expect(vp).toContain("document.activeElement?.closest?.('.app-side')");

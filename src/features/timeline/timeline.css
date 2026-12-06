@@ -39,9 +39,11 @@
   position: absolute;
   inset: 0 0 auto;
   z-index: 1;
-  /* About 40 px of dissolve under 8 px of ink: at 34 a whole line stood half lit right under the bar. */
-  height: 48px;
-  background: linear-gradient(to bottom, var(--sheet) 8px, transparent);
+  /* It ends 12 px under the bar (2 px of ink, then 10 of dissolve): a line passing under the bar goes
+     soft at the edge, and the first block in view (a widget's title, a message, a step line) stands in
+     full ink. At 48 px it greyed a heading or a first line in every view that began there (round 10). */
+  height: 12px;
+  background: linear-gradient(to bottom, var(--sheet) 2px, transparent);
   pointer-events: none;
 }
 
@@ -70,11 +72,11 @@
   display: flex;
   flex-direction: column;
   min-height: 100%;
-  /* The first message starts where the top fade (.tl::before) has cleared: at 30 px its hairline and
-     first line lay under 45% of the fade on every chat not scrolled yet. */
+  /* The first message starts 28 px under the bar, 16 clear of the top fade (.tl::before), so its
+     hairline and first line are whole (with the 48 px fade it started at 48: 65 px of nothing above it). */
   /* The end gap: the last row of the conversation (a turn's acts, a widget's foot, a step list) rests about
      40 px above the pane, never closer (round 9: a widget's end stood 4 px over the composer). */
-  padding: 48px 0 calc(var(--dock-h, 150px) + 6px);
+  padding: 28px 0 calc(var(--dock-h, 150px) + 6px);
 }
 
 .tl-content[data-empty] {
@@ -142,7 +144,7 @@
 .tl-sizing {
   --gutter: max(24px, calc((100% - var(--column)) / 2));
   position: absolute;
-  inset: 48px 10px auto;
+  inset: 28px 10px auto;
   pointer-events: none;
 }
 
@@ -465,11 +467,11 @@ button:hover > .row-caret {
 }
 
 .t-add {
-  color: var(--add);
+  color: var(--add-text);
 }
 
 .t-del {
-  color: var(--del);
+  color: var(--del-text);
 }
 
 .tool[data-status='error'] .tool-icon {

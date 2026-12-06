@@ -885,12 +885,16 @@ export class SelfControl {
     return { account, name, options: { ...this.host.startOptions(p.provider) } };
   }
 
-  /** The capabilities a new chat starts with, in words (all of them: the card names exactly what is made). */
+  /**
+   * The capabilities a new chat starts with that reach beyond Sable and the agent's own app, in words (the
+   * computer, a browser of the person's, a device). The card's rule as built: the core facts always (agent,
+   * folder, model, effort, mode, account; speed only when it is not standard), plus these. It is not a
+   * comparison with the person's defaults. The Browser tab stays inside Sable; Remote Control reaches the
+   * Claude app, but it is on for every chat the person starts by hand, so the card leaves both out.
+   */
   private canWords(provider: ProviderId, o: SessionOptions): string[] {
     const codexComputer = provider === 'codex' && this.host.codexComputer() && (o.browser !== false || o.computerUse !== false);
     return [
-      o.browserTab !== false && 'the Browser tab',
-      o.remoteControl && 'Remote Control',
       provider === 'claude' && o.computerUse && 'Computer use',
       provider === 'claude' && o.browser && 'Claude in Chrome',
       codexComputer && "the Codex app's browser and computer use",
@@ -909,8 +913,10 @@ export class SelfControl {
       if (typeof p === 'string') return no(`Nothing was started: ${p}`);
       plans.push(p);
     }
-    // Sable's own facts for each chat, on a line of their own: the account it really starts on, its speed
-    // (always standard) and every capability it starts with. Exactly that is what is made.
+    // Sable's own facts for each chat, on a line of their own: the agent, where, the mode (always one that asks
+    // first) and the account it really starts on, then only what differs from a chat the person starts by hand:
+    // a model or effort the agent named, standard speed where the person's default is another, and what it may
+    // use beyond Sable (computer use, a browser of the person's, a device).
     const lines: SelfAsk['lines'] = [];
     for (const p of plans) {
       const resolved = await this.resolveStart(p);
@@ -919,9 +925,22 @@ export class SelfControl {
       p.options = resolved.options;
       const model = p.model ? findModel(p.caps?.models, p.model)?.name ?? p.model : undefined;
       const can = this.canWords(p.provider, resolved.options);
-      // One by one, so the card says what every chat shares once by each fact's place (shared/self-ask.ts).
-      const parts = [this.agentName(p.provider), p.where, model, p.effort && `${p.effort} effort`, this.modeName(p.mode, p.caps), `on ${resolved.name}`, 'standard speed', can.length ? `with ${can.join(', ')}` : 'with no capabilities on'].filter((x): x is string => !!x);
-      lines.push({ head: p.title ? named(p.title) : 'A new chat', facts: parts.join(' · '), parts, ...(p.message ? { text: p.message } : {}) });
+      const speed = (this.host.settings().defaultSpeeds?.[p.provider] ?? 'standard') !== 'standard';
+      // One by one with each fact's field, so the card says what every chat shares once by field
+      // (shared/self-ask.ts); a field this chat leaves out is dropped here, after its identity is fixed.
+      const fields: [string, string | false | undefined][] = [
+        ['agent', this.agentName(p.provider)],
+        ['folder', p.where],
+        ['model', model],
+        ['effort', p.effort && `${p.effort} effort`],
+        ['mode', this.modeName(p.mode, p.caps)],
+        ['account', `on ${resolved.name}`],
+        ['speed', speed && 'standard speed'],
+        ['can', can.length > 0 && `with ${can.join(', ')}`],
+      ];
+      const kept = fields.filter((f): f is [string, string] => !!f[1]);
+      const parts = kept.map((f) => f[1]);
+      lines.push({ head: p.title ? named(p.title) : 'A new chat', facts: parts.join(' · '), parts, keys: kept.map((f) => f[0]), ...(p.message ? { text: p.message } : {}) });
     }
     const asks = plans.some((p) => p.message);
     if (asks && cardWords({ lines }).length > CARD_MAX) return no(`Nothing was started: the messages together are too long for one card (at most ${CARD_MAX} characters). Start fewer chats at once, or shorten them.`);

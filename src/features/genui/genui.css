@@ -31,10 +31,11 @@
 }
 
 /* In the conversation the block reaches out by the widget page's own padding (theme.ts: 16px 18px),
-   so what it draws starts on the same edge as the text around it; its head takes a little of the air
-   above it, so at rest the content stands about where it stood without one. */
+   so what it draws starts on the same edge as the text around it. Its edge begins 4 px under the row
+   above, so the hairline it shows on hover stands about 12 px clear of that row's words (at -6 it ran
+   through the space under "Thought for 4s", 2 px under its baseline). */
 .gw > .gw-frame > .gw-edge {
-  margin: -6px -18px 0;
+  margin: 4px -18px 0;
 }
 
 /* The widget's edge: its head and its content. */
