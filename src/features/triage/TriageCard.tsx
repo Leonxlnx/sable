@@ -287,11 +287,12 @@ function QuestionPage({ x, refocus }: { x: QuestionAnswers; refocus: () => void 
           <h3 className="tri-title tri-ask-text">{q.question}</h3>
         </header>
         <div className="tri-opts" role={multi ? 'group' : 'radiogroup'} aria-label={q.question}>
-          {q.options.map((o) => {
+          {q.options.map((o, i) => {
             const on = a.picked.includes(o.label);
             return (
               <button
-                key={o.label}
+                // By place too: the agent writes the labels, and two may be alike (QuestionCard.tsx).
+                key={`${i}:${o.label}`}
                 type="button"
                 role={role}
                 aria-checked={on}

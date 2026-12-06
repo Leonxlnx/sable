@@ -179,8 +179,10 @@ export function QuestionPage({ x, onFieldEscape }: { x: QuestionAnswers; onField
         <div className="qc-options" role={multi ? 'group' : 'radiogroup'} aria-label={q.question}>
           {q.options.map((o, i) => {
             const on = a.picked.includes(o.label);
+            // Keyed by place too: the agent writes the labels, and two alike (or two left empty) were two
+            // siblings with one key, whose old rows React may leave standing. The options never reorder.
             return (
-              <button key={o.label} type="button" role={multi ? 'checkbox' : 'radio'} aria-checked={on} className="qc-opt" data-on={on || undefined} onClick={() => x.toggle(o.label)}>
+              <button key={`${i}:${o.label}`} type="button" role={multi ? 'checkbox' : 'radio'} aria-checked={on} className="qc-opt" data-on={on || undefined} onClick={() => x.toggle(o.label)}>
                 <span className={multi ? 'qc-mark qc-box' : 'qc-mark qc-radio'} aria-hidden>
                   {on && (multi ? <Icon name="check" size={11} /> : <i />)}
                 </span>
