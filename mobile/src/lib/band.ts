@@ -172,8 +172,15 @@ export const FREE_SHARE_REST = 0.25;
 export const FREE_GAP = 10;
 export const FREE_MIN = 20;
 /** The cells' density at the bar's top edge, at rest and while a turn runs: sparse (the band under the bar is 0.44). */
-export const FREE_FULL = 0.2;
+export const FREE_FULL = 0.23;
 export const FREE_FULL_LIVE = 0.27;
+/**
+ * cook r11: how fast the free cells thin as they rise (the power of what is left of the reach): at rest 2.1, a low calm
+ * band; while a turn runs 1.4, so the light reaches the live line instead of fading out 200 px under it (critic r16
+ * P03: a black band of 228 px between the live line and the first cells).
+ */
+export const FREE_FALL = 2.1;
+export const FREE_FALL_LIVE = 1.4;
 export function freeReach(free: number, height: number, lift = 0): number {
   const r = Math.min(free - FREE_GAP, height * (FREE_SHARE_REST + (FREE_SHARE - FREE_SHARE_REST) * lift));
   return r < FREE_MIN ? 0 : r;
@@ -186,6 +193,6 @@ export function freeReach(free: number, height: number, lift = 0): number {
 export function freeCell(up: number, reach: number, lift: number, grain: number, thr: number): 0 | 1 | 2 {
   if (reach <= 0 || up >= reach) return 0;
   const t = Math.max(0, up) / reach;
-  const d = (FREE_FULL + (FREE_FULL_LIVE - FREE_FULL) * lift) * (1 - t) ** 2.1 * grain;
+  const d = (FREE_FULL + (FREE_FULL_LIVE - FREE_FULL) * lift) * (1 - t) ** (FREE_FALL + (FREE_FALL_LIVE - FREE_FALL) * lift) * grain;
   return d > thr ? (thr < d * 0.06 && t < 0.2 ? 2 : 1) : 0;
 }
