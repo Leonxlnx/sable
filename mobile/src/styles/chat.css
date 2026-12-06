@@ -1889,6 +1889,12 @@ button.bg-line:active .bg-line-text {
   font-weight: 400;
 }
 
+/* cook r09: inline code in a thought or a step's note keeps its words' tone (near ivory, it jumped out of a quiet block) */
+.step-think code,
+.step-text code {
+  color: inherit;
+}
+
 /* in a heading a hair firmer, as the desktop's */
 .md :is(h1, h2, h3, h4) code {
   font-weight: 450;

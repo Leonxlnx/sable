@@ -1520,11 +1520,11 @@
   /* its edges on the column's text edge (the answers' pills reach 8 past it), so it never runs past the sheet */
   /* r08: 48 px as every key and field of a sheet (at 64 it was the tallest control of the app), its ivory key the
      prompt bar's 40 px, 4 px in from its end (concentric with the round end) */
-  /* cook r09: the well reaches as far as the answers' own pills, so its pencil stands in the radios' column and its
-     words start where the answers' words start (they stood 14 px right of them) */
+  /* cook r09: its pencil stands in the radios' column and its words start where the answers' words start (they stood
+     6 px right of them): 8 px in from the well's round end, which stays on the sheet's 8 px inset */
   width: auto;
-  margin: 16px 0 0;
-  padding: 4px 4px 4px 16px !important;
+  margin: 16px 8px 0;
+  padding: 4px 4px 4px 8px !important;
   min-height: 48px;
   border-radius: var(--r-pill) !important;
   background: rgb(0 0 0 / 0.34);

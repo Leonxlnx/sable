@@ -122,7 +122,8 @@ export const PEEK_FILES = 4;
 export const PEEK_LINES = 3;
 export type PeekLine = { t: '+' | '-' | ' '; text: string };
 export function peekOf(diff: FileDiff | null | undefined): PeekLine[] {
-  const lines = (diff?.hunks?.[0]?.lines ?? []).filter((l) => l[0] !== '\\');
+  // (a note of git's and a blank line of context say nothing in three lines)
+  const lines = (diff?.hunks?.[0]?.lines ?? []).filter((l) => l[0] !== '\\' && !(l[0] === ' ' && !l.trim()));
   const first = lines.findIndex((l) => l[0] === '+' || l[0] === '-');
   if (first < 0) return [];
   return lines.slice(first, first + PEEK_LINES).map((l) => ({ t: (l[0] === '+' || l[0] === '-' ? l[0] : ' ') as PeekLine['t'], text: l.slice(1) }));

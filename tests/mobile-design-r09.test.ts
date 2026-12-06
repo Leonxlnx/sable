@@ -84,8 +84,8 @@ describe('one sheet spec', () => {
   it('"Something else" starts where the answers start', () => {
     const css = src('styles/sheets.css');
     const other = rule(css, '.q-other');
-    expect(other).toContain('margin: 16px 0 0;');
-    expect(other).toContain('padding: 4px 4px 4px 16px !important;');
+    expect(other).toContain('margin: 16px 8px 0;');
+    expect(other).toContain('padding: 4px 4px 4px 8px !important;');
   });
 });
 
@@ -141,7 +141,7 @@ describe('Changes: a short list shows each file’s first change', () => {
     expect(ch.peekOf(diff)).toEqual([
       { t: '+', text: 'import y' },
       { t: '+', text: 'import z' },
-      { t: ' ', text: '' },
+      { t: '+', text: 'last' },
     ]);
     expect(ch.peekOf(null)).toEqual([]);
     expect(ch.peekOf({ path: 'b', hunks: [{ oldStart: 1, oldLines: 1, newStart: 1, newLines: 1, lines: [' same'] }] })).toEqual([]);
