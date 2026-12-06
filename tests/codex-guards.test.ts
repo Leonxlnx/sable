@@ -622,7 +622,9 @@ it('sends a Codex report again once, with no notice, when its receipt lookup doe
   expect(row.delegateRedelivered).toBe(1);
   expect(row.delegateReceiptState).toBeFalsy();
   expect(row.delegateRetryId).toBeFalsy();
-  expect(h.rt.items.some(i => i.type === 'notice')).toBe(false);
+  // No notice about the delivery; only the quiet line that heads the woken turn (0.3.4, shared/wake.ts).
+  expect(h.rt.items.some(i => i.type === 'notice' && !(i as { wake?: unknown }).wake)).toBe(false);
+  expect(h.rt.items.filter(i => i.type === 'notice').map(i => (i as { text?: string }).text)).toEqual(['After a report from Claude Code']);
   expect(h.count('turn/start')).toBe(1);
   h.complete('turn1');
 });
@@ -660,7 +662,8 @@ it('waits for a slow save before a report wake and never blames the provider for
   await until(() => h.count('turn/start') === 1, 'the report once its save ended');
   const input = h.calls.find(c => c.method === 'turn/start')?.params.input as { text: string }[];
   expect(input[0].text).toContain('Delivery ID: ' + delivery);
-  expect(h.rt.items.some(i => i.type === 'notice')).toBe(false);
+  // Nothing blames the provider; the woken turn's head line is the only notice (0.3.4, shared/wake.ts).
+  expect(h.rt.items.some(i => i.type === 'notice' && !(i as { wake?: unknown }).wake)).toBe(false);
   h.complete('turn1');
 });
 
