@@ -76,6 +76,7 @@ vi.mock('motion/react', () => ({ AnimatePresence: () => null, motion: new Proxy(
 vi.mock('@m/lib/fit', () => ({ fit: (x: unknown) => x }));
 vi.mock('@m/lib/back', () => ({ pushBack: () => () => {} }));
 vi.mock('@m/lib/from-root', async () => await import('../mobile/src/lib/from-root'));
+vi.mock('@m/lib/self-icon', async () => await import('../mobile/src/lib/self-icon'));
 vi.mock('@m/lib/question-hop', () => ({ questionHop: () => ({ cancel: () => {}, pick: () => {} }) }));
 vi.mock('@m/lib/conn', () => ({ conn }));
 vi.mock('@m/lib/md', () => ({ diffRows: () => [], renderMarkdown: (t: string) => t }));
