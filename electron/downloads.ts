@@ -11,6 +11,11 @@ import { freeName, runsAsProgram } from '../shared/local-files';
  *   (one download per gesture: a page cannot turn one click into many files);
  * - no agent tool has touched the page within `AGENT_TAIL_MS` (longer than the activation Chromium
  *   gives a script the agent ran: about 5 s), so neither the agent nor a timer it set can download.
+ * One more way is the person's: an address they themselves asked the tab for (typed into its address
+ * field, a link they clicked in the conversation; the window says so: `personAsked`). When that very
+ * address turns out to be a file, it is saved: a navigation carries no activation and no input on the
+ * page, and a zip's link in an answer otherwise read as "a page tried to download a file by itself".
+ * Once per ask, within `ASK_MS`; an agent's `browser_open` is never an ask.
  * Anything else is refused and the page's tab says so. A program (an .exe, a script, a DLL: anything
  * `runsAsProgram` names) is saved only after the person confirmed it in a dialog. A download that
  * grows past `DOWNLOAD_CAP` is stopped. Every saved download is said from its start ("Downloading",
@@ -22,6 +27,10 @@ import { freeName, runsAsProgram } from '../shared/local-files';
 export const INPUT_MS = 5_000;
 /** How long after an agent's tool last touched a page no download from it is saved. */
 export const AGENT_TAIL_MS = 10_000;
+/** How long after the person asked a tab for an address a download of that very address may start (a slow server's headers). */
+export const ASK_MS = 30_000;
+/** How many asked addresses are remembered at once. */
+const ASKS = 20;
 /** A download stops at this size. */
 export const DOWNLOAD_CAP = 4 * 1024 ** 3;
 /** Progress is said at most this often. */
@@ -36,6 +45,7 @@ export class DownloadGate {
   private input = new Map<number, number>();
   private spent = new Map<number, number>();
   private agent = new Map<number, number>();
+  private asked = new Map<string, number>();
 
   /** A real key, press or touch of the person on this page (the guest's `input-event`). */
   personInput(id: number, at: number) {
@@ -47,15 +57,34 @@ export class DownloadGate {
     this.agent.set(id, on ? at + 60_000 : at);
   }
 
+  /** The person asked a tab for this address themselves (the address field, a link in the conversation). */
+  personAsked(url: string, at: number) {
+    const key = sameAddress(url);
+    if (!key) return;
+    this.asked.delete(key);
+    this.asked.set(key, at);
+    if (this.asked.size > ASKS) this.asked.delete(this.asked.keys().next().value!);
+  }
+
   forget(id: number) {
     this.input.delete(id);
     this.spent.delete(id);
     this.agent.delete(id);
   }
 
-  /** Whether a download that starts now on page `id` is the person's; a yes spends their input. */
-  decide(id: number | undefined, gesture: boolean, now: number): true | Refusal {
+  /**
+   * Whether a download that starts now on page `id` is the person's; a yes spends their input.
+   * `first` is the address the download's request began at (before any redirect).
+   */
+  decide(id: number | undefined, gesture: boolean, now: number, first?: string): true | Refusal {
     if (id === undefined) return 'no-page';
+    // The address the person asked for is itself the file: theirs, whatever the agent did on the page before.
+    const key = first ? sameAddress(first) : '';
+    const askedAt = key ? this.asked.get(key) : undefined;
+    if (key && askedAt !== undefined) {
+      this.asked.delete(key);
+      if (now - askedAt <= ASK_MS) return true;
+    }
     if ((this.agent.get(id) ?? -Infinity) > now - AGENT_TAIL_MS) return 'agent';
     const input = this.input.get(id);
     if (!gesture || input === undefined || now - input > INPUT_MS) return 'no-click';
@@ -65,10 +94,22 @@ export class DownloadGate {
   }
 }
 
+/** An address as Chromium writes it, so the one asked for and the one downloaded compare; '' when it is no web address. */
+function sameAddress(url: string): string {
+  try {
+    const u = new URL(url);
+    return u.protocol === 'http:' || u.protocol === 'https:' ? u.href : '';
+  } catch {
+    return '';
+  }
+}
+
 /** The parts of Electron's DownloadItem used here (a fake one in tests). */
 export interface DownloadItemLike {
   getFilename(): string;
   getURL(): string;
+  /** Every address of the request, the first the one it began at. */
+  getURLChain?(): string[];
   getTotalBytes(): number;
   getReceivedBytes(): number;
   hasUserGesture(): boolean;
@@ -100,7 +141,7 @@ export interface DownloadDeps {
 /** One download, from `will-download` to its end. */
 export function handleDownload(event: { preventDefault(): void }, item: DownloadItemLike, id: number | undefined, d: DownloadDeps) {
   const name = item.getFilename();
-  const verdict = d.gate.decide(id, item.hasUserGesture(), d.now());
+  const verdict = d.gate.decide(id, item.hasUserGesture(), d.now(), item.getURLChain?.()[0] ?? item.getURL());
   if (verdict !== true) {
     event.preventDefault();
     d.say({ kind: 'refused', name, error: verdict, url: item.getURL() });

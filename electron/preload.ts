@@ -102,6 +102,8 @@ contextBridge.exposeInMainWorld('sableDesktop', {
     revealDownload: (token: string) => ipcRenderer.send('sable:download-reveal', String(token)),
     /** Cancels a download of this run that is still on its way. */
     cancelDownload: (token: string) => ipcRenderer.send('sable:download-cancel', String(token)),
+    /** The person asked a tab for this address themselves (the address field, a link in the conversation): a file at that very address is saved. Never for an agent's open. */
+    asked: (url: string) => ipcRenderer.send('sable:browser-asked', String(url)),
     /** Which page is in front: the others are muted and slowed down by the shell. */
     setShown: (webContentsId: number, shown: boolean) => ipcRenderer.send('sable:browser-shown', Number(webContentsId), !!shown),
     /** An agent's tool starts (`on`) or ends its work on a page: a dialog the page raises meanwhile is answered at once and reported ('dialog'). */
