@@ -145,6 +145,18 @@ export const SELF_INPUT_SCHEMAS: Record<SelfTool, Json> = Object.fromEntries(
   SELF_TOOLS.map((t) => [t, { type: 'object', properties: Object.fromEntries(Object.entries(SELF_PARAMS[t]).map(([k, p]) => [k, jsonOf(p)])), ...(t === 'sable_read' ? {} : { required: ['action'] }), additionalProperties: false }]),
 ) as unknown as Record<SelfTool, Json>;
 
+/**
+ * Codex's namespace for the acting tools: they wait behind its tool search until the agent looks for them
+ * (a call arrives as `{ namespace: 'sable_self', tool: 'sable_chats' }`); Claude Code defers them with a
+ * search hint. Reading is in every request; the guidance names all four.
+ */
+export const SELF_NAMESPACE = 'sable_self';
+export const SELF_NAMESPACE_DESCRIPTION = 'Sable itself: open, start, message and organize chats and projects; move a chat to another account; the backdrop, settings, this chat’s model and what the window shows.';
+export const SELF_SEARCH_HINT = 'Sable itself: chats, sidebar, projects, accounts, limits, backdrop, settings, side panel';
+
+/** A Codex call of one of these tools: a bare name, or Sable's own namespace (never another namespace's tool of the same name). */
+export const selfCallOf = (tool: unknown, namespace: unknown): SelfTool | undefined => (!namespace || namespace === SELF_NAMESPACE ? selfToolOf(typeof tool === 'string' ? tool : undefined) : undefined);
+
 /** The tools a chat's agent gets: reading always, acting while the person allows it. */
 export const selfToolsOffered = (acting: boolean): readonly SelfTool[] => (acting ? SELF_TOOLS : ['sable_read']);
 

@@ -54,7 +54,7 @@ import { AGENT_INPUT_SCHEMA, AGENT_TOOLS, agentOfTool, delegateOrder, agentToolD
 import { PROFILE_DESCRIPTION, PROFILE_INPUT_SCHEMA, PROFILE_TOOL, isProfileTool, profileDynamicAnswer } from './profile-tool';
 import { TRACK_DESCRIPTION, TRACK_INPUT_SCHEMA, TRACK_TOOL, isTrackTool, trackDynamicAnswer } from './track-tool';
 import { LIMITS_DESCRIPTION, LIMITS_INPUT_SCHEMA, LIMITS_TOOL, isLimitsTool, limitsDynamicAnswer } from './limits-tool';
-import { SELF_DESCRIPTIONS, SELF_INPUT_SCHEMAS, selfDynamicAnswer, selfToolOf, selfToolsOffered, type SelfTool } from './self-tool';
+import { SELF_DESCRIPTIONS, SELF_INPUT_SCHEMAS, SELF_NAMESPACE, SELF_NAMESPACE_DESCRIPTION, selfCallOf, selfDynamicAnswer, selfToolsOffered, type SelfTool } from './self-tool';
 import { toolReceipt, type WantedReceipts } from '../core/delegate-result';
 import { UNTIL_INPUT_END, readDelegateIds } from '../../shared/synthetic';
 import { claimStep } from '../core/sub-agent';
@@ -956,7 +956,15 @@ export class CodexProvider implements Provider {
     // usage_limits: the plan windows of the chat's account, so the agent can pace its work (a chat's own agent only).
     if (meta && !meta.id?.startsWith('sub-') && !meta.options?.readOnly && this.ctx.usageLimits) tools.push({ type: 'function', name: LIMITS_TOOL, description: LIMITS_DESCRIPTION, inputSchema: LIMITS_INPUT_SCHEMA });
     // Sable's own tools: the agent sees and operates the app (a chat's own agent only, never the Customize chat).
-    for (const name of this.selfTools(meta)) tools.push({ type: 'function', name, description: SELF_DESCRIPTIONS[name], inputSchema: SELF_INPUT_SCHEMAS[name] });
+    // Reading in every request; acting behind Codex's tool search, in Sable's own namespace.
+    const self = this.selfTools(meta);
+    const acting: CodexFunctionTool[] = [];
+    for (const name of self) {
+      const fn: CodexFunctionTool = { type: 'function', name, description: SELF_DESCRIPTIONS[name], inputSchema: SELF_INPUT_SCHEMAS[name] };
+      if (name === 'sable_read') tools.push(fn);
+      else acting.push({ ...fn, deferLoading: true });
+    }
+    if (acting.length) tools.push({ type: 'namespace', name: SELF_NAMESPACE, description: SELF_NAMESPACE_DESCRIPTION, tools: acting });
     // Sub-agents from the other agent (Claude Code), while it is installed and signed in.
     if (meta && !meta.id?.startsWith('sub-') && !meta.options?.readOnly && this.ctx.runAgent)
       for (const agent of delegateOrder(this.ctx.otherAgents?.() ?? [])) {
@@ -3088,7 +3096,7 @@ class CodexSession implements ProviderSession {
           // The plan windows of the chat's account: answered from the reading Sable holds.
           if (!p?.namespace && isLimitsTool(typeof p?.tool === 'string' ? p.tool : undefined)) return limitsDynamicAnswer(await this.provider.usageLimits(this.rt));
           // Sable's own tools: the bridge reads and changes the app for this chat (and asks the person where it must).
-          const self = !p?.namespace ? selfToolOf(typeof p?.tool === 'string' ? p.tool : undefined) : undefined;
+          const self = selfCallOf(p?.tool, p?.namespace);
           if (self) {
             // A sub-agent's thread (not this chat's own) only reads.
             const own = !p?.threadId || !this.threadId || p.threadId === this.threadId;

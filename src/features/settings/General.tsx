@@ -87,7 +87,7 @@ export function General() {
           <Switch label="Name chats with a small model" checked={settings.chatTitles !== false} onChange={(chatTitles) => setSettings({ chatTitles })} />
         </Row>
         {/* Sable's own tools for a chat's agent (server/core/self-control.ts): off, it still reads Sable. */}
-        <Row label="Let agents use Sable" help="Agents can pin, organize and start chats, move a chat to another account and change the look when you ask. Starting work and moves ask you first.">
+        <Row label="Let agents use Sable" help="Agents change chats, accounts and the look when you ask. Starting work asks you first.">
           <Switch label="Let agents use Sable" checked={settings.selfControl !== false} onChange={(selfControl) => setSettings({ selfControl })} />
         </Row>
         <Row label="Lanes" help="A chat in a busy git folder gets a worktree of its own.">

@@ -9,7 +9,7 @@ import { WIDGET_CODE_DESCRIPTION, WIDGET_DESCRIPTION, WIDGET_SERVER, WIDGET_TITL
 import { PROFILE_DESCRIPTION, PROFILE_FACT_DESCRIPTION, PROFILE_TOOL } from './profile-tool';
 import { TRACK_DESCRIPTION, TRACK_PARAMS, TRACK_TOOL } from './track-tool';
 import { LIMITS_DESCRIPTION, LIMITS_TOOL } from './limits-tool';
-import { SELF_DESCRIPTIONS, SELF_PARAMS, type SelfTool } from './self-tool';
+import { SELF_DESCRIPTIONS, SELF_PARAMS, SELF_SEARCH_HINT, type SelfTool } from './self-tool';
 
 type SelfParam = (typeof SELF_PARAMS)[SelfTool][string];
 /** One of Sable's own tools' inputs as zod: the same table the Codex schemas come from. */
@@ -155,8 +155,8 @@ export function widgetServer(
             const r = await self.run(name, args, typeof id === 'string' ? id : undefined, request?.signal);
             return { content: [{ type: 'text' as const, text: r.text }], isError: !r.ok };
           },
-          // Always in the prompt: "switch this chat to my other account" must find them without a search.
-          { annotations: { title: TITLES[name], readOnlyHint: name === 'sable_read', destructiveHint: false, openWorldHint: false }, alwaysLoad: true },
+          // Reading is in every request; the acting tools wait behind tool search (the guidance names them).
+          { annotations: { title: TITLES[name], readOnlyHint: name === 'sable_read', destructiveHint: false, openWorldHint: false }, ...(name === 'sable_read' ? { alwaysLoad: true } : { searchHint: SELF_SEARCH_HINT }) },
         ),
       );
     }

@@ -28,7 +28,7 @@ const chatIds = (text: string) => [...text.matchAll(/^- (\S+) "/gm)].map((m) => 
 const accountRows = (text: string) => [...text.matchAll(/^- (.+?) \(id (\S+?)\)[^\n]*?(\[[^\]]*\])?: ([^\n]*)$/gm)].map((m) => ({ name: m[1], id: m[2], marks: m[3] ?? '', signedIn: !/not signed in/.test(m[4]) }));
 
 export async function organize(s: Script, self?: SelfRun) {
-  await s.say('I will look at the sidebar first, then pin what you work on and gather the rest.');
+  await s.say('I will look at the sidebar first, then pin what you work on and gather the folders into one project.');
   const read = await call(s, self, 'sable_read', { about: 'chats' });
   if (!read.ok) {
     await s.say(`I could not read the sidebar: ${read.text}`);
@@ -36,11 +36,12 @@ export async function organize(s: Script, self?: SelfRun) {
   }
   const others = chatIds(read.text).filter((id) => id !== s.rt.id);
   const pin = others.slice(0, 2);
-  if (pin.length) await call(s, self, 'sable_chats', { action: 'pin', chats: pin });
-  const rest = others.slice(2);
-  if (rest.length) await call(s, self, 'sable_chats', { action: 'read', chats: rest });
-  await call(s, self, 'sable_chats', { action: 'new_project', name: 'Release work' });
-  await s.say(pin.length ? 'Pinned the two chats you touched last, marked the rest read and made a project for the release work. Each step has its Undo.' : 'Made a project for the release work; there were no other chats to pin yet.');
+  const pinned = pin.length ? (await call(s, self, 'sable_chats', { action: 'pin', chats: pin })).ok : false;
+  // The loose folders the sidebar lists ("- folder name (path)"), gathered into one project.
+  const folders = [...read.text.matchAll(/^- folder .+? \((.+?)\)(, pinned)?$/gm)].map((m) => m[1]).slice(0, 4);
+  const made = (await call(s, self, 'sable_chats', { action: 'new_project', name: 'Atlas', folders })).ok;
+  const said = [pinned && 'pinned the two chats you touched last', made && (folders.length ? `gathered ${folders.length === 1 ? 'the folder' : `the ${folders.length} folders`} into the project Atlas` : 'made the project Atlas')].filter(Boolean).join(' and ');
+  await s.say(said ? `I ${said}. Each step has its Undo.` : 'Nothing needed changing.');
   s.finish();
 }
 

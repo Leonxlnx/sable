@@ -542,7 +542,7 @@ export class SelfControl {
     const words = (p: StartPlan) => {
       const model = p.model ? findModel(p.caps?.models, p.model)?.name ?? p.model : undefined;
       const mode = p.caps?.modes.find((m) => m.id === p.mode)?.name ?? p.mode;
-      return `${p.title ? `${quote(p.title)}: ` : ''}${this.agentName(p.provider)} in ${p.where}${model ? `, ${model}` : ''}${p.effort ? `, ${p.effort} effort` : ''}, ${mode}`;
+      return [p.title ? quote(p.title) : 'A new chat', this.agentName(p.provider), p.chat ? 'a folder of its own' : p.where, model, p.effort && `${p.effort} effort`, mode].filter(Boolean).join(' · ');
     };
     if (plans.some((p) => p.message)) {
       const title = plans.length === 1 ? 'Start a chat' : `Start ${plans.length} chats`;

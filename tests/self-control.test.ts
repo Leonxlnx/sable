@@ -15,7 +15,7 @@ import { INTERRUPT_CHOICES, TURN_CAPS } from '../server/core/self-control';
 import { ClaudeProvider } from '../server/providers/claude';
 import { CodexProvider } from '../server/providers/codex';
 import { DemoProvider } from '../server/providers/demo';
-import { SELF_DESCRIPTIONS, SELF_INPUT_SCHEMAS, SELF_TOOLS, selfToolId, selfToolOf, type SelfTool } from '../server/providers/self-tool';
+import { SELF_DESCRIPTIONS, SELF_INPUT_SCHEMAS, SELF_NAMESPACE, SELF_TOOLS, selfCallOf, selfToolId, selfToolOf, type SelfTool } from '../server/providers/self-tool';
 import type { ProviderContext } from '../server/providers/types';
 import { STEER_AFTER } from '../src/features/timeline/steer-wait';
 
@@ -428,10 +428,16 @@ describe('the Demo agent', () => {
     await chat('Older C');
     rt.update({ mode: 'bypassPermissions' });
     await app.call('session.send', { sessionId: rt.id, text: 'organize my sidebar' });
-    await until(() => rt.meta.status === 'idle' && rt.items.some((i) => i.type === 'text' && /Pinned the two chats/.test(i.text)), 'the organize turn', 15_000);
+    await until(() => rt.meta.status === 'idle' && rt.items.some((i) => i.type === 'text' && /pinned the two chats/.test(i.text)), 'the organize turn', 15_000);
     const marks = rt.items.filter((i): i is ToolItem => i.type === 'tool' && !!i.self).map((i) => i.self!.change);
-    expect(marks).toEqual(['Pinned 2 chats', 'Marked read 1 chat', 'Made the project "Release work"'].filter((m) => m !== 'Marked read 1 chat' || marks.includes(m)));
-    expect(app.store.state.groups?.some((g) => g.name === 'Release work')).toBe(true);
+    expect(marks).toEqual(['Pinned 2 chats', 'Made the project "Atlas"']);
+    const atlas = app.store.state.groups?.find((g) => g.name === 'Atlas');
+    expect(app.store.state.projects.filter((p) => p.group === atlas?.id)).toHaveLength(1);
+    // Its Undo takes the project away again and leaves the folder loose.
+    const step = rt.items.find((i): i is ToolItem => i.type === 'tool' && !!i.self?.change.startsWith('Made the project'))!;
+    await app.call('self.undo', { sessionId: rt.id, itemId: step.id });
+    expect(app.store.state.groups?.some((g) => g.name === 'Atlas')).toBe(false);
+    expect(app.store.state.projects.every((p) => !p.group)).toBe(true);
   }, 20_000);
 });
 
@@ -465,14 +471,19 @@ describe('the wiring', () => {
     expect(calls).toEqual([['sable_chats', { action: 'pin', chats: ['a'] }, 'toolu_9']]);
   });
 
-  it('Codex gets them as client-defined tools with the same inputs', () => {
+  it('Codex gets them as client-defined tools with the same inputs: reading in every request, acting behind its tool search', () => {
+    const flat = (tools: ReturnType<CodexProvider['dynamicTools']>) => (tools ?? []).flatMap((t) => (t.type === 'namespace' ? t.tools.map((f) => ({ ...f, ns: t.name })) : [{ ...t, ns: undefined as string | undefined }]));
     const p = new CodexProvider(ctx());
-    const tools = p.dynamicTools({ options: {} }) ?? [];
+    const tools = flat(p.dynamicTools({ options: {} }));
     for (const t of SELF_TOOLS) expect(tools.find((x) => x.name === t)).toMatchObject({ type: 'function', description: SELF_DESCRIPTIONS[t], inputSchema: SELF_INPUT_SCHEMAS[t] });
+    expect(tools.find((x) => x.name === 'sable_read')?.ns).toBeUndefined();
+    for (const t of ['sable_chats', 'sable_accounts', 'sable_app']) expect(tools.find((x) => x.name === t)).toMatchObject({ ns: SELF_NAMESPACE, deferLoading: true });
+    expect(selfCallOf('sable_chats', SELF_NAMESPACE)).toBe('sable_chats');
+    expect(selfCallOf('sable_chats', 'someone_else')).toBeUndefined();
     expect(SELF_INPUT_SCHEMAS.sable_chats).toMatchObject({ required: ['action'] });
-    expect((p.dynamicTools({ id: 'sub-1', options: {} }) ?? []).some((x) => selfToolOf(x.name))).toBe(false);
-    expect((p.dynamicTools({ options: {}, custom: true }) ?? []).some((x) => selfToolOf(x.name))).toBe(false);
-    expect((new CodexProvider(ctx({ selfControl: false })).dynamicTools({ options: {} }) ?? []).filter((x) => selfToolOf(x.name)).map((x) => x.name)).toEqual(['sable_read']);
+    expect(flat(p.dynamicTools({ id: 'sub-1', options: {} })).some((x) => selfToolOf(x.name))).toBe(false);
+    expect(flat(p.dynamicTools({ options: {}, custom: true })).some((x) => selfToolOf(x.name))).toBe(false);
+    expect(flat(new CodexProvider(ctx({ selfControl: false })).dynamicTools({ options: {} })).filter((x) => selfToolOf(x.name)).map((x) => x.name)).toEqual(['sable_read']);
   });
 
   it('knows the waiting-message choices as Settings offers them', () => {
