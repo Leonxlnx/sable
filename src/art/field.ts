@@ -300,6 +300,27 @@ export const ARM_FROM = 0.64;
 export const ARM_RISE = 0.48;
 export const ARM_W = 0.12;
 
+/**
+ * The waiting band (round 9): while the chat waits on the person the ground's light beside the dock is one dense
+ * low band, whole up to `WAIT_FLAT` of its height and then a soft edge to nothing `WAIT_RISE` stage heights over
+ * the lower edge, so the ordered dither thins it out as a soft upper edge. The resting band's long tail and its
+ * arm, at the waiting tone's few clear steps, were lone 8 px squares rising in columns far above the band.
+ */
+export const WAIT_RISE = 0.2;
+export const WAIT_FLAT = 0.38;
+/** The edge's last light is let go of: at a few per cent the ordered dither lit single cells far apart above the band. */
+export const WAIT_FLOOR = 0.12;
+
+/** How much light the waiting band has at height `y` (0 the stage's top, 1 its lower edge). */
+export function waitBand(y: number): number {
+  const u = (1 - y) / WAIT_RISE;
+  if (u >= 1) return 0;
+  if (u <= WAIT_FLAT) return 1;
+  const s = (u - WAIT_FLAT) / (1 - WAIT_FLAT);
+  const v = 1 - s * s * (3 - 2 * s);
+  return v <= WAIT_FLOOR ? 0 : (v - WAIT_FLOOR) / (1 - WAIT_FLOOR);
+}
+
 /** How much of a pattern's light the chat's band keeps at (x, y), both 0..1 from the top left, on a stage `aspect` wide. */
 export function groundBand(x: number, y: number, aspect: number): number {
   const sx = (x - 0.5 - BAND_SHIFT) * 2;
@@ -1933,7 +1954,10 @@ export class Field {
           // The band gathers beside and under the dock: past the column's edge it falls off with the distance.
           const ax = px - this.aspect * 0.5;
           const rd = ((ax < 0 ? -ax : ax) - this.colH) / BAND_REACH;
-          const band = groundBand(px / this.aspect, py, this.aspect) * (rd <= 0 ? 1 : 1 / (1 + rd * rd));
+          const near = rd <= 0 ? 1 : 1 / (1 + rd * rd);
+          const rest = groundBand(px / this.aspect, py, this.aspect);
+          // Waiting: one dense low band with a soft upper edge (waitBand), eased with the palette.
+          const band = (this.waitK > 0 ? rest + (waitBand(py) - rest) * this.waitK : rest) * near;
           // Clearer only where nothing is read: beside the column, and deep in its foot (the foot's upper
           // part still holds the last lines above the composer, tests/ground-contrast.test.ts).
           const deep = this.colRowFoot * this.colRowFoot * this.colRowFoot;
