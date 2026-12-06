@@ -156,6 +156,41 @@ describe('a chat opened at a search hit, after a reconnect (review U3)', () => {
   });
 });
 
+describe('a chat opened at a search hit, after a reconnect: what waits and the queue (review 0.3.0, mobile 3)', () => {
+  it("takes the page's prompts, queue and todos while the window stays at the hit", async () => {
+    const s = await load();
+    fake.hold = true;
+    fake.calls.length = 0;
+    const perm = { id: 'p1', sessionId: 'a', toolName: 'Bash', title: 'Run it', options: [] };
+    const row = { id: 'q1', text: 'queued then', createdAt: 1 };
+    const page = (more: Record<string, unknown>) => fake.page('a', ['h1', 'hit4', 'h2'], { at: 'hit4', next: 'h2', cursor: 'h1', ...more });
+    const opened = s.openAt('a', 'hit4');
+    await flush();
+    tail((c) => c.params.around === 'hit4').resolve(page({ permissions: [perm], queue: [row], queueTotal: 12, todos: [{ content: 'a', status: 'pending' }] }));
+    expect(await opened).toBe('here');
+    const before = s.getState().data.a as unknown as { permissions: unknown[]; queue: unknown[]; queueTotal?: number };
+    expect(before.permissions).toHaveLength(1);
+    expect(before.queue).toHaveLength(1);
+    fake.calls.length = 0;
+    // Disconnected meanwhile: the permission was answered and the queue sent on the desktop.
+    const refreshed = s.refresh(['a']);
+    await flush();
+    await flush();
+    tail((c) => c.params.around === 'hit4').resolve(page({ permissions: [], queue: [], todos: [] }));
+    await refreshed;
+    await flush();
+    const d = s.getState().data.a as unknown as { roots: string[]; next?: string; permissions: unknown[]; queue: unknown[]; queueTotal?: number; todos: unknown[] };
+    expect(d.roots).toEqual(['h1', 'hit4', 'h2']);
+    expect(d.next).toBe('h2');
+    expect(d.permissions).toEqual([]);
+    expect(d.queue).toEqual([]);
+    expect(d.queueTotal).toBeUndefined();
+    expect(d.todos).toEqual([]);
+    expect((s.getState() as unknown as { pending: { permissions: unknown[] } }).pending.permissions).toEqual([]);
+    fake.hold = false;
+  });
+});
+
 describe('a desktop without pages', () => {
   it('is remembered for that desktop only: a new pairing or connection asks for pages again', async () => {
     const s = await load();

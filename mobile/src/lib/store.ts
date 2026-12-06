@@ -359,13 +359,17 @@ export function applySnapshot(snap: Tail, cached = false) {
   });
   if (!cached) {
     saveTailSoon(snap.session.id);
-    // The chat's own prompts are the truth for it in the list across chats too.
-    const sid = snap.session.id;
-    const p = state.pending;
-    const same = (a: { id: string; sessionId: string }[], b: { id: string }[]) => a.filter((x) => x.sessionId === sid).map((x) => x.id).join() === b.map((x) => x.id).join();
-    if (!same(p.permissions, snap.permissions) || !same(p.questions, snap.questions))
-      setState({ pending: { permissions: [...p.permissions.filter((x) => x.sessionId !== sid), ...snap.permissions], questions: [...p.questions.filter((x) => x.sessionId !== sid), ...snap.questions] } });
+    pendingOf(snap);
   }
+}
+
+/** The chat's own prompts are the truth for it in the list across chats too. */
+function pendingOf(snap: Tail) {
+  const sid = snap.session.id;
+  const p = state.pending;
+  const same = (a: { id: string; sessionId: string }[], b: { id: string }[]) => a.filter((x) => x.sessionId === sid).map((x) => x.id).join() === b.map((x) => x.id).join();
+  if (!same(p.permissions, snap.permissions) || !same(p.questions, snap.questions))
+    setState({ pending: { permissions: [...p.permissions.filter((x) => x.sessionId !== sid), ...snap.permissions], questions: [...p.questions.filter((x) => x.sessionId !== sid), ...snap.questions] } });
 }
 
 /** A streamed text grows on the phone up to this length; the rest is a tap away (`phone.item`). */
@@ -837,10 +841,29 @@ async function refreshWindow(id: string) {
       children[it.parentId] = [...(children[it.parentId] ?? []), it.id];
     }
   }
-  if (!put.length) return;
-  const next = { ...now, items, children };
-  const marks = putItems(next, put);
-  setState({ data: { ...state.data, [id]: { ...next, ...marks } } });
+  // The chat's own fields besides its timeline are the page's too, whatever the window shows: what
+  // waits (a permission answered on the desktop meanwhile goes), the queue (a row sent meanwhile goes),
+  // the todos and the caps. The roots stay where the person reads.
+  const next: SessionData = {
+    ...now,
+    items,
+    children,
+    permissions: page.permissions,
+    questions: page.questions,
+    queue: page.queue,
+    ...(page.queueTotal ? { queueTotal: page.queueTotal } : {}),
+    todos: page.todos,
+    caps: page.caps,
+  };
+  if (!page.queueTotal) delete next.queueTotal;
+  const marks = put.length ? putItems(next, put) : {};
+  setState({
+    ...(onScreen() ? { sessions: { ...state.sessions, [id]: withIntents(page.session) } } : {}),
+    data: { ...state.data, [id]: { ...next, ...marks } },
+  });
+  pendingOf(page);
+  // More of what waits than the page holds: read on, as an open does.
+  void morePrompts(id, page, e0);
 }
 
 /** A message that opens a turn (not a steer, not a command's output or a reminder Claude Code wrote). */
