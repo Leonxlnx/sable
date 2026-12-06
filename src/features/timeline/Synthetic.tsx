@@ -70,6 +70,15 @@ function When({ ts }: { ts: number }) {
   );
 }
 
+/**
+ * Why a turn the agent began by itself began (`NoticeItem.wake`, shared/wake.ts): one quiet line at
+ * its head where the person's message would stand ("After a report from Claude Code"), in the third
+ * tone, no card, no mark and no time (the turn's foot has it). The words are the bridge's (`text`).
+ */
+export const WakeLine = memo(function WakeLine({ item }: { item: NoticeItem }) {
+  return <div className="tl-wake">{item.text}</div>;
+});
+
 const MARK: Record<TaskOutcome, IconName> = {
   done: 'check-circle',
   failed: 'x-circle',

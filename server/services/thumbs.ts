@@ -7,6 +7,7 @@ import path from 'node:path';
 import type { App } from '../app';
 import type { SessionSnapshot } from '../../shared/protocol';
 import { within } from '../core/handed';
+import { chatFileStat } from './files';
 import { grantFor } from './phone-guard';
 
 /**
@@ -790,12 +791,33 @@ export class Thumbs {
 
 const services = new WeakMap<App, Thumbs>();
 
-/** `file.thumb`: a picture of a file a chat's finished share step lists, for the desktop's card. */
+/**
+ * `file.thumb`: a picture of a file a chat's finished share step lists, for the desktop's card; with
+ * `path`, of a file an answer of the chat links to (`linkedPicture`).
+ */
 export function registerThumbs(app: App, opts: ThumbOptions = {}): Thumbs {
   const thumbs = new Thumbs(opts);
   services.set(app, thumbs);
-  app.register('file.thumb', (p) => pictureOf(app, p, 'desktop'));
+  // A step names its file: a path passed along with it is never read. Only a call with no step is a linked file's.
+  app.register('file.thumb', (p) => (p && typeof p === 'object' && p.itemId == null && typeof p.path === 'string' ? linkedPicture(app, p) : pictureOf(app, p, 'desktop')));
   return thumbs;
+}
+
+/**
+ * The card of a file an answer links to (a link alone on its line, the window's `LinkedFiles`): only
+ * a plain file of the chat's folder as it is named there, looked at again now (files.ts
+ * `chatFileStat`: the chat's pinned folder, nothing followed on the way), never what the window
+ * resolved before. Its size on disk, and a picture of it `size` wide where it has one, made of that
+ * very file by the desktop's rule.
+ */
+export async function linkedPicture(app: App, p: { sessionId?: unknown; path?: unknown; size?: unknown }): Promise<{ data: string | null; bytes: number }> {
+  const thumbs = services.get(app);
+  if (!thumbs) throw new Error('Pictures of files are not available here.');
+  const cwd = app.sessions.get(String(p.sessionId ?? ''))?.meta.cwd;
+  if (!cwd || typeof p.path !== 'string' || !p.path || p.path.length > 1024) throw new Error('That file is not in this chat.');
+  const file = await chatFileStat(cwd, p.path);
+  const data = file.size > 0 && thumbKind(file.path) ? await thumbs.thumb(file, thumbSize(p.size)) : null;
+  return { data, bytes: file.size };
 }
 
 /**

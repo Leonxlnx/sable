@@ -16,7 +16,9 @@
   animation: tri-fade var(--d-3) var(--ease-in) forwards;
 }
 
-.tri {
+/* The deck itself (a div): the class name is also the play mark's part in the icon set and in a video
+   file card's cover (`<path class="tri">`), which this rule pulled half its width to the left. */
+div.tri {
   --tri-top: max(56px, calc(13 * var(--vh)));
   position: fixed;
   z-index: var(--z-modal);

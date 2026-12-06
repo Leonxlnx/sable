@@ -490,6 +490,12 @@ describe('with an agent (the Demo)', () => {
     // One turn of the agent's own, begun by Sable's hidden message: no card of the person's stands for it.
     expect(said(app, id).slice(before)).toEqual(['The job is done: the sign-in fix is in and its tests pass. I will review the diff next.']);
     expect(rt.items.filter((i) => i.type === 'user')).toHaveLength(1);
+    // The turn says why it began: the bridge's one quiet line at its head, right before the agent's words.
+    const roots = rt.items.filter((i) => !i.parentId);
+    const head = roots.findIndex((i) => i.type === 'notice' && !!i.wake);
+    expect(roots[head]).toMatchObject({ type: 'notice', variant: 'info', text: 'After tracked work ended', wake: { kind: 'report', from: ['work'] } });
+    expect(roots[head + 1]).toMatchObject({ type: 'text', text: 'The job is done: the sign-in fix is in and its tests pass. I will review the diff next.' });
+    expect(roots.filter((i) => i.type === 'notice' && i.wake)).toHaveLength(1);
     expect(rt.meta.tracked).toBe(0);
     expect(statusTone(rt.meta)).not.toBe('working');
     await tracker(app).tick();

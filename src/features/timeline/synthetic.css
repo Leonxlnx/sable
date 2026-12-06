@@ -230,3 +230,26 @@
 .tg + .tl-item[data-k='synthetic'] {
   padding-top: 4px;
 }
+
+/* Why a turn the agent began by itself began (`WakeLine`, `NoticeItem.wake`): where a message would
+   head the turn, a turn's air above it, then one quiet line in the third tone, step-sized. No card,
+   no mark, no time (the turn's foot has it). */
+.tl-item[data-t='notice'][data-k='wake'] {
+  padding-top: 18px;
+  padding-bottom: 4px;
+  contain-intrinsic-size: auto 32px;
+}
+
+.tl-wake {
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--text-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tl-item[data-fresh][data-k='wake'] > * {
+  animation-name: rise-in;
+  animation-duration: var(--d-3);
+}

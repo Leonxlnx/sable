@@ -10,13 +10,14 @@ import { WidgetBlock } from '@/features/genui/WidgetBlock';
 import { Icon } from '@/icons';
 import { FileLinksProvider, useResolvedFiles } from '@/lib/file-links';
 import { plural } from '@/lib/format';
+import { mayCall } from '@/lib/remote';
 import { useStore } from '@/state/store';
 import { stepEntrance, useFresh, useItem, useTimeline } from './ctx';
 import { takesStandIn } from './stand-in';
-import { FileShare } from './FileCard';
+import { FileShare, LinkedFiles } from './FileCard';
 import { Notice } from './Notice';
 import { steadyTail, useSmoothLength } from './smooth';
-import { SyntheticLine } from './Synthetic';
+import { SyntheticLine, WakeLine } from './Synthetic';
 import { Thinking } from './Thinking';
 import { ToolView } from './Tool';
 import { UserMessage } from './User';
@@ -179,7 +180,10 @@ export const LiveText = memo(function LiveText({ text, streaming, id }: { text: 
   }, [live, resting]);
   // Once settled, the files the answer names become links.
   const { cwd, sessionId } = useTimeline();
-  const files = useResolvedFiles(text, cwd || undefined, !live, sessionId);
+  const resolved = useResolvedFiles(text, cwd || undefined, !live, sessionId);
+  // A link alone on its line to a file of the chat's folder stands as the file's card (lib/file-cards.ts),
+  // where this window can open the computer's files (not in a paired browser).
+  const files = useMemo(() => (resolved && mayCall('fs.open') ? { ...resolved, Cards: LinkedFiles } : resolved), [resolved]);
   return (
     <FileLinksProvider value={files}>
       <Markdown text={live ? steadyTail(text.slice(0, len)) : text} streaming={live} head={live ? (resting ? 'rest' : 'live') : leaving ? 'out' : undefined} />
@@ -222,7 +226,8 @@ export const ItemRow = memo(function ItemRow({ id, nested = false, answer = fals
       body = item.kind === 'widget' && !widgetFailed(item) ? <WidgetBlock item={item} sessionId={sessionId} /> : item.kind === 'share' ? <FileShare item={item} /> : <ToolView item={item} />;
       break;
     case 'notice':
-      body = item.until ? <UntilEnd item={item} /> : <Notice item={item} />;
+      // Why Sable woke the agent (shared/wake.ts): the quiet head line of the turn it opened.
+      body = item.until ? <UntilEnd item={item} /> : item.wake ? <WakeLine item={item} /> : <Notice item={item} />;
       break;
     default:
       return null;
@@ -232,7 +237,7 @@ export const ItemRow = memo(function ItemRow({ id, nested = false, answer = fals
       className={nested ? 'tl-sub' : 'tl-item'}
       data-item-id={item.id}
       data-t={item.type}
-      data-k={item.type === 'tool' ? item.kind : item.type === 'user' && item.until ? 'check' : syn ? 'synthetic' : item.type === 'notice' && item.variant === 'command' ? 'command' : undefined}
+      data-k={item.type === 'tool' ? item.kind : item.type === 'user' && item.until ? 'check' : syn ? 'synthetic' : item.type === 'notice' && item.wake ? 'wake' : item.type === 'notice' && item.variant === 'command' ? 'command' : undefined}
       data-role={syn?.role}
       data-answer={answer || undefined}
       data-mid={mid || undefined}

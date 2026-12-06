@@ -978,6 +978,9 @@ const UserBubble = memo(function UserBubble({ sid, id, steered, queued }: { sid:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [!!it]);
 
+  // A turn Sable woke the agent for (a report, lost work: `NoticeItem.wake`, shared/wake.ts): its head is
+  // the bridge's one quiet line of why, where a message would stand, as on the desktop.
+  if (got?.type === 'notice' && got.wake) return <div className="tp-wake">{got.text}</div>;
   if (!it) return null;
   // A failing `/until` check Sable sent back: the check's row, not a message.
   if (it.until?.check) return <CheckRow check={it.until.check} />;

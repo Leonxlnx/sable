@@ -17,9 +17,9 @@ import { coverKind, coverWord, pictureFit, pictureKind, sheetOf, wantsText, type
 import { isActive } from './util';
 import './files.css';
 
-/** Opens a file with the system's app for it, or shows it in the file manager. */
-function openFile(path: string, reveal = false) {
-  bridge.call('fs.open', { path, reveal }).catch((err: unknown) => useStore.getState().toast((err as Error)?.message ?? String(err), 'error'));
+/** Opens a file with the system's app for it, or shows it in the file manager. `sessionId`: a file an answer linked to, checked again by the bridge for that chat. */
+function openFile(path: string, reveal = false, sessionId?: string) {
+  bridge.call('fs.open', { path, reveal, ...(sessionId ? { sessionId } : {}) }).catch((err: unknown) => useStore.getState().toast((err as Error)?.message ?? String(err), 'error'));
 }
 
 /** Where a file lies, as the card names it: relative to the session's folder, the folder's own name when it lies right there. */
@@ -196,14 +196,15 @@ const COVER: Sheet = { kind: 'cover' };
  * the card never changes size.
  * `key` (`sheetKey`): a new key never shows the page read for another.
  */
-function useSheet(file: SharedFile, at: string, key: string, skip: boolean, waiting: boolean): { sheet: Sheet | null; pending: boolean } {
+function useSheet(file: SharedFile, at: string, key: string, skip: boolean, waiting: boolean, sessionId?: string): { sheet: Sheet | null; pending: boolean } {
   const want = !skip && wantsText(file.name, file.size);
   const [read, setRead] = useState<{ key: string; sheet: Sheet } | null>(null);
   useEffect(() => {
     if (!want || sheets.has(key)) return;
     let live = true;
     bridge
-      .call('fs.read', { path: at, maxBytes: want })
+      // A linked file is read only as a plain file of the chat's folder (checked again by the bridge).
+      .call('fs.read', { path: at, maxBytes: want, ...(sessionId ? { sessionId } : {}) })
       .then((r) => {
         const s = sheetOf(file.name, r.binary ? '' : r.content, r.truncated);
         if (sheets.size >= SHEETS_MAX) sheets.delete(sheets.keys().next().value!);
@@ -447,6 +448,7 @@ const FileCard = memo(function FileCard({
   itemId,
   index,
   sheet: key,
+  linked,
 }: {
   file: SharedFile;
   failed: boolean;
@@ -456,8 +458,11 @@ const FileCard = memo(function FileCard({
   itemId: string;
   index: number;
   sheet: string;
+  /** A file an answer links to (`LinkedFiles`), not a share step's: read, pictured and opened by its path, checked again by the bridge for this chat. */
+  linked?: { sessionId: string; pic: Picture | null };
 }) {
   const { cwd, home, sessionId } = useTimeline();
+  const by = linked?.sessionId;
   // In a paired browser the computer's file is not opened, read or shown in its folder: the card downloads
   // the very file the share handed over, over the sealed channel (rail/shared-download.ts).
   const local = mayCall('fs.open');
@@ -467,9 +472,10 @@ const FileCard = memo(function FileCard({
   // The folder by its own name (the whole path is the card's tooltip, and Show in folder goes there).
   const folder = where.slice(where.replace(/\/+$/, '').lastIndexOf('/') + 1);
   const size = formatBytes(file.size);
-  const { sheet, pending } = useSheet(file, at, key, failed || !readable || !mayCall('fs.read'), active && !failed);
+  const { sheet, pending } = useSheet(file, at, key, failed || !readable || !mayCall('fs.read'), active && !failed, by);
   const page = sheet && sheet.kind !== 'cover' ? sheet : null;
-  const pic = usePicture(file, itemId, index, key, failed || !readable || !mayCall('file.thumb'));
+  const shared = usePicture(file, itemId, index, key, !!linked || failed || !readable || !mayCall('file.thumb'));
+  const pic = linked ? linked.pic : shared;
   const picKind = pictureKind(file.name);
   // A picture stands on the same sheet as the cover it takes over from (one element: it never arrives twice).
   const fit = pic && picKind ? pictureFit(picKind, pic.w, pic.h, SHEET_W) : null;
@@ -504,8 +510,8 @@ const FileCard = memo(function FileCard({
           data-ai-scope=".fcard"
           onClick={(e) => {
             beat(e.currentTarget.closest<HTMLElement>('.fcard'));
-            if (local) openFile(at);
-            else if (sessionId && readable && !failed) void downloadShared(sessionId, itemId, index).then((error) => error && useStore.getState().toast(error, 'error'));
+            if (local) openFile(at, false, by);
+            else if (sessionId && readable && !failed && !linked) void downloadShared(sessionId, itemId, index).then((error) => error && useStore.getState().toast(error, 'error'));
           }}
           aria-label={local ? `Open ${file.name}` : `Download ${file.name}`}
           title={local ? at : file.name}
@@ -521,10 +527,103 @@ const FileCard = memo(function FileCard({
       </span>
       {local && (
         <span className="fcard-acts">
-          <IconButton icon="folder-open" label="Show in folder" size={14} tipSide="top" className="fcard-act" onClick={() => openFile(at, true)} />
+          <IconButton icon="folder-open" label="Show in folder" size={14} tipSide="top" className="fcard-act" onClick={() => openFile(at, true, by)} />
           <CopyButton text={at} label="Copy path" size={14} className="fcard-act" />
         </span>
       )}
+    </div>
+  );
+});
+
+// ── a file an answer links to ──
+
+/** A linked file as the bridge read it (`file.thumb` with `path`): its size, and its picture where it has one. */
+interface Linked {
+  bytes?: number;
+  pic: Picture | null;
+}
+
+/** Linked files read lately, by chat and path: asked again after a minute (the agent may write the file again). */
+const linkedRead = new Map<string, { at: number; got: Linked }>();
+const LINKED_MS = 60_000;
+const LINKED_MAX = 120;
+
+function freshLinked(key: string): Linked | null {
+  const hit = linkedRead.get(key);
+  return hit && Date.now() - hit.at < LINKED_MS ? hit.got : null;
+}
+
+/** The card's facts of a linked file, asked once (`file.thumb` with `path`: the bridge checks it is a plain file of the chat's folder). */
+function useLinked(path: string, sessionId: string): Linked | null {
+  const key = `${sessionId}\n${path}`;
+  const [got, setGot] = useState<{ key: string; got: Linked } | null>(() => {
+    const hit = freshLinked(key);
+    return hit ? { key, got: hit } : null;
+  });
+  useEffect(() => {
+    const hit = freshLinked(key);
+    if (hit) return void setGot({ key, got: hit });
+    let live = true;
+    const size = Math.round(SHEET_W * Math.min(3, Math.max(1, window.devicePixelRatio || 1)));
+    const done = (next: Linked) => {
+      if (linkedRead.size >= LINKED_MAX) linkedRead.delete(linkedRead.keys().next().value!);
+      linkedRead.set(key, { at: Date.now(), got: next });
+      if (live) setGot({ key, got: next });
+    };
+    bridge
+      .call('file.thumb', { sessionId, path, size })
+      .then(async ({ data, bytes }) => {
+        let pic: Picture | null = null;
+        if (data) {
+          const img = new Image();
+          img.src = data;
+          await img.decode().catch(() => {});
+          if (img.naturalWidth) pic = { src: data, w: img.naturalWidth, h: img.naturalHeight };
+        }
+        done({ bytes, pic });
+      })
+      // No longer a plain file of the chat's folder (or gone): the card keeps its cover; a click says why.
+      .catch(() => done({ pic: null }));
+    return () => {
+      live = false;
+    };
+  }, [key, path, sessionId]);
+  return got?.key === key ? got.got : null;
+}
+
+const LinkedCard = memo(function LinkedCard({ path, index, sessionId }: { path: string; index: number; sessionId: string }) {
+  const got = useLinked(path, sessionId);
+  const name = path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path;
+  return (
+    <FileCard
+      file={{ path, name, ...(got?.bytes !== undefined ? { size: got.bytes } : {}) }}
+      failed={false}
+      readable={!!got}
+      active={!got}
+      itemId=""
+      index={index}
+      sheet={`link\n${path}\n${got?.bytes ?? ''}`}
+      linked={{ sessionId, pic: got?.pic ?? null }}
+    />
+  );
+});
+
+/**
+ * Files an answer links to on a line of their own (lib/file-cards.ts): the cards a share shows, side by
+ * side, in the answer's flow. The Codex app hands files over this way (it has no share tool). Each is a
+ * plain file of the chat's folder (the bridge's `fs.resolve` found it there, and every read, picture
+ * and click is checked again for this chat); history stands still, nothing arrives.
+ */
+export const LinkedFiles = memo(function LinkedFiles({ files }: { files: string[] }) {
+  const { sessionId } = useTimeline();
+  if (!sessionId) return null;
+  return (
+    <div className="fshare md-files">
+      <div className="fshare-list" role="list" aria-label={files.length === 1 ? 'Linked file' : 'Linked files'}>
+        {files.map((f, i) => (
+          <LinkedCard key={f} path={f} index={i} sessionId={sessionId} />
+        ))}
+      </div>
     </div>
   );
 });

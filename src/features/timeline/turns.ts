@@ -23,8 +23,9 @@ import { isLeadIn } from './lead-in';
  *   N  a notification the agent's harness wrote in the person's place (a background task finished, a
  *      message from another session; `shared/synthetic.ts`), shown as a line: it opens a turn, or
  *      inside a running one a segment of its own, as a steered message does
- *   u  such a message with nothing to show (a reminder, a caveat): between turns it opens one, so
- *      the work after it folds as a turn's; a turn with nothing else in it is not shown
+ *   u  such a message with nothing to show (a reminder, a caveat), or the bridge's line for a wake
+ *      (`NoticeItem.wake`, shown at the turn's head): between turns it opens one, so the work after it
+ *      folds as a turn's; a turn with nothing else in it is not shown
  *   M  a transcript command or Sable's own /until prompt: opens a turn without an opening reply
  *   l  a lead-in: a one-line announcement of the next step ("Let me run the tests."), or a text
  *      still being written that may turn out one (see `lead-in.ts`): in view as a direct reply,
@@ -182,6 +183,9 @@ export function shapeOf(item: TimelineItem | undefined): string {
     case 'notice':
       // The bridge knows the turn was cut: whatever its variant, it is that turn's last line.
       if (item.early) return 'E';
+      // Why Sable woke the agent at rest (shared/wake.ts): the head of the turn it opens, as a message
+      // with nothing to show would be (`u`: nothing inside a turn, and a wake that brought no work is not shown).
+      if (item.wake) return 'u';
       // An until loop's end, a switch of agent, a rewind: a line of its own that closes a turn left
       // open (a rewind to a steered message keeps a turn with no end; its result must not fold into it).
       if (item.until || item.agentSwitch || item.variant === 'rewind') return 'Z';

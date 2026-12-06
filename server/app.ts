@@ -37,6 +37,8 @@ import {
   type SpareWait,
   type TimelineItem,
   type ToolItem,
+  type WakeCause,
+  type WakeFrom,
   type QueuedMessage,
   type UserItem,
 } from '../shared/protocol';
@@ -53,6 +55,7 @@ interface RefusalMark {
 }
 import { DELEGATE_REPORT, delegateReport, syntheticOf, lostAgentsNote, lostTasksNote, personStoppedNote, resentNote, RESUME_AFTER_SIGN_IN, RESUME_LOST, signInBackgroundNote } from '../shared/synthetic';
 import { normalizeBackdrop } from '../shared/backdrop';
+import { delegateFrom, wakeWords } from '../shared/wake';
 import { HANDOVER_JOIN, personalOrigin, readableTitle, RESUME_AFTER_RESET, RESUME_LIMIT_RESET, RESUME_SUMMARY_TRAILER, RESUME_UNDER_ANOTHER, resumeBackgroundNote } from '../shared/synthetic';
 import { Races, type Contender } from './core/race';
 import { laneSlug } from './services/git-lanes';
@@ -3173,6 +3176,7 @@ export class App {
       }, 90_000);
       receiptTimer.unref?.();
     }
+    let headLine: string | undefined;
     try {
       if (blocks.length && !personal) {
         // A slow save is waited for (the wake's own deadline bounds it): it is not the provider's failure.
@@ -3180,6 +3184,10 @@ export class App {
         maySend();
       }
       if ((wake || reportWake) && !rt.turnActive) {
+        // Why the agent wakes, as the head of the turn it opens (shared/wake.ts): one quiet line, never the hidden text.
+        const cause: WakeCause = { kind: reportWake ? 'report' : 'lost', from: reports.map((id) => { const step = rt.get<ToolItem>(id); return step?.tracked ? 'work' : delegateFrom(step?.name); }).filter((f): f is WakeFrom => !!f) };
+        const head = rt.add<NoticeItem>({ type: 'notice', variant: 'info', text: wakeWords(cause), wake: cause });
+        headLine = head.id;
         const at = Date.now();
         // The last wake's process outlived the crash window (no block since it): crashes are counted in a row.
         const last = this.wakeProcesses.get(rt);
@@ -3194,6 +3202,8 @@ export class App {
       if (!confirms) taken?.();
     } catch (err) {
       release?.();
+      // The wake did not go out: its line goes too, while nothing came after it.
+      if (headLine && rt.items.findLast((i) => !i.parentId)?.id === headLine) rt.remove(headLine);
       throw err;
     } finally {
       if (item.text === RESUME_LOST && wake && this.pendingLossWake.get(rt) === wake) this.pendingLossWake.delete(rt);
