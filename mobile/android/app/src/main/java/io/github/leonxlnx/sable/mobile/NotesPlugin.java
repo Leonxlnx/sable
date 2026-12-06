@@ -63,6 +63,17 @@ public class NotesPlugin extends Plugin {
         p.getBridge().getWebView().evaluateJavascript("window.__sableNoteStop&&window.__sableNoteStop(" + data.toString() + ")", null);
     }
 
+    /** The page's answer to a Stop from a live card (lib/note-answer.ts): `sent`, or not ("Stopping" goes). */
+    @PluginMethod
+    public void stopResult(PluginCall call) {
+        String sid = call.getString("sessionId");
+        boolean sent = Boolean.TRUE.equals(call.getBoolean("sent", false));
+        getActivity().runOnUiThread(() -> {
+            KeepAliveService.stopResult(getContext(), sid, sent);
+            call.resolve();
+        });
+    }
+
     @PluginMethod
     public void post(PluginCall call) {
         if (Notes.post(getContext(), call.getData())) call.resolve();

@@ -61,6 +61,10 @@ public class KeepAliveService extends Service {
     private static final long REDRAW_MS = 1000L;
     private static final long REFRESH_MS = 2 * 60_000L;
     private static final long ASK_MS = 8_000L;
+    /** A Stop the page has not answered within this long ("Stopping" goes, Stop is offered again). */
+    private static final long STOP_ACK_MS = 15_000L;
+    /** A Stop the page sent on: "Stopping" until the turn ends, at most this long. */
+    private static final long STOP_SENT_MS = 60_000L;
     private static final long RESULT_KEEP_MS = 10 * 60_000L;
     /** How long a connection lost while chats worked is tried again (lib/notes.ts LIVE_LOST_MS, the same). */
     private static final long LOST_MS = 10 * 60_000L;
@@ -84,8 +88,8 @@ public class KeepAliveService extends Service {
     private static final Set<String> dismissed = new HashSet<>();
     /** Chats whose Stop waits for its confirmation, until when (elapsed realtime). */
     private static final Map<String, Long> asking = new HashMap<>();
-    /** Chats whose Stop went to the page. */
-    private static final Set<String> stoppingChats = new HashSet<>();
+    /** Chats whose Stop went to the page, until when (elapsed realtime): the page's answer moves it on or ends it (stopResult). */
+    private static final Map<String, Long> stoppingChats = new HashMap<>();
     /** Each chat's last card and when it left the live set (for its result: Notes.post). Guarded by Notes.class. */
     private static final Map<String, JSONObject> lastCards = new HashMap<>();
     private static final Map<String, Long> leftAt = new HashMap<>();
@@ -167,7 +171,7 @@ public class KeepAliveService extends Service {
             }
             dismissed.retainAll(now);
             asking.keySet().retainAll(now);
-            stoppingChats.retainAll(now);
+            stoppingChats.keySet().retainAll(now);
         }
         if (self != null) self.changed();
         else if (hidden) startIfWanted(context);
@@ -273,9 +277,42 @@ public class KeepAliveService extends Service {
     /** Stop now: confirmed (and unlocked). The page stops the chat if it still runs. */
     static void confirmStop(Context context, String sessionId, Intent intent) {
         if (sessionId == null || asking.remove(sessionId) == null) return;
-        stoppingChats.add(sessionId);
+        stoppingChats.put(sessionId, SystemClock.elapsedRealtime() + STOP_ACK_MS);
+        expireStop(context, sessionId, STOP_ACK_MS);
         redrawNow(context);
         NotesPlugin.deliverStop(sessionId);
+    }
+
+    /**
+     * The page's answer to a Stop (lib/note-answer.ts `stopFromNote`): sent on, "Stopping" stays until
+     * the turn ends (at most STOP_SENT_MS); refused or not sent, "Stopping" goes and Stop is offered again.
+     */
+    static void stopResult(Context context, String sessionId, boolean sent) {
+        if (sessionId == null || !stoppingChats.containsKey(sessionId)) return;
+        if (sent) {
+            stoppingChats.put(sessionId, SystemClock.elapsedRealtime() + STOP_SENT_MS);
+            expireStop(context, sessionId, STOP_SENT_MS);
+            return;
+        }
+        stoppingChats.remove(sessionId);
+        redrawNow(context);
+    }
+
+    /** "Stopping" past its time (no answer from the page, or a turn that never ended): Stop is offered again. */
+    private static void expireStop(Context context, String sessionId, long ms) {
+        fallbackHandler.postDelayed(() -> {
+            Long until = stoppingChats.get(sessionId);
+            if (until != null && SystemClock.elapsedRealtime() >= until) {
+                stoppingChats.remove(sessionId);
+                redrawNow(context);
+            }
+        }, ms + 50);
+    }
+
+    /** Whether a chat's card says "Stopping" now. */
+    private static boolean stoppingNow(String sessionId, long now) {
+        Long until = stoppingChats.get(sessionId);
+        return until != null && now < until;
     }
 
     /** The person swiped a card away: it stays away until its chat's next turn. */
@@ -409,7 +446,7 @@ public class KeepAliveService extends Service {
             Long until = asking.get(sid);
             boolean ask = until != null && now < until;
             try {
-                if (Notes.postLive(c, id, LiveCards.build(c, card, id, ask, stoppingChats.contains(sid)), liveAt)) {
+                if (Notes.postLive(c, id, LiveCards.build(c, card, id, ask, stoppingNow(sid, now)), liveAt)) {
                     drawn.put(sid, id);
                     keep.add(sid);
                 }
