@@ -2828,7 +2828,7 @@ class ClaudeSession implements ProviderSession {
     // slash command, which is not a question.
     const steerFirst = !!item.steered && !item.until && this.rt.turnActive && !/^\/[\w:-]+/.test(item.text.trim());
     // Never for a message another chat's agent sent: the reminder says the person sent it, which it did not.
-    const reminder = agentOrigin(item.text) ? undefined : opts?.steerNow ? STEER_NOW_BLOCK : steerFirst ? STEER_FIRST_BLOCK : undefined;
+    const reminder = agentOrigin(card?.type === 'user' ? card.text : item.text) || agentOrigin(item.text.slice(opts?.personalOffset ?? 0)) ? undefined : opts?.steerNow ? STEER_NOW_BLOCK : steerFirst ? STEER_FIRST_BLOCK : undefined;
     const start = opts?.personalOffset;
     if (start !== undefined && card) text = nativePersonalPrompt(text, personalWords, start);
     else if (item.until?.check) text += UNTIL_INPUT_END;

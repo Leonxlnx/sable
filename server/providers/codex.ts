@@ -2170,7 +2170,7 @@ class CodexSession implements ProviderSession {
         if (card) this.rt.pendingNativeInputs.add(card);
         this.receipts.get(item)?.issueReport?.();
         attempted = true;
-        await rpc.request('turn/steer', { threadId: this.threadId, input: report || item.until || agentOrigin(item.text) ? input : [...input, { type: 'text', text: STEER_FIRST_BLOCK, text_elements: [] } as UserInput], expectedTurnId: turn }, 30_000, () => { wrote = true; });
+        await rpc.request('turn/steer', { threadId: this.threadId, input: report || item.until || agentOrigin(card?.text ?? item.text) || agentOrigin(item.text) ? input : [...input, { type: 'text', text: STEER_FIRST_BLOCK, text_elements: [] } as UserInput], expectedTurnId: turn }, 30_000, () => { wrote = true; });
         if (!report && this.turnId === turn && this.rt.turnActive) {
           this.rt.releaseDelegates();
           // Concurrent steers can be acknowledged out of order. Keep the latest accepted card.

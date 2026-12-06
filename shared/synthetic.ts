@@ -123,6 +123,8 @@ const OUTPUT_TAGS = new Set(['local-command-stdout', 'local-command-stderr', 'ba
 const HIDDEN_TAGS = new Set(['local-command-caveat', 'system-reminder', 'system_reminder', 'user-prompt-submit-hook', 'tick', 'total_tokens', 'bash-exit-code']);
 const MESSAGE_TAGS = new Set(['teammate-message', 'cross-session-message', 'channel', 'agent-message', 'coordinator-relay', 'slack-ping', 'slack-tag-message']);
 const KNOWN = new Set(['task-notification', 'bash-input', ...COMMAND_TAGS, ...OUTPUT_TAGS, ...HIDDEN_TAGS, ...MESSAGE_TAGS]);
+/** Every tag Sable or an agent's harness wraps its own texts in (and `synthetic`, the CLI's own mark): a message an agent writes for another never holds one. */
+export const SYNTHETIC_TAGS: ReadonlySet<string> = new Set([...KNOWN, 'synthetic']);
 /** Wrappers that can sit inside a person's own message: stripped from what is shown of it. */
 const STRIP_TAGS = ['system-reminder', 'system_reminder', 'local-command-caveat', 'user-prompt-submit-hook'];
 

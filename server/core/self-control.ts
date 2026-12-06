@@ -34,7 +34,7 @@ import {
 } from '../../shared/protocol';
 import { BACKDROP_PATTERNS, BACKDROP_PRESETS, normalizeBackdrop, settingsSpot } from '../../shared/backdrop';
 import { labelWord } from '../../shared/account-word';
-import { syntheticOf } from '../../shared/synthetic';
+import { SYNTHETIC_TAGS, syntheticOf } from '../../shared/synthetic';
 import { workLabel } from '../../shared/work-label';
 import { useFirst } from '../../shared/use-first';
 import { isSessionWindow, isAllModelsWeekly } from '../../shared/limit-windows';
@@ -522,12 +522,20 @@ export class SelfControl {
     return { yes: true };
   }
 
+  /** The sending chat's title as its message's origin line names it: one plain line, or why not (a title that holds what a card cannot show). */
+  private sender(rt: SessionRuntime): { title: string } | string {
+    if (holdsHidden(rt.meta.title)) return "This chat's own title holds characters a card cannot show, and it would name this chat to the other agent: nothing was sent. Ask the person to rename this chat.";
+    return { title: oneLine(rt.meta.title, 60) };
+  }
+
   /** A message the agent gives Sable to carry: cleaned, never a command, short enough to read whole. */
   private message(v: unknown): { text: string } | string {
     if (typeof v === 'string' && holdsHidden(v)) return HIDDEN_TEXT;
     const text = typeof v === 'string' ? cleanText(v) : '';
     if (!text) return 'The message is empty.';
     if (/^[/!]/.test(text)) return 'A message from an agent never starts with / or ! (the agent there would take it as a command): reword it.';
+    // The tags Sable and the agents' harnesses wrap their own texts in (a system reminder, a task notification): the agent there would read them as the harness's words.
+    for (const m of text.matchAll(/<\s*\/?\s*([a-z][\w-]*)/gi)) if (SYNTHETIC_TAGS.has(m[1].toLowerCase())) return `A message from an agent never holds the tag <${m[1].toLowerCase()}> (the agent there would read it as its harness's words): reword it.`;
     if (text.length > MESSAGE_MAX || text.split('\n').length > MESSAGE_LINES) return `A message Sable carries for an agent is at most ${MESSAGE_LINES} lines and ${MESSAGE_MAX} characters, so the person reads it whole: shorten it, or leave it for the person to send.`;
     return { text };
   }
@@ -833,6 +841,8 @@ export class SelfControl {
     }
     const asks = plans.some((p) => p.message);
     if (asks && cardWords({ lines }).length > CARD_MAX) return no(`Nothing was started: the messages together are too long for one card (at most ${CARD_MAX} characters). Start fewer chats at once, or shorten them.`);
+    const from = this.sender(rt);
+    if (asks && typeof from === 'string') return no(from);
     if (!this.take(rt, who, 'started', plans.length)) return no(`At most ${MESSAGE_CAPS.started} chats are started for one message of the person's: nothing was started.`);
     // Starts no person answered a card for are bounded over time as well.
     const freeTaken = !asks || this.atOnce(rt);
@@ -864,7 +874,7 @@ export class SelfControl {
       if (p.message) {
         one.text = p.message;
         try {
-          const r = await this.host.call('session.send', { sessionId: id, text: agentMessage(rt.meta.title, p.message, this.relay(who)), submitId: randomUUID() });
+          const r = await this.host.call('session.send', { sessionId: id, text: agentMessage(typeof from === 'string' ? '' : from.title, p.message, this.relay(who)), submitId: randomUUID() });
           one.sent = r.ok;
           if (!r.ok) one.error = r.error ?? 'the chat refused it';
         } catch (err) {
@@ -914,12 +924,15 @@ export class SelfControl {
     const before = (await this.targetNow(s.id))!;
     const { caps } = before;
     if (before.loose !== undefined) return no(`It was not sent: ${quote(s.title)} runs in ${this.modeName(before.loose, caps)}, which does not ask before it acts${s.provider === 'opencode' ? ' (for OpenCode only Plan counts as asking)' : ''}, so Sable never carries an agent's message there. The person sends it themselves.`);
+    const from = this.sender(rt);
+    if (typeof from === 'string') return no(from);
     const tally = this.tally(rt, who);
     if (tally.renamed.has(s.id)) return no('It was not sent: that chat was renamed since the person\'s message, so the person sends to it themselves.');
     if (!this.take(rt, who, 'sent')) return no(`At most ${MESSAGE_CAPS.sent} messages are sent to other chats for one message of the person's: this one was not sent.`);
-    const steer = a.steer === true;
+    // An agent's message is never steered into a running turn: it waits behind it, and goes only if the chat still asks first then.
+    const busy = this.host.runtime(s.id)?.turnActive || s.status === 'running' || s.status === 'starting';
     const title = s.title;
-    const facts = [this.agentName(s.provider), this.cardFolder(s), this.modeName(s.mode, caps), chatState(s), steer ? 'into its running turn' : ''].filter(Boolean).join(' · ');
+    const facts = [this.agentName(s.provider), this.cardFolder(s), this.modeName(s.mode, caps), chatState(s), busy ? 'after its running turn' : ''].filter(Boolean).join(' · ');
     const answer = await this.ask(rt, step, 'Send a message', 'Send', { lines: [{ head: `To ${quote(title)}`, facts, text: m.text }] }, signal);
     if (!answer.yes) {
       this.giveBack(rt, who, 'sent');
@@ -933,12 +946,12 @@ export class SelfControl {
     }
     const submitId = randomUUID();
     this.remember(submitId, rt.id);
-    const r = await this.host.call('session.send', { sessionId: s.id, text: agentMessage(rt.meta.title, m.text, this.relay(who)), submitId, ...(steer ? { steer: true } : {}) });
+    const r = await this.host.call('session.send', { sessionId: s.id, text: agentMessage(from.title, m.text, this.relay(who)), submitId });
     if (!r.ok) {
       this.giveBack(rt, who, 'sent');
       return no(`It was not sent: ${r.error ?? 'the chat refused it'}.`);
     }
-    const how = r.queued ? 'queued behind its running turn (it goes only if that chat still asks first then)' : steer ? 'steered into its running turn' : 'sent';
+    const how = r.queued ? 'queued behind its running turn (it goes only if that chat still asks first then)' : 'sent';
     return { ok: true, text: `Message ${how} in ${quote(title)}, under a line saying it came from this chat's agent. Its answer stays in that chat: you do not see it.`, mark: { change: `Sent a message to ${quote(title)}`, icon: 'send', chat: s.id, said: [m.text] } };
   }
 
@@ -1206,9 +1219,11 @@ export class SelfControl {
   private async spare(rt: SessionRuntime, a: Record<string, unknown>, step: ToolItem, who: Who, signal?: AbortSignal): Promise<Act> {
     const m = this.message(a.message);
     if (typeof m === 'string') return no(`Nothing is held: ${m}`);
+    const from = this.sender(rt);
+    if (typeof from === 'string') return no(from);
     const answer = await this.ask(rt, step, 'Hold a message for spare quota', 'Hold it', { lines: [{ head: 'Sent to this chat once an account has quota that would expire unused', facts: `${this.agentName(rt.meta.provider)} · from this chat's agent, not from you`, text: m.text }] }, signal);
     if (!answer.yes) return no(`The person did not allow it: nothing is held.${answer.said ? ` They said: ${answer.said}` : ''}`);
-    const r = await this.host.call('spare.send', { sessionId: rt.id, text: agentMessage(rt.meta.title, m.text, this.relay(who)) });
+    const r = await this.host.call('spare.send', { sessionId: rt.id, text: agentMessage(from.title, m.text, this.relay(who)) });
     if (!r.ok) return no(r.error ?? 'It could not be held.');
     return { ok: true, text: 'The message waits in the queue until an account has spare quota; the person can send or cancel it there.', mark: { change: 'Held a message for spare quota', icon: 'send', said: [m.text] } };
   }
