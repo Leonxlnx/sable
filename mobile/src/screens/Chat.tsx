@@ -203,7 +203,9 @@ function WorkWords({ id }: { id: string }) {
   return (
     <>
       {/* (never the clock's dot without a word before it: an activity with no name reads "Working") */}
-      <span key={w.line || 'Working'} className="chat-work-text">
+      {/* Each its own key (word and clock keyed alike made two siblings with one key: React left every old word in
+          the head, "S \ F \ F", 0.2.77 to 0.3.0). Both still change with the word, so they enter together. */}
+      <span key={`w:${w.line || 'Working'}`} className="chat-work-text">
         {w.line || 'Working'}
       </span>
       {/* What it does and for how long; its steps are the conversation's to count (2.36). r07: the clock from its
@@ -211,7 +213,7 @@ function WorkWords({ id }: { id: string }) {
       {/* review r08 #9: the clock enters with its word (keyed alike): the word came in from nothing while its clock stood
           at full strength, "· 0:01" alone for a moment at every change of step */}
       {now - (w.since ?? first.current) >= 1000 && (
-        <span key={w.line || 'Working'} className="chat-work-meta num">
+        <span key={`c:${w.line || 'Working'}`} className="chat-work-meta num">
           {clockOf(now - (w.since ?? first.current))}
         </span>
       )}
