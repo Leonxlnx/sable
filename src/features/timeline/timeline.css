@@ -130,6 +130,24 @@
   height: 9px;
 }
 
+/* An open with a widget in view that takes its first height (Timeline.tsx `holdForWidgets`): the text
+   unseen until it has it, by opacity only (a hidden frame is throttled and would never measure), and
+   the conversation's quiet skeleton on the open's waiting clock over it meanwhile. */
+.tl[data-sizing] > .tl-scroll > .tl-content {
+  opacity: 0;
+}
+
+.tl-sizing {
+  --gutter: max(24px, calc((100% - var(--column)) / 2));
+  position: absolute;
+  inset: 48px 10px auto;
+  pointer-events: none;
+}
+
+.tl:not([data-sizing]) > .tl-sizing {
+  display: none;
+}
+
 /* A conversation not in the window yet (Timeline.tsx `Reading`): the veil's waiting state in flow,
    at the column's top where `.stage-wait` stands (the content's own 30px above it). Opacity only. */
 .tl-wait {

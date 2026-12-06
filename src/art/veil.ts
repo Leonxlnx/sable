@@ -156,6 +156,17 @@ export const VEIL_QUICK = { peak: 3, step: 16 };
 const FRAME = 16;
 /** The rise of what arrives, as it resolves (ms). */
 const RISE_MS = 320;
+/** How far home rises as it resolves under a full cover (px). */
+export const HOME_RISE = 8;
+/**
+ * How far a view rises as it resolves under a full cover (`veilReveal`'s `rise`), by its key: home rises
+ * `HOME_RISE`, a conversation (a chat, a race) never moves. Its text stands still from the first frame
+ * that shows it: the rise eased out over `RISE_MS`, its last pixels in fractions of a pixel a frame, and
+ * the owner read a long chat's words as wobbling every time he went into it (6 Dec).
+ */
+export function viewRise(key: string | null): number {
+  return key === 'home' ? HOME_RISE : 0;
+}
 /** The id of the animation that hides a view going away (`veilReveal`), so a view that comes back can drop it. */
 const HIDE = 'veil-hide';
 

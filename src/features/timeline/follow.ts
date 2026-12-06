@@ -58,13 +58,58 @@ export function endFollow(moved: number, prevAt: number | null, nowAt: number | 
   if (prevAt === null || nowAt === null) return 0;
   const shift = nowAt - prevAt;
   if (Math.abs(shift) > SHIFT_FOLD) return 0;
-  // A fold gathering above them a few pixels a frame (the turn's end) while the end grows (the answer's
-  // last line, revealed after the turn settled): only what grew below them is followed, and what the
-  // fold takes away above keeps the end as before. Followed not at all, the answer stepped up a line
-  // (22 px) in one frame in the middle of the fold (r03, M07).
-  const grew = Math.abs(shift) <= SHIFT_OK ? moved : moved - shift;
-  if (Math.abs(grew) < 0.5 || Math.abs(grew) > view * 0.5) return 0;
+  // Only what grew below them is followed: what changed above them (a fold gathering a few pixels a frame
+  // at the turn's end, a widget above getting its height) keeps the end as before. Followed not at all,
+  // the answer stepped up a line (22 px) in one frame in the middle of the fold (r03, M07). Read whole,
+  // also for a pixel or two: a widget above the view that grew 1.5 px while its text stood still was
+  // followed by 1.5 px, and the text in view slid down and back (`endMoved`).
+  const grew = moved - shift;
+  // Where the words stand is read from offsets (Timeline.tsx `layoutTop`), which are whole pixels: when
+  // something above them moved them, up to a pixel of `grew` is that rounding, never growth. Taken for
+  // growth, an older turn above the view that got 28.6 px shorter was followed by 0.6 px and the text in
+  // view slid by a device pixel and back, again and again while it settled (150%, measured).
+  if (Math.abs(grew) < (shift !== 0 ? 1 : 0.5) || Math.abs(grew) > view * 0.5) return 0;
   return grew;
+}
+
+/**
+ * How far the view moved through the conversation's own layout since the newest words were last read
+ * (`endFollow`'s `moved`): the scroll now less the scroll they were drawn with, less what the room above
+ * the conversation (`endSnap`, a margin) grew meanwhile, which carried everything in it down on screen
+ * by as much. Read against the scroll of that last change, never against the last scroll the page heard
+ * of: the browser's own scroll anchoring moves the scroll between two changes (rows above the view built
+ * or grown, a widget getting its height), and the words then stood still on screen while the scroll's
+ * move went unseen.
+ */
+export function endMoved(scroll: number, snap: number, then: { scroll: number; snap: number }): number {
+  return scroll - then.scroll - (snap - then.snap);
+}
+
+/**
+ * Whether a scroll that took the view up is the reader's though the conversation heard no wheel, key or
+ * drag of theirs (Timeline.tsx `onScroll`, `heard`): the pointer rests on a frame in it (a widget's, a code
+ * block's preview: a wheel there goes to the frame's own document and reaches the conversation by
+ * chaining as a scroll alone), or nothing was laid out since the last scroll (`laidOut`: the scroller's
+ * height and view unchanged), so no layout can have pulled it up. Taken for layout pulling the view up,
+ * such a scroll was pinned straight back to the end: at the end of a chat whose last turn holds a tall
+ * widget no wheel step over the widget moved the conversation (each took it 120 px up and the pin took it
+ * back in the same frame; the owner, 6 Dec: "it holds me stuck").
+ */
+export function unheardReader(s: { heard: boolean; overFrame: boolean; laidOut: boolean; top: number; lastTop: number }): boolean {
+  return !s.heard && s.top < s.lastTop - 1 && (s.overFrame || !s.laidOut);
+}
+
+/**
+ * The scroll position that keeps the view at its end (Timeline.tsx `pin`): with nothing drawing the
+ * conversation lower (`drawn`, a glide's translate, which lengthens the scroller by as much), past the
+ * end, so the browser takes its own exact end. `scrollHeight` and `clientHeight` are whole pixels, and at
+ * 125% and 150% the end they give lies up to a device pixel off the real one: the view stood that far
+ * short of its end, the browser's clamp never came, and anything that changed above it by a fraction (an
+ * older turn built at its real height, the room `endSnap` keeps above the conversation) moved every word
+ * in view by a device pixel (0.67 px at 150%, once per change, measured in the packaged app).
+ */
+export function pinTarget(scrollHeight: number, clientHeight: number, drawn: number): number {
+  return drawn >= 0.5 ? scrollHeight - clientHeight - drawn : scrollHeight;
 }
 
 /** The follower's frequency (rad/s) for a way up to `END_EASY` px: a line of 28 px from rest rises at 103 px/s at most. */
@@ -89,8 +134,6 @@ export function endStiffness(from: number): number {
   return Math.min(END_W_MAX, END_W * (a / END_EASY));
 }
 
-/** How far (px) the newest words may have moved in the layout for a change still to read as one at the end. */
-const SHIFT_OK = 2;
 /** How far (px) they may have moved for what grew below them to be followed still: a frame of a fold gathering above, not a block changed above. */
 const SHIFT_FOLD = 32;
 
@@ -169,4 +212,20 @@ export function endSnap(end: number, k: number, keep = 0): number {
   const dev = end * k;
   const whole = Math.ceil(dev - 1e-3);
   return Math.max(0, (whole - dev) / k);
+}
+
+/** What `sizedAll` reads of a widget's box. */
+export interface SizingBox {
+  isConnected: boolean;
+  hasAttribute(name: string): boolean;
+  getAnimations(): unknown[];
+}
+
+/**
+ * Whether every widget an open waits for has its height (Timeline.tsx `holdForWidgets`): its box no longer
+ * says it is sizing (`data-sizing`, WidgetFrame) and no change of its height is still on its way. A box
+ * that left the page waits for nothing.
+ */
+export function sizedAll(boxes: readonly SizingBox[]): boolean {
+  return boxes.every((b) => !b.isConnected || (!b.hasAttribute('data-sizing') && b.getAnimations().length === 0));
 }
