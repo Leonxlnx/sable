@@ -68,7 +68,12 @@ export function endFollow(moved: number, prevAt: number | null, nowAt: number | 
   // something above them moved them, up to a pixel of `grew` is that rounding, never growth. Taken for
   // growth, an older turn above the view that got 28.6 px shorter was followed by 0.6 px and the text in
   // view slid by a device pixel and back, again and again while it settled (150%, measured).
-  if (Math.abs(grew) < (shift !== 0 ? 1 : 0.5) || Math.abs(grew) > view * 0.5) return 0;
+  // So with the words where they were (a change above the view of 0.5 to 1 px whose effect on their whole-pixel
+  // offset rounded to nothing was followed by that fraction: the same slide and back). A whole pixel at the
+  // end is growth, though it reads a few hundredths short (the room above the conversation takes a fraction
+  // with every change): the conversation's last line closing a pixel a frame was no longer followed at a
+  // threshold of 1 and stepped the text down, 0.3 to 0.96 px in each of 2 to 7 frames (measured, sequence 2A).
+  if (Math.abs(grew) < ROUNDING || Math.abs(grew) > view * 0.5) return 0;
   return grew;
 }
 
@@ -86,17 +91,61 @@ export function endMoved(scroll: number, snap: number, then: { scroll: number; s
 }
 
 /**
- * Whether a scroll that took the view up is the reader's though the conversation heard no wheel, key or
- * drag of theirs (Timeline.tsx `onScroll`, `heard`): the pointer rests on a frame in it (a widget's, a code
- * block's preview: a wheel there goes to the frame's own document and reaches the conversation by
- * chaining as a scroll alone), or nothing was laid out since the last scroll (`laidOut`: the scroller's
- * height and view unchanged), so no layout can have pulled it up. Taken for layout pulling the view up,
- * such a scroll was pinned straight back to the end: at the end of a chat whose last turn holds a tall
- * widget no wheel step over the widget moved the conversation (each took it 120 px up and the pin took it
- * back in the same frame; the owner, 6 Dec: "it holds me stuck").
+ * Whether a scroll the page heard moved the view in sight with no layout behind it (Timeline.tsx `onScroll`):
+ * the reader's own, or one with nothing laid out since the last scroll. The scroll the newest words were
+ * read at (`endMoved`'s `then`) goes along with such a scroll, as it does with the follower's own steps:
+ * the eye has seen that travel already. Left behind, it was followed a second time at the next change: a
+ * field that wrapped to a second line while the agent was quiet took the view 20 px up over some frames,
+ * and the next streamed line drew the conversation 20 px lower than it stood and let it rise again. A
+ * scroll that came with a layout stays out: that is the browser keeping the view's text in place while
+ * something above it changed (`endMoved`).
  */
-export function unheardReader(s: { heard: boolean; overFrame: boolean; laidOut: boolean; top: number; lastTop: number }): boolean {
-  return !s.heard && s.top < s.lastTop - 1 && (s.overFrame || !s.laidOut);
+export function travelledInSight(s: { byReader: boolean; laidOut: boolean }): boolean {
+  return s.byReader || !s.laidOut;
+}
+
+/**
+ * Whether a scroll that took the view up is the reader's though the conversation heard no wheel, key or
+ * drag of theirs (Timeline.tsx `onScroll`, `heard`): nothing was laid out since the last scroll
+ * (`laidOut`: the scroller's height and view unchanged), so no layout can have pulled it up. A wheel over
+ * a widget's frame is heard: the frame says so (`frameWheel`).
+ */
+export function unheardReader(s: { heard: boolean; laidOut: boolean; top: number; lastTop: number }): boolean {
+  return !s.heard && s.top < s.lastTop - 1 && !s.laidOut;
+}
+
+/** How long a wheel a widget's frame told of counts as the reader's (ms), as their own wheel does. */
+export const INTENT_MS = 600;
+/** How long after the view was pinned back a frame's word of a wheel up still takes that pin back (ms). */
+export const PULL_UNDO_MS = 250;
+
+/**
+ * What a wheel over a widget's frame means for the conversation. The wheel goes to the frame's own
+ * document (another process), which never scrolls, and reaches the conversation as a scroll alone; the
+ * frame says it heard one (public/widget-frame.html, genui/host.ts, `dir` the way it turned), which
+ * counts as the reader's wheel for the scroll that follows. Usually the word is here before the scroll.
+ * When the scroll came first while the view followed its end, it was read as layout pulling the view up
+ * and pinned back (`pulled`: when, and how far): a word of a wheel up within `PULL_UNDO_MS` of that takes
+ * the pin back (`undo`, px to scroll up again), so the step the reader made is not lost. Guessed from
+ * where the pointer was last seen instead, a wheel over a frame that took the pointer back with no move
+ * was pinned back at every step while the agent worked ("it holds me"), and a pointer merely resting on
+ * a widget let go of the end for a pull that layout had made.
+ */
+export function frameWheel(dir: number, now: number, pulled: { at: number; by: number } | null): { undo: number } {
+  if (dir < 0 && pulled && pulled.by > 1 && now - pulled.at >= 0 && now - pulled.at < PULL_UNDO_MS) return { undo: pulled.by };
+  return { undo: 0 };
+}
+
+/**
+ * Whether what grew at the end is followed by a glide (Timeline.tsx `keepEndFollowing`; `d` from
+ * `endFollow`), or the end is only kept. Never while an open holds its text for a widget's first height
+ * (`opening`, through the frame that shows the text): the widget's height then reads as growth at the
+ * end, and followed, the first frame that showed the text showed it 15 to 25 px from its place, gliding
+ * home for some hundred ms, whenever the widget needed longer than the 400 ms after which a conversation
+ * is live. Nor for history being laid out or under reduced motion.
+ */
+export function followsByGlide(s: { d: number; live: boolean; opening: boolean; reduced: boolean }): boolean {
+  return !!s.d && s.live && !s.opening && !s.reduced;
 }
 
 /**
@@ -133,6 +182,9 @@ export function endStiffness(from: number): number {
   if (!(a > END_EASY)) return END_W;
   return Math.min(END_W_MAX, END_W * (a / END_EASY));
 }
+
+/** Under this (px) a difference between how far the view moved and how far the words did is rounding, in both directions and whether the words moved or not. */
+const ROUNDING = 0.9;
 
 /** How far (px) they may have moved for what grew below them to be followed still: a frame of a fold gathering above, not a block changed above. */
 const SHIFT_FOLD = 32;
@@ -228,4 +280,33 @@ export interface SizingBox {
  */
 export function sizedAll(boxes: readonly SizingBox[]): boolean {
   return boxes.every((b) => !b.isConnected || (!b.hasAttribute('data-sizing') && b.getAnimations().length === 0));
+}
+
+/**
+ * An open that holds its text for the widgets it draws for the first time (Timeline.tsx `holdForWidgets`),
+ * as the frames see it. `begin` when the open finds such widgets in view; `due` in each frame, before its
+ * layout: every widget has its height, or `max` ms have passed; then `end`. The conversation stays `quiet`
+ * (its end kept, nothing glides: `followsByGlide`) from `begin` through the frame of the `end`, whose own
+ * observer answers the widget's height, and is told `after` in the next frame.
+ */
+export function openHold(max: number) {
+  let t0 = 0;
+  let held = false;
+  let quiet = false;
+  return {
+    begin(now: number) {
+      t0 = now;
+      held = true;
+      quiet = true;
+    },
+    due: (boxes: readonly SizingBox[], now: number) => held && (sizedAll(boxes) || now - t0 > max),
+    end() {
+      held = false;
+    },
+    after() {
+      if (!held) quiet = false;
+    },
+    held: () => held,
+    quiet: () => quiet,
+  };
 }

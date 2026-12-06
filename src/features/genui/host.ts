@@ -1,6 +1,7 @@
 import { sendMessage } from '@/state/actions';
 import { useStore } from '@/state/store';
 import { Flood, judgePrompt, type PromptRefusal } from './guard';
+import { frameWheeled } from './frames';
 
 /**
  * The app's side of every widget frame.
@@ -48,6 +49,14 @@ function innerOf(l: FrameLink): Window | undefined {
   }
 }
 
+/**
+ * frame → app, besides the above: `wheel {dy}`, the frame heard a wheel (the way it turned; at most one in
+ * 80 ms, public/widget-frame.html). It spends from the frame's budget like the other limited messages and
+ * goes to the conversation (frames.ts `frameWheeled`), never to the frame's component: nothing else can tell
+ * the app that a scroll it sees was the reader's wheel over a widget.
+ */
+const WHEEL = 'wheel';
+
 function onMessage(e: MessageEvent) {
   const src = e.source;
   if (!src || links.size === 0) return;
@@ -63,8 +72,9 @@ function onMessage(e: MessageEvent) {
     // Everything counts toward the stop; only messages that cost something spend from the budget.
     // Sizes are coalesced per frame by the frame component; protocol steps are idempotent; the
     // rest is ignored, so a flood of junk can never starve the messages that matter.
-    const v = l.flood.hit(performance.now(), LIMITED.has(type));
+    const v = l.flood.hit(performance.now(), LIMITED.has(type) || type === WHEEL);
     if (v === 'kill') l.kill();
+    else if (v === 'ok' && type === WHEEL) frameWheeled(l.outer, d!.dy);
     else if (v === 'ok' && KNOWN.has(type)) l.receive(d!);
     return;
   }

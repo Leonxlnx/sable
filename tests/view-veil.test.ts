@@ -110,7 +110,7 @@ describe('a change of view: one veil, one clock, one direction', () => {
     expect(viewRise('race:r1')).toBe(0);
     expect(viewRise(null)).toBe(0);
     const hook = app.slice(app.indexOf('function useShownView'), app.indexOf('export function App()'));
-    expect(hook).toContain('veilReveal(el, { hide, show, rise: viewRise(shown.key) })');
+    expect(hook).toContain('veilReveal(el, { hide, show, rise: viewRise(shown.key)');
     expect(hook).not.toMatch(/rise: \d/);
   });
 

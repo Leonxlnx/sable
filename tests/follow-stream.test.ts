@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { drawnY, followY, glideY, springAt, springPath } from '../src/features/composer/stack-glide';
-import { END_W, END_W_MAX, endFollow, endMoved, endStiffness, pinTarget } from '../src/features/timeline/follow';
+import { END_W, END_W_MAX, endFollow, endMoved, endStiffness, pinTarget, travelledInSight } from '../src/features/timeline/follow';
 import { steadyTail } from '../src/features/timeline/smooth';
 
 /** An element whose animations are recorded; each runs on the given start time. */
@@ -138,7 +138,64 @@ describe('what the scroll moved since the newest words were drawn (follow.ts end
     expect(tl).toContain('endFollow(endMoved(el.scrollTop, snap, prevView)');
     expect(tl).not.toContain('const was = lastTop.current');
     // Recorded at the end of every change, as that change drew it.
-    expect(tl).toContain('const viewed = () => (wordsView = { scroll: el.scrollTop, snap });');
+    expect(tl).toContain('const viewed = () => (wordsView.current = { scroll: el.scrollTop, snap });');
+  });
+});
+
+describe('scroll the view travelled in sight is not growth (follow.ts travelledInSight, the review of 6 Dec, finding 2)', () => {
+  // The conversation keeps one mark: the scroll its newest words were last read at. This is what it does with it.
+  function view(scroll: number) {
+    const then = { scroll, snap: 0 };
+    return {
+      /** The follower's step, or a scroll event the page heard. */
+      scrolled(top: number, s: { byReader: boolean; laidOut: boolean } | 'follower') {
+        if (s === 'follower' || travelledInSight(s)) then.scroll = top;
+      },
+      /** The next change: how far the conversation is drawn from its place, the newest words where they stood. */
+      followed: (top: number) => endFollow(endMoved(top, 0, then), 3000, 3000, 700),
+    };
+  }
+  it('2A: the field wraps to a second line while the agent is quiet, then a line streams: only the line is followed', () => {
+    const v = view(1000);
+    // The dock grew 20 px: the follower takes the view there over some frames, no size changes, no observer answer.
+    for (const top of [1006, 1012, 1017, 1020]) v.scrolled(top, 'follower');
+    // The next streamed line (22 px): the end is kept at 1042.
+    expect(v.followed(1042)).toBe(22);
+    // Read against the last observer answer alone, the 20 px were followed again: drawn 42 px low, a drop and a rise.
+    expect(endFollow(endMoved(1042, 0, { scroll: 1000, snap: 0 }), 3000, 3000, 700)).toBe(42);
+  });
+  it('2B: a reader back within reach of the end, then growth: the gap glides from where the view stood', () => {
+    const v = view(1000);
+    v.scrolled(960, { byReader: true, laidOut: false });
+    v.scrolled(980, { byReader: true, laidOut: false });
+    // 28 px grow at the end, the end is kept at 1028: from where the view stood, 48 px.
+    expect(v.followed(1028)).toBe(48);
+  });
+  it('a scroll the browser made with a layout stays out: the anchoring case keeps its fix', () => {
+    const v = view(1000);
+    // A widget above the view grew 12 px; anchoring moved the scroll, and its scroll event comes with a layout.
+    v.scrolled(1012, { byReader: false, laidOut: true });
+    expect(endFollow(endMoved(1012, 0, { scroll: 1000, snap: 0 }), 3000, 3012, 700)).toBe(0);
+    expect(travelledInSight({ byReader: false, laidOut: true })).toBe(false);
+    // With no layout behind it (the follower's own writes echoing, a smooth scroll to the end) it travelled in sight.
+    expect(travelledInSight({ byReader: false, laidOut: false })).toBe(true);
+    expect(travelledInSight({ byReader: true, laidOut: true })).toBe(true);
+  });
+});
+
+describe('under a pixel is rounding in both branches (finding 6)', () => {
+  it('follows nothing for a fraction of a pixel with the words where they stood', () => {
+    for (const d of [0.5, 0.67, 0.85, -0.8]) expect(endFollow(d, 2933, 2933, 700)).toBe(0);
+    expect(endFollow(22, 2933, 2933, 700)).toBe(22);
+  });
+  it('still follows a whole pixel at the end, read a few hundredths short: the last line closing a pixel a frame', () => {
+    // Measured in the packaged app (2A, the turn's end): the scroll went down a whole pixel a frame and the room above
+    // the conversation took 0.03 px of it. Dropped as rounding, each of those frames stepped the text down.
+    expect(endFollow(endMoved(11803, 0.53, { scroll: 11804, snap: 0.5 }), 2933, 2933, 700)).toBeCloseTo(-1.03, 6);
+    expect(endFollow(-0.97, 2933, 2933, 700)).toBe(-0.97);
+    expect(endFollow(1, 2933, 2933, 700)).toBe(1);
+    // With the words moved by a pixel of their own rounding it is the same rule.
+    expect(endFollow(-28.615, 3000, 2972, 700)).toBe(0);
   });
 });
 
