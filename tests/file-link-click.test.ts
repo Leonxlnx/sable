@@ -51,6 +51,16 @@ describe('a plain click on a file link', () => {
     expect(h.ui).toEqual([]);
   });
 
+  it('shows a folder where it is, whatever the keys', () => {
+    openFileLink(click(), '/w/out/', '/w');
+    openFileLink(click({ ctrlKey: true }), 'D:/w/out' + String.fromCharCode(92), 'D:/w');
+    expect(h.calls).toEqual([
+      { method: 'fs.open', params: { path: '/w/out/', reveal: true } },
+      { method: 'fs.open', params: { path: 'D:/w/out' + String.fromCharCode(92), reveal: true } },
+    ]);
+    expect(h.ui).toEqual([]);
+  });
+
   it('with Ctrl goes to the bridge, which decides (Ctrl+Shift shows the folder)', () => {
     openFileLink(click({ ctrlKey: true }), '/w/main.py', '/w');
     openFileLink(click({ ctrlKey: true, shiftKey: true }), '/w/main.py', '/w');

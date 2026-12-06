@@ -1456,6 +1456,13 @@ const previews: Scenario = async ({ s }) => {
   s.finish({});
 };
 
+/** "Recite:" and a text: the Demo answers with exactly that text (an answer with links and paths of one's own choosing, for checks). */
+const RECITE = /^recite:\s*/i;
+const recite: Scenario = async ({ s, prompt }) => {
+  await s.say(prompt.trim().replace(RECITE, ''));
+  s.finish({});
+};
+
 /** A widget as real agents deliver it: some seconds of thinking, then the whole call at once. */
 const arrive: Scenario = async ({ s }) => {
   await s.think('Latency per route for the last day against the 300 ms budget. A bar per route reads faster than a table.');
@@ -2345,6 +2352,7 @@ export const SCENARIOS = {
   gallery: W.gallery,
   arrive,
   previews,
+  recite,
   share,
   browser,
   browserScript,
@@ -2422,6 +2430,7 @@ const GREETING = /^\s*(hi|hello|hey|hiya|yo|good (morning|afternoon|evening))\b[
 export function pickScenario(prompt: string, mode: string, rotation: number): { id: ScenarioId; rotated: boolean } {
   const text = prompt.trim();
   if (text.startsWith('/')) return { id: 'command', rotated: false };
+  if (RECITE.test(text)) return { id: 'recite', rotated: false };
   // A turn check's brief (server/core/check.ts): a read-only review, in plan mode too.
   if (text.startsWith(CHECK_LEAD)) return { id: 'turnCheck', rotated: false };
   if (mode === 'plan') return { id: 'plan', rotated: false };
