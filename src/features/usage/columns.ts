@@ -4,12 +4,27 @@ import { livePercent } from './room';
 import { usedPercent } from './words';
 
 /**
- * The two windows that decide whether an account can take work now, as columns: the 5-hour window
- * and the tightest week for the model in use (the week of all models, or that model's own week when
- * it is used more). Pure: the switcher's rows and the Settings › Usage table read accounts by it.
+ * An account's figures for the model in use, decided in ONE place: the footer's meter and figure,
+ * the first line of its tooltip, the account's row in the switcher (both lists) and the words a
+ * screen reader hears all read `accountColumns`, so one account shows one figure everywhere in one
+ * context. (They used to be two functions: the footer counted every window when the model was not
+ * known, the row only the windows of every model, so one account read 40% in the footer and 35% in
+ * its row.) Pure; Settings › Usage reads accounts by the same windows.
  *
- * A window that has not started or whose reset has passed reads as empty (0, `usedPercent`); a
- * window never read is no cell at all (the row draws a dash there, never 0%).
+ * - `five`: the tightest short window that holds back the model (the 5-hour window, or a model's own
+ *   5-hour limit when it is used more).
+ * - `week`: the tightest week that holds back the model (the week of all models, or the model's own
+ *   week when it is used more).
+ * - `lead`: the one figure, the more used of the two (among equals the one that resets later).
+ * - `ends`: when the week of all models ends, what is unused then is gone: the time the use-first
+ *   order ranks accounts that take work now by (`shared/use-first.ts`, `expiresAt`). The reset of
+ *   the 5-hour window is never in this column: it is the 5-hour cell's own, said in its tooltip and
+ *   in the limits beside the menu.
+ *
+ * A window that holds back no model in use counts nowhere here: with no model known, only the windows
+ * of every model count (`windowForModel`), as in the use-first order. A window that has not started or
+ * whose reset has passed reads as empty (0, `usedPercent`); a window never read is no cell at all (the
+ * row draws a dash there, never 0%).
  */
 
 export interface Cell {
@@ -23,8 +38,10 @@ export interface Cell {
 export interface Columns {
   five?: Cell;
   week?: Cell;
-  /** When the tighter of the two resets ("2h 10m", "3d"): undefined while both are empty or no reset is ahead. */
-  reset?: number;
+  /** The account's one figure: the more used of `five` and `week`. */
+  lead?: Cell;
+  /** When the week of all models ends ("3d", "27h"); undefined while it is not known or not begun. */
+  ends?: number;
 }
 
 /** A week (not the 5-hour window): seven days or more, or a week by its id when the agent gave no length. */
@@ -39,7 +56,7 @@ export const isModelWeek = (l: RateLimit) => isWeekWindow(l) && !!windowModel(l)
 const cell = (l: RateLimit, now: number): Cell => ({ limit: l, pct: usedPercent(l, now), ...(l.resetsAt && l.resetsAt > now ? { resetsAt: l.resetsAt } : {}) });
 
 /** The window used most; among equals the one that resets later (it holds longer). */
-function most(list: RateLimit[], now: number): RateLimit | undefined {
+function most(list: readonly RateLimit[], now: number): RateLimit | undefined {
   let best: RateLimit | undefined;
   for (const l of list) {
     if (!best) best = l;
@@ -52,22 +69,34 @@ function most(list: RateLimit[], now: number): RateLimit | undefined {
   return best;
 }
 
+/** The model as `windowForModel` takes it; an empty one is no model. */
+type ModelRef = { id?: string; name?: string } | string | undefined;
+
 /**
- * An account's two columns for `model` (its id or name; undefined: the weeks of every model only).
+ * An account's figures for `model` (its id or name; undefined: only the windows of every model).
  * Undefined cells were never read.
  */
-export function accountColumns(limits: readonly RateLimit[] | undefined, model: { id?: string; name?: string } | string | undefined, now: number): Columns {
-  const list = limits ?? [];
-  const five = list.find(isSessionWindow);
-  const week = most(list.filter((l) => isWeekWindow(l) && windowForModel(l, model)), now);
+export function accountColumns(limits: readonly RateLimit[] | undefined, model: ModelRef, now: number): Columns {
+  const list = (limits ?? []).filter((l) => windowForModel(l, model));
+  const weeks = list.filter(isWeekWindow);
+  const shorts = list.filter((l) => !isWeekWindow(l));
+  // The 5-hour window of every model leads its column; a model's own short limit only when used more.
+  const session = shorts.find(isSessionWindow);
+  const five = most(session ? [session, ...shorts.filter((l) => l !== session)] : shorts, now);
+  const week = most(weeks, now);
   const out: Columns = {};
   if (five) out.five = cell(five, now);
   if (week) out.week = cell(week, now);
-  // The tighter one decides when the account is free again: the higher share, among equals the later reset.
-  const pair = [out.five, out.week].filter((c): c is Cell => !!c && c.pct > 0);
-  const tight = pair.sort((a, b) => b.pct - a.pct || (b.resetsAt ?? 0) - (a.resetsAt ?? 0))[0];
-  if (tight?.resetsAt) out.reset = tight.resetsAt;
+  const lead = most([five, week].filter((l): l is RateLimit => !!l), now);
+  if (lead) out.lead = lead === five ? out.five : out.week;
+  const all = (limits ?? []).find(isAllModelsWeekly) ?? (limits ?? []).find((l) => isWeekWindow(l) && !windowModel(l));
+  if (all?.resetsAt && all.resetsAt > now) out.ends = all.resetsAt;
   return out;
+}
+
+/** The account's one figure for `model` (the footer's meter and figure): `accountColumns`' lead. */
+export function accountFigure(limits: readonly RateLimit[] | undefined, model: ModelRef, now: number): Cell | undefined {
+  return accountColumns(limits, model, now).lead;
 }
 
 export interface TableCells {
@@ -106,4 +135,20 @@ export function modelWeekColumns(accounts: readonly (readonly RateLimit[] | unde
     for (const l of limits ?? [])
       if (isModelWeek(l) && !seen.has(l.id)) seen.set(l.id, l.label.split('·').pop()!.trim() || windowModel(l)!);
   return [...seen].map(([id, name]) => ({ id, name }));
+}
+
+/** One window of an account's tooltip: its figure, whether it is the account's one figure, whether it holds back the model in use. */
+export interface TipRow {
+  limit: RateLimit;
+  pct: number;
+  /** The window the footer's figure is (`accountFigure`): the tooltip's lead, in full ink. */
+  lead: boolean;
+  /** It holds back the model in use; another model's week is listed, quieter, and never leads. */
+  counts: boolean;
+}
+
+/** The tooltip's windows, in the order given: each with its figure, the lead marked (the footer's figure), another model's week marked as not counting. */
+export function tipRows(windows: readonly RateLimit[], model: ModelRef, now: number): TipRow[] {
+  const lead = accountFigure(windows, model, now)?.limit;
+  return windows.map((l) => ({ limit: l, pct: usedPercent(l, now), lead: l === lead, counts: windowForModel(l, model) }));
 }

@@ -64,10 +64,13 @@ export function matchesWindowModel(own: string, model: string | { id?: string; n
 
 /**
  * The windows that hold back `model`: every model's windows and that model's own. With no model
- * known, all of them. The account's one figure (the desktop's footer and switcher, the phone's
- * account meters) reads only these, so another model's full week never reads as the account's.
+ * known, only every model's windows, by the same rule as `windowForModel` (and the use-first order,
+ * which counts the week of all models alone then). The account's one figure (the desktop's footer and
+ * switcher, the phone's account meters) reads only these, so another model's full week never reads as
+ * the account's. It used to take every window when no model was known while the switcher's rows took
+ * every model's only: one account read 40% (a Fable week) in the footer and 35% in its row.
  */
 export function windowsForModel<T extends RateLimit>(limits: readonly T[] | undefined, model: string | { id?: string; name?: string } | undefined): T[] {
   if (!limits) return [];
-  return model ? limits.filter((l) => windowForModel(l, model)) : [...limits];
+  return limits.filter((l) => windowForModel(l, model));
 }

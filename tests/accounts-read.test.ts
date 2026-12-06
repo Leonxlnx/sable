@@ -1,6 +1,6 @@
 /**
  * Accounts that are easy to read: the switcher's two columns (the 5-hour window and the tightest week
- * for the model in use, then when the tighter one resets), the Settings › Usage table's cells, the
+ * for the model in use, then when the week ends), the Settings › Usage table's cells, the
  * line that says what Sable does at a limit, and what a pick in a chat does (move it now, or after
  * its turn, once).
  */
@@ -43,10 +43,11 @@ describe('the switcher’s columns', () => {
     expect(accountColumns(limits, undefined, now).week?.limit.id).toBe('seven_day');
   });
 
-  it('says when the tighter one resets, and nothing while both are empty', () => {
-    expect(accountColumns([five(96, now + 2 * H), week(40)], undefined, now).reset).toBe(now + 2 * H);
-    expect(accountColumns([five(10, now + 2 * H), week(40)], undefined, now).reset).toBe(week(40).resetsAt);
-    expect(accountColumns([five(0), week(0)], undefined, now).reset).toBeUndefined();
+  it('says when the week ends, never the 5-hour reset (account-one-figure.test.ts)', () => {
+    expect(accountColumns([five(96, now + 2 * H), week(40)], undefined, now).ends).toBe(week(40).resetsAt);
+    expect(accountColumns([five(10, now + 2 * H), week(40)], undefined, now).ends).toBe(week(40).resetsAt);
+    expect(accountColumns([five(0), week(0)], undefined, now).ends).toBe(week(0).resetsAt);
+    expect(accountColumns([five(96, now + 2 * H)], undefined, now).ends).toBeUndefined();
     expect(shortReset(2 * H + 10 * 60_000)).toBe('2h 10m');
     expect(shortReset(3 * 24 * H + 2 * H)).toBe('3d');
     expect(shortReset(45 * 60_000)).toBe('45m');

@@ -117,23 +117,40 @@
 }
 
 /* Its tooltip: who it is in full, then each window's use and reset in columns. */
+/* One grid for the whole tip: every window's name, figure and reset stand in columns as wide as
+   their longest entry ("resets 29 Nov, 00:00", a week away), so no reset runs into the tip's edge. */
 .acs-tip {
   display: grid;
-  gap: 3px;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 3px 12px;
   padding: 3px 0;
 }
 
-/* The reset's column fits its longest form on one line ("29 Nov, 00:00", a week away). */
+.acs-tip-head,
+.acs-tip-pace {
+  grid-column: 1 / -1;
+}
+
 .acs-tip-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto 92px;
-  column-gap: 12px;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   font-weight: var(--w-regular);
   color: var(--text-2);
 }
 
 .acs-tip-pct {
   text-align: right;
+}
+
+/* The window the footer's figure is: the tooltip's lead, in full ink. */
+.acs-tip-row[data-lead] {
+  color: var(--text);
+}
+
+/* Another model's week holds back nothing in use: listed, a step quieter, never the lead. */
+.acs-tip-row[data-other] {
+  color: var(--text-3);
 }
 
 .acs-tip-pct[data-level='amber'] {
@@ -690,25 +707,33 @@
 
 /* ── the switcher with many accounts: filter, folding groups, room left (ManyAccounts.tsx) ── */
 
-/* The filter is the menu's first row, not a field with a shape of its own (as the model menu's
-   search): a row's height and padding, its icon on the rows' mark column, its words on the names'
-   column, and under it the menu's own hairline (a .menu-sep in the markup). */
+/* The filter is a calm well in the pane's inset: a row's height, the row's radius (the pane's less
+   its padding), a darker fill with one even hairline, its icon on the rows' mark column and its words
+   on the names' column. Its hairline turns soft ivory for a focus the person gave, as every field. */
 .acs-filter {
   display: flex;
   align-items: center;
   gap: 9px;
   height: 28px;
+  margin-bottom: 4px;
   padding: 0 8px;
-  color: var(--text-3);
+  border-radius: calc(var(--r-float) - 4px);
+  background-color: var(--well);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--text-4);
+  cursor: text;
+}
+
+.acs-filter:has(.acs-filter-input:focus-visible) {
+  background-color: var(--well-strong);
+  box-shadow: inset 0 0 0 1px var(--focus-field);
+  color: var(--text-2);
 }
 
 .acs-filter svg {
   flex-shrink: 0;
 }
 
-.acs-filter:focus-within {
-  color: var(--text-2);
-}
 
 .acs-filter-input {
   flex: 1;
@@ -723,7 +748,7 @@
 }
 
 .acs-filter-input::placeholder {
-  color: var(--text-3);
+  color: var(--text-4);
 }
 
 .acs-list {
@@ -737,15 +762,15 @@
   margin-top: 4px;
 }
 
+/* A group's head is quiet: the agent's mark and name a step back from the accounts, its total across
+   them in the week's column (meter and figure on the rows' edges), the caret in the check's column. */
 .acs-group-head {
   min-height: 28px;
-  color: var(--text-2);
+  color: var(--text-3);
 }
 
-/* The head's last column is the rows' last column (the week's end): the caret ends on the figures'
-   right edge, and what is left across the accounts ends where the rows' percent ends. */
-.acs-group-head .acs-end {
-  width: 26px;
+.acs-group-head .acs-pct {
+  color: var(--text-3);
 }
 
 .acs-fold {
@@ -757,7 +782,13 @@
   rotate: -90deg;
 }
 
-/* Rows of a group sit on the header's text column; the first column holds the row's mark (the check of the account in use). */
+/* Rows of a group stand on the head's names' column: the mark's column is left empty. */
+.acs-indent {
+  width: 14px;
+  flex-shrink: 0;
+}
+
+/* "Add account", "Manage accounts": their icon on the rows' mark column. */
 .acs-check-col {
   display: inline-grid;
   place-items: center;
@@ -765,32 +796,20 @@
   flex-shrink: 0;
 }
 
-/* When the account's week ends: the figure the list is ordered by. */
-.acs-ends {
-  flex-shrink: 0;
-  width: 26px;
-  text-align: right;
-  font-size: var(--t-small);
-  color: var(--text-3);
-}
-
-.acs-ends[data-state='held'],
-.acs-ends[data-state='spent'] {
-  color: var(--text-4);
-}
-
 /* How full a window is, as the Usage page draws one: a thin meter and the percent used. */
+/* The percent's column holds "100%" with the same air after the meter as "9%". */
 .acs-used {
   display: inline-grid;
-  grid-template-columns: 24px 30px;
+  grid-template-columns: 24px 32px;
   align-items: center;
-  column-gap: 4px;
+  column-gap: 6px;
   flex-shrink: 0;
-  width: 58px;
+  width: 62px;
 }
 
-/* A row's figures in fixed columns, named once in the menu's head: the 5-hour window, the
-   tightest week for the model in use, then when the tighter one resets. */
+/* A row's figures in fixed columns, named once in the head over them: the 5-hour window, the
+   tightest week for the model in use, then when the week ends (always the week: the 5-hour reset is
+   its cell's tooltip). Every column is the same in the short list, the long list and a group's head. */
 .acs-tail {
   position: relative;
   display: inline-flex;
@@ -807,7 +826,7 @@
 
 .acs-reset {
   flex-shrink: 0;
-  width: 46px;
+  width: 40px;
   font-size: var(--t-small);
   text-align: right;
   white-space: nowrap;
@@ -846,7 +865,9 @@
   visibility: hidden;
 }
 
-/* The menu's head: the columns' names, once, over the figures they name. */
+/* The columns' names, once, directly over the figures they name: the cells of a row (the menu
+   row's padding and gap, the same figure cells and check column), so each name stands on its
+   column's edge. In the long list it is the first row of the list itself. */
 .acs-head {
   display: flex;
   align-items: center;
@@ -855,6 +876,7 @@
   padding: 0 8px;
   font-size: var(--t-small);
   color: var(--text-3);
+  white-space: nowrap;
   user-select: none;
 }
 
@@ -866,8 +888,10 @@
   display: block;
 }
 
+/* "Week ends" is wider than its figures: it ends on their right edge and runs into the gap before it. */
 .acs-reset.acs-col {
-  text-align: right;
+  display: flex;
+  justify-content: flex-end;
 }
 
 /* Too short for the dithered edge the wider meters carry: a plain fill. */
@@ -1105,7 +1129,7 @@
 /* An account billed per token: one word where the windows stand, ending on the reset column's edge. */
 .acs-figs.acs-none {
   justify-content: flex-end;
-  width: calc(58px * 2 + 46px + 20px);
+  width: calc(62px * 2 + 40px + 20px);
   font-size: var(--t-small);
   color: var(--text-3);
 }

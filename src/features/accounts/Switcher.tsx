@@ -13,14 +13,14 @@ import { Icon } from '@/icons';
 import { login, openSettings, readStaleFullLimits, refreshLimits, setDefaultAccount } from '@/state/actions';
 import { accountName, useFocusAccount } from '@/state/hooks';
 import { accountKey, useStore } from '@/state/store';
-import { ManyAccounts, MANY_ACCOUNTS, MarkCell, planOf, AccountStatus, usePool } from './ManyAccounts';
+import { ManyAccounts, MANY_ACCOUNTS, MarkCell, planOf, AccountStatus } from './ManyAccounts';
 import { useAccountOrder } from './order';
 import { Figures, FiguresHead, figuresWords, useModelInUse, useWindows } from './Figures';
 import { chatBusy, pendingMove, pickForChat, rowAct, type ChatPick } from './move-pick';
-import { poolUsedPercent } from '@/features/usage/plans';
 import { planBeside } from '@/features/connect/plan';
 import { evenPaceLine } from '@/features/usage/even-pace';
-import { resetsText, usedForModel, usedPercent, usedText } from '@/features/usage/words';
+import { resetsText, usedText } from '@/features/usage/words';
+import { accountFigure, tipRows } from '@/features/usage/columns';
 import { accountAgents, accountInUse, accountMark, accountsOf, markWords, openAddAccount, planWord } from './model';
 import { signedOut } from '@/lib/sign-in';
 
@@ -55,9 +55,11 @@ const FOCUS_IN_USE = {
 /**
  * The sidebar footer's account switcher. The row is one line that fits the narrowest sidebar: the
  * agent's mark, one name (the account's label when the agent has several, its plan otherwise) and
- * how much of its most used window is used as a short meter and figure, the same figure its row in
- * the menu shows. The tooltip says it in full (plan, every window and its reset, how much of the
- * agent's weeks is used across its accounts: always as used, `usage/words.ts`). It opens every
+ * the account's one figure as a short meter and figure (`accountFigure`, usage/columns.ts: the more
+ * used of the two windows its row in the menu shows, for the model in use). The tooltip says that
+ * account in full and only that account: its plan, every window with its figure and reset (the
+ * figure's window leads in full ink) and the pace; the agent's total over all its accounts belongs to
+ * the long list's group head, never to one account. It opens every
  * agent's accounts as rows with the plan and how full each is, the account in use checked (the open
  * chat's own; `accountMark` in model.ts). Pointing at a row (or
  * moving to it with the keys) shows that account's limits beside the menu. Picking one makes it the
@@ -107,20 +109,18 @@ export function AccountSwitcher() {
   // end is still said on its row ("After this turn"); no other row offers anything.
   const chat: ChatPick | undefined = chatId && chatProvider && chatAccount && (mayCall('session.switchAccount') || pending) ? { id: chatId, provider: chatProvider, accountId: chatAccount, busy: chatIsBusy, pending, ...(mayCall('session.switchAccount') ? {} : { readOnly: true }) } : undefined;
 
-  const pool = usePool(focus, providers[focus]);
   const on = !!current?.auth.loggedIn;
   const name = triggerName(focus, current, several);
   // The ring is drawn, not read: its figure goes into the control's name.
   const windows = useAccountWindows(focus, current?.id ?? DEFAULT_ACCOUNT).limits;
   const now = useNow();
   const model = useModelInUse(focus);
-  const used = on ? usedForModel(windows, model, now) : undefined;
+  const used = on ? accountFigure(windows, model, now) : undefined;
   const described = [
     PROVIDER_NAME[focus],
     several && current ? accountName(current) : undefined,
     on ? (plan ? `${plan} plan` : undefined) : current?.auth.checking ? undefined : 'not signed in',
     used ? `${used.limit.label} ${usedText(used.pct)}` : undefined,
-    pool ? `${usedText(poolUsedPercent(pool))} across its accounts` : undefined,
   ]
     .filter(Boolean)
     .join(', ');
@@ -140,7 +140,7 @@ export function AccountSwitcher() {
       modal={false}
     >
       {/* The row is one name and one mark; who it is in full (plan, every window, its reset) is the tooltip's and the menu's. */}
-      <Tip label={<TriggerTip provider={focus} account={current} several={several} plan={plan} pool={pool} />} side="top">
+      <Tip label={<TriggerTip provider={focus} account={current} several={several} plan={plan} model={model} />} side="top">
         <RM.Trigger asChild>
           <button type="button" className="acs-trigger" aria-label={`${described}. Accounts`}>
             <span className="acs-trigger-mark" aria-hidden>
@@ -166,7 +166,8 @@ export function AccountSwitcher() {
           loop
           {...FOCUS_IN_USE}
         >
-          <FiguresHead />
+          {/* The columns' names over the short list's rows; the long list has them over its own rows, under the filter. */}
+          {!many && <FiguresHead />}
           {many && (
             <ManyAccounts
               agents={agents}
@@ -335,13 +336,13 @@ function triggerName(provider: ProviderId, account: AccountInfo | undefined, sev
 
 /**
  * How much of the account's most used window is used, as the one usage meter (shorter) and its
- * figure ("59%"): the windows the account's row in the menu shows for the model in use (`usedForModel`).
+ * figure ("59%"): the account's one figure (`accountFigure`), the more used of its row's two windows.
  * Amber from 80% used, red when used up, on the meter alone. Nothing until the account has figures.
  */
 function LimitMeter({ provider, accountId, model }: { provider: ProviderId; accountId: string; model: { id?: string; name?: string } | undefined }) {
   const { limits } = useAccountWindows(provider, accountId);
   const now = useNow();
-  const figure = usedForModel(limits, model, now);
+  const figure = accountFigure(limits, model, now);
   if (!figure) return null;
   const used = figure.pct;
   const level = windowLevel(figure.limit, now);
@@ -355,24 +356,29 @@ function LimitMeter({ provider, accountId, model }: { provider: ProviderId; acco
   );
 }
 
-/** The trigger's tooltip: who it is in full, then every window with how much of it is used and when it resets. */
-function TriggerTip({ provider, account, several, plan, pool }: { provider: ProviderId; account: AccountInfo | undefined; several: boolean; plan: string | undefined; pool: ReturnType<typeof usePool> }) {
+/**
+ * The trigger's tooltip: who it is (agent, account, plan), then every window of that account with
+ * how much of it is used and when it resets, and its pace under it. The window the footer's figure is
+ * leads in full ink; another model's week, which holds back nothing in use, is quieter. One account
+ * only: no total across the agent's accounts.
+ */
+function TriggerTip({ provider, account, several, plan, model }: { provider: ProviderId; account: AccountInfo | undefined; several: boolean; plan: string | undefined; model: { id?: string; name?: string } | undefined }) {
   const { limits } = useAccountWindows(provider, account?.id ?? DEFAULT_ACCOUNT);
   const now = useNow();
   const on = !!account?.auth.loggedIn;
   const head = [PROVIDER_NAME[provider], account && several ? accountName(account) : undefined, on ? (plan ? `${plan} plan` : undefined) : account?.auth.checking ? undefined : 'Not signed in'].filter(Boolean).join(' · ');
-  const windows = on ? orderWindows(limits) : [];
+  const rows = on ? tipRows(orderWindows(limits), model, now) : [];
   return (
     <span className="acs-tip">
       <span className="acs-tip-head">{head}</span>
-      {windows.map((l) => {
+      {rows.map(({ limit: l, pct, lead, counts }) => {
         const even = evenPaceLine(l, now);
         return (
           <Fragment key={l.id}>
-            <span className="acs-tip-row">
+            <span className="acs-tip-row" data-lead={lead || undefined} data-other={!counts || undefined}>
               <span className="acs-tip-label">{l.label}</span>
               <span className="acs-tip-pct num" data-level={windowLevel(l, now)}>
-                {usedText(usedPercent(l, now))}
+                {usedText(pct)}
               </span>
               <span className="acs-tip-reset num">{resetsText(l.resetsAt, now) ?? ''}</span>
             </span>
@@ -381,7 +387,6 @@ function TriggerTip({ provider, account, several, plan, pool }: { provider: Prov
           </Fragment>
         );
       })}
-      {pool && <span className="acs-tip-pool num">{usedText(poolUsedPercent(pool))} across its accounts</span>}
     </span>
   );
 }

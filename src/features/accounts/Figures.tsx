@@ -2,18 +2,21 @@ import { useMemo, type CSSProperties } from 'react';
 import type { ModelInfo, ProviderId, RateLimit } from '@shared/protocol';
 import { accountColumns, type Cell } from '@/features/usage/columns';
 import { duration } from '@/features/usage/format';
-import { usedText } from '@/features/usage/words';
+import { resetsText, usedText } from '@/features/usage/words';
+import { shortUntil } from './order';
 import { windowLevel } from '@/features/usage/format';
 import { modelInUse } from './model';
 import { accountKey, useStore } from '@/state/store';
 
 /**
  * The switcher's columns for one account: the 5-hour window and the tightest week for the model in
- * use, each a short meter with its figure, then when the tighter one resets. A window never read is
- * a dash; one not started or reset reads as empty. The level is the meter's alone.
+ * use, each a short meter with its figure, then when the week ends. All three come from
+ * `accountColumns` (usage/columns.ts), the one place an account's figures are decided: the footer's
+ * meter is its `lead`. A window never read is a dash; one not started or reset reads as empty. The
+ * level is the meter's alone.
  */
 
-/** "2h 10m" within a day, "3d" further out: short enough for the reset column. */
+/** "2h 10m" within a day, "3d" further out. */
 export function shortReset(ms: number): string {
   if (ms < 86_400_000) return duration(ms);
   return `${Math.round(ms / 86_400_000)}d`;
@@ -48,16 +51,18 @@ export function useModelInUse(provider: ProviderId): { id?: string; name?: strin
   }, [chatModel, defaultModel, sessionModels, caps, provider]);
 }
 
-function Meter({ cell, label }: { cell: Cell | undefined; label: string }) {
+/** A cell's meter and figure; its tooltip names the window, its use and its reset (the 5-hour reset lives here, not in the week's column). */
+export function Meter({ cell, label, now }: { cell: Cell | undefined; label: string; now: number }) {
   if (!cell)
     return (
       <span className="acs-used" aria-hidden title={`${label}: not read yet`}>
         <span className="acs-dash">–</span>
       </span>
     );
-  const level = windowLevel(cell.limit, Date.now());
+  const level = windowLevel(cell.limit, now);
+  const reset = resetsText(cell.resetsAt, now);
   return (
-    <span className="acs-used" aria-hidden title={`${cell.limit.label}: ${usedText(cell.pct)}`}>
+    <span className="acs-used" aria-hidden title={`${cell.limit.label}: ${usedText(cell.pct)}${reset ? `, ${reset}` : ''}`}>
       <span className="meter acs-meter" data-level={level}>
         <span className="meter-fill" style={{ '--p': Math.max(cell.pct, cell.pct > 0 ? 3 : 0) / 100 } as CSSProperties} />
       </span>
@@ -66,7 +71,17 @@ function Meter({ cell, label }: { cell: Cell | undefined; label: string }) {
   );
 }
 
-/** The figures of one row: two meters and the reset, in fixed columns. */
+/** When the week ends, in the fewest characters ("15h", "3d"); empty while it is not known. */
+export function EndsCell({ ends, now }: { ends: number | undefined; now: number }) {
+  const text = shortUntil(ends, now);
+  return (
+    <span className="acs-reset num" aria-hidden title={text ? `Week ends in ${text}; what is unused then is gone` : undefined}>
+      {text}
+    </span>
+  );
+}
+
+/** The figures of one row: two meters and the week's end, in fixed columns. */
 export function Figures({ provider, accountId, model, now, unmetered }: { provider: ProviderId; accountId: string; model: { id?: string; name?: string } | undefined; now: number; unmetered?: boolean }) {
   const limits = useWindows(provider, accountId);
   const cols = useMemo(() => accountColumns(limits, model, now), [limits, model, now]);
@@ -74,11 +89,9 @@ export function Figures({ provider, accountId, model, now, unmetered }: { provid
   if (unmetered) return <span className="acs-figs acs-none">No plan limits</span>;
   return (
     <span className="acs-figs">
-      <Meter cell={cols.five} label="5-hour" />
-      <Meter cell={cols.week} label="Week" />
-      <span className="acs-reset num" aria-hidden>
-        {cols.reset ? shortReset(cols.reset - now) : ''}
-      </span>
+      <Meter cell={cols.five} label="5-hour" now={now} />
+      <Meter cell={cols.week} label="Week" now={now} />
+      <EndsCell ends={cols.ends} now={now} />
     </span>
   );
 }
@@ -87,10 +100,16 @@ export function Figures({ provider, accountId, model, now, unmetered }: { provid
 export function figuresWords(limits: RateLimit[], model: { id?: string; name?: string } | undefined, now: number): string {
   const cols = accountColumns(limits, model, now);
   const part = (name: string, c: Cell | undefined) => (c ? `${name} ${usedText(c.pct)}` : `${name} not read yet`);
-  return [part('5-hour', cols.five), part('week', cols.week), cols.reset ? `resets in ${shortReset(cols.reset - now)}` : ''].filter(Boolean).join(', ');
+  const ends = shortUntil(cols.ends, now);
+  return [part('5-hour', cols.five), part('week', cols.week), ends ? `week ends in ${ends}` : ''].filter(Boolean).join(', ');
 }
 
-/** The menu's head: the columns named once. */
+/**
+ * The columns named once, directly over the figures they name: the same cells as a row (the name's
+ * room, two meter cells, the week's end, the check's column), so every head stands on its column's
+ * edge. In the long list it is the list's first row, inside the scroller, so a scrollbar narrows the
+ * head with the rows.
+ */
 export function FiguresHead() {
   return (
     <div className="acs-head" aria-hidden>
@@ -98,7 +117,7 @@ export function FiguresHead() {
       <span className="acs-figs">
         <span className="acs-used acs-col">5-hour</span>
         <span className="acs-used acs-col">Week</span>
-        <span className="acs-reset acs-col">Resets</span>
+        <span className="acs-reset acs-col">Week ends</span>
       </span>
       <span className="acs-end" />
     </div>

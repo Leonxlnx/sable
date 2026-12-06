@@ -6,7 +6,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Capabilities, ModelInfo, RateLimit } from '@shared/protocol';
 import { windowsForModel } from '@shared/limit-windows';
-import { usedForModel } from '../src/features/usage/words';
+import { accountFigure as usedForModel } from '../src/features/usage/columns';
 import { modelInUse } from '../src/features/accounts/model';
 
 vi.mock('@desk/features/connect/plan', async () => await import('../src/features/connect/plan'));
@@ -31,9 +31,10 @@ describe('the account meter on the phone', () => {
     // The model's own week counts for that model.
     const deep = modelInUse('demo-deep', undefined, MODELS);
     expect(meterWindow(LIMITS, deep, used)?.id).toBe('model_deep');
-    // Nothing known: every window counts.
-    expect(meterWindow(LIMITS, undefined, used)?.id).toBe('model_deep');
-    expect(windowsForModel(LIMITS, undefined)).toHaveLength(3);
+    // Nothing known: the windows of every model count, as on the desktop (account-one-figure.test.ts).
+    expect(meterWindow(LIMITS, undefined, used)?.id).toBe('seven_day');
+    expect(usedForModel(LIMITS, undefined, NOW)?.limit.id).toBe('seven_day');
+    expect(windowsForModel(LIMITS, undefined)).toHaveLength(2);
   });
 
   it('picks the chat model, else the default for new chats, else the agent default', () => {

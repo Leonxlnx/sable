@@ -6,7 +6,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { RateLimit } from '../shared/protocol';
-import { accountUsed, usedForModel, resetsLine, resetsText, usedPercent, usedText, windowState } from '../src/features/usage/words';
+import { accountUsed, resetsLine, resetsText, usedPercent, usedText, windowState } from '../src/features/usage/words';
+import { accountFigure as usedForModel } from '../src/features/usage/columns';
 import { poolTotals, poolUsedPercent, poolWeeksText } from '../src/features/usage/plans';
 import { limitLine } from '../src/features/usage/scope';
 
@@ -46,15 +47,15 @@ describe("the footer's figure (N7)", () => {
     expect(usedForModel(limits, { id: 'demo-large', name: 'Demo Large' }, NOW)).toMatchObject({ pct: 30, limit: { id: 'seven_day' } });
     // On the model whose week is full, it is.
     expect(usedForModel(limits, { id: 'demo-deep', name: 'Demo Deep' }, NOW)).toMatchObject({ pct: 100, limit: { id: 'model_deep' } });
-    // No model known: every window, as before.
-    expect(usedForModel(limits, undefined, NOW)!.pct).toBe(100);
+    // No model known: only the windows of every model, as the switcher's rows and use first (account-one-figure.test.ts).
+    expect(usedForModel(limits, undefined, NOW)).toMatchObject({ pct: 30, limit: { id: 'seven_day' } });
   });
 
   it('is what the switcher footer draws and names', async () => {
     const { readFileSync } = await import('node:fs');
     const src = readFileSync(new URL('../src/features/accounts/Switcher.tsx', import.meta.url), 'utf8');
-    expect(src).toContain('const used = on ? usedForModel(windows, model, now) : undefined;');
-    expect(src).toContain('const figure = usedForModel(limits, model, now);');
+    expect(src).toContain('const used = on ? accountFigure(windows, model, now) : undefined;');
+    expect(src).toContain('const figure = accountFigure(limits, model, now);');
     expect(src).not.toMatch(/accountUsed\(/);
   });
 });

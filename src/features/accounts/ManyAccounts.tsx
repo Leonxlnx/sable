@@ -5,19 +5,17 @@ import { ProviderMark, PROVIDER_NAME } from '@/art/Logo';
 import { isApiKey, planText, windowLevel } from '@/features/usage/format';
 import { poolTotals, poolUsedPercent, poolWeeksText, type PoolInput, type PoolTotal } from '@/features/usage/plans';
 import { roomRow, type RoomInput, type RoomRow } from '@/features/usage/room';
-import { accountUsed, usedPercent, usedText } from '@/features/usage/words';
+import { usedPercent } from '@/features/usage/words';
+import { accountFigure } from '@/features/usage/columns';
 import { Icon } from '@/icons';
 import { useNow } from '@/lib/useNow';
 import { signedOut } from '@/lib/sign-in';
 import { accountName } from '@/state/hooks';
 import { accountKey, useStore } from '@/state/store';
-import { Tip } from '@/ui';
 import { accountMark, accountsOf, markWords, planWord, type AccountMark } from './model';
 import { planBeside } from '@/features/connect/plan';
-import { heldOrder, rankWords, shortUntil, useFirstRanks } from './order';
-import type { UseFirstRank } from '@shared/use-first';
-import { appliesTo } from '@/features/usage/scope';
-import { Figures, figuresWords, useModelInUse, useWindows } from './Figures';
+import { heldOrder, useFirstRanks } from './order';
+import { Figures, FiguresHead, figuresWords, useModelInUse, useWindows } from './Figures';
 import { rowAct, type ChatPick } from './move-pick';
 
 /** From this many accounts on, the switcher filters, groups and orders its accounts. */
@@ -190,7 +188,7 @@ export function ManyAccounts({
 
   return (
     <div className="acs-many" onKeyDown={onListKey}>
-      {/* The menu's first row: it arrives with the rows, and the menu's own hairline closes it. */}
+      {/* The menu's first row, a calm well in the pane's inset: it arrives with the rows. */}
       <label className="acs-filter" data-arrive-row>
         <Icon name="search" size={14} />
         <input
@@ -206,8 +204,9 @@ export function ManyAccounts({
           autoComplete="off"
         />
       </label>
-      <RM.Separator className="menu-sep" />
       <div className="acs-list scroll" ref={list}>
+        {/* The columns' names stand directly over the rows they name, in the list's own width. */}
+        {shown.length > 0 && <FiguresHead />}
         {shown.length === 0 && <p className="acs-empty">No account matches “{q}”.</p>}
         {shown.map((g) => {
           const folded = !q && collapsed.has(g.id);
@@ -233,7 +232,7 @@ export function ManyAccounts({
               >
                 <ProviderMark provider={g.id} size={14} className="acs-mark" />
                 <span className="acs-name truncate">{PROVIDER_NAME[g.id]}</span>
-                {g.pool ? <PoolUsed total={g.pool} /> : <span className="acs-left num">{free} of {g.rows.length} with room</span>}
+                {g.pool ? <PoolCells total={g.pool} /> : <span className="acs-left num">{free} of {g.rows.length} with room</span>}
                 <span className="acs-end">
                   <Icon name="caret-down" size={11} className="acs-fold" />
                 </span>
@@ -269,13 +268,8 @@ function ManyRow({ row, now, act, inUse, single, onPeek, onSelect }: { row: Room
       onSelect={onSelect}
       aria-label={`${PROVIDER_NAME[provider]}, ${row.input.name}${plan ? `, ${plan}` : ''}${signedOut(account.auth) ? ', not signed in' : figures}${markWords(mark)}${act ? `, ${act.words.toLowerCase()}` : ''}`}
     >
-      {single ? (
-        <ProviderMark provider={provider} size={14} className="acs-mark" />
-      ) : (
-        <span className="acs-check-col" aria-hidden>
-          <MarkCell mark={mark} />
-        </span>
-      )}
+      {/* A group's rows stand on the names' column under its head (the mark's column left empty). */}
+      {single ? <ProviderMark provider={provider} size={14} className="acs-mark" /> : <span className="acs-indent" aria-hidden />}
       <span className="acs-name truncate">{single ? PROVIDER_NAME[provider] : row.input.name}</span>
       {account.auth.loggedIn ? (
         <span className="acs-tail">
@@ -285,7 +279,8 @@ function ManyRow({ row, now, act, inUse, single, onPeek, onSelect }: { row: Room
       ) : (
         <AccountStatus checking={account.auth.checking} />
       )}
-      <span className="acs-end" />
+      {/* The check's column, at the end as in every menu (the group head's caret stands in it). */}
+      <span className="acs-end">{!single && <MarkCell mark={mark} />}</span>
     </RM.Item>
   );
 }
@@ -311,21 +306,6 @@ export function AccountStatus({ checking }: { checking?: boolean }) {
     <span className="acs-tail">
       <span className="acs-figs acs-none acs-out">Not signed in</span>
       <span className="acs-act acs-signin">Sign in</span>
-    </span>
-  );
-}
-
-/**
- * When an account's week ends (what is unused then is gone): the figure the list is ordered by,
- * soonest first. Dim for an account that does not take work now (held, used up); empty when its
- * week is not known.
- */
-export function EndsCell({ rank, now }: { rank: UseFirstRank | undefined; now: number }) {
-  const at = rank?.state === 'held' ? (rank.until ?? rank.expiresAt) : rank?.expiresAt;
-  const text = rank && rank.state !== 'off' && rank.state !== 'unknown' ? shortUntil(at, now) : '';
-  return (
-    <span className="acs-ends num" data-state={rank?.state} title={rankWords(rank, now) || undefined} aria-hidden>
-      {text}
     </span>
   );
 }
@@ -359,16 +339,31 @@ export function AccountUsed({ provider, accountId, model }: { provider: Provider
     return known?.length ? known : s.limits[key];
   });
   const now = useNow();
-  // For a session, only the windows that hold back its model: another model's full week is not this chat's.
-  return <UsedCell limit={accountUsed(model ? limits?.filter((l) => appliesTo(l, model)) : limits, now)?.limit} now={now} />;
+  // The account's one figure for the chat's model (`accountFigure`): the footer and the switcher's row read the same.
+  return <UsedCell limit={accountFigure(limits, model, now)?.limit} now={now} />;
 }
 
-/** "49% used": an agent's weeks used across its accounts, weighted by plan; amber from 80% (as its meter on the Usage page), red when used up. */
-function PoolUsed({ total }: { total: PoolTotal }) {
+/**
+ * An agent's weeks used across its accounts, weighted by plan (as on the Usage page), in the group
+ * head's own columns: nothing under 5-hour, a meter and its figure under Week, so it lines up with
+ * the rows' week figures. Its tooltip says it in weeks. The level is the meter's (amber from 80%, red
+ * when used up), the figure keeps its ink.
+ */
+function PoolCells({ total }: { total: PoolTotal }) {
   const used = poolUsedPercent(total);
+  const level = used >= 100 ? 'red' : used >= 80 ? 'amber' : undefined;
   return (
-    <span className="acs-left num" data-level={used >= 100 ? 'red' : used >= 80 ? 'amber' : undefined}>
-      {usedText(used)}
+    <span className="acs-tail">
+      <span className="acs-figs">
+        <span className="acs-used" aria-hidden />
+        <span className="acs-used" aria-hidden title={poolWeeksText(total)}>
+          <span className="meter acs-meter" data-level={level}>
+            <span className="meter-fill" style={{ '--p': Math.max(used, used > 0 ? 3 : 0) / 100 } as CSSProperties} />
+          </span>
+          <span className="acs-pct num">{used}%</span>
+        </span>
+        <span className="acs-reset" aria-hidden />
+      </span>
     </span>
   );
 }
@@ -383,15 +378,4 @@ export function usePool(provider: ProviderId, info: ProviderInfo | undefined): P
   const live = useStore((s) => s.limits);
   const now = useNow();
   return useMemo(() => poolOf(entriesOf(provider, info, reports, live), now), [provider, info, reports, live, now]);
-}
-
-export function PoolFigure({ provider, total }: { provider: ProviderId; total: PoolTotal | undefined }) {
-  if (!total) return null;
-  return (
-    <Tip label={`${PROVIDER_NAME[provider]}: ${poolWeeksText(total)}`} side="top">
-      <span className="acs-room">
-        <PoolUsed total={total} />
-      </span>
-    </Tip>
-  );
 }
