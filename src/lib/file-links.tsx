@@ -1,6 +1,7 @@
-import { createContext, useContext, useEffect, useState, type MouseEvent, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react';
 import { bridge } from '@/lib/bridge';
 import { fileCandidates, linkTargets } from '@/lib/file-words';
+import { isSource } from '@shared/local-files';
 import { openInBrowserTab } from '@/lib/links';
 import { useStore } from '@/state/store';
 
@@ -10,14 +11,20 @@ import { useStore } from '@/state/store';
  * bridge call; the ones that exist render as links (see `components/Markdown.tsx`):
  * - click: a page, image, video, audio file or PDF opens in the Browser tab, anything else in the
  *   side panel's file preview; a folder (a markdown link to one) is shown in the file manager;
- * - Ctrl/Cmd+click: the system's default app;
+ * - Ctrl/Cmd+click: the system's default app (a script or source file: shown in its folder);
  * - Ctrl/Cmd+Shift+click: shown in the file manager.
+ *
+ * What is drawn as a link is only a drawing: the answer is the agent's words and the folder is the
+ * agent's to change. Every click names its chat, and the bridge looks at the path again at that
+ * moment (server/services/files.ts `chatTarget`): the chat's pinned folder, no link on the way.
  */
 
 export interface FileLinks {
   /** Word as written → absolute path. */
   files: Record<string, string>;
   cwd: string;
+  /** The chat whose answer names them: every click is checked again by the bridge for this chat. */
+  sessionId?: string;
 }
 
 const Ctx = createContext<FileLinks | null>(null);
@@ -28,7 +35,7 @@ const cache = new Map<string, Record<string, string>>();
 const CACHE_MAX = 300;
 
 /** The files a settled answer names, resolved once per text and folder. */
-export function useResolvedFiles(text: string, cwd: string | undefined, enabled: boolean): FileLinks | null {
+export function useResolvedFiles(text: string, cwd: string | undefined, enabled: boolean, sessionId?: string): FileLinks | null {
   const key = cwd ? `${cwd}\n${text}` : '';
   const [files, setFiles] = useState<Record<string, string> | null>(() => (key ? (cache.get(key) ?? null) : null));
   useEffect(() => {
@@ -51,7 +58,7 @@ export function useResolvedFiles(text: string, cwd: string | undefined, enabled:
       live = false;
     };
   }, [key, enabled]); // eslint-disable-line react-hooks/exhaustive-deps
-  return enabled && cwd && files && Object.keys(files).length ? { files, cwd } : null;
+  return useMemo(() => (enabled && cwd && files && Object.keys(files).length ? { files, cwd, sessionId } : null), [enabled, cwd, files, sessionId]);
 }
 
 const BROWSER_VIEW = /\.(html?|svg|png|jpe?g|gif|webp|avif|ico|mp4|m4v|webm|mov|mp3|wav|ogg|m4a|flac|pdf)$/i;
@@ -63,24 +70,38 @@ const SYSTEM_OPENS = /\.(zip|7z|rar|tar|gz|tgz|bz2|xz|zst|docx?|xlsx?|pptx?|odt|
 /** Programs and disk images: nothing to read in the side panel and never opened; shown in their folder. */
 const BINARY_PROGRAM = /\.(exe|com|msi|msp|msix|msixbundle|appx|appxbundle|dll|ocx|sys|drv|scr|pif|lnk|url|cpl|app|pkg|mpkg|dmg|iso|img|deb|rpm|apk|bin|run|appimage|jar)$/i;
 
-/** What a click on a file link does (see the module comment). */
-export function openFileLink(e: MouseEvent, file: string, cwd: string) {
+/** Files an answer's link put in the side panel, with their chat: the panel reads them by that chat's rules. */
+const fromAnswer = new Map<string, string>();
+const FROM_ANSWER_MAX = 200;
+
+/** The chat whose answer named `file` (a file opened in the side panel by a link), if any. */
+export const answerChat = (file: string): string | undefined => fromAnswer.get(file);
+
+/** What a click on a file link does (see the module comment). `sessionId` is the chat whose answer holds the link. */
+export function openFileLink(e: MouseEvent, file: string, cwd: string, sessionId?: string) {
   e.preventDefault();
   e.stopPropagation();
   const mod = e.ctrlKey || e.metaKey;
+  const chat = sessionId ? { sessionId } : {};
   // A folder (the bridge names one with its closing separator) is shown where it is, whatever the keys.
-  if (/[\\/]$/.test(file)) return void bridge.call('fs.open', { path: file, reveal: true }).catch(fail);
-  if (mod) return void bridge.call('fs.open', { path: file, reveal: e.shiftKey }).catch(fail);
+  if (/[\\/]$/.test(file)) return void bridge.call('fs.open', { path: file, reveal: true, ...chat }).catch(fail);
+  // A script or source file never goes to the system's own app (whatever is installed for it may run it): its folder.
+  if (mod) return void bridge.call('fs.open', { path: file, reveal: e.shiftKey || isSource(file), ...chat }).catch(fail);
   // A script (.js, .py, .sh) is text: the side panel shows it, as any code file.
-  if (SYSTEM_OPENS.test(file) || BINARY_PROGRAM.test(file)) return void bridge.call('fs.open', { path: file, reveal: BINARY_PROGRAM.test(file) }).catch(fail);
+  if (SYSTEM_OPENS.test(file) || BINARY_PROGRAM.test(file)) return void bridge.call('fs.open', { path: file, reveal: BINARY_PROGRAM.test(file), ...chat }).catch(fail);
   if (BROWSER_VIEW.test(file)) {
     void bridge
-      .call('fs.share', { path: file, root: cwd })
+      .call('fs.share', { path: file, root: cwd, ...chat })
       .then(({ url }) => {
         if (!openInBrowserTab(url)) window.open(url, '_blank', 'noopener,noreferrer');
       })
       .catch(fail);
     return;
+  }
+  if (sessionId) {
+    fromAnswer.delete(file);
+    fromAnswer.set(file, sessionId);
+    if (fromAnswer.size > FROM_ANSWER_MAX) fromAnswer.delete(fromAnswer.keys().next().value!);
   }
   useStore.getState().setUi({ railOpen: true, railTab: 'files', railFile: file });
 }
@@ -95,7 +116,7 @@ export function FileWord({ word, children, code }: { word: string; children: Rea
       className={code ? 'md-code md-file' : 'md-link md-file'}
       href={`file:///${file.replace(/\\/g, '/')}`}
       title={file}
-      onClick={(e) => openFileLink(e, file, links.cwd)}
+      onClick={(e) => openFileLink(e, file, links.cwd, links.sessionId)}
       onAuxClick={(e) => e.preventDefault()}
     >
       {children}
@@ -113,7 +134,7 @@ export function FileLink({ target, title, children }: { target: string; title?: 
   const file = links?.files[target];
   if (!file || !links) return <span>{children}</span>;
   return (
-    <a className="md-link md-file" href={`file:///${file.replace(/\\/g, '/')}`} title={title ?? file} onClick={(e) => openFileLink(e, file, links.cwd)} onAuxClick={(e) => e.preventDefault()}>
+    <a className="md-link md-file" href={`file:///${file.replace(/\\/g, '/')}`} title={title ?? file} onClick={(e) => openFileLink(e, file, links.cwd, links.sessionId)} onAuxClick={(e) => e.preventDefault()}>
       {children}
     </a>
   );

@@ -79,7 +79,7 @@ function CodeWord({ word, hug }: { word: string; hug?: ReturnType<typeof hugOf> 
   const cut = norm.lastIndexOf('/');
   const name = norm.slice(cut + 1) || norm;
   return (
-    <a className="md-fileref" data-hug={hug} href={`file:///${file.replace(/\\/g, '/')}`} title={file} onClick={(e) => openFileLink(e, file, links.cwd)} onAuxClick={(e) => e.preventDefault()}>
+    <a className="md-fileref" data-hug={hug} href={`file:///${file.replace(/\\/g, '/')}`} title={file} onClick={(e) => openFileLink(e, file, links.cwd, links.sessionId)} onAuxClick={(e) => e.preventDefault()}>
       <Icon name={fileIcon(name.replace(/:\d+(?::\d+)?$/, ''))} size={12} className="md-fileref-icon" />
       {cut > 0 && <span className="md-fileref-dir">{norm.slice(0, cut + 1)}</span>}
       <span className="md-fileref-name">{name}</span>

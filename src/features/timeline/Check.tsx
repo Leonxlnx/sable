@@ -128,7 +128,7 @@ function Findings({ sessionId, checker, text }: { sessionId: string; checker: st
     const p = s.sessions[sessionId]?.provider;
     return p ? (PROVIDER_NAME[p] ?? p) : 'the agent';
   });
-  const resolved = useResolvedFiles(text, cwd || undefined, true);
+  const resolved = useResolvedFiles(text, cwd || undefined, true, sessionId);
   const links = useMemo(() => withLineRefs(resolved, text), [resolved, text]);
   const found = hasFindings(text);
 
