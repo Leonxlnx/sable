@@ -362,8 +362,8 @@ function guardGuest(contents: WebContents) {
   const guard = (e: { url: string; preventDefault(): void }) => {
     if (isViewable(e.url)) return;
     e.preventDefault();
-    // Said to the tab (only the kind of address, "mailto:"): an agent whose click went nowhere hears why.
-    if (ours()) toApp({ type: 'blocked', id: contents.id, url: (/^[a-z][a-z0-9+.-]*:/i.exec(e.url)?.[0] ?? '').slice(0, 30).toLowerCase() });
+    // Said to the tab (only the kind of address, "mailto:", or that it was Sable itself): an agent whose click went nowhere hears why.
+    if (ours()) toApp({ type: 'blocked', id: contents.id, ...(isOwnAddress(e.url, appOrigin) ? { kind: 'own' } : { url: (/^[a-z][a-z0-9+.-]*:/i.exec(e.url)?.[0] ?? '').slice(0, 30).toLowerCase() }) });
   };
   contents.on('will-navigate', guard);
   contents.on('will-redirect', guard);
