@@ -476,6 +476,16 @@ export class SelfControl {
     return p ? `${oneLine(p.name, 60)} (${p.path})` : dir;
   }
 
+  /** Where a chat is, as a card names it to the person: the folder's name, with its path only when another folder has the same name. */
+  private cardFolder(s: SessionMeta): string {
+    if (s.chat) return 'Chats';
+    const dir = s.lane ? s.lane.folder : s.cwd;
+    const p = this.host.projects().find((x) => norm(x.path) === norm(dir));
+    const twin = p && this.host.projects().some((x) => x !== p && !x.hidden && x.name.toLowerCase() === p.name.toLowerCase());
+    const name = p ? (twin ? `${oneLine(p.name, 60)} (${p.path})` : oneLine(p.name, 60)) : dir;
+    return s.lane ? `${name}, lane ${oneLine(s.lane.branch, 40)}` : name;
+  }
+
   private modeName(mode: string | undefined, caps?: Capabilities): string {
     return caps?.modes.find((m) => m.id === mode)?.name ?? oneLine(mode ?? 'its mode', 30);
   }
@@ -801,8 +811,8 @@ export class SelfControl {
     if (tally.renamed.has(s.id)) return no('It was not sent: that chat was renamed since the person\'s message, so the person sends to it themselves.');
     if (!this.take(rt, who, 'sent')) return no(`At most ${MESSAGE_CAPS.sent} messages are sent to other chats for one message of the person's: this one was not sent.`);
     const steer = a.steer === true;
-    const facts = [this.agentName(s.provider), this.folderOf(s), this.modeName(s.mode, caps), chatState(s), steer ? 'into its running turn' : '', `id ${s.id}`].filter(Boolean).join(' · ');
-    const answer = await this.ask(rt, step, `Send a message to ${quote(s.title)}`, 'Send', { lines: [{ head: `To ${quote(s.title)}`, facts, text: m.text }] }, signal);
+    const facts = [this.agentName(s.provider), this.cardFolder(s), this.modeName(s.mode, caps), chatState(s), steer ? 'into its running turn' : ''].filter(Boolean).join(' · ');
+    const answer = await this.ask(rt, step, 'Send a message', 'Send', { lines: [{ head: `To ${quote(s.title)}`, facts, text: m.text }] }, signal);
     if (!answer.yes) {
       this.giveBack(rt, who, 'sent');
       return no(`The person did not allow it: nothing was sent.${answer.said ? ` They said: ${answer.said}` : ''}`);

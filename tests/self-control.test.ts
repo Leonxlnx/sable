@@ -535,7 +535,7 @@ describe('the wiring', () => {
 
 describe('after the review of round 1', () => {
   it('never carries a message into a chat that does not ask, nor into one renamed since the person\'s message; the card names the target by Sable\'s facts', async () => {
-    const { rt, folder, chat, run, answer } = await start();
+    const { rt, chat, run, answer } = await start();
     const bypass = await chat('Danger', 'bypassPermissions');
     const edits = await chat('Edits', 'acceptEdits');
     for (const t of [bypass, edits]) {
@@ -562,7 +562,8 @@ describe('after the review of round 1', () => {
     expect(r.ok).toBe(true);
     const line = yes.asked()!.detail.selfAsk!.lines[0];
     expect(line.head).toBe('To "notes" · Claude Code · Plan"');
-    expect(line.facts).toBe(`Demo · proj (${folder}) · Ask first · at rest · id ${target.id}`);
+    expect(line.facts).toBe('Demo · proj · Ask first · at rest');
+    expect(yes.asked()!.title).toBe('Send a message');
   });
 
   it('cleans what the agent writes for a card and keeps it short enough to read whole', async () => {
