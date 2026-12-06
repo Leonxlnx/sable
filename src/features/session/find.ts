@@ -140,3 +140,51 @@ export const nextIn = (last: number, now: number, every: number) => Math.max(0, 
 
 /** How often an open find bar searches again while the conversation changes (an answer streaming). */
 export const FIND_REFRESH_MS = 300;
+
+/**
+ * The hits of one query over one conversation, kept as the conversation changes: only the items that
+ * changed are counted again (an answer streaming is one item), and the list of hits keeps its identity
+ * while nothing in it changed, so what reads it (the map's ticks) does not render again.
+ */
+export class FindTally {
+  private counts = new Map<string, number>();
+  hits: FindHit[] = [];
+
+  constructor(
+    private query: string,
+    /** The searchable words of a root item (your message, the agent's text), or undefined. */
+    private text: (id: string) => string | undefined,
+  ) {}
+
+  /** Counts every root again. True when the hits changed. */
+  all(roots: readonly string[]): boolean {
+    this.counts.clear();
+    for (const id of roots) this.count(id);
+    return this.rebuild(roots);
+  }
+
+  /** Counts `ids` again (changed, added or removed items). True when the hits changed. */
+  some(ids: Iterable<string>, roots: readonly string[]): boolean {
+    for (const id of ids) this.count(id);
+    return this.rebuild(roots);
+  }
+
+  private count(id: string) {
+    const t = this.text(id);
+    const n = t ? countIn(t, this.query) : 0;
+    if (n) this.counts.set(id, n);
+    else this.counts.delete(id);
+  }
+
+  private rebuild(roots: readonly string[]): boolean {
+    const next: FindHit[] = [];
+    for (const id of roots) {
+      const n = this.counts.get(id);
+      if (n) next.push({ itemId: id, count: n });
+    }
+    const same = next.length === this.hits.length && next.every((h, i) => h.itemId === this.hits[i].itemId && h.count === this.hits[i].count);
+    if (same) return false;
+    this.hits = next;
+    return true;
+  }
+}

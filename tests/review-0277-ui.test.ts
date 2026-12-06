@@ -7,7 +7,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { countIn, FIND_REFRESH_MS, findHits, nextIn, onReaderInput, ownEvents, spansIn } from '../src/features/session/find';
+import { countIn, FIND_REFRESH_MS, findHits, FindTally, nextIn, onReaderInput, ownEvents, spansIn } from '../src/features/session/find';
 import { jumpTicket } from '../src/features/timeline/nav-model';
 import { releaseAhead } from '../src/app/ahead';
 import { cueOpen } from '../src/app/open-cue';
@@ -82,16 +82,45 @@ describe("4 Find's second look at a match", () => {
   });
 });
 
-describe('8 Find while an answer streams', () => {
-  it('searches again when the conversation changes, at most every FIND_REFRESH_MS', () => {
+describe('8 Find while an answer streams (and review U2: what a rerun costs)', () => {
+  it('counts again only what changed, and keeps the list while nothing in it changed', () => {
+    const text: Record<string, string | undefined> = { u1: 'find the session', t1: 'Working on it', t2: undefined };
+    const reads: string[] = [];
+    const tally = new FindTally('session', (id) => (reads.push(id), text[id]));
+    const roots = ['u1', 't1'];
+    expect(tally.all(roots)).toBe(true);
+    expect(tally.hits).toEqual([{ itemId: 'u1', count: 1 }]);
+    const before = tally.hits;
+    // A word streamed into the answer: only that item is read again, and nothing changed yet.
+    reads.length = 0;
+    text.t1 = 'Working on it, the sess';
+    expect(tally.some(['t1'], roots)).toBe(false);
+    expect(reads).toEqual(['t1']);
+    expect(tally.hits).toBe(before);
+    // The word arrives: the answer joins the hits.
+    text.t1 = 'Working on it, the session store';
+    expect(tally.some(['t1'], roots)).toBe(true);
+    expect(tally.hits).toEqual([{ itemId: 'u1', count: 1 }, { itemId: 't1', count: 1 }]);
+    // A new root, and a removed one.
+    text.t2 = 'SESSION SESSION';
+    expect(tally.some(['t2'], [...roots, 't2'])).toBe(true);
+    expect(tally.hits.at(-1)).toEqual({ itemId: 't2', count: 2 });
+    delete text.u1;
+    expect(tally.some(['u1'], ['t1', 't2'])).toBe(true);
+    expect(tally.hits.map((h) => h.itemId)).toEqual(['t1', 't2']);
+  });
+
+  it('refreshes at most every FIND_REFRESH_MS, from the ids each write changed', () => {
     expect(FIND_REFRESH_MS).toBeGreaterThanOrEqual(150);
     expect(FIND_REFRESH_MS).toBeLessThanOrEqual(500);
     expect(nextIn(0, 10_000, FIND_REFRESH_MS)).toBe(0);
     expect(nextIn(1000, 1100, FIND_REFRESH_MS)).toBe(FIND_REFRESH_MS - 100);
+    // Source check (the hook needs a DOM): the bar feeds the tally from changedSince, and brings a match
+    // into view only when its cursor moved, never because more hits arrived.
     const bar = read('src/features/session/FindBar.tsx');
-    // The revision (which moves with every change of an item's words), not only the roots and status.
-    expect(bar).toContain('useSearchRev(useStore((s) => (open && q ? (s.data[sessionId]?.rev ?? 0) : -1)))');
-    expect(bar).toMatch(/conversationHits\(sessionId, q\) \?\? \[\] : \[\]\), \[open, q, sessionId, size, settled, reading, searched\]\)/);
+    expect(bar).toContain('const ids = p ? changedSince(d, p.rev) : null;');
+    expect(bar).toContain('tally.some(dirty, d.roots)');
+    expect(bar).toContain('if (broughtFor.current === cursor) return;');
   });
 });
 
