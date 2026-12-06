@@ -514,6 +514,11 @@ export function phonePermission(p: PermissionRequest): PhonePermission {
   for (const k of DETAIL_TEXT) if (typeof d[k] === 'string' && (d[k] as string).length > FULL.field) cut = true;
   if (typeof d.prompt === 'string' && d.prompt.length > FULL.field) cut = true;
   if (typeof d.plan === 'string') detail.plan = c(d.plan, FULL.thinking);
+  // A request of Sable's own tools as the desktop shows it: each part's head, Sable's facts and the message as written.
+  if (d.selfAsk?.lines?.length) {
+    if (d.selfAsk.lines.length > 3) cut = true;
+    detail.selfAsk = { lines: d.selfAsk.lines.slice(0, 3).map((l) => ({ head: c(String(l.head ?? ''), ASK_TEXT.title), ...(l.facts ? { facts: c(String(l.facts), ASK_TEXT.hint) } : {}), ...(l.text ? { text: c(String(l.text), FULL.field) } : {}) })) };
+  }
   if (d.files && (d.files.length > 12 || d.files.some((f) => f.path.length > 400 || f.name.length > 200))) cut = true;
   const change = p.diff ? askDiff(p.diff) : undefined;
   if (change?.cut) cut = true;
@@ -2583,7 +2588,7 @@ export class PhoneService {
           if (rt && allowed() && rt.caps?.modes.find((m) => m.id === rt.meta.mode)?.tone === 'danger') {
             for (const p of rt.prompts().permissions) {
               const view = phonePermission(p);
-              if (p.toolName === 'ExitPlanMode' || view.incomplete || !view.revision || shown.get(p.id) !== view.revision) continue;
+              if (p.toolName === 'ExitPlanMode' || p.detail?.selfAsk || view.incomplete || !view.revision || shown.get(p.id) !== view.revision) continue;
               const ok = p.options.find((o) => o.tone === 'allow');
               if (ok) rt.answerPermission(p.id, { optionId: ok.id });
             }

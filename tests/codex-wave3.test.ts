@@ -310,16 +310,16 @@ it('attributes a limit before output to the accepted corrective steer', async ()
   expect(h.rt.items.findLast((i): i is NoticeItem => i.type === 'notice' && !!i.limit)?.limit?.userItemId).toBe(correction.id);
 });
 
-it("steers an agent's message in without Sable's note that the person sent it", async () => {
+it("never steers an agent's message: it waits behind the running turn, the person's steer keeps its note", async () => {
   const h = await codexFake();
   await h.send('Change the files');
   h.started('turn1');
   await h.app.call('session.send', { sessionId: h.id, text: 'Only explain the change', steer: true });
   await h.app.call('session.send', { sessionId: h.id, text: agentMessage('Main', 'Also check the imports.'), steer: true });
   const steers = h.calls.filter((c) => c.method === 'turn/steer').map((c) => JSON.stringify(c.params.input));
-  expect(steers).toHaveLength(2);
+  expect(steers).toHaveLength(1);
   expect(steers[0]).toContain(JSON.stringify(STEER_FIRST_BLOCK));
-  expect(steers[1]).not.toContain(JSON.stringify(STEER_FIRST_BLOCK));
+  expect(h.rt.queue.map((q) => q.text)).toEqual([agentMessage('Main', 'Also check the imports.')]);
 });
 
 describe('#10: a command start is tracked like a message', () => {

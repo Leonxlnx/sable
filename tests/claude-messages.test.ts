@@ -1036,13 +1036,14 @@ describe("a message from the Claude app stays the app's", () => {
 });
 
 describe("a steer folded in stays Sable's", () => {
-  it("an agent's message steered in goes without the note that the person sent it", async () => {
+  it("never writes an agent's message into a running turn, so it never gets the note that the person sent it", async () => {
     const h = await claude();
     const a = await h.send('refactor the module');
     await h.replay(a.uuid, 'refactor the module');
-    const s = await h.send(agentMessage('Main', 'Also check the imports.'));
-    expect(h.rt.get<UserItem>(s.item.id)?.steered).toBe(true);
-    expect(JSON.stringify(s.content)).not.toContain(JSON.stringify(STEER_FIRST_BLOCK));
+    const before = h.pushed.length;
+    await expect(h.send(agentMessage('Main', 'Also check the imports.'))).rejects.toThrow(/never steered into a running turn/);
+    expect(h.pushed.length).toBe(before);
+    expect(h.pushed.some((m) => JSON.stringify(m.message.content).includes('Also check the imports.'))).toBe(false);
   });
 
   it('replayed under another uuid with the note Sable adds after a steer, and with a handover before it', async () => {

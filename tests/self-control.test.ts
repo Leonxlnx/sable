@@ -8,12 +8,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { DEFAULT_SETTINGS, SELF_CONTROL_PROMPT, SELF_READ_PROMPT, agentMessage, agentOrigin, type BridgeEvent, type Capabilities, type NoticeItem, type PermissionRequest, type ToolItem, type UserItem } from '@shared/protocol';
+import { DEFAULT_SETTINGS, SELF_CONTROL_PROMPT, SELF_READ_PROMPT, agentMessage, agentOrigin, type BridgeEvent, type Capabilities, type NoticeItem, type PermissionRequest, type ToolItem, type TurnItem, type UserItem } from '@shared/protocol';
 import { App } from '../server/app';
 import type { SessionRuntime } from '../server/core/runtime';
 import { HOUR_STARTS, INTERRUPT_CHOICES, MESSAGE_CAPS, asksFirst, asksFirstKnown } from '../server/core/self-control';
 import { ALLOW_ALL_MODE } from '../server/providers/opencode-map';
-import { phoneItem, phonePatch } from '../server/services/phone';
+import { phoneItem, phonePatch, phonePermission } from '../server/services/phone';
 import { readWholeFirst } from '../mobile/src/lib/asks';
 import { ClaudeProvider } from '../server/providers/claude';
 import { CodexProvider } from '../server/providers/codex';
@@ -62,6 +62,8 @@ async function start() {
   await app.call('project.add', { path: folder });
   const chat = async (title: string, mode = 'default') => app.runtime((await app.call('session.create', { provider: 'demo', cwd: folder, title, mode })).session.id);
   const rt = await chat('This chat');
+  // The person's message in this chat: the turn every call below belongs to.
+  rt.add<UserItem>({ type: 'user', text: 'Please do it.', state: 'sent' });
   /** One call as the agent makes it: its own step in the chat, then the bridge's run. */
   const run = async (tool: SelfTool, args: Record<string, unknown>, on: SessionRuntime = rt, extra: Partial<ToolItem> = {}) => {
     const step = on.add<ToolItem>({ type: 'tool', name: selfToolId(tool), kind: 'other', title: tool, status: 'running', detail: {}, input: args, ...extra });
@@ -850,7 +852,7 @@ describe('after the review of round 2', () => {
     const deny = answer('deny');
     await run('sable_chats', { action: 'new', agent: 'demo', folder: 'none', title: 'With tools', message: 'Look at the screen.' });
     deny.off();
-    expect(deny.asked()?.detail.selfAsk?.lines[0].facts).toMatch(/· with Computer use and the Android device$/);
+    expect(deny.asked()?.detail.selfAsk?.lines[0].facts).toMatch(/· standard speed · with the Browser tab, Computer use, the Android device$/);
     const work = await demoAccount(app, 'Work');
     await app.call('app.setSettings', { patch: { creditsAtLimit: { [`demo:${work.id}`]: true } } });
     for (const action of ['default', 'move'] as const) {
@@ -962,3 +964,176 @@ describe('the phone', () => {
     expect(readWholeFirst({ toolName: 'Bash' })).toBe(false);
   });
 });
+
+describe('after the Codex review of 0.3.0', () => {
+  /** The next card of Sable's own tools, handed to `act` once it is asked. */
+  const onCard = (app: App, act: (req: PermissionRequest) => Promise<void>) => {
+    const off = app.subscribe((e) => {
+      if (e.type === 'permission.added' && e.request.detail.selfAsk) setImmediate(() => void act(e.request));
+    });
+    return off;
+  };
+
+  it('a card shown to the person is never answered by a later switch of the source chat, nor by an answer it never offered', async () => {
+    const { app, rt, run } = await start();
+    let pending: PermissionRequest | undefined;
+    const off = onCard(app, async (req) => {
+      pending = req;
+      await app.call('session.setMode', { sessionId: rt.id, mode: 'bypassPermissions' });
+      expect(rt.prompts().permissions.some((p) => p.id === req.id)).toBe(true);
+      expect((await app.call('permission.respond', { sessionId: rt.id, requestId: req.id, optionId: 'always' })).ok).toBe(false);
+      expect(rt.prompts().permissions.some((p) => p.id === req.id)).toBe(true);
+      await app.call('permission.respond', { sessionId: rt.id, requestId: req.id, optionId: 'deny' });
+    });
+    const r = await run('sable_chats', { action: 'new', agent: 'demo', folder: 'none', title: 'Held', message: 'Go.' });
+    off();
+    expect(pending).toBeDefined();
+    expect(r.ok).toBe(false);
+    expect(r.text).toContain('did not allow it');
+  });
+
+  it('checks the agent-origin rule once more at the provider write', async () => {
+    const { app, chat } = await start();
+    const b = await chat('Target');
+    const guard = (app as unknown as { agentWriteGuard(rt: SessionRuntime, card: UserItem, steerNow?: boolean, carry?: boolean): void }).agentWriteGuard.bind(app);
+    const card: UserItem = { id: 'x', ts: 1, type: 'user', text: agentMessage('Main', 'Deploy.'), state: 'sent' };
+    expect(() => guard(b, card)).not.toThrow();
+    expect(() => guard(b, { ...card, steered: true })).toThrow(/never steered/);
+    expect(() => guard(b, card, true)).toThrow(/never steered/);
+    expect(() => guard(b, { ...card, text: 'The person wrote this.', steered: true })).not.toThrow();
+    await app.call('session.setMode', { sessionId: b.id, mode: 'bypassPermissions' });
+    expect(() => guard(b, card, false, true)).toThrow(/does not ask before it acts/);
+  });
+
+  it('a start names the account it really starts on and standard speed, refuses an API key, and never inherits a paid speed', async () => {
+    const { app, run, answer, events } = await start();
+    await app.call('app.setSettings', { patch: { defaultSpeeds: { demo: 'fast' } } });
+    const yes = answer('allow');
+    const r = await run('sable_chats', { action: 'new', agent: 'demo', folder: 'none', title: 'Plain', message: 'Hello.' });
+    yes.off();
+    expect(r.ok).toBe(true);
+    expect(yes.asked()!.detail.selfAsk!.lines[0].facts).toMatch(/· on [^·]+ · standard speed · with the Browser tab$/);
+    const made = events.flatMap((e) => (e.type === 'session.added' && e.session.title === 'Plain' ? [e.session.id] : []))[0];
+    expect(app.runtime(made).meta.speed ?? 'standard').toBe('standard');
+    const { account: key } = await app.call('account.add', { provider: 'demo', label: 'Key' });
+    writeFileSync(path.join(key.dir!, 'demo-auth.json'), JSON.stringify({ email: 'k@example.dev', plan: 'API key', method: 'apiKey', limits: 'calm' }));
+    await app.call('auth.refresh', { provider: 'demo', accountId: key.id });
+    await app.call('app.setSettings', { patch: { defaultAccounts: { demo: key.id } } });
+    const refused = await run('sable_chats', { action: 'new', agent: 'demo', folder: 'none', title: 'Billed', message: 'Hello.' });
+    expect(refused.ok).toBe(false);
+    expect(refused.text).toContain('an API key billed per token');
+    expect(events.some((e) => e.type === 'session.added' && e.session.title === 'Billed')).toBe(false);
+  });
+
+  it('a turn Sable did not start only reads', async () => {
+    const { rt, chat, run } = await start();
+    const a = await chat('Alpha');
+    // The person's turn ended; then a turn begins with no message sent in Sable (Remote Control on Codex, a wake-up).
+    rt.add<TurnItem>({ type: 'turn', durationMs: 1, stopReason: 'end_turn' });
+    const r = await run('sable_chats', { action: 'pin', chats: [a.id] });
+    expect(r.ok).toBe(false);
+    expect(r.text).toContain('not begun by a message sent in Sable');
+    expect((await run('sable_read', { about: 'chats' })).ok).toBe(true);
+    rt.add<UserItem>({ type: 'user', text: 'pin it', state: 'sent' });
+    expect((await run('sable_chats', { action: 'pin', chats: [a.id] })).ok).toBe(true);
+  });
+
+  it('starts exactly what the card showed, and names a combined model change whole', async () => {
+    const { app, rt, run } = await start();
+    const off = onCard(app, async (req) => {
+      await app.call('app.setSettings', { patch: { sessionOptions: { demo: { device: true } } } });
+      await app.call('permission.respond', { sessionId: rt.id, requestId: req.id, optionId: 'allow' });
+    });
+    const r = await run('sable_chats', { action: 'new', agent: 'demo', folder: 'none', title: 'Changed', message: 'Go.' });
+    off();
+    expect(r.ok).toBe(false);
+    expect(r.text).toContain('changed while the person was asked');
+    await until(() => !!rt.caps?.models.length, 'the Demo models');
+    const deep = rt.caps!.models.find((m) => m.id !== rt.meta.model && m.speeds?.length && m.efforts?.length)!;
+    const deny = answer2(app, rt, 'deny');
+    await run('sable_app', { action: 'model', model: deep.id, effort: deep.efforts![0], speed: 'fast' });
+    deny.off();
+    expect(deny.asked()?.detail.selfAsk?.lines[0].facts).toMatch(new RegExp(`^model ${deep.name} · effort ${deep.efforts![0]} · speed Fast`));
+    expect(rt.meta.model).not.toBe(deep.id);
+  });
+
+  it('an approved move is read again first and never replaces a switch the person picked meanwhile', async () => {
+    const { app, rt, run } = await start();
+    const work = await demoAccount(app, 'Work');
+    const other = await demoAccount(app, 'Other');
+    rt.beginTurn();
+    const off = onCard(app, async (req) => {
+      await app.call('session.setSwitchDue', { sessionId: rt.id, due: { kind: 'account', accountId: other.id } });
+      await app.call('permission.respond', { sessionId: rt.id, requestId: req.id, optionId: 'allow' });
+    });
+    const r = await run('sable_accounts', { action: 'move', account: work.id });
+    off();
+    expect(r.ok).toBe(false);
+    expect(r.text).toContain('changed while the person was asked');
+    expect(rt.meta.switchDue).toEqual({ kind: 'account', accountId: other.id });
+    await app.call('session.setSwitchDue', { sessionId: rt.id, due: null });
+    rt.endTurn();
+  });
+
+  it('Send now never steers an agent\'s message; continue_at_reset is for this chat only', async () => {
+    const { app, chat, run, answer } = await start();
+    const busy = await chat('Busy');
+    busy.beginTurn();
+    const yes = answer('allow');
+    expect((await run('sable_chats', { action: 'send', chat: busy.id, message: 'When you can.' })).ok).toBe(true);
+    yes.off();
+    const id = busy.queue[0].id;
+    expect(await app.call('queue.sendNow', { sessionId: busy.id, id })).toEqual({ ok: false });
+    expect(busy.queue.find((q) => q.id === id)?.steerWait?.reason).toContain('waits for this turn to end');
+    expect(busy.items.some((i) => i.type === 'user')).toBe(false);
+    busy.endTurn();
+    const other = await run('sable_accounts', { action: 'continue_at_reset', chat: busy.id });
+    expect(other.ok).toBe(false);
+    expect(other.text).toContain('for this chat only');
+  });
+
+  it('customize only shows what exists; a custom chat and a folder the sidebar does not show are never read', async () => {
+    const { app, rt, events, chat, run } = await start();
+    const before = events.filter((e) => e.type === 'session.added').length;
+    const r = await run('sable_app', { action: 'customize' });
+    expect(r.ok).toBe(true);
+    expect(events).toContainEqual({ type: 'app.show', show: { kind: 'settings', page: 'customize' } });
+    expect(events.filter((e) => e.type === 'session.added').length).toBe(before);
+    const customChat = await chat('Customize Sable');
+    customChat.update({ custom: true });
+    const custom = customChat.id;
+    expect((await run('sable_read', { chat: custom })).text).toContain('No chat has that id');
+    expect((await run('sable_read', { about: 'chats' })).text).not.toContain(custom);
+    await run('sable_app', { action: 'customize' });
+    expect(events).toContainEqual({ type: 'app.show', show: { kind: 'chat', sessionId: custom } });
+    // A chat in a folder the sidebar does not show (its project hidden): named so, never by its path.
+    const hidden = path.join(temp('sable-self-hidden-'), 'secret-place');
+    mkdirSync(hidden);
+    const lone = (await app.call('session.create', { provider: 'demo', cwd: hidden, title: 'Lone' })).session.id;
+    await app.call('project.remove', { path: hidden }).catch(() => undefined);
+    const read = await run('sable_read', { chat: lone });
+    if (!app.store.state.projects.some((p) => p.path === hidden && !p.hidden)) {
+      expect(read.text).toContain('Folder: a folder not in the sidebar.');
+      expect(read.text).not.toContain('secret-place');
+    }
+    void rt;
+  });
+
+  it('the phone gets the request as the desktop shows it, the message with its spaces kept', () => {
+    const ask = { lines: [{ head: 'To "Target"', facts: 'Demo · proj · Ask first · at rest', text: '  indented\n\tand tabbed' }] };
+    const shown = phonePermission({ id: 'p', sessionId: 's', toolName: 'mcp__sable__sable_chats', kind: 'other', title: 'Send a message', description: 'x', detail: { selfAsk: ask }, options: [{ id: 'allow', label: 'Send', tone: 'allow' }, { id: 'deny', label: 'Deny', tone: 'deny' }], createdAt: 1 } as PermissionRequest);
+    expect(shown.detail.selfAsk).toEqual(ask);
+    expect(shown.incomplete).toBeUndefined();
+  });
+});
+
+/** The next permission the bridge asks in `rt`, answered (for tests that hold no `start()` helper of their own). */
+function answer2(app: App, rt: SessionRuntime, optionId: 'allow' | 'deny') {
+  let asked: PermissionRequest | undefined;
+  const off = app.subscribe((e) => {
+    if (e.type !== 'permission.added' || e.request.sessionId !== rt.id) return;
+    asked = e.request;
+    setImmediate(() => void app.call('permission.respond', { sessionId: rt.id, requestId: e.request.id, optionId }));
+  });
+  return { asked: () => asked, off };
+}

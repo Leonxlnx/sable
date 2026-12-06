@@ -788,6 +788,44 @@
   overflow-wrap: anywhere;
 }
 
+/* A request of Sable's own tools (Prompts.tsx): each part's head, Sable's facts a step quieter on their own
+   line, and the message in a well exactly as it goes, its spaces and line breaks kept. */
+.ask-self {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 6px;
+}
+
+.ask-self-head,
+.ask-self-facts {
+  margin: 0;
+  font-size: var(--t-small);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.ask-self-head {
+  color: var(--text-2);
+}
+
+.ask-self-facts {
+  color: var(--text-3);
+}
+
+.ask-self-text {
+  margin: 6px 0 0;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  background: rgb(0 0 0 / 0.22);
+  font-family: inherit;
+  font-size: var(--t-small);
+  line-height: 1.5;
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* The end of a request's words (Prompts.tsx): once it stood above the keys, a request of Sable's own tools may be allowed. */
 .ask-end {
   display: block;
