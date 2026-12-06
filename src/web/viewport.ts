@@ -1,5 +1,5 @@
 import { useStore } from '../state/store';
-import { isDrawer } from './drawer';
+import { isDrawer, keyboardForDrawer } from './drawer';
 
 /**
  * The visible part of the page in a paired browser (`window.visualViewport`): its height and how far the
@@ -23,6 +23,8 @@ export function keyboardUp(viewportHeight: number, windowHeight: number): boolea
  * The restore is owed until it can be paid: with the keys down below the drawer's width (`drawer`: the tablet
  * turned to portrait meanwhile) the sidebar is a drawer that stays closed, so `folded` is kept and the sidebar
  * comes back once the page is wide again (a resize runs this too). The person's own toggle cancels it.
+ * The drawer hands over the other way round too: a sidebar it closed for portrait, turned wide while the keys are
+ * up, is owed here as a fold (`keyboardForDrawer`; web/drawer.ts `turned`), so it comes back as the keys go.
  */
 export function keysSidebar(up: boolean, wasUp: boolean, open: boolean, folded: boolean, inside = false, touch = true, drawer = false): { open: boolean; folded: boolean } {
   if (up && !wasUp && open && touch && !inside && !drawer) return { open: false, folded: true };
@@ -43,6 +45,14 @@ export function startViewport() {
     if (ours === null || st.ui.sidebarOpen === ours) return;
     ours = null;
     folded = false;
+  });
+  // The drawer, turned wide while the keys are up, leaves the sidebar it kept closed and owes it here: a fold.
+  keyboardForDrawer({
+    up: () => wasUp && 'touch' in root.dataset,
+    owe: () => {
+      folded = true;
+      ours = useStore.getState().ui.sidebarOpen;
+    },
   });
   const apply = () => {
     frame = 0;

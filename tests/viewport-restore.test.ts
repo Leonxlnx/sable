@@ -102,3 +102,49 @@ describe('the sidebar the keyboard folded, through a turn of the tablet', () => 
     expect(open()).toBe(false);
   });
 });
+
+describe('the sidebar the drawer kept, turned wide while typing (0.3.3 review #4)', () => {
+  it('turned wide with the keys still up, it waits for the keys to go', async () => {
+    const { page, open } = await start(1180, 820);
+    // Portrait: the drawer closes it and keeps that it stood open.
+    page.turn(820, 1180, false);
+    expect(open()).toBe(false);
+    // Typing in portrait, then the tablet turns wide with the keys still up.
+    page.keys(true);
+    page.turn(1180, 820, true);
+    expect(open()).toBe(false);
+    page.keys(false);
+    expect(open()).toBe(true);
+  });
+
+  it('the person’s own toggle while the keys are up wins over the restore owed', async () => {
+    const { page, open, toggle } = await start(1180, 820);
+    page.turn(820, 1180, false);
+    page.keys(true);
+    page.turn(1180, 820, true);
+    toggle(true);
+    toggle(false);
+    page.keys(false);
+    expect(open()).toBe(false);
+  });
+
+  it('turned wide as the keys go, or with no keys up, it comes back at once', async () => {
+    const a = await start(1180, 820);
+    a.page.turn(820, 1180, false);
+    a.page.keys(true);
+    a.page.turn(1180, 820, false);
+    expect(a.open()).toBe(true);
+    const b = await start(1180, 820);
+    b.page.turn(820, 1180, false);
+    b.page.turn(1180, 820, false);
+    expect(b.open()).toBe(true);
+  });
+
+  it('turned (pure): wide with the keys up owes the restore, never opens over them', async () => {
+    const { turned } = await import('../src/web/drawer');
+    expect(turned(true, false, false, true, true)).toEqual({ open: false, kept: false, owed: true });
+    expect(turned(true, false, false, true, false)).toEqual({ open: true, kept: false });
+    expect(turned(true, false, false, false, true)).toEqual({ open: false, kept: false });
+    expect(turned(false, true, true, false, true)).toEqual({ open: false, kept: true });
+  });
+});
