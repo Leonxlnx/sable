@@ -3537,7 +3537,7 @@ class ClaudeSession implements ProviderSession {
    * for it (one more whole-conversation request).
    */
   private beginAgentTurn() {
-    this.rt.beginTurn('Thinking', { keepHold: true });
+    this.rt.beginTurn('Thinking', { keepHold: true, agent: true });
     this.personTurn = false;
     this.syncSuggest();
   }
@@ -3944,7 +3944,7 @@ class ClaudeSession implements ProviderSession {
       rt.add<UserItem>({ type: 'user', text, ...(pictures ? { attachments: pictures } : {}), state: 'sent', providerId: m.uuid, remote: true });
       // It gets a result of its own (or is folded into the running turn's): either way the turn waits for it.
       this.awaiting.set(m.uuid || `remote-${randomUUID()}`, { read: true });
-      if (!rt.turnActive) rt.beginTurn('Thinking');
+      if (!rt.turnActive) rt.beginTurn('Thinking', { agent: true });
       else rt.personSent();
       return;
     }

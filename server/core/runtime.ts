@@ -21,7 +21,8 @@ import type {
 } from '../../shared/protocol';
 import type { ProviderSession } from '../providers/types';
 import { agentOfTool } from '../providers/agent-tool';
-import { isCompactOutput, personalOrigin, userItemText } from '../../shared/synthetic';
+import { isCompactOutput, personalOrigin, syntheticOf, userItemText } from '../../shared/synthetic';
+import { agentOrigin } from '../../shared/protocol';
 import { runsTask, tracksWork, worksInBackground } from '../../shared/background';
 import { taskServing } from './task-serving';
 import { turnLive, TurnLiveIndex } from '../../shared/turn-live';
@@ -129,6 +130,14 @@ export class SessionRuntime {
   handle?: ProviderSession;
   turnActive = false;
   turnStartedAt = 0;
+  /**
+   * Whom the running turn acts for with Sable's own tools (core/self-control.ts `who`): `'agent'` when
+   * the agent began it by itself (a wake-up, a task notification, a turn from elsewhere), a person's card
+   * id when Sable carries that message's turn on (after a limit), undefined when its own message says.
+   */
+  turnFor?: string;
+  /** `turnFor` for the next turn that begins (set by the bridge right before a carry-on). */
+  nextTurnFor?: string;
   /**
    * A mode that never asks was chosen from a phone while work ran (a turn, background agents): what
    * that work asks still waits as before (the phone could not be shown it), and the mode answers at
@@ -1427,6 +1436,8 @@ export class SessionRuntime {
   taken(id: string, patch: Partial<UserItem> = {}) {
     const item = this.index.get(id);
     if (item?.type !== 'user') return;
+    // A message of the person's taken into a turn the agent began makes that turn the person's.
+    if (this.turnFor === 'agent' && !item.until && !item.remote && !syntheticOf(item) && !agentOrigin(item.text)) this.turnFor = undefined;
     const issued = item.issuedUuid;
     const native = item.awaitingNativeReceipt;
     if (native) patch = { ...patch, awaitingNativeReceipt: undefined };
@@ -1667,9 +1678,15 @@ export class SessionRuntime {
    * a background task woke it): a stop's hold on the queue stays through it, so its end sends nothing
    * queued either, until the person sends something.
    */
-  beginTurn(activity?: string, opts: { keepHold?: boolean } = {}) {
+  beginTurn(activity?: string, opts: { keepHold?: boolean; agent?: boolean } = {}) {
     if (this.canBeginTurn?.() === false) return;
     const hold = !!opts.keepHold && this.stopped && !this.turnActive;
+    // Whom this turn acts for with Sable's own tools: the agent's own (it began it by itself), a person's
+    // message a carry-on continues, or (undefined) its own message, read from the timeline.
+    if (!this.turnActive) {
+      this.turnFor = opts.agent ? 'agent' : this.nextTurnFor;
+      this.nextTurnFor = undefined;
+    }
     this.turnActive = true;
     this.turnStartedAt = Date.now();
     this.liveTurn ??= new TurnLiveIndex();

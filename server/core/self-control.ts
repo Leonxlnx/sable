@@ -108,6 +108,8 @@ export interface SelfHost {
   startOptions(provider: ProviderId): SessionOptions;
   /** Whether a Codex chat would run the Codex app's browser and computer use (its plugin is installed). */
   codexComputer(): boolean;
+  /** Whether an account bills per token, from its sign-in as Sable holds it now (an API key). */
+  perTokenNow(provider: ProviderId, accountId: string): boolean;
   caps(provider: ProviderId, cwd: string): Promise<Capabilities | undefined>;
   /** What a desktop window shows now (the newest report), if any. */
   view(): { chats: string[]; panel?: string | null; settings?: string | null } | undefined;
@@ -449,14 +451,41 @@ export class SelfControl {
     const narrow = (d: Who['device']) => {
       if (d && (!device || RANK[d] > RANK[device])) device = d;
     };
+    // A turn the agent began by itself (a wake-up after a Stop, a task notification, a scheduled wake, a
+    // turn from elsewhere), marked when it began (`SessionRuntime.turnFor`): it acts never.
+    if (rt.turnActive && rt.turnFor === 'agent') return { key: '', agent, outside: true };
+    // A carry-on Sable began for a person's message (after a limit) acts for that message.
+    const owner = rt.turnActive && rt.turnFor && rt.turnFor !== 'agent' ? rt.get<UserItem>(rt.turnFor) : undefined;
+    let untilRound = false;
+    let ownerUsed = false;
     for (let i = (at < 0 ? rt.items.length : at) - 1; i >= 0; i--) {
       const it = rt.items[i];
-      // A turn's end (or a cut) before any message sent in Sable: this turn was not begun from Sable (Remote
-      // Control, the agent's own wake-up, a start nobody can name): it only reads.
-      if (!decided && !it.parentId && (it.type === 'turn' || (it.type === 'notice' && it.early))) return { key: '', ...(device ? { device } : {}), agent, outside: true };
+      // A turn's end (a cut, a Stop) before any message sent in Sable: this turn was not begun from Sable
+      // (Remote Control, the agent's own wake-up, a start nobody can name), and it only reads. Two
+      // exceptions: an `/until` round (the check's message began it) acts for the person's message the loop
+      // serves, before the rounds; and a carry-on acts for the message whose turn it carries on.
+      if (!decided && !it.parentId && (it.type === 'turn' || (it.type === 'notice' && (it.early || it.variant === 'interrupted')))) {
+        if (untilRound) {
+          untilRound = false;
+          continue;
+        }
+        if (owner?.type === 'user' && !ownerUsed) {
+          const o = rt.items.indexOf(owner);
+          if (o >= 0 && o < i) {
+            ownerUsed = true;
+            i = o + 1;
+            continue;
+          }
+        }
+        return { key: '', ...(device ? { device } : {}), agent, outside: true };
+      }
       if (it.type !== 'user' || it.parentId) continue;
       const u = it as UserItem;
-      if (u.until || (!u.phoneSender && syntheticOf(u))) continue;
+      if (u.until) {
+        if (!decided) untilRound = true;
+        continue;
+      }
+      if (!u.phoneSender && syntheticOf(u)) continue;
       const from = u.phoneSender ? undefined : agentOrigin(u.text);
       const d: Who['device'] = u.phoneSender ? (u.phoneSender.kind === 'web' ? 'web' : 'phone') : u.remote ? 'remote' : from ? (from.device === 'web' ? 'web' : 'phone') : undefined;
       if (u.state === 'queued') {
@@ -920,8 +949,8 @@ export class SelfControl {
         id = snap.session.id;
         // Checked again at creation: on another account than the card said, it stays empty and is archived.
         if ((snap.session.accountId ?? DEFAULT_ACCOUNT) !== p.account) {
-          await this.host.call('session.update', { sessionId: id, patch: { archived: true } }).catch(() => undefined);
-          throw new Error('it would have started on another account than the card said; it was archived');
+          await this.host.call('session.close', { sessionId: id, remove: true }).catch(() => undefined);
+          throw new Error('it would have started on another account than the card said; it was removed again');
         }
       } catch (err) {
         failed.push(`${p.title ? quote(p.title) : 'a new chat'} (${oneLine((err as Error)?.message ?? String(err), 160)})`);
@@ -962,13 +991,27 @@ export class SelfControl {
   }
 
   /** What a message's target is now, as a send checks it: its modes (next and running), its title, and whether each mode asks first. */
-  private async targetNow(id: string): Promise<{ s: SessionMeta; caps?: Capabilities; modes: string[]; loose?: string } | undefined> {
+  private async targetNow(id: string): Promise<{ s: SessionMeta; caps?: Capabilities; modes: string[]; loose?: string; account: string; accountName: string; bill?: string } | undefined> {
     const s = this.chat(id);
     if (!s || s.custom) return undefined;
     const target = this.host.runtime(s.id);
     const caps = target?.caps ?? (await this.host.caps(s.provider, s.cwd).catch(() => undefined));
     const modes = [...new Set([s.mode, target?.workMode ?? s.mode])];
-    return { s, caps, modes, loose: modes.find((x) => !asksFirst(x, caps, s.provider)) };
+    const account = s.accountId ?? DEFAULT_ACCOUNT;
+    const list = await this.host.accounts(s.provider);
+    const acc = list.find((x) => x.id === account);
+    const accountName = this.accountName(list, account);
+    // What a message there would cost: never per token, on credits at a limit, or at a paid speed.
+    const bill = acc?.perToken || this.host.perTokenNow(s.provider, account)
+      ? `it runs on ${accountName}, an API key billed per token`
+      : acc?.signedOut
+        ? `it runs on ${accountName}, which is signed out`
+        : this.host.settings().creditsAtLimit?.[creditsKey(s.provider, account)]
+          ? `it runs on ${accountName}, which spends credits at a limit`
+          : paidSpeed(s, caps)
+            ? 'it runs at a speed billed outside the plan'
+            : undefined;
+    return { s, caps, modes, loose: modes.find((x) => !asksFirst(x, caps, s.provider)), account, accountName, bill };
   }
 
   private async send(rt: SessionRuntime, a: Record<string, unknown>, step: ToolItem, who: Who, signal?: AbortSignal): Promise<Act> {
@@ -981,6 +1024,7 @@ export class SelfControl {
     // Only into a chat that asks before it acts, in the mode its running work has and in the one its next message gets.
     const before = (await this.targetNow(s.id))!;
     const { caps } = before;
+    if (before.bill) return no(`It was not sent: ${quote(s.title)} ${before.bill}, so Sable never carries an agent's message there. The person sends it themselves.`);
     if (before.loose !== undefined) return no(`It was not sent: ${quote(s.title)} runs in ${this.modeName(before.loose, caps)}, which does not ask before it acts${s.provider === 'opencode' ? ' (for OpenCode only Plan counts as asking)' : ''}, so Sable never carries an agent's message there. The person sends it themselves.`);
     const from = this.sender(rt);
     if (typeof from === 'string') return no(from);
@@ -990,7 +1034,7 @@ export class SelfControl {
     // An agent's message is never steered into a running turn: it waits behind it, and goes only if the chat still asks first then.
     const busy = this.host.runtime(s.id)?.turnActive || s.status === 'running' || s.status === 'starting';
     const title = s.title;
-    const facts = [this.agentName(s.provider), this.cardFolder(s), this.modeName(s.mode, caps), chatState(s), busy ? 'after its running turn' : ''].filter(Boolean).join(' · ');
+    const facts = [this.agentName(s.provider), this.cardFolder(s), this.modeName(s.mode, caps), `on ${before.accountName}`, chatState(s), busy ? 'after its running turn' : ''].filter(Boolean).join(' · ');
     const answer = await this.ask(rt, step, 'Send a message', 'Send', { lines: [{ head: `To ${quote(title)}`, facts, text: m.text }] }, signal);
     if (!answer.yes) {
       this.giveBack(rt, who, 'sent');
@@ -998,9 +1042,9 @@ export class SelfControl {
     }
     // The card may have waited: the target is read again, and anything that changed since it was shown sends nothing.
     const now = await this.targetNow(s.id);
-    if (!now || now.loose !== undefined || now.modes.join() !== before.modes.join() || now.s.title !== title || this.tally(rt, who).renamed.has(s.id)) {
+    if (!now || now.loose !== undefined || now.bill || now.account !== before.account || now.modes.join() !== before.modes.join() || now.s.title !== title || this.tally(rt, who).renamed.has(s.id)) {
       this.giveBack(rt, who, 'sent');
-      return no('It was not sent: that chat changed while the person was asked (its mode or its title), so nothing went. Read it again and ask once more if it still makes sense.');
+      return no('It was not sent: that chat changed while the person was asked (its mode, account, speed or title), so nothing went. Read it again and ask once more if it still makes sense.');
     }
     const submitId = randomUUID();
     this.remember(submitId, rt.id);
@@ -1021,7 +1065,12 @@ export class SelfControl {
     if (!agentOrigin(text)) return undefined;
     const modes = [...new Set([rt.meta.mode, rt.workMode])];
     const loose = modes.find((x) => !asksFirstKnown(x, rt.caps, rt.meta.provider));
-    return loose === undefined ? undefined : `${quote(rt.meta.title)} runs in ${this.modeName(loose, rt.caps)} now, which does not ask before it acts`;
+    if (loose !== undefined) return `${quote(rt.meta.title)} runs in ${this.modeName(loose, rt.caps)} now, which does not ask before it acts`;
+    const account = rt.meta.accountId ?? DEFAULT_ACCOUNT;
+    if (this.host.perTokenNow(rt.meta.provider, account)) return `${quote(rt.meta.title)} runs on an API key now, billed per token`;
+    if (this.host.settings().creditsAtLimit?.[creditsKey(rt.meta.provider, account)]) return `${quote(rt.meta.title)} runs on an account that spends credits at a limit now`;
+    if (paidSpeed(rt.meta, rt.caps)) return `${quote(rt.meta.title)} runs at a speed billed outside the plan now`;
+    return undefined;
   }
 
   /** Who sent each message Sable carried for an agent, by its submission id (bounded): told when one is not delivered. */
@@ -1424,6 +1473,7 @@ export class SelfControl {
     // A speed above standard costs more of the person's quota (or is billed outside the plan): the person says yes.
     if (speed && speed !== 'standard') {
       const info = model?.speeds?.find((x) => x.id === speed);
+      if (info?.paid) return no(`${info.name} is billed outside the plan: that speed is the person's own choice in the model menu. Nothing was changed.`);
       const facts = [toModel && `model ${toModel.name}`, effort && `effort ${effort}`, `speed ${info?.name ?? speed}`, info?.note ? oneLine(info.note, 80) : 'costs more than standard', info?.paid ? 'billed outside the plan' : ''].filter(Boolean).join(' · ');
       const answer = await this.ask(rt, step, `Run this chat at ${info?.name ?? speed}`, 'Allow', { lines: [{ head: `This chat runs at ${info?.name ?? speed} from the person's next message`, facts }] }, signal);
       if (!answer.yes) return no(`The person did not allow it: nothing was changed.${answer.said ? ` They said: ${answer.said}` : ''}`);
@@ -1482,6 +1532,13 @@ export class SelfControl {
 /** A card's request in words (its description, which a phone shows): each part's head, Sable's facts, then the message. */
 export function cardWords(ask: SelfAsk): string {
   return ask.lines.map((l) => [l.head, l.facts, l.text && `\n${l.text}`].filter(Boolean).join('\n')).join('\n\n');
+}
+
+/** Whether a chat runs at a speed its model bills outside the plan. */
+export function paidSpeed(s: Pick<SessionMeta, 'speed' | 'model'>, caps?: Capabilities): boolean {
+  if (!s.speed || s.speed === 'standard') return false;
+  const m = findModel(caps?.models, s.model) ?? caps?.models.find((x) => x.isDefault);
+  return !!m?.speeds?.find((x) => x.id === s.speed)?.paid;
 }
 
 /** A model by its id, the CLI's resolved id, or its name. */
