@@ -28,6 +28,8 @@ const tag = opt('tag', 'stream');
 mkdirSync(out, { recursive: true });
 
 async function findServer() {
+  // A test server of its own (a worktree's, on its own port and data folder) when one is named.
+  if (process.env.SABLE_URL) return process.env.SABLE_URL.replace(/\/?$/, '/');
   for (const port of [5173, 5174]) {
     try {
       const res = await fetch(`http://localhost:${port}/`, { signal: AbortSignal.timeout(1500) });
