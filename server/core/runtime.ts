@@ -420,6 +420,10 @@ export class SessionRuntime {
   /** `share`: for a share's permission, the files as it showed them (core/handed.ts `approvedShare`). */
   private permissions = new Map<string, { request: PermissionRequest; resolve: (a: PermissionAnswer | null) => void; share?: ApprovedShare }>();
   private questions = new Map<string, { request: QuestionRequest; resolve: (a: Record<string, string[]> | null) => void }>();
+  /** A permission or a question waits for the person. */
+  get waitsOnPerson() {
+    return this.permissions.size + this.questions.size > 0;
+  }
   /** Spans in which a prompt waited for the user ([start, end] ms), and the start of the open one. */
   private waits: [number, number][] = [];
   private waitSince?: number;
@@ -1742,15 +1746,20 @@ export class SessionRuntime {
     const request: PermissionRequest = { ...req, id: randomUUID(), sessionId: this.id, createdAt: Date.now() };
     // A share: the files it lists, as they are now that the person is shown them (an allow grants only those).
     const share = req.kind === 'share' && req.itemId ? approvedShare(this.meta.cwd, req.detail?.files) : undefined;
+    // Asked for work that was stopped already: nothing to show, and no listener that never fires.
+    if (signal?.aborted) return Promise.resolve(null);
     return new Promise((resolve) => {
+      const onAbort = () => done(null);
       const done = (a: PermissionAnswer | null) => {
         if (!this.permissions.delete(request.id)) return;
+        // A long-lived signal (one per OpenCode process) keeps no listener of an answered prompt.
+        signal?.removeEventListener('abort', onAbort);
         this.emit({ type: 'permission.removed', sessionId: this.id, id: request.id });
         this.refreshStatus();
         resolve(a);
       };
       this.permissions.set(request.id, { request, resolve: done, share });
-      signal?.addEventListener('abort', () => done(null), { once: true });
+      signal?.addEventListener('abort', onAbort, { once: true });
       this.emit({ type: 'permission.added', request });
       this.refreshStatus();
     });
@@ -1772,15 +1781,18 @@ export class SessionRuntime {
 
   ask(questions: Question[], itemId?: string, signal?: AbortSignal, delegateId?: string): Promise<Record<string, string[]> | null> {
     const request: QuestionRequest = { id: randomUUID(), sessionId: this.id, itemId, ...(delegateId && { delegateId }), questions, createdAt: Date.now() };
+    if (signal?.aborted) return Promise.resolve(null);
     return new Promise((resolve) => {
+      const onAbort = () => done(null);
       const done = (a: Record<string, string[]> | null) => {
         if (!this.questions.delete(request.id)) return;
+        signal?.removeEventListener('abort', onAbort);
         this.emit({ type: 'question.removed', sessionId: this.id, id: request.id });
         this.refreshStatus();
         resolve(a);
       };
       this.questions.set(request.id, { request, resolve: done });
-      signal?.addEventListener('abort', () => done(null), { once: true });
+      signal?.addEventListener('abort', onAbort, { once: true });
       this.emit({ type: 'question.added', request });
       this.refreshStatus();
     });
@@ -1815,14 +1827,17 @@ export class SessionRuntime {
    */
   browserRequest(req: Omit<BrowserRequest, 'id' | 'sessionId'>, timeoutMs = 15_000, signal?: AbortSignal): Promise<BrowserAnswer> {
     const request: BrowserRequest = { ...req, id: randomUUID(), sessionId: this.id };
+    if (signal?.aborted) return Promise.resolve({ ok: false, error: 'Stopped.' });
     return new Promise((resolve) => {
       let timer: NodeJS.Timeout | undefined;
+      const onAbort = () => done({ ok: false, error: 'Stopped.' });
       const done = (a: BrowserAnswer) => {
         const c = this.browserCalls.get(request.id);
         if (!c) return;
         this.browserCalls.delete(request.id);
         clearTimeout(timer);
         clearTimeout(c.graceTimer);
+        signal?.removeEventListener('abort', onAbort);
         resolve(a);
       };
       this.browserCalls.set(request.id, { resolve: done });
@@ -1830,7 +1845,7 @@ export class SessionRuntime {
         const c = this.browserCalls.get(request.id);
         done(c?.weak ?? { ok: false, error: 'Sable did not answer in time. Is the app window open?' });
       }, timeoutMs);
-      signal?.addEventListener('abort', () => done({ ok: false, error: 'Stopped.' }), { once: true });
+      signal?.addEventListener('abort', onAbort, { once: true });
       this.emit({ type: 'browser.request', request });
     });
   }
