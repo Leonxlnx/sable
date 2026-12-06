@@ -47,8 +47,10 @@ describe('a link in an answer to a file', () => {
     expect(localTarget('file:///home/me/a.zip')).toBe('/home/me/a.zip');
     expect(localTarget('D:\\work\\vier-bilder.zip')).toBe('D:\\work\\vier-bilder.zip');
     expect(localTarget('out/a.zip#part')).toBe('out/a.zip');
-    for (const web of ['https://example.com/a.zip', 'http://localhost:8000/a.zip', 'mailto:x@example.com', '#top', 'javascript:alert(1)', 'file://server/share/a.zip', '//cdn.example.com/a.js', 'out/'])
+    for (const web of ['https://example.com/a.zip', 'http://localhost:8000/a.zip', 'mailto:x@example.com', '#top', 'javascript:alert(1)', 'file://server/share/a.zip', '//cdn.example.com/a.js', './', '/', '..'])
       expect(localTarget(web)).toBeNull();
+    // A folder is a target too: the bridge says whether it is one of the chat's.
+    expect(localTarget('out/')).toBe('out/');
     expect(linkTargets('Here: [vier-bilder.zip](vier-bilder.zip) and [all](<file:///D:/w/out/four%20pictures.zip>) and [site](https://x.dev)')).toEqual(['vier-bilder.zip', 'D:/w/out/four pictures.zip']);
   });
 
@@ -57,6 +59,19 @@ describe('a link in an answer to a file', () => {
     const outside = folder();
     const found = await resolveFiles(root, ['vier-bilder.zip', `${root}/out/four pictures.zip`, path.join(outside, 'vier-bilder.zip'), '../' + path.basename(outside) + '/vier-bilder.zip', 'missing.zip']);
     expect(found).toEqual({ 'vier-bilder.zip': path.join(root, 'vier-bilder.zip'), [`${root}/out/four pictures.zip`]: path.join(root, 'out', 'four pictures.zip') });
+  });
+
+  it('resolves a folder of the chat, named with its closing separator, and shows it where it is', async () => {
+    const root = folder();
+    const outside = folder();
+    const found = await resolveFiles(root, ['out/', 'out', '.', './', root, outside + '/', '../' + path.basename(outside) + '/out/', 'missing/']);
+    expect(found).toEqual({ 'out/': path.join(root, 'out') + path.sep, out: path.join(root, 'out') + path.sep });
+    // Never opened as a file would be, whoever asks: its place in the file manager.
+    spawned.length = 0;
+    await openFile(found['out/'], false);
+    expect(spawned).toHaveLength(1);
+    expect(spawned[0].args.join(' ')).not.toBe(path.join(root, 'out'));
+    if (process.platform === 'win32') expect(spawned[0].args.join(' ')).toBe(`/select,"${path.join(root, 'out')}"`);
   });
 
   it('never runs a program: opening one shows its folder with it selected', async () => {
@@ -89,7 +104,7 @@ describe('a link in an answer to a file', () => {
     const home = folder();
     writeFileSync(path.join(home, 'id_rsa'), 'secret');
     symlinkSync(home, path.join(root, 'notes'), 'junction');
-    const found = await resolveFiles(root, ['notes/id_rsa', 'vier-bilder.zip']);
+    const found = await resolveFiles(root, ['notes/id_rsa', 'vier-bilder.zip', 'notes/', 'notes/out/']);
     expect(found).toEqual({ 'vier-bilder.zip': path.join(root, 'vier-bilder.zip') });
     expect(realInside(root, path.join(root, 'notes', 'id_rsa'))).toBe(false);
     // A shared page of the folder cannot fetch through it either.
@@ -130,7 +145,7 @@ describe('a download from the Browser tab (electron/downloads.ts, the will-downl
   const PAGE = 7;
 
   /** A DownloadItem as Electron hands it over: what the handler asks of it and does to it. */
-  function fakeItem(name: string, o: { gesture?: boolean; total?: number } = {}) {
+  function fakeItem(name: string, o: { gesture?: boolean; total?: number; url?: string; chain?: string[] } = {}) {
     const on: Record<string, (...a: unknown[]) => void> = {};
     const item = {
       saved: undefined as string | undefined,
@@ -139,7 +154,8 @@ describe('a download from the Browser tab (electron/downloads.ts, the will-downl
       resumed: false,
       received: 0,
       getFilename: () => name,
-      getURL: () => `http://localhost:8000/${name}`,
+      getURL: () => o.url ?? `http://localhost:8000/${name}`,
+      getURLChain: () => o.chain ?? [o.url ?? `http://localhost:8000/${name}`],
       getTotalBytes: () => o.total ?? 1000,
       getReceivedBytes: () => item.received,
       hasUserGesture: () => o.gesture ?? true,
@@ -210,6 +226,38 @@ describe('a download from the Browser tab (electron/downloads.ts, the will-downl
     expect(sh.download(fakeItem('a.zip'))).toBe(true);
     expect(sh.said.map((m) => m.kind)).toEqual(['refused', 'refused', 'refused', 'refused']);
     expect(sh.said.map((m) => m.error)).toEqual(['no-click', 'no-click', 'no-click', 'no-click']);
+  });
+
+  it('saves the address the person asked the tab for when it is itself a file: once, soon, that address only', () => {
+    const sh = shell();
+    // A zip's link clicked in an answer, or its address typed into the tab: a navigation, with no activation and no input on the page.
+    sh.gate.personAsked('http://LOCALHOST:8000/a.zip', sh.now());
+    expect(sh.download(fakeItem('b.zip', { gesture: false }))).toBe(true);
+    expect(sh.download(fakeItem('a.zip', { gesture: false }))).toBe(false);
+    // Once: the page cannot have it again by itself.
+    expect(sh.download(fakeItem('a.zip', { gesture: false }))).toBe(true);
+    // The address asked for may redirect to the file: the request began at it.
+    sh.gate.personAsked('http://localhost:8000/latest', sh.now());
+    expect(sh.download(fakeItem('a.zip', { gesture: false, chain: ['http://localhost:8000/latest', 'http://localhost:8000/a.zip'] }))).toBe(false);
+    // A redirect that only ends at an asked address is not the person's.
+    sh.gate.personAsked('http://localhost:8000/a.zip', sh.now());
+    expect(sh.download(fakeItem('a.zip', { gesture: false, chain: ['http://localhost:8000/other', 'http://localhost:8000/a.zip'] }))).toBe(true);
+    // Too late: a page's timer long after the ask.
+    sh.at(sh.now() + 31_000);
+    expect(sh.download(fakeItem('a.zip', { gesture: false }))).toBe(true);
+    // The person's ask is theirs also right after an agent's tool worked the page (an agent's open is never an ask).
+    sh.gate.agentTouch(PAGE, false, sh.now());
+    sh.gate.personAsked('http://localhost:8000/a.zip', sh.now());
+    expect(sh.download(fakeItem('a.zip', { gesture: false }))).toBe(false);
+    // What is no web address is never an ask.
+    sh.gate.personAsked('file:///D:/a.zip', sh.now());
+    expect(sh.download(fakeItem('a.zip', { gesture: false, url: 'file:///D:/a.zip' }))).toBe(true);
+    // A program asked for by its address still asks before it is kept.
+    sh.gate.personAsked('http://localhost:8000/setup.exe', sh.now());
+    const exe = fakeItem('setup.exe', { gesture: false });
+    expect(sh.download(exe)).toBe(false);
+    expect(exe.paused).toBe(true);
+    expect(sh.deps.confirmProgram).toHaveBeenCalledWith('setup.exe');
   });
 
   it('allows one download per click: a page cannot turn one click into many files', () => {

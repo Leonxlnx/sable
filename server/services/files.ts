@@ -67,6 +67,14 @@ const isFile = (p: string) => {
   }
 };
 
+const isDir = (p: string) => {
+  try {
+    return statSync(p).isDirectory();
+  } catch {
+    return false;
+  }
+};
+
 const inside = (root: string, p: string) => {
   const rel = path.relative(root, p);
   return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel);
@@ -184,6 +192,10 @@ export async function resolveFiles(cwd: string, names: string[]): Promise<Record
     } else if (isFile(direct)) {
       if (realInside(root, direct)) out[raw] = direct;
       continue;
+    } else if (isDir(direct)) {
+      // A folder of the chat's (never the chat's folder itself): named with its closing separator, so the window knows it is one.
+      if (realInside(root, direct)) out[raw] = direct + path.sep;
+      continue;
     }
     // A bare name ("Rangefinder.mp4") or a path from somewhere inside the folder: find it there.
     const want = name.replace(/\\/g, '/').toLowerCase();
@@ -257,12 +269,14 @@ async function findInOutput(root: string, want: string, dirs: string[] = OUTPUT_
 /**
  * Opens a file with the system's default app, or shows it selected in the file manager. Only the types
  * the system may open for the person are opened (an allowlist: shared/local-files.ts `opensWithSystem`);
- * anything else (a program, a script, a shortcut, a type not named) is shown in its folder, whoever asks.
+ * anything else (a program, a script, a shortcut, a type not named, a folder) is shown in its folder, whoever asks.
  */
 export async function openFile(file: string, reveal: boolean): Promise<void> {
   const abs = path.resolve(file);
-  if (!isFile(abs)) throw new Error(`Not a file: ${abs}`);
-  if (!opensWithSystem(abs)) reveal = true;
+  // A folder is only ever shown where it is, never opened as a file would be.
+  const dir = isDir(abs);
+  if (!dir && !isFile(abs)) throw new Error(`Not a file: ${abs}`);
+  if (dir || !opensWithSystem(abs)) reveal = true;
   // Inside the desktop app the shell does it properly (and reports a missing handler).
   if (process.versions.electron) {
     const { shell } = await import('electron');

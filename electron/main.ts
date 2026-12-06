@@ -758,6 +758,11 @@ function hardenBrowser() {
       token: () => String(++downloadSeq),
     });
   });
+  // The person asked a tab for an address themselves (its address field, a link in the conversation): if it is a file, it is theirs.
+  ipcMain.on('sable:browser-asked', (e, url: unknown) => {
+    if (!fromApp(e) || typeof url !== 'string' || url.length > 4096) return;
+    downloadGate.personAsked(url, Date.now());
+  });
   // Cancel and "Show in folder" from a download's toast: only a download of this run, by its token.
   ipcMain.on('sable:download-cancel', (e, token: unknown) => {
     if (!fromApp(e)) return;

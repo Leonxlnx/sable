@@ -94,6 +94,8 @@ interface DesktopApi {
     setShown?(webContentsId: number, shown: boolean): void;
     pending?(webContentsId: number): Promise<{ count: number; quietMs: number; urls: string[] }>;
     run?(webContentsId: number, code: string, gesture?: boolean): Promise<unknown>;
+    /** The person asked a tab for this address themselves: a file at that very address is theirs to download (electron/downloads.ts). */
+    asked?(url: string): void;
     onEvent(cb: (e: BrowserEvent) => void): () => void;
   };
 }
@@ -117,6 +119,7 @@ interface WebviewEl extends HTMLElement {
   closeDevTools(): void;
   isDevToolsOpened(): boolean;
   getURL(): string;
+  getTitle?(): string;
   executeJavaScript(code: string, userGesture?: boolean): Promise<unknown>;
   sendInputEvent?(event: { type: 'keyDown' | 'keyUp' | 'char'; keyCode: string; modifiers?: string[] }): Promise<void> | void;
 }
@@ -221,6 +224,8 @@ export function BrowserTab({ sessionId, active }: { sessionId: string; active: b
   const page = usePage(tabId);
   const host = useRef<HTMLDivElement>(null);
   const views = useRef(new Map<string, View>());
+  /** Per tab, the page it showed when an address was last asked for. */
+  const shownBefore = useRef(new Map<string, { url: string; title?: string; favicon?: string }>());
   // The shell can commit before the webview tells the window its guest id. Keep those first
   // events in channel order until attachment, bounded even if a view never attaches.
   const attachingLog = useRef<BrowserEvent[]>([]);
@@ -588,6 +593,11 @@ export function BrowserTab({ sessionId, active }: { sessionId: string; active: b
         if (e.kind === 'started' || e.kind === 'refused') {
           const url = from.el.getURL?.() ?? '';
           if ((!url || url === 'about:blank' || url === e.url) && !from.el.canGoBack?.()) closeTab(sessionId, from.tabId);
+          else if (url && url !== 'about:blank' && getPage(from.tabId).url !== url) {
+            // The address asked for was a file, not a page: the tab still shows the page it showed, and says so.
+            const was = shownBefore.current.get(from.tabId);
+            setPage(from.tabId, { url, loading: false, title: was?.url === url ? was.title : (from.el.getTitle?.() ?? ''), favicon: was?.url === url ? was.favicon : undefined });
+          }
         }
         return;
       }
@@ -679,6 +689,11 @@ export function BrowserTab({ sessionId, active }: { sessionId: string; active: b
         }
         // An address the person gives while an ask's page is still on its way ends that ask.
         const nav = ask ? navAsked(url, ask.seq) : navLeft(getPage(tid));
+        // The person's own ask (the address field, a link in the conversation, never an agent's open): the shell saves that address if it is a file.
+        if (!ask) desktop?.browser?.asked?.(url);
+        // What the tab shows now: an address that turns out to be a file leaves it on show (see the 'download' event).
+        const was = getPage(tid);
+        if (was.url && !was.error) shownBefore.current.set(tid, { url: was.url, title: was.title, favicon: was.favicon });
         setPage(tid, { url, title: '', favicon: undefined, error: undefined, errorCode: undefined, crashed: undefined, hung: undefined, loading: true, phase: 1, nav });
         if (!ensureView(tid, url)) load(tid, url);
       } else {
