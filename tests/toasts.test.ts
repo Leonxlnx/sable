@@ -67,10 +67,11 @@ describe('the same toast twice is one toast', () => {
     expect(now[0].id).toBe(first.id);
     expect(now[0].again).toBe(2);
     const ui = readFileSync('src/ui/index.tsx', 'utf8');
-    expect(ui).toContain('<span key={t.again ?? 0}>{t.text}</span>');
+    expect(ui).toContain("<span key={t.again ?? 0} aria-live={t.quiet ? 'off' : undefined}>{t.text}</span>");
     expect(ui).toMatch(/className="toasts" aria-live="polite"/);
-    // Counting moves nothing: the stack is laid out again only when its order changes.
-    expect(ui).toContain("const order = toasts.map((t) => t.id).join(' ');");
+    // Counting moves nothing: the stack is laid out again only when its order changes (or a keyed
+    // toast, a download's, changes its words in place: its size may change).
+    expect(ui).toContain("const order = toasts.map((t) => (t.key ? `${t.id}:${t.text}` : t.id)).join(' ');");
   });
 
   it('comes again once the first has gone, and a dismissed one does not come back by its timer', () => {
