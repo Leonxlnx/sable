@@ -304,7 +304,9 @@ describe('OpenCode turns', () => {
     await session.send(user(agentMessage('Main', 'Check the links.')));
     expect(fake.prompts()).toHaveLength(0);
     expect(rt.turnActive).toBe(false);
-    // The person's own words go as ever.
+    // The person's own words go as ever in a mode OpenCode has (in an unconfirmed Plan they wait too:
+    // OpenCode sends in Plan only once Plan is confirmed, the Codex check's finding 1).
+    rt.update({ mode: 'build' });
     await session.send(user('Check the links yourself.'));
     expect(fake.prompts()).toHaveLength(1);
   });

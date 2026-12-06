@@ -65,7 +65,12 @@ export function useNear(ref: RefObject<Element | null>): boolean {
 
 // ── heights, kept across unmounts and reloads ──
 
-const KEY = 'sable.widget-heights';
+// Heights the 0.3.0 frame measured (its body its own block formatting context, a trailing margin counted,
+// the new defaults, the head inside the edge, drawn once its fonts are loaded). A height kept by an older
+// frame could be off by a margin, and trusted it moved the text once as the widget settled; unknown, the
+// open waits for the height unseen (Timeline.tsx `holdForWidgets`). The old entries are dropped.
+const KEY = 'sable.widget-heights.2';
+const OLD_KEYS = ['sable.widget-heights'];
 const MAX_ENTRIES = 400;
 let heights: Map<string, number> | undefined;
 let saveTimer = 0;
@@ -74,6 +79,7 @@ function load(): Map<string, number> {
   if (heights) return heights;
   heights = new Map();
   try {
+    for (const k of OLD_KEYS) localStorage.removeItem(k);
     const raw = localStorage.getItem(KEY);
     if (raw) for (const [k, v] of JSON.parse(raw) as [string, number][]) if (typeof v === 'number') heights.set(k, v);
   } catch {

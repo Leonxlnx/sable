@@ -116,7 +116,9 @@ describe.skipIf(!EDGE)('a widget’s first height is the one it keeps (public/wi
     const heading = await heights(`<p>${PARA}</p><h3>What comes next</h3>`, 520);
     expect(new Set(heading), heading.join(', ')).toEqual(new Set([heading[0]]));
     const bare = await heights('<style>body{padding:0}</style><div style="height:40px;margin-bottom:24px;background:var(--fill-2)"></div>', 520);
-    expect(bare).toEqual([40]);
+    // The frame's body is its own block formatting context (overflow hidden on html and body, the genui round):
+    // the trailing margin counts inside it, the same from the first answer.
+    expect(bare).toEqual([64]);
   });
 
   it('the height follows the page: an element put after the content turns the closing paragraph’s margin on (the harness’s probe)', async () => {
