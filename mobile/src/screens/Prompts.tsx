@@ -466,9 +466,9 @@ export function QuestionBody({ sid, req, onLater, deck = false }: { sid: string;
 
   return (
     <div className="ask ask-q">
-      {/* 2.36: where it stands, said once: a bar per question (lit up to this one; a tap goes there) and
-          "1 of 2". No numbered tabs. 2.37: its quiet actions at the head's far end (Later; in the chat's own
-          sheet Skip before it), so nothing stands alone over an empty foot. */}
+      {/* 2.36: where it stands, said once: a bar per question (lit up to this one; a tap goes there; cook r09: no
+          figure beside them, the bars and the tabs' names say it). No numbered tabs. Later alone at the head's far
+          end: Skip, which cannot be undone, stands apart at the foot (review r07, again in r09). */}
       <div className="q-head">
         {n > 1 && (
           <div className="q-steps no-drag" role="tablist" aria-label="Questions">
@@ -479,16 +479,8 @@ export function QuestionBody({ sid, req, onLater, deck = false }: { sid: string;
             ))}
           </div>
         )}
-        {/* cook r09: Skip is the question's own quiet word at the head, before Later (a full-width key at the foot weighed as
-            much as an answer); in the deck there is no Skip */}
-        {!deck && (
-          <button type="button" className="q-skip" disabled={busy} onClick={() => void submit(true)}>
-            Skip
-          </button>
-        )}
         {/* review r06 #2: each word does what it says. Later puts the question aside (it keeps waiting, the line
-            above the composer brings it back), in the deck and in the chat's own sheet alike. r07: Skip (answered
-            with none, as the desktop's Skip, only in the chat's own sheet) is a quiet row at the foot. */}
+            above the composer brings it back), in the deck and in the chat's own sheet alike. */}
         <button type="button" className="q-later" disabled={busy} onClick={() => (haptic('tap'), onLater())}>
           Later
         </button>
@@ -570,6 +562,13 @@ export function QuestionBody({ sid, req, onLater, deck = false }: { sid: string;
               </motion.div>
             )}
           </AnimatePresence>
+        )}
+        {/* Skip answers with none and cannot be undone: in the chat's own sheet only, a bare word at the foot's left end, apart
+            from Later (review r07; cook r09 had put it beside Later for a moment) and from the key at the right */}
+        {!deck && (
+          <button type="button" className="q-skip" disabled={busy} onClick={() => void submit(true)}>
+            Skip
+          </button>
         )}
       </div>
     </div>

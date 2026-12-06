@@ -46,8 +46,16 @@ describe('one sheet spec', () => {
     const deny = rule(css, '.ask-denials > .ask-deny');
     expect(deny).toContain('box-shadow: none;');
     expect(deny).toContain('color: var(--text-2);');
-    expect(rule(css, '.ask-split:not([data-stack])')).toContain('flex-direction: row-reverse;');
-    expect(rule(css, '.ask-split:not([data-stack]) > .ask-denials')).toContain('margin-right: auto;');
+    const row = rule(css, '.ask-actions > .ask-split:not([data-stack])');
+    expect(row).toContain('flex-direction: row-reverse;');
+    // r09 review #6: the layout is the safety: the row wraps, a key wider than it ends in an ellipsis
+    expect(row).toContain('flex-wrap: wrap;');
+    const safe = rule(css, '.ask-actions > .ask-split:not([data-stack]) > .ask-denials > .btn');
+    expect(safe).toContain('max-width: 100%;');
+    expect(safe).toContain('text-overflow: ellipsis;');
+    expect(rule(css, '.ask-actions > .ask-split:not([data-stack]) > .ask-denials')).toContain('margin-right: auto;');
+    // the note form keeps its two equal keys in their own order
+    expect(rule(css, '.ask-note > .ask-split > .btn')).toContain('flex: 1 1 0;');
   });
 
   it('one label size for every key of a sheet', () => {
@@ -57,13 +65,19 @@ describe('one sheet spec', () => {
     expect(css).toMatch(/\.q-skip,\n\.q-later \{[^}]*font-size: var\(--t-body\);/);
   });
 
-  it("a question's Skip is a quiet word at the head before Later, and the count beside the bars is gone", () => {
+  it("a question's Skip is a bare word at the foot, apart from Later (it cannot be undone), and the count is gone", () => {
     const tsx = src('screens/Prompts.tsx');
-    const head = tsx.slice(tsx.indexOf('<div className="q-head">'), tsx.indexOf('<AutoHeight className="q-pane">'));
-    expect(head).toContain('className="q-skip"');
-    expect(head.indexOf('q-skip')).toBeLessThan(head.indexOf('q-later'));
+    const body = tsx.slice(tsx.indexOf('export function QuestionBody('));
+    const head = body.slice(body.indexOf('<div className="q-head">'), body.indexOf('<AutoHeight className="q-pane">'));
+    expect(head).not.toContain('q-skip');
+    expect(head).toContain('className="q-later"');
+    const foot = body.slice(body.indexOf('<div className="ask-actions q-actions">'));
+    expect(foot).toContain('<button type="button" className="q-skip"');
     expect(tsx).not.toContain('btn ask-btn ask-more q-skip');
     expect(tsx).not.toContain('{at + 1} of {n}');
+    const css = src('styles/sheets.css');
+    expect(rule(css, '.q-skip')).toContain('margin: 0 auto 0 -12px;');
+    expect(css).not.toContain('.q-count {');
   });
 
   it('one scrim for every sheet, and a menu takes none', () => {
@@ -92,7 +106,8 @@ describe('one sheet spec', () => {
 describe("the turn's hierarchy", () => {
   it('notes opened inside a finished turn are a step quieter than the answer, their code with them', () => {
     const css = src('styles/chat.css');
-    expect(css).toMatch(/\.tp\[data-nest\] \.md,\n\.tp\[data-nest\] \.md :is\(code, strong, a\) \{\n  color: var\(--text-2\);/);
+    // (links keep their own ink, and a fenced block its own: review r09 #8)
+    expect(css).toMatch(/\.tp\[data-nest\] \.md,\n\.tp\[data-nest\] \.md :not\(pre\) > code,\n\.tp\[data-nest\] \.md strong \{\n  color: var\(--text-2\);/);
   });
 
   it("a nested checkpoint's card stands inside its own nest, under the line that opens it", () => {
@@ -118,7 +133,9 @@ describe("the turn's hierarchy", () => {
   it('the lead-in the live line is titled after is not said again among its steps', () => {
     const tsx = src('screens/Timeline.tsx');
     expect(tsx).toContain('skip={mode === \'live\' ? p.seg : undefined}');
-    expect(tsx).toContain('currentLeadId(sessionData(s, sid).items, skip, ids)');
+    expect(tsx).toContain('const id = currentLeadId(items, skip, ids);');
+    // r09 review #4: only while the live line says it
+    expect(tsx).toContain("return waiting === '0' && title.join('|') === leadTitle((items[id] as TextItem).text) ? id : '';");
     expect(tsx).toContain('const shown = useMemo(() => (lead ? ids.filter((id) => id !== lead) : ids), [ids, lead]);');
   });
 });

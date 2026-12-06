@@ -1218,21 +1218,47 @@
 /* cook r09, one sheet spec: under the ivory key one row where it fits (lib/asks.ts `keysInPhoneRow`): the refusals as
    text keys at its left end, the other grants as quiet keys as wide as their words at its right, the plain allow
    last; stacked only when they do not fit */
-.ask-split:not([data-stack]) {
+.ask-actions > .ask-split:not([data-stack]) {
   flex-direction: row-reverse;
+  /* r09 review #6: the estimate picks the nicer of two layouts; the layout is the safety: a row that does not fit (a
+     large system font, one long key) wraps, and a key wider than the row ends in an ellipsis, never outside the sheet.
+     (The refusals stand at the row's left though they come last for a screen reader: the plain allow ends the row.) */
+  flex-wrap: wrap;
   align-items: center;
 }
 
-.ask-split:not([data-stack]) > .btn {
+/* (the stacked keys keep their reach past their edge, base.css --hit, which a clip would cut: they are the row's width) */
+.ask-actions > .btn-block,
+.ask-actions > .ask-split:not([data-stack]) > .btn,
+.ask-actions > .ask-split:not([data-stack]) > .ask-denials > .btn {
+  display: block;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 48px;
+  text-align: center;
+}
+
+.ask-actions > .ask-split:not([data-stack]) > .btn {
   flex: none;
+}
+
+/* deny with a note: Back and the refusal stay two equal parts */
+.ask-note > .ask-split > .btn {
+  flex: 1 1 0;
 }
 
 .ask-denials {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
+  max-width: 100%;
+  min-width: 0;
 }
 
-.ask-split:not([data-stack]) > .ask-denials {
+.ask-actions > .ask-split:not([data-stack]) > .ask-denials {
   margin-right: auto;
   /* the first refusal's word starts on the sheet's text edge */
   margin-left: -12px;
@@ -1364,18 +1390,26 @@
   transition: background-color 100ms, color 100ms;
 }
 
-/* Later at the far end; cook r09: Skip, the question's own way out (answered with none), stands before it as the
-   head's other quiet word (a full-width key at the foot weighed as much as an answer and took 60 px) */
+/* Later at the head's far end, its one quiet word */
 .q-later {
   margin: 0 -12px 0 auto;
 }
 
-.q-skip {
-  margin-left: auto;
+/* cook r09: Skip, the question's own way out (answered with none, no way back), a bare word at the foot's left end,
+   its word on the sheet's text edge; the key, when there is one, takes the rest of the row (a full-width outlined key
+   weighed as much as an answer) */
+.q-actions {
+  flex-direction: row-reverse;
+  align-items: center;
 }
 
-.q-skip + .q-later {
-  margin-left: 0;
+.q-actions > .q-go {
+  flex: 1;
+  min-width: 0;
+}
+
+.q-skip {
+  margin: 0 auto 0 -12px;
 }
 
 .q-skip:active {
@@ -1417,16 +1451,6 @@
 
 .q-step[data-on] i {
   background: var(--text);
-}
-
-/* r06: the bars say it; the figure beside them is a quiet aside, not a second count */
-.q-count {
-  flex-shrink: 0;
-  align-self: center;
-  margin-left: 6px;
-  white-space: nowrap;
-  font-size: var(--t-caption);
-  color: var(--text-3);
 }
 
 .q-pane {

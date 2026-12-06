@@ -93,7 +93,8 @@ describe('sheets on one edge', () => {
     const step = rule(css, '.q-step');
     expect(step).toContain('flex: 0 0 40px;');
     expect(step).toContain('width: 40px;');
-    expect(rule(css, '.q-count')).toContain('white-space: nowrap;');
+    // (cook r09: no figure beside the steps; the bars and the tabs' names say where it stands)
+    expect(css).not.toContain('.q-count {');
   });
   it('a permission\'s first lines wrap inside the card, the next lines on the code\'s edge', () => {
     expect(rule(css, '.ask-patch[data-peek]')).toContain('white-space: pre-wrap;');

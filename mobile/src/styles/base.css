@@ -1279,6 +1279,11 @@ html[data-saver] .shimmer {
     padding-inline: 22px;
   }
 
+  /* (the phone's key takes the row; a tablet's is as wide as its word at the right end, Skip at the left) */
+  :root .q-actions > .q-go {
+    flex: none;
+  }
+
 
   /* two rows: the row of grants ends before the denials */
   :root .ask-actions:not(.q-actions) > .ask-split:not([data-wide]) > .ask-break {
