@@ -31,9 +31,10 @@
 }
 
 /* In the conversation the block reaches out by the widget page's own padding (theme.ts: 16px 18px),
-   so what it draws starts on the same edge as the text around it. */
+   so what it draws starts on the same edge as the text around it; its head takes a little of the air
+   above it, so at rest the content stands about where it stood without one. */
 .gw > .gw-frame > .gw-edge {
-  margin-inline: -18px;
+  margin: -6px -18px 0;
 }
 
 /* The widget's edge: its head and its content. */
@@ -306,8 +307,8 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  height: 30px;
-  padding: 6px 6px 0 18px;
+  height: 28px;
+  padding: 4px 6px 0 18px;
   opacity: 0;
   pointer-events: none;
   transition: opacity var(--d-2) var(--ease);

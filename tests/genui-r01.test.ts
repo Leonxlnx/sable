@@ -73,10 +73,10 @@ describe('a failed widget call', () => {
   it('folds into the run, so a later call with the same title is the only widget in view', () => {
     const rows: TimelineItem[] = [
       { type: 'user', id: 'u', ts: 1000, text: 'show the renders' } as UserItem,
-      { type: 'text', id: 't1', ts: 1500, text: 'The three renders are done:' },
+      { type: 'text', id: 't1', ts: 1500, text: 'The three renders are done:', streaming: false },
       widget('w1', 'error', big),
       widget('w2', 'done', '<div class="gallery"><figure><img src="renders/a.png"></figure></div>'),
-      { type: 'text', id: 't2', ts: 3000, text: 'The Sun Warden is the strongest of the three.' },
+      { type: 'text', id: 't2', ts: 3000, text: 'The Sun Warden is the strongest of the three.', streaming: false },
       { type: 'turn', id: 'end', ts: 4000, durationMs: 3000 },
     ];
     for (const model of [{ groupTurns, shapeOf }, phone]) {
@@ -111,7 +111,7 @@ describe('the widget’s head', () => {
   it('is a row of its own inside the block’s edge, above the content: never floating, never over it', () => {
     const head = rule('.gw-head');
     expect(head).toBeTruthy();
-    expect(head).toContain('height: 30px');
+    expect(head).toContain('height: 28px');
     expect(head).not.toMatch(/position:\s*absolute/);
     expect(head).not.toMatch(/top:\s*-/);
     expect(css).not.toContain('.gw-bar');
