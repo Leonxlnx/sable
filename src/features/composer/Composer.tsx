@@ -1216,21 +1216,33 @@ export const Composer = memo(function Composer({ sessionId, variant, autoFocus }
  * While a turn runs and the field has words, one quiet hint in the bar's free space: what the two
  * sends do ("Enter queues · Ctrl+Enter steers"; an agent that takes nothing mid-turn only queues).
  * It is laid out from the bar's free space alone, so no chip moves for it, and it is not in the
- * page at rest.
+ * page at rest. A finger has no keys: on touch (web.css) the same hint says it in touch words, the
+ * send key queues and a queued message has its own Steer.
  */
 const SendHint = memo(function SendHint({ steerable, sendWithEnter }: { steerable: boolean; sendWithEnter: boolean }) {
   return (
     <span className="cmp-hint" aria-hidden>
       <span className="cmp-hint-in">
-        <Kbd combo={sendKeys('queue', { steerable, sendWithEnter })} />
-        <span>queues</span>
-        {steerable && (
-          <>
-            <span className="cmp-hint-dot">·</span>
-            <Kbd combo={sendKeys('steer', { steerable, sendWithEnter })} />
-            <span>steers</span>
-          </>
-        )}
+        <span className="cmp-hint-keys">
+          <Kbd combo={sendKeys('queue', { steerable, sendWithEnter })} />
+          <span>queues</span>
+          {steerable && (
+            <>
+              <span className="cmp-hint-dot">·</span>
+              <Kbd combo={sendKeys('steer', { steerable, sendWithEnter })} />
+              <span>steers</span>
+            </>
+          )}
+        </span>
+        <span className="cmp-hint-touch">
+          <span>Send queues</span>
+          {steerable && (
+            <>
+              <span className="cmp-hint-dot">·</span>
+              <span>Steer from the queue</span>
+            </>
+          )}
+        </span>
       </span>
     </span>
   );
