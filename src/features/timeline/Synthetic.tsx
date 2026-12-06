@@ -1,4 +1,4 @@
-import { memo, useContext, useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import type { NoticeItem, UserItem } from '@shared/protocol';
 import { taskLabel, taskName, type Synthetic, type SyntheticPart, type TaskNote, type TaskOutcome } from '@shared/synthetic';
 import { Collapse } from '@/components/Collapse';
@@ -10,7 +10,6 @@ import { PathLabel } from '@/ui';
 import { useTimeline } from './ctx';
 import { stampParts } from './util';
 import { useDay } from '@/lib/day';
-import { QuietStamps } from './group-marks';
 import './synthetic.css';
 
 /**
@@ -22,14 +21,10 @@ import './synthetic.css';
  */
 export const SyntheticLine = memo(function SyntheticLine({ item, syn }: { item: UserItem; syn: Synthetic }) {
   const parts = syn.parts.filter((p) => p.kind !== 'hidden');
-  // One time per minute of a run of these lines (group-marks.ts): the line before says it. The parts of one
-  // line came together: only the first that has a time shows it.
-  const quiet = useContext(QuietStamps).has(item.id);
-  const stampAt = quiet ? -1 : parts.findIndex((p) => p.kind !== 'output');
   return (
     <div className="syn" data-role={syn.role}>
       {parts.map((p, i) => (
-        <Part key={i} part={p} ts={i === stampAt ? item.ts : 0} first={i === 0} />
+        <Part key={i} part={p} ts={item.ts} first={i === 0} />
       ))}
     </div>
   );

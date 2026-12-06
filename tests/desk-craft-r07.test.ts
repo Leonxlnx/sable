@@ -207,7 +207,7 @@ describe('widgets, the side panel and the sidebar’s foot', () => {
   });
 });
 
-describe('acts under a group’s answer, a notification’s too', () => {
+describe('acts under every answer, a notification’s too', () => {
   const turn = (key: string, state: TurnGroup['state'], answer: boolean) => ({ kind: 'turn', key, state, segments: [{ answer: answer ? 't1' : undefined }], ids: [key], end: null }) as unknown as TurnGroup;
   const user = (id: string, text: string, extra: object = {}) => ({ id, type: 'user', text, ts: 1, ...extra }) as unknown as TimelineItem;
   const note = '<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n<summary>Background command "Run tests" completed</summary>\n</task-notification>';
@@ -218,18 +218,17 @@ describe('acts under a group’s answer, a notification’s too', () => {
     t1: { id: 't1', type: 'text', text: 'Done.', ts: 2 } as unknown as TimelineItem,
   };
 
-  // Round 10 took the run hand-off out; desk round 11 (the critic of r16: three acts rows in one view) brought
-  // one row per group back, as one pure rule over the grouping (group-marks.ts, tests/desk-r11-content.test.ts):
-  // the foot only hears whether its group goes on, never looks at a neighbour itself.
-  it('the hand-on is one rule over the grouping, not the foot’s', () => {
+  // Round 10 (a Codex review of 0.3.2): the run hand-off is gone. Two notification turns one after another
+  // each keep their Copy and Fork; the foot hears of no neighbour.
+  it('no turn hands its acts to the next', () => {
     expect('handsActsOn' in TurnModule).toBe(false);
     expect('runsOn' in TurnModule).toBe(false);
     const view = read('src/features/timeline/TurnView.tsx');
     expect(view).not.toMatch(/handsActsOn|ownRun|runs=\{/);
-    expect(view).toContain('<TurnView key={g.key} turn={g} handsOn={marks.handed.has(g.key)} />');
-    expect(view).toContain('<TurnFoot turn={turn} handsOn={handsOn} />');
+    expect(view).toContain('<TurnFoot turn={turn} />');
     const foot = read('src/features/timeline/Turn.tsx');
-    expect(foot).toContain('const hasAnswer = answered && !ranOnly && !handsOn;');
+    expect(foot).toContain('export const TurnFoot = memo(function TurnFoot({ turn }: { turn: TurnGroup })');
+    expect(foot).toContain('const hasAnswer = answered && !ranOnly;');
   });
 
   it('a notification’s turn with an answer is no command output: it keeps its row', () => {
