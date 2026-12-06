@@ -88,13 +88,19 @@ export class Flood {
 }
 
 /**
- * Height reports from a frame. Clamps them, and stops following a finished widget whose height
- * keeps growing on its own (content sized to the frame: each new height makes it taller again).
+ * Height reports from a frame. Clamps them, stops following a finished widget whose height keeps
+ * growing on its own (content sized to the frame: each new height makes it taller again), and holds a
+ * finished widget whose height swings between two values (a layout that depends on its own height or
+ * on a scrollbar that comes and goes with it) at the taller of the two: the conversation round it
+ * never moves with the swing, and a reader scrolling over it is never pulled back.
  */
 export class HeightGuard {
   frozen = false;
+  /** The two heights a widget swung between, held at the taller (null: none seen). */
+  swing: [number, number] | null = null;
   private last = -1;
   private growths: number[] = [];
+  private recent: number[] = [];
 
   constructor(
     private readonly maxGrowths = 14,
@@ -113,6 +119,23 @@ export class HeightGuard {
       return h;
     }
     if (final) {
+      const near = (a: number, b: number) => Math.abs(a - b) <= 1;
+      if (this.swing) {
+        // Another report of the swing: nothing changes; anything else is a real change, followed again.
+        if (near(h, this.swing[0]) || near(h, this.swing[1])) return null;
+        this.swing = null;
+        this.recent = [];
+      }
+      const r = this.recent;
+      if (r.length >= 3 && near(h, r[r.length - 2]) && near(r[r.length - 1], r[r.length - 3]) && !near(h, r[r.length - 1])) {
+        this.swing = [h, r[r.length - 1]];
+        const top = Math.max(h, r[r.length - 1]);
+        const was = this.last;
+        this.last = top;
+        return near(top, was) ? null : top;
+      }
+      r.push(h);
+      if (r.length > 4) r.shift();
       if (h > this.last + 1) {
         this.growths.push(now);
         while (this.growths.length && now - this.growths[0] > this.windowMs) this.growths.shift();
@@ -129,5 +152,6 @@ export class HeightGuard {
   /** Streaming is over: only growth after this point counts. */
   settle() {
     this.growths = [];
+    this.recent = [];
   }
 }

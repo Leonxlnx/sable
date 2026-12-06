@@ -76,9 +76,60 @@
             var r = e && e.reason;
             if (errors++ < 5) send({ type: 'error', message: String((r && r.message) || r || 'Unhandled rejection').slice(0, 300) });
           });
+          /* A picture by path that markup a script inserted asked for before it was taken over: no request
+             left the frame (the policy stopped it), and the picture goes through the app (below). */
+          var home = '';
+          try {
+            home = new URL(document.baseURI).origin;
+          } catch (e) {}
+          function ownPicture(e) {
+            var u = String(e.blockedURI || '');
+            var d = String(e.effectiveDirective || e.violatedDirective || '');
+            return d.indexOf('img-src') === 0 && (/^file:/i.test(u) || /^[a-z]:/i.test(u) || (!!home && home !== 'null' && u.indexOf(home + '/') === 0));
+          }
           document.addEventListener('securitypolicyviolation', function (e) {
+            if (ownPicture(e)) return;
             if (blocked++ < 10) send({ type: 'blocked', directive: String(e.effectiveDirective || e.violatedDirective || ''), uri: String(e.blockedURI || '').slice(0, 160) });
           });
+
+          /* The height the app rests a tall widget at (init's `cap`); above it the size says where to cut. */
+          var cap = 0;
+          var lastCut = -1;
+
+          /*
+           * Where a widget taller than `cap` is cut at rest: the lowest y at or above `cap` that crosses no
+           * line of text and no small picture or control, so the fade under it never takes half a line.
+           * Read from the line boxes near the cut only (a Range per text node), within a budget.
+           */
+          function cutAt(limit) {
+            var spans = [];
+            var low = limit - 220;
+            var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+            var range = document.createRange();
+            var n;
+            var budget = 3000;
+            while ((n = walker.nextNode()) && budget-- > 0) {
+              if (!/\S/.test(n.nodeValue)) continue;
+              range.selectNodeContents(n);
+              var rs = range.getClientRects();
+              for (var i = 0; i < rs.length; i++) if (rs[i].bottom > low && rs[i].top < limit) spans.push([rs[i].top, rs[i].bottom]);
+            }
+            var solid = document.body.querySelectorAll('img,svg,canvas,video,button,input,select,textarea,progress,meter,.meter');
+            for (var k = 0; k < solid.length && k < 400; k++) {
+              var r = solid[k].getBoundingClientRect();
+              if (r.height > 0 && r.height < 200 && r.bottom > low && r.top < limit) spans.push([r.top, r.bottom]);
+            }
+            for (var y = Math.floor(limit); y > low; y--) {
+              var free = true;
+              for (var j = 0; j < spans.length; j++)
+                if (spans[j][0] < y + 4 && spans[j][1] > y - 6) {
+                  free = false;
+                  break;
+                }
+              if (free) return y;
+            }
+            return Math.floor(limit);
+          }
 
           /* Height follows the content. */
           function measure() {
@@ -90,11 +141,156 @@
             var h = Math.ceil(Math.max(b.scrollHeight, b.getBoundingClientRect().height) + m);
             if (!(h >= 0)) return;
             if (h > 100000) h = 100000;
-            if (h !== lastH) {
+            var cut = cap > 0 && h > cap + 48 ? cutAt(cap) : 0;
+            if (h !== lastH || cut !== lastCut) {
               lastH = h;
-              send({ type: 'size', h: h });
+              lastCut = cut;
+              send(cut ? { type: 'size', h: h, cut: cut } : { type: 'size', h: h });
             }
           }
+
+          /*
+           * Pictures by path. The widget names a picture file of the chat (`<img src="renders/a.png">`); the
+           * frame never loads it (its policy allows no file and no network): it keeps the path, shows its own
+           * quiet placeholder and asks the app, which decides (the bridge reads only a picture of the chat's
+           * folder) and answers with the pixels as a data URL, or with nothing. A picture that cannot be shown
+           * (refused, missing, from the web, broken) stays the placeholder: never alt text in a box.
+           */
+          var PIC_MAX = 60;
+          var pics = {};
+          var picCount = 0;
+          var picIds = {};
+          var nextPic = 1;
+          var imgSrc = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
+          var setAttr = Element.prototype.setAttribute;
+          /* A path the app may resolve: not data or blob, not the web, not a network path. */
+          function pathOf(v) {
+            v = String(v == null ? '' : v).trim();
+            if (!v || /^(data|blob):/i.test(v) || /^(https?:)?[\\/]{2}/i.test(v) || /^(javascript|about|mailto|tel):/i.test(v)) return null;
+            if (/^[a-z][a-z0-9+.-]*:/i.test(v) && !/^file:/i.test(v) && !/^[a-z]:[\\/]/i.test(v)) return null;
+            return v;
+          }
+          function picState(img, s) {
+            setAttr.call(img, 'data-sable-pic', s);
+          }
+          /* Takes over an img whose src is a path: no load is started; the placeholder stands until the app answers. */
+          function route(img, v) {
+            var p = pathOf(v);
+            if (p === null) return false;
+            setAttr.call(img, 'data-sable-src', p);
+            img.removeAttribute('srcset');
+            var known = pics[p];
+            if (known && known.url) {
+              imgSrc.set.call(img, known.url);
+              img.removeAttribute('data-sable-pic');
+              return true;
+            }
+            if (img.hasAttribute('src')) img.removeAttribute('src');
+            picState(img, known && known.off ? 'off' : 'wait');
+            if (!known) ask(p);
+            /* Kept until the answer (an Image a script made may never be in the page). */
+            if (pics[p] && pics[p].imgs && pics[p].imgs.length < 400) pics[p].imgs.push(img);
+            return true;
+          }
+          function ask(p) {
+            if (picCount >= PIC_MAX) {
+              pics[p] = { off: true };
+              return;
+            }
+            picCount++;
+            var id = nextPic++;
+            pics[p] = { id: id, imgs: [] };
+            picIds[id] = p;
+            /* The width it is drawn at, once laid out (a gallery's tile, the column), in device pixels. */
+            requestAnimationFrame(function () {
+              var w = 0;
+              var all = document.querySelectorAll('img[data-sable-src]');
+              for (var i = 0; i < all.length; i++) if (all[i].getAttribute('data-sable-src') === p) w = Math.max(w, all[i].getBoundingClientRect().width);
+              w = Math.round(Math.min(1600, Math.max(160, (w || 480) * (window.devicePixelRatio || 1))));
+              send({ type: 'picture', id: id, src: p.slice(0, 1024), w: w });
+            });
+          }
+          function answered(id, data) {
+            var p = picIds[id];
+            if (p === undefined || !pics[p] || pics[p].url || pics[p].off) return;
+            delete picIds[id];
+            var ok = typeof data === 'string' && /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$/.test(data);
+            var held = pics[p].imgs || [];
+            pics[p] = ok ? { url: data } : { off: true };
+            var all = Array.prototype.slice.call(document.querySelectorAll('img[data-sable-src]'));
+            for (var h = 0; h < held.length; h++) if (all.indexOf(held[h]) < 0) all.push(held[h]);
+            for (var i = 0; i < all.length; i++) {
+              var img = all[i];
+              if (img.getAttribute('data-sable-src') !== p || img.hasAttribute('src')) continue;
+              if (ok) {
+                imgSrc.set.call(img, data);
+                img.removeAttribute('data-sable-pic');
+              } else {
+                picState(img, 'off');
+                img.dispatchEvent(new Event('error'));
+              }
+            }
+            schedule();
+          }
+          /* Every img in a tree (a render's template, or nodes a script added). */
+          function routeAll(root) {
+            var list = root.querySelectorAll ? root.querySelectorAll('img[src],img[srcset]') : [];
+            for (var i = 0; i < list.length; i++) {
+              var img = list[i];
+              var v = img.getAttribute('src');
+              if (v === null && img.getAttribute('srcset')) v = String(img.getAttribute('srcset')).trim().split(/\s+/)[0];
+              if (!route(img, v)) continue;
+            }
+          }
+          try {
+            Object.defineProperty(HTMLImageElement.prototype, 'src', {
+              configurable: true,
+              enumerable: true,
+              get: function () {
+                var p = this.getAttribute('data-sable-src');
+                return p !== null && !this.hasAttribute('src') ? p : imgSrc.get.call(this);
+              },
+              set: function (v) {
+                if (!route(this, v)) {
+                  this.removeAttribute('data-sable-src');
+                  this.removeAttribute('data-sable-pic');
+                  imgSrc.set.call(this, v);
+                }
+              },
+            });
+            Element.prototype.setAttribute = function (name, value) {
+              if (this instanceof HTMLImageElement && String(name).toLowerCase() === 'src') {
+                this.src = value;
+                return;
+              }
+              return setAttr.call(this, name, value);
+            };
+          } catch (e) {}
+          /* Markup a script inserted (innerHTML): taken over as it lands. */
+          new MutationObserver(function (list) {
+            for (var i = 0; i < list.length; i++) {
+              var r = list[i];
+              if (r.type === 'attributes') {
+                var t = r.target;
+                if (t instanceof HTMLImageElement && t.hasAttribute('src') && pathOf(t.getAttribute('src')) !== null) route(t, t.getAttribute('src'));
+              } else
+                for (var k = 0; k < r.addedNodes.length; k++) {
+                  var nd = r.addedNodes[k];
+                  if (nd.nodeType !== 1) continue;
+                  if (nd instanceof HTMLImageElement && nd.hasAttribute('src')) route(nd, nd.getAttribute('src'));
+                  else routeAll(nd);
+                }
+            }
+          }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['src'] });
+          /* A picture that did not load (from the web, broken data): the quiet placeholder. */
+          document.addEventListener(
+            'error',
+            function (e) {
+              var t = e.target;
+              if (t instanceof HTMLImageElement && t.getAttribute('data-sable-pic') !== 'off') picState(t, 'off');
+            },
+            true,
+          );
           function schedule() {
             if (queued) return;
             queued = 1;
@@ -106,6 +302,23 @@
           ro.observe(document.body);
           document.addEventListener('load', schedule, true);
           if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', schedule);
+
+          /*
+           * The document never scrolls inside its frame (it is as tall as its content), and nothing in it
+           * cuts the wheel's way out: the wheel over a widget always reaches the conversation. A widget's
+           * own overflow on html or body (often overflow-x: hidden, which makes the other axis scroll) is
+           * overruled inline, where nothing in a stylesheet can win; a scrollbar it would show would also
+           * narrow the page, and the height measured with and without it would never settle.
+           */
+          function lock() {
+            var els = [document.documentElement, document.body];
+            for (var i = 0; i < els.length; i++) {
+              if (!els[i]) continue;
+              els[i].style.setProperty('overflow', 'hidden', 'important');
+              els[i].style.setProperty('overscroll-behavior', 'auto', 'important');
+            }
+          }
+          lock();
 
           /* The app cannot see the pointer over this frame: say when it enters and leaves (for its bar). */
           var over = false;
@@ -246,7 +459,9 @@
             var t = document.createElement('template');
             t.innerHTML = code;
             if (!final) inert(t.content);
+            routeAll(t.content);
             document.body.replaceChildren(t.content);
+            lock();
             if (final) {
               finalDone = true;
               runScripts();
@@ -264,9 +479,13 @@
             if (d.type === 'init') {
               document.getElementById('sable-base').textContent = String(d.css || '');
               document.getElementById('sable-fonts').textContent = String(d.fonts || '');
+              cap = typeof d.cap === 'number' && d.cap > 0 && d.cap < 100000 ? d.cap : 0;
+              if (d.head) document.documentElement.setAttribute('data-sable-head', '');
               schedule();
             } else if (d.type === 'render') {
               render(String(d.code || ''), !!d.final);
+            } else if (d.type === 'picture') {
+              answered(d.id, d.data);
             }
           });
           send({ type: 'ready' });

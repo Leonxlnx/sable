@@ -9,9 +9,10 @@ import { Flood, judgePrompt, type PromptRefusal } from './guard';
  * CSP, no network). That page creates one nested sandboxed frame where the widget runs, and the
  * app talks to that nested frame directly. Messages (all carry `__sable: 1`):
  *
- *   frame → app   ready · size {h} · rendered {final} · prompt {text, gesture} · error {message} · blocked {directive, uri}
+ *   frame → app   ready · size {h, cut?} · rendered {final} · prompt {text, gesture} · error {message} · blocked {directive, uri}
+ *                 · hover {on} · picture {id, src, w} (a picture by path: pictures.ts asks the bridge)
  *   page → app    left (the widget navigated its frame; the page dropped it)
- *   app → frame   init {css, fonts} · render {code, final}
+ *   app → frame   init {css, fonts, cap?, head?} · render {code, final} · picture {id, data} (a data URL, or null)
  *
  * A message is accepted only from the exact window of a frame the app created (`event.source`),
  * within a budget per frame (`Flood`); a frame that floods is removed. Sizes are clamped by the
@@ -35,8 +36,8 @@ export interface FrameLink {
 const links = new Set<FrameLink>();
 let listening = false;
 
-const KNOWN = new Set(['ready', 'size', 'rendered', 'prompt', 'error', 'blocked', 'hover']);
-const LIMITED = new Set(['prompt', 'error', 'blocked', 'hover']);
+const KNOWN = new Set(['ready', 'size', 'rendered', 'prompt', 'error', 'blocked', 'hover', 'picture']);
+const LIMITED = new Set(['prompt', 'error', 'blocked', 'hover', 'picture']);
 
 /** The window the widget runs in (the frame inside the frame), once it exists. */
 function innerOf(l: FrameLink): Window | undefined {
