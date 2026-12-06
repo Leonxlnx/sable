@@ -1,5 +1,5 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
-import type { PhoneChangedFile, PhoneChanges, PhoneDiff } from '@shared/protocol';
+import type { FileDiff, PhoneChangedFile, PhoneChanges, PhoneDiff } from '@shared/protocol';
 import { conn } from './conn';
 import { useStore, type State } from './store';
 
@@ -112,3 +112,18 @@ conn.onState(() => {
   diffs.clear();
   emit();
 });
+
+/**
+ * cook r09: a short list shows each file's first change under its row, read-only, from the same answer its diff opens
+ * on (`phone.diff`): the first changed line of the first hunk and the lines after it, `PEEK_LINES` at the most. Only a
+ * list of `PEEK_FILES` files or fewer asks for them (a long list reads by name).
+ */
+export const PEEK_FILES = 4;
+export const PEEK_LINES = 3;
+export type PeekLine = { t: '+' | '-' | ' '; text: string };
+export function peekOf(diff: FileDiff | null | undefined): PeekLine[] {
+  const lines = (diff?.hunks?.[0]?.lines ?? []).filter((l) => l[0] !== '\\');
+  const first = lines.findIndex((l) => l[0] === '+' || l[0] === '-');
+  if (first < 0) return [];
+  return lines.slice(first, first + PEEK_LINES).map((l) => ({ t: (l[0] === '+' || l[0] === '-' ? l[0] : ' ') as PeekLine['t'], text: l.slice(1) }));
+}

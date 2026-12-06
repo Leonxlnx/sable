@@ -865,3 +865,37 @@ button.chg-row:active {
 .dl-row[data-t='-'] > .dl-n {
   color: color-mix(in oklab, var(--red) 22%, var(--text-4));
 }
+
+/* cook r09: a short list shows each file's first change under its row (screens/Changes.tsx `FilePeek`): three lines on
+   the diff's own rows, the add and remove tint at their sign, cut at the row's end; read-only, the row's tap opens it */
+.chg-row[data-peek] {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+
+.chg-peek {
+  display: block;
+  flex-basis: 100%;
+  order: 5;
+  margin: 0 calc(var(--s-4) * -1 + 4px) 2px -8px;
+  padding: 4px 0;
+  border-radius: var(--r-sm);
+  background: rgb(0 0 0 / 0.22);
+  box-shadow: inset 0 0 0 1px var(--line);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.chg-peek > .dl-row {
+  padding-left: 2px;
+}
+
+.chg-peek .dl-s {
+  width: 18px;
+}
+
+.chg-peek .dl-c {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding-right: 10px;
+}
