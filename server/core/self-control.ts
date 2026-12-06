@@ -919,8 +919,9 @@ export class SelfControl {
       p.options = resolved.options;
       const model = p.model ? findModel(p.caps?.models, p.model)?.name ?? p.model : undefined;
       const can = this.canWords(p.provider, resolved.options);
-      const facts = [this.agentName(p.provider), p.where, model, p.effort && `${p.effort} effort`, this.modeName(p.mode, p.caps), `on ${resolved.name}`, 'standard speed', can.length ? `with ${can.join(', ')}` : 'with no capabilities on'].filter(Boolean).join(' · ');
-      lines.push({ head: p.title ? named(p.title) : 'A new chat', facts, ...(p.message ? { text: p.message } : {}) });
+      // One by one, so the card says what every chat shares once by each fact's place (shared/self-ask.ts).
+      const parts = [this.agentName(p.provider), p.where, model, p.effort && `${p.effort} effort`, this.modeName(p.mode, p.caps), `on ${resolved.name}`, 'standard speed', can.length ? `with ${can.join(', ')}` : 'with no capabilities on'].filter((x): x is string => !!x);
+      lines.push({ head: p.title ? named(p.title) : 'A new chat', facts: parts.join(' · '), parts, ...(p.message ? { text: p.message } : {}) });
     }
     const asks = plans.some((p) => p.message);
     if (asks && cardWords({ lines }).length > CARD_MAX) return no(`Nothing was started: the messages together are too long for one card (at most ${CARD_MAX} characters). Start fewer chats at once, or shorten them.`);
