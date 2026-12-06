@@ -32,15 +32,19 @@ function Field({ label, value, mono, path }: { label: string; value?: string; mo
 /** Past this many characters an option's own words take the whole button (its hint goes to the tooltip). */
 const HINT_ROOM = 64;
 
-export function FadeScroll({ className, children, expand }: { className: string; children: ReactNode; expand?: boolean }) {
+export function FadeScroll({ className, children, expand, onEnd }: { className: string; children: ReactNode; expand?: boolean; onEnd?: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const [more, setMore] = useState(false);
   // `expand`: while more is below, "Show all" on the fade lets the well take the card's own height.
   const [whole, setWhole] = useState(false);
   const measure = useCallback(() => {
     const el = ref.current;
-    if (el) setMore(el.scrollHeight - el.clientHeight - el.scrollTop > 2);
-  }, []);
+    if (!el) return;
+    const end = el.scrollHeight - el.clientHeight - el.scrollTop <= 2;
+    setMore(!end);
+    // Read to its end (or short enough to stand whole): the card may let its allow go.
+    if (end) onEnd?.();
+  }, [onEnd]);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -63,6 +67,7 @@ export function FadeScroll({ className, children, expand }: { className: string;
           onClick={() => {
             setWhole(true);
             ref.current?.focus({ preventScroll: true });
+            onEnd?.();
           }}
         >
           Show all
@@ -131,7 +136,7 @@ export function CardWarmup({ active }: { active: boolean }) {
 }
 
 /** What the request is about, in full: the command, the diff, the plan, the address, the tool's input. */
-export function PermissionSubject({ req, input }: { req: PermissionRequest; input: unknown }) {
+export function PermissionSubject({ req, input, onSeen }: { req: PermissionRequest; input: unknown; onSeen?: () => void }) {
   const d = req.detail;
   // Paths inside the session's folder read from there ("table.js"), as the step rows do.
   const cwd = useStore((s) => s.sessions[req.sessionId]?.cwd);
@@ -140,7 +145,7 @@ export function PermissionSubject({ req, input }: { req: PermissionRequest; inpu
   // A request of Sable's own tools (starting chats, a message to one, a move): each part whole, the message as written.
   if (d.selfAsk?.lines.length)
     return (
-      <FadeScroll className="pc-scroll pc-self scroll" expand>
+      <FadeScroll className="pc-scroll pc-self scroll" expand onEnd={onSeen}>
         {d.selfAsk.lines.map((l, i) => (
           <div key={i} className="pc-self-item">
             <div className="pc-self-head">{l.head}</div>
@@ -229,6 +234,10 @@ export function PermissionCard({ sessionId, req, more }: { sessionId: string; re
   const [feedback, setFeedback] = useState(false);
   const [message, setMessage] = useState('');
   const [sent, setSent] = useState(false);
+  // A request of Sable's own tools is allowed only once it was read to its end or opened whole.
+  const [seen, setSeen] = useState(!req.detail.selfAsk);
+  const onSeen = useCallback(() => setSeen(true), []);
+  const held = (o: PermissionOption) => !seen && o.tone !== 'deny';
   const input = useStore((s) => (req.itemId ? (s.data[sessionId]?.items[req.itemId] as { input?: unknown } | undefined)?.input : undefined));
   const deny = req.options.find((o) => o.tone === 'deny');
   // Enter takes the lit (allow) answer, the deck's own; without one, the first.
@@ -246,6 +255,7 @@ export function PermissionCard({ sessionId, req, more }: { sessionId: string; re
   };
 
   const choose = (o: PermissionOption) => {
+    if (held(o)) return;
     if (o.tone === 'deny' && req.allowFeedback) setFeedback(true);
     else respond(o);
   };
@@ -271,10 +281,10 @@ export function PermissionCard({ sessionId, req, more }: { sessionId: string; re
     <button
       key={o.id}
       type="button"
-      disabled={sent}
+      disabled={sent || held(o)}
       className={o === primary ? 'btn btn-primary' : o.tone === 'deny' ? 'btn btn-ghost' : 'btn'}
       data-tone={o.tone}
-      title={o.hint ? `${o.label}. ${o.hint}` : o.label}
+      title={held(o) ? 'Read the whole request first' : o.hint ? `${o.label}. ${o.hint}` : o.label}
       onClick={() => choose(o)}
     >
       <span>{o.label}</span>
@@ -299,7 +309,7 @@ export function PermissionCard({ sessionId, req, more }: { sessionId: string; re
       </header>
 
       <div className="pc-body">
-        <PermissionSubject req={req} input={input} />
+        <PermissionSubject req={req} input={input} onSeen={onSeen} />
         {req.reason && (
           <p className="pc-reason">
             <Icon name="shield-warning" size={14} />

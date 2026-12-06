@@ -43,7 +43,7 @@ import { limitsAfterTurn } from '../core/limit-refresh';
 import { pinnedProfile } from '../core/pinned-prompt';
 import { codexPlan } from './plans';
 import { windowForModel } from '../../shared/limit-windows';
-import { chatReplyInstruction, CONCISE_REPLIES_PROMPT, selfControlInstruction, selfToolsFor, STEER_FIRST_BLOCK } from '../../shared/protocol';
+import { agentOrigin, chatReplyInstruction, CONCISE_REPLIES_PROMPT, selfControlInstruction, selfToolsFor, STEER_FIRST_BLOCK } from '../../shared/protocol';
 import { WIDGET_DESCRIPTION, WIDGET_FENCE_HINT, WIDGET_INPUT_SCHEMA, WIDGET_TOOL, dynamicToolAnswer, widgetsEnabled } from './widget-tool';
 import { BROWSER_CORE, BROWSER_DESCRIPTIONS, BROWSER_HINT, BROWSER_INPUT_SCHEMAS, BROWSER_OPS, BROWSER_TOOLS, browserDynamicAnswer, browserOp, browserTabEnabled, SABLE_BROWSER_NAMESPACE } from './browser-tool';
 import { DEVICE_CORE, DEVICE_DESCRIPTIONS, DEVICE_HINT, DEVICE_INPUT_SCHEMAS, DEVICE_NAMESPACE, DEVICE_NAMESPACE_DESCRIPTION, DEVICE_OPS, DEVICE_TOOLS, deviceDynamicAnswer, deviceEnabled, deviceOp } from './device-tool';
@@ -2170,7 +2170,7 @@ class CodexSession implements ProviderSession {
         if (card) this.rt.pendingNativeInputs.add(card);
         this.receipts.get(item)?.issueReport?.();
         attempted = true;
-        await rpc.request('turn/steer', { threadId: this.threadId, input: report || item.until ? input : [...input, { type: 'text', text: STEER_FIRST_BLOCK, text_elements: [] } as UserInput], expectedTurnId: turn }, 30_000, () => { wrote = true; });
+        await rpc.request('turn/steer', { threadId: this.threadId, input: report || item.until || agentOrigin(item.text) ? input : [...input, { type: 'text', text: STEER_FIRST_BLOCK, text_elements: [] } as UserInput], expectedTurnId: turn }, 30_000, () => { wrote = true; });
         if (!report && this.turnId === turn && this.rt.turnActive) {
           this.rt.releaseDelegates();
           // Concurrent steers can be acknowledged out of order. Keep the latest accepted card.

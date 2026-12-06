@@ -1,4 +1,4 @@
-import { useImperativeHandle, useState, type MouseEvent, type ReactNode, type Ref } from 'react';
+import { useCallback, useImperativeHandle, useState, type MouseEvent, type ReactNode, type Ref } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import type { PermissionOption, PermissionRequest, QuestionRequest } from '@shared/protocol';
 import { ProviderMark } from '@/art/Logo';
@@ -82,9 +82,13 @@ function PermissionBody({ p, req, pos, total, armed, handle, onPermission, onOpe
   const [noteFor, setNoteFor] = useState<PermissionOption | null>(null);
   const input = useStore((s) => (req.itemId ? (s.data[p.sessionId]?.items[req.itemId] as { input?: unknown } | undefined)?.input : undefined));
   const keys = optionKeys(req.options);
+  // A request of Sable's own tools is allowed only once it was read to its end or opened whole.
+  const [seen, setSeen] = useState(!req.detail.selfAsk);
+  const onSeen = useCallback(() => setSeen(true), []);
+  const held = (o: PermissionOption) => !seen && o.tone !== 'deny';
 
   const choose = (o: PermissionOption | undefined) => {
-    if (!o || !armed) return false;
+    if (!o || !armed || held(o)) return false;
     if (o.tone === 'deny' && req.allowFeedback) {
       setNoteFor(o);
       setNote('');
@@ -117,7 +121,7 @@ function PermissionBody({ p, req, pos, total, armed, handle, onPermission, onOpe
     const primary = o === keys.allow;
     return (
       <KeyTip key={o.id} hint={keys.hints[i]}>
-        <button type="button" className={primary ? 'btn btn-primary' : o.tone === 'deny' ? 'btn btn-ghost' : 'btn'} data-tone={o.tone} onClick={() => choose(o)}>
+        <button type="button" className={primary ? 'btn btn-primary' : o.tone === 'deny' ? 'btn btn-ghost' : 'btn'} data-tone={o.tone} disabled={held(o)} title={held(o) ? 'Read the whole request first' : undefined} onClick={() => choose(o)}>
           {o.label}
         </button>
       </KeyTip>
@@ -135,7 +139,7 @@ function PermissionBody({ p, req, pos, total, armed, handle, onPermission, onOpe
         </div>
       </header>
       <div className="tri-subject pc-body">
-        <PermissionSubject req={req} input={input} />
+        <PermissionSubject req={req} input={input} onSeen={onSeen} />
         {req.reason && (
           <p className="pc-reason">
             <Icon name="shield-warning" size={14} />

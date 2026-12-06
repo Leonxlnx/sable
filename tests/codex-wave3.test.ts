@@ -13,7 +13,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { NoticeItem, ToolItem } from '@shared/protocol';
+import { STEER_FIRST_BLOCK, agentMessage, type NoticeItem, type ToolItem } from '@shared/protocol';
 import { App } from '../server/app';
 import { CodexProvider } from '../server/providers/codex';
 import { READ } from '../server/core/session-file';
@@ -308,6 +308,18 @@ it('attributes a limit before output to the accepted corrective steer', async ()
   expect(h.count('turn/steer')).toBe(1);
   h.notify('error', { turnId: 'turn1', willRetry: false, error: { message: 'Usage limit reached', codexErrorInfo: 'usageLimitExceeded' } });
   expect(h.rt.items.findLast((i): i is NoticeItem => i.type === 'notice' && !!i.limit)?.limit?.userItemId).toBe(correction.id);
+});
+
+it("steers an agent's message in without Sable's note that the person sent it", async () => {
+  const h = await codexFake();
+  await h.send('Change the files');
+  h.started('turn1');
+  await h.app.call('session.send', { sessionId: h.id, text: 'Only explain the change', steer: true });
+  await h.app.call('session.send', { sessionId: h.id, text: agentMessage('Main', 'Also check the imports.'), steer: true });
+  const steers = h.calls.filter((c) => c.method === 'turn/steer').map((c) => JSON.stringify(c.params.input));
+  expect(steers).toHaveLength(2);
+  expect(steers[0]).toContain(JSON.stringify(STEER_FIRST_BLOCK));
+  expect(steers[1]).not.toContain(JSON.stringify(STEER_FIRST_BLOCK));
 });
 
 describe('#10: a command start is tracked like a message', () => {

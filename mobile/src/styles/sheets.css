@@ -782,6 +782,10 @@
   font-size: var(--t-small);
   line-height: 1.5;
   color: var(--text-2);
+  /* A request's lines stand as written: a card of Sable's own tools keeps its head, Sable's facts line and
+     the message apart, and a scope's saves each on their line. */
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 
 .ask-count {
