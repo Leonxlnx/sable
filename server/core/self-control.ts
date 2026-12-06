@@ -886,9 +886,11 @@ export class SelfControl {
   }
 
   /**
-   * The capabilities a new chat starts with that reach beyond Sable, in words (the computer, a browser of the
-   * person's, a device). The Browser tab and Remote Control stay inside Sable and are the person's own defaults
-   * for every chat they start by hand: the card does not list them (round 10: only what differs is said).
+   * The capabilities a new chat starts with that reach beyond Sable and the agent's own app, in words (the
+   * computer, a browser of the person's, a device). The card's rule as built: the core facts always (agent,
+   * folder, model, effort, mode, account; speed only when it is not standard), plus these. It is not a
+   * comparison with the person's defaults. The Browser tab stays inside Sable; Remote Control reaches the
+   * Claude app, but it is on for every chat the person starts by hand, so the card leaves both out.
    */
   private canWords(provider: ProviderId, o: SessionOptions): string[] {
     const codexComputer = provider === 'codex' && this.host.codexComputer() && (o.browser !== false || o.computerUse !== false);

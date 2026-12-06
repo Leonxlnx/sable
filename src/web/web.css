@@ -472,6 +472,27 @@ html[data-web][data-touch] .topbar-actions .icon-btn {
 html[data-web][data-touch] :is(.topbar-search, .topbar-panel):not([data-away]) {
   width: 40px;
 }
+/* Folded away, a slot takes its gap back with it (the desktop's slots pull back their 2 px). */
+html[data-web][data-touch] :is(.topbar-search, .topbar-panel)[data-away] {
+  margin-left: -4px;
+}
+/* A window as narrow as a phone (Slide Over, a split view): four 40 px boxes and the context's words
+   left the title 20 px, and the agent's mark stood under "Context". The boxes go to 32, 2 apart as on
+   the desktop, the glyphs keep 20 and a finger still has 44 (the reach below). */
+@media (max-width: 599px) {
+  html[data-web][data-touch] .topbar-actions {
+    gap: 2px;
+  }
+  html[data-web][data-touch] .topbar-actions .icon-btn {
+    --ib: 32px;
+  }
+  html[data-web][data-touch] :is(.topbar-search, .topbar-panel):not([data-away]) {
+    width: 32px;
+  }
+  html[data-web][data-touch] :is(.topbar-search, .topbar-panel)[data-away] {
+    margin-left: -2px;
+  }
+}
 html[data-web][data-touch] .topbar .icon-btn svg {
   width: 20px;
   height: 20px;

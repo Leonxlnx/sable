@@ -29,6 +29,9 @@ const TOKENS = [
   '--red',
   '--amber',
   '--green',
+  // A count beside words (+42 −12): the diff's two hues a step quieter, one rule with the app's own rows.
+  '--add-text',
+  '--del-text',
   '--focus',
   '--focus-field',
   '--r-xs',
@@ -54,6 +57,8 @@ const TOKENS = [
 ];
 
 const FALLBACK: Record<string, string> = {
+  '--add-text': 'oklch(0.77 0.11 150)',
+  '--del-text': 'oklch(0.7 0.13 24)',
   '--panel': '#121214',
   '--panel-2': '#18181b',
   '--panel-3': '#1f1f23',

@@ -55,6 +55,33 @@ describe('the top fade spares content', () => {
     const css = read('src/features/timeline/timeline.css');
     expect(rule(css, '.tl::before')).toContain('height: 12px;');
   });
+
+  // The review of round 10 (N1): the sizing copy kept the old 48 px top and stood 20 px under the text.
+  it('the sizing copy starts where the first message does, 28 px down', () => {
+    const css = read('src/features/timeline/timeline.css');
+    expect(rule(css, '.tl-sizing')).toContain('inset: 28px 10px auto;');
+    expect(rule(css, '.tl-content')).toContain('padding: 28px 0 calc(var(--dock-h, 150px) + 6px);');
+  });
+});
+
+// The review of round 10 (N5): on touch the actions stand 4 apart, and a window as narrow as a phone left
+// the title 20 px with the agent's mark under "Context".
+describe('the touch top bar', () => {
+  const web = read('src/web/web.css');
+  it('a slot folded away takes its 4 px gap back with it', () => {
+    expect(rule(web, 'html[data-web][data-touch] .topbar-actions')).toContain('gap: 4px;');
+    expect(rule(web, 'html[data-web][data-touch] :is(.topbar-search, .topbar-panel)[data-away]')).toContain('margin-left: -4px;');
+  });
+  it('at a phone’s width the boxes are 32, 2 apart, and the reach stays 44', () => {
+    const narrow = web.slice(web.indexOf('@media (max-width: 599px) {'));
+    const block = narrow.slice(0, narrow.search(/\n\}\n/) + 3);
+    const inside = (sel: string) => new RegExp(`\\n  ${esc(sel)} \\{([^}]*)\\}`).exec(block)?.[1] ?? '';
+    expect(inside('html[data-web][data-touch] .topbar-actions .icon-btn')).toContain('--ib: 32px;');
+    expect(inside('html[data-web][data-touch] .topbar-actions')).toContain('gap: 2px;');
+    expect(inside('html[data-web][data-touch] :is(.topbar-search, .topbar-panel):not([data-away])')).toContain('width: 32px;');
+    expect(inside('html[data-web][data-touch] :is(.topbar-search, .topbar-panel)[data-away]')).toContain('margin-left: -2px;');
+    expect(web).toContain('width: max(100%, 44px)');
+  });
 });
 
 describe('a waiting card seated under its turn', () => {
@@ -101,6 +128,18 @@ describe('quieter figures and content', () => {
     expect(rule(read('src/features/timeline/timeline.css'), '.t-del')).toContain('var(--del-text)');
     expect(rule(read('src/components/diff.css'), '.dv-add')).toContain('var(--add-text)');
     expect(rule(read('src/components/diff.css'), '.dv-del')).toContain('var(--del-text)');
+  });
+
+  // The review of round 10 (N4): the Demo widget made its figures quieter another way; one rule now.
+  it('a widget’s figures beside words use the same two tokens, handed into the frame', () => {
+    const theme = read('src/features/genui/theme.ts');
+    const list = theme.slice(theme.indexOf('const TOKENS = ['), theme.indexOf('];'));
+    expect(list).toContain("'--add-text',");
+    expect(list).toContain("'--del-text',");
+    const demo = read('server/providers/demo-widgets.ts');
+    expect(demo).toContain('.rw-add{color:var(--add-text)}');
+    expect(demo).toContain('.rw-del{color:var(--del-text)}');
+    expect(demo).not.toMatch(/color-mix\(in oklab,var\(--(good|bad)\) 74%/);
   });
 
   it('a picture that cannot be shown is a deep well, never a lighter slab', () => {

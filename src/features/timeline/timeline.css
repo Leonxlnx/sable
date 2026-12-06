@@ -144,7 +144,7 @@
 .tl-sizing {
   --gutter: max(24px, calc((100% - var(--column)) / 2));
   position: absolute;
-  inset: 48px 10px auto;
+  inset: 28px 10px auto;
   pointer-events: none;
 }
 
