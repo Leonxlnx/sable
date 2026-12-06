@@ -17,6 +17,8 @@ export const FRAME_SRC = `${import.meta.env.BASE_URL ?? '/'}widget-frame.html`;
 const PARTIAL_EVERY = 220;
 /** A drawn widget measured smaller than its block holds shrinks once that height has stayed this long (ms). */
 const SHRINK_MS = 600;
+/** A widget drawn before its fonts were in has its height at the latest this long after (ms): the frame's own bound and a margin. */
+const LATE_MS = 4400;
 /** A widget drawn for the first time has its height once the measure has stayed this long (ms). */
 export const STEADY_MS = 200;
 /** Taller than this at rest, a widget is clipped behind "Show all". */
@@ -234,7 +236,19 @@ export const WidgetFrame = memo(function WidgetFrame({ cacheKey, code, final, ti
             return;
           }
           case 'rendered':
-            if (m.final) {
+            if (m.final && m.late === true) {
+              // Drawn before its fonts were in (public/widget-frame.html `FONT_LATE`): its height is not its own yet.
+              // The frame says the finished widget is drawn once they are; until then (or `LATE_MS`) it is sizing.
+              guard.settle();
+              setPhase('final');
+              window.clearTimeout(sizeWait);
+              sizeWait = window.setTimeout(() => {
+                if (!alive) return;
+                drawn = true;
+                if (lastV !== null) setH(lastV);
+                setSized(true);
+              }, LATE_MS);
+            } else if (m.final) {
               guard.settle();
               drawn = true;
               setPhase('final');

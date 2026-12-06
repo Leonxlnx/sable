@@ -471,8 +471,12 @@
           /* The finished widget is drawn once the fonts the app gave this frame are loaded, so its first height is
              the one it keeps. Drawn while they loaded, its text was laid out in the fallback font, wrapped
              elsewhere, and the first height was not the widget's (461 px, then 482 a few frames later, at 300 px
-             wide; longer in a freshly started app). Bounded: a font that has not loaded by then is not waited for. */
+             wide; longer in a freshly started app). Bounded: a font that has not loaded by then is not waited for.
+             Drawn without them (a page under load: a whole test run took longer than the wait once), the render says
+             it is `late` and its height not the widget's own; once they are in (or `FONT_LATE` has passed) the frame
+             measures again and says the finished widget is drawn, so the app takes that height as the first. */
           var FONT_WAIT = 1000;
+          var FONT_LATE = 4000;
           var faces = false;
           var drawing = false;
           function fontsFor(code) {
@@ -486,11 +490,17 @@
                 return null;
               }
             });
-            return Promise.race([Promise.all(waits), new Promise(function (r) { setTimeout(r, FONT_WAIT); })]);
+            var all = Promise.all(waits);
+            var w = { loaded: false };
+            all.then(function () { w.loaded = true; });
+            var after = function (ms) { return Promise.race([all, new Promise(function (r) { setTimeout(r, ms); })]); };
+            w.first = after(FONT_WAIT);
+            w.last = after(FONT_LATE);
+            return w;
           }
 
           var finalDone = false;
-          function render(code, final) {
+          function render(code, final, late) {
             if (finalDone) return;
             var root = document.documentElement;
             if (final) root.classList.remove('sable-streaming');
@@ -508,7 +518,7 @@
               lastH = -1;
             }
             schedule();
-            send({ type: 'rendered', final: !!final });
+            send(late ? { type: 'rendered', final: true, late: true } : { type: 'rendered', final: !!final });
           }
 
           addEventListener('message', function (e) {
@@ -529,7 +539,17 @@
               var wait = d.final ? fontsFor(code) : null;
               if (!wait) return void render(code, !!d.final);
               drawing = true;
-              wait.then(function () { render(code, true); });
+              wait.first.then(function () {
+                var late = !wait.loaded;
+                render(code, true, late);
+                if (!late) return;
+                /* Its fonts came after the drawing (or never will): measured again, the finished widget is drawn. */
+                wait.last.then(function () {
+                  lastH = -1;
+                  schedule();
+                  send({ type: 'rendered', final: true });
+                });
+              });
             } else if (d.type === 'picture') {
               answered(d.id, d.data);
             }
