@@ -371,12 +371,18 @@ export function sideGains(P: { w: number; h: number; lum: Float32Array }): [numb
   return l > r ? [k, 1] : [1, k];
 }
 
-/** Rows an image is sampled at; finer than any texture's rows, so cells never see its pixels. */
-const IMAGE_ROWS = 240;
+/**
+ * Rows an image is sampled at: finer than the fine cells a picture is drawn in (a chat's 160,000 cells
+ * are about 350 rows on a laptop's stage), so no cell sees a sample's edge. At 240 a dark picture's
+ * gradients stood as stair-stepped blocks in a chat's flanks (round 9).
+ */
+const IMAGE_ROWS = 480;
+/** The widest a picture is sampled (a 21:9 stage at IMAGE_ROWS). */
+const IMAGE_COLS = 1200;
 
 function rasterize(src: CanvasImageSource & { width: number; height: number }, aspect: number): ImagePixels | null {
   const h = IMAGE_ROWS;
-  const w = Math.max(2, Math.min(720, Math.round(h * aspect)));
+  const w = Math.max(2, Math.min(IMAGE_COLS, Math.round(h * aspect)));
   const c = scratch(w, h);
   const ctx = context(c, { willReadFrequently: true });
   if (!ctx || !src.width || !src.height) return null;
@@ -400,7 +406,21 @@ function rasterize(src: CanvasImageSource & { width: number; height: number }, a
     rgb[i * 3 + 2] = b + (l - b) * IMAGE_CALM;
     lum[i] = l;
   }
-  return { w, h, aspect, lum, rgb };
+  // A soft blur of a sample's radius, once: the 8-bit steps of a dark gradient and a photo's grain are
+  // tone the fine cells' dither carries, never a step or a block at a cell's edge.
+  return { w, h, aspect, lum: blurred(lum, w, h, 1), rgb: blurredRgb(rgb, w, h) };
+}
+
+/** `blurred` for each of an image's three channels (radius 1). */
+function blurredRgb(rgb: Float32Array, w: number, h: number): Float32Array {
+  const one = new Float32Array(w * h);
+  const out = new Float32Array(w * h * 3);
+  for (let j = 0; j < 3; j++) {
+    for (let i = 0; i < w * h; i++) one[i] = rgb[i * 3 + j];
+    const b = blurred(one, w, h, 1);
+    for (let i = 0; i < w * h; i++) out[i * 3 + j] = b[i];
+  }
+  return out;
 }
 
 // ── noise tables (built once per thread, shared by every field) ──
