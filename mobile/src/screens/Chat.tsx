@@ -6,6 +6,7 @@ import { baseName } from '@desk/lib/format';
 import { useComments } from '@m/lib/comments';
 import { conn } from '@m/lib/conn';
 import { onKeyboard } from '@m/lib/keyboard';
+import { FOOT_NEAR, FOOT_ZONE, GAP_FADE, footCover, headCover, lineAt, probeXs } from '@m/lib/whole-lines';
 import { haptic, openExternal } from '@m/lib/native';
 import { nav } from '@m/lib/nav';
 import { homeFolder, openRace, swapTo } from '@m/lib/race';
@@ -517,6 +518,7 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
         return;
       }
       if (atBottom.current) followEnd();
+      settleLines();
       // A short page that does not fill the screen: the one before it (or after it, opened far back) comes at once.
       const sc = scroller.current;
       if (sc && sc.scrollHeight < sc.clientHeight + 400) {
@@ -591,6 +593,47 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
     settle.current = requestAnimationFrame(wait);
   };
   useEffect(() => () => cancelAnimationFrame(settle.current), []);
+  // cook r10: at rest the fades end on whole lines (lib/whole-lines.ts): the line the head's edge cuts is covered
+  // whole, and so is the line the ink over the bar would cut; while the jump key shows that ink is tall enough to
+  // hold it. Read once the conversation has stood still, written to the head and the cover themselves (no inherited
+  // value on the conversation).
+  const cover = useRef<HTMLElement>(null);
+  const jumpShown = useRef(false);
+  const lines = useRef(0);
+  const wholeLines = () => {
+    lines.current = 0;
+    const sc = scroller.current;
+    const chat = sc?.parentElement;
+    if (!sc || !chat) return;
+    const box = chat.getBoundingClientRect();
+    // (the column of words: the content's box less its own gutters, which on a tablet hold the column's margins)
+    const c = content.current ?? sc;
+    const cr = c.getBoundingClientRect();
+    const pad = parseFloat(getComputedStyle(c).paddingLeft) || 20;
+    const xs = probeXs(cr.left + pad - 20, cr.width - 2 * (pad - 20));
+    const head = chat.querySelector<HTMLElement>('.chat-head');
+    if (head) {
+      const edge = head.getBoundingClientRect().bottom;
+      const h = headCover(edge, sc.scrollTop > 2 ? lineAt(sc, xs, edge + 1) : null);
+      head.style.setProperty('--head-cover', `${h.cover}px`);
+      head.style.setProperty('--head-fade', `${h.fade}px`);
+      head.toggleAttribute('data-lines', true);
+    }
+    const foot = chat.querySelector<HTMLElement>('.chat-foot');
+    if (foot && cover.current) {
+      const pane = foot.getBoundingClientRect().top;
+      const gap = sc.scrollHeight - sc.scrollTop - sc.clientHeight;
+      // at the end nothing passes under the bar: the last line stands clear of it
+      const zone = gap < 2 ? 0 : jumpShown.current ? FOOT_ZONE : FOOT_NEAR;
+      const up = zone ? footCover(pane, zone, lineAt(sc, xs, pane - zone)) : 0;
+      cover.current.style.height = up ? `${Math.round(box.bottom - pane + up + GAP_FADE)}px` : '0px';
+    }
+  };
+  const settleLines = () => {
+    window.clearTimeout(lines.current);
+    lines.current = window.setTimeout(wholeLines, 180);
+  };
+  useEffect(() => () => window.clearTimeout(lines.current), []);
   const frame = useRef(0);
   // While the person moves the conversation, the prompt bar drops its blur (drawn again every frame otherwise); at rest it is
   // glass again. The follow's own scroll never sheds it (cook r09): only the field lies under the bar then, so the pane
@@ -598,6 +641,7 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
   const moving = useRef(0);
   const onScroll = () => {
     if (!frame.current) frame.current = requestAnimationFrame(measure);
+    settleLines();
     const chat = scroller.current?.parentElement;
     if (!chat) return;
     // (r09 review #1: whatever `moving` says: after a touch the follow's own scroll kept the bar opaque for the stream)
@@ -626,7 +670,8 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
     const newest = r.hi >= ks.length && !gappedRef.current;
     atBottom.current = keepsEnd(atBottom.current, { gap, newest, byHand, top: el.scrollTop, lastTop: lastTop.current });
     lastTop.current = el.scrollTop;
-    setShowJump(gap > 600 || !newest);
+    jumpShown.current = gap > 600 || !newest;
+    setShowJump(jumpShown.current);
     if (el.scrollTop - sp.top < 600 && !anchor.current) {
       if (r.lo > 0) {
         anchor.current = { h: el.scrollHeight, top: el.scrollTop };
@@ -895,6 +940,8 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
         <div className="thread-foot" aria-hidden />
       </div>
     </div>
+      {/* cook r10: the ink over the bar, laid to a whole line's edge at rest (lib/whole-lines.ts) */}
+      <i className="thread-cover" ref={cover} aria-hidden />
       {/* The jump key has its own lane: over the foot's light, above the prompt bar's right end (2.35). */}
       <AnimatePresence>
         {showJump && (

@@ -1120,8 +1120,9 @@ html[data-saver] .shimmer {
 
   /* r07: in the gutter right of the column, 12 px clear of the words' edge (over the text it hid a line's end) */
   :root .jump {
-    left: auto;
-    right: max(20px, calc(var(--col-pad) - 28px));
+    /* cook r10: on the column's right text edge, in the ink over the bar (in the margin it stood alone, 18 px outside
+       the column) */
+    right: max(20px, calc(var(--col-pad) + 20px));
   }
 
   /* r07: the keys 360 px at the most (510 px keys under a 330 px block of words) */

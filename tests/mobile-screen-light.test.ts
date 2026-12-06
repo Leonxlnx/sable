@@ -75,12 +75,13 @@ describe('the chat', () => {
   it('the jump key has its own lane over the foot, above the prompt bar\'s right end', () => {
     const rule = /\.jump \{[^}]*\}/.exec(css)![0];
     expect(rule).toContain('position: absolute;');
-    expect(rule).toContain('bottom: calc(var(--foot-h, 0px) + 12px);');
-    // r08: over the bar's middle, inside any card (at the column's right edge it crossed a card's round edge)
-    expect(rule).toContain('left: calc(50% - 18px);');
-    expect(rule).not.toContain('right:');
+    // cook r10: on the right text edge, in the ink over the bar (lib/whole-lines.ts lays 56 px of it while the key
+    // shows): never on a line being read
+    expect(rule).toContain('bottom: calc(var(--foot-h, 0px) + 10px);');
+    expect(rule).toContain('right: var(--gutter);');
+    expect(rule).not.toContain('left:');
     // Outside the scroller: the conversation's ink at the foot does not cover it.
-    expect(src('screens/Chat.tsx')).toMatch(/<div className="thread-foot" aria-hidden \/>\s*<\/div>\s*<\/div>\s*\{\/\* The jump key has its own lane/);
+    expect(src('screens/Chat.tsx')).toMatch(/<div className="thread-foot" aria-hidden \/>\s*<\/div>\s*<\/div>[\s\S]{0,260}\{\/\* The jump key has its own lane/);
   });
   it('a file chip is an inline box: its words stand on the line\'s own baseline', () => {
     const rule = /\.md-file \{[^}]*\}/.exec(css)![0];
