@@ -1773,6 +1773,8 @@ export class SessionRuntime {
   answerPermission(requestId: string, answer: PermissionAnswer, opts: { person?: boolean } = {}) {
     const p = this.permissions.get(requestId);
     if (!p) return false;
+    // Only an answer the card offered (a malformed one is no consent).
+    if (!p.request.options.some((o) => o.id === answer.optionId)) return false;
     const tone = p.request.options.find((o) => o.id === answer.optionId)?.tone;
     if (opts.person && p.request.kind === 'share' && p.request.itemId && p.share && tone && tone !== 'deny') this.allowedShares.set(p.request.itemId, p.share);
     p.resolve(answer);

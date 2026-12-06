@@ -176,7 +176,20 @@ export function PermissionBody({ sid, req, more, onLater, laterLabel = 'Later' }
         </span>
         <div className="ask-titles">
           <h2 className="ask-title">{req.title}</h2>
-          {req.description && req.description !== req.title && <p className="ask-sub">{req.description}</p>}
+          {d.selfAsk?.lines.length ? (
+            // A request of Sable's own tools, as the desktop shows it: the head, Sable's facts on their own line, the message as written.
+            <div className="ask-self">
+              {d.selfAsk.lines.map((l, i) => (
+                <div key={i} className="ask-self-part">
+                  <p className="ask-self-head">{l.head}</p>
+                  {l.facts && <p className="ask-self-facts">{l.facts}</p>}
+                  {l.text && <pre className="ask-self-text no-drag">{l.text}</pre>}
+                </div>
+              ))}
+            </div>
+          ) : (
+            req.description && req.description !== req.title && <p className="ask-sub">{req.description}</p>
+          )}
           <span ref={endRef} className="ask-end" aria-hidden />
         </div>
         {more > 0 && <span className="ask-count num">+{more}</span>}

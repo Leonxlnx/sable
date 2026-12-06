@@ -78,6 +78,8 @@ export interface SelfAccount {
   label: string;
   plan?: string;
   signedIn: boolean;
+  /** Known to be signed out (an answer said so; not merely unread). */
+  signedOut?: boolean;
   /** Billed per token (an API key, or an account with no plan limits): never a place Sable moves a chat. */
   perToken?: boolean;
   planLimits?: boolean;
@@ -100,6 +102,12 @@ export interface SelfHost {
   accounts(provider: ProviderId): Promise<SelfAccount[]>;
   /** The account new chats of an agent start on. */
   defaultAccount(provider: ProviderId): string;
+  /** The account a new chat of an agent really starts on (its default, or the next one when a usage cap moves the start). */
+  startAccount(provider: ProviderId, model: string | undefined, cwd: string): Promise<string>;
+  /** The capabilities a new chat of an agent starts with (the person's defaults, Remote Control's own default). */
+  startOptions(provider: ProviderId): SessionOptions;
+  /** Whether a Codex chat would run the Codex app's browser and computer use (its plugin is installed). */
+  codexComputer(): boolean;
   caps(provider: ProviderId, cwd: string): Promise<Capabilities | undefined>;
   /** What a desktop window shows now (the newest report), if any. */
   view(): { chats: string[]; panel?: string | null; settings?: string | null } | undefined;
@@ -110,10 +118,10 @@ export interface SelfHost {
 
 type Result = { ok: boolean; text: string };
 /** One chat to start, read and checked. */
-interface StartPlan { provider: ProviderId; cwd?: string; chat: boolean; model?: string; mode: string; effort?: Effort; title?: string; message?: string; where: string; caps?: Capabilities }
+interface StartPlan { provider: ProviderId; cwd?: string; chat: boolean; model?: string; mode: string; effort?: Effort; title?: string; message?: string; where: string; caps?: Capabilities; account?: string; options?: SessionOptions }
 type Act = Result & { mark?: SelfMark };
 /** Whom a call acts for: the person's message it answers (`key`, '' for none), the device it was asked from, and whether another chat's agent began the turn. */
-interface Who { key: string; device?: 'phone' | 'web' | 'remote'; agent: boolean }
+interface Who { key: string; device?: 'phone' | 'web' | 'remote'; agent: boolean; outside?: boolean }
 
 const no = (text: string): Act => ({ ok: false, text });
 const MAX_LIST = 50;
@@ -168,7 +176,7 @@ const METHODS: Record<string, readonly string[]> = {
   read: ['session.update'], unread: ['session.update'], mute: ['session.update', DESKTOP], unmute: ['session.update', DESKTOP], rename: ['session.rename'],
   new_project: ['group.create'], rename_project: ['group.rename'], move_folder: ['project.arrange'], order: ['project.arrange'],
   move: ['session.switchAccount', 'session.setSwitchDue'], default: ['app.setSettings'], reset: ['limit.resetInAgent'], continue_at_reset: ['spare.atReset'], spare: ['spare.send'],
-  backdrop: ['app.setSettings'], setting: ['app.setSettings'], model: ['session.setModel', 'session.setEffort', 'session.setSpeed'], customize: ['custom.open'],
+  backdrop: ['app.setSettings'], setting: ['app.setSettings'], model: ['session.setModel', 'session.setEffort', 'session.setSpeed'], customize: [DESKTOP],
   open: [DESKTOP], show: [DESKTOP],
 };
 
@@ -247,7 +255,7 @@ export function chatState(s: SessionMeta, own = false): string {
 
 export class SelfControl {
   /** What has been done for the newest message of the person's in each chat (`MESSAGE_CAPS`), by chat id. */
-  private counts = new Map<string, { key: string; started: number; sent: number; changed: number; renamed: Set<string> }>();
+  private counts = new Map<string, { started: number; sent: number; changed: number; renamed: Set<string> }>();
   /** When each chat started a chat no person answered a card for (`HOUR_STARTS`). */
   private free = new Map<string, number[]>();
 
@@ -273,6 +281,7 @@ export class SelfControl {
       const planning = rt.caps?.modes.find((m) => m.id === rt.workMode)?.tone === 'plan' || rt.workMode === 'plan';
       if (planning && action !== 'open' && action !== 'show') return no(`This chat runs in ${this.modeName(rt.workMode, rt.caps)}, where Sable changes nothing. Ask again once the person leaves that mode.`);
       const who = this.who(rt, step);
+      if (who.outside) return no('This turn was not begun by a message sent in Sable (Remote Control, the agent\'s own wake-up, or a start Sable cannot name): it only reads for it. The person asks again in Sable.');
       // A message from outside Sable (Remote Control in the Claude app or on claude.ai) is not known to be the person's: it only reads.
       if (who.device === 'remote') return no('This turn began with a message that came from outside Sable (Remote Control), which Sable cannot tell is the person\'s: it only reads for it. The person does it in Sable.');
       if (who.device) {
@@ -442,6 +451,9 @@ export class SelfControl {
     };
     for (let i = (at < 0 ? rt.items.length : at) - 1; i >= 0; i--) {
       const it = rt.items[i];
+      // A turn's end (or a cut) before any message sent in Sable: this turn was not begun from Sable (Remote
+      // Control, the agent's own wake-up, a start nobody can name): it only reads.
+      if (!decided && !it.parentId && (it.type === 'turn' || (it.type === 'notice' && it.early))) return { key: '', ...(device ? { device } : {}), agent, outside: true };
       if (it.type !== 'user' || it.parentId) continue;
       const u = it as UserItem;
       if (u.until || (!u.phoneSender && syntheticOf(u))) continue;
@@ -461,7 +473,7 @@ export class SelfControl {
       }
       if (!from && !u.remote) return { key: u.id, ...(device ? { device } : {}), agent };
     }
-    return { key: '', ...(device ? { device } : {}), agent };
+    return { key: '', ...(device ? { device } : {}), agent, ...(decided ? {} : { outside: true }) };
   }
 
   /** The device a message an agent sends says its turn was asked from. */
@@ -470,8 +482,12 @@ export class SelfControl {
   }
 
   private tally(rt: SessionRuntime, who: Who) {
-    let c = this.counts.get(rt.id);
-    if (!c || c.key !== who.key) this.counts.set(rt.id, (c = { key: who.key, started: 0, sent: 0, changed: 0, renamed: new Set() }));
+    const key = `${rt.id}:${who.key}`;
+    let c = this.counts.get(key);
+    if (!c) {
+      this.counts.set(key, (c = { started: 0, sent: 0, changed: 0, renamed: new Set() }));
+      if (this.counts.size > 2000) this.counts.delete(this.counts.keys().next().value!);
+    }
     return c;
   }
 
@@ -518,7 +534,7 @@ export class SelfControl {
       signal,
     );
     if (rt.get<ToolItem>(step.id)?.status === 'awaiting') rt.patch<ToolItem>(step.id, { status: 'running' });
-    if (!answer || answer.optionId === 'deny') return { yes: false, said: answer?.message ? oneLine(answer.message, 300) : undefined };
+    if (!answer || answer.optionId !== 'allow') return { yes: false, said: answer?.message ? oneLine(answer.message, 300) : undefined };
     return { yes: true };
   }
 
@@ -571,8 +587,8 @@ export class SelfControl {
   }
 
   private folderName(dir: string): string {
-    const p = this.host.projects().find((x) => norm(x.path) === norm(dir));
-    return p ? `${oneLine(p.name, 60)} (${p.path})` : dir;
+    const p = this.host.projects().find((x) => !x.hidden && norm(x.path) === norm(dir));
+    return p ? `${oneLine(p.name, 60)} (${p.path})` : 'a folder not in the sidebar';
   }
 
   /** Where a chat is, as a card names it to the person: the folder's name, with its path only when another folder has the same name. */
@@ -626,7 +642,7 @@ export class SelfControl {
     if (about === 'accounts') return this.readAccounts(rt);
     if (about === 'settings') return this.readSettings(rt);
     const other = a.chat !== undefined ? this.chat(a.chat) : undefined;
-    if (a.chat !== undefined && !other) return 'No chat has that id: read about "chats" for the ids.';
+    if (a.chat !== undefined && (!other || other.custom)) return 'No chat has that id: read about "chats" for the ids.';
     return this.readChat(rt, other && other.id !== rt.id ? other : undefined);
   }
 
@@ -819,6 +835,32 @@ export class SelfControl {
     return { provider, cwd, chat, model, mode, effort, title, message, where, caps };
   }
 
+  /** Where and with what a planned chat would really start: its account (with the cap policy), refused when it bills per token, is signed out or spends credits at a limit; its capabilities. */
+  private async resolveStart(p: StartPlan): Promise<{ account: string; name: string; options: SessionOptions } | string> {
+    const account = await this.host.startAccount(p.provider, p.model, p.cwd ?? this.host.chatsRoot());
+    const list = await this.host.accounts(p.provider);
+    const acc = list.find((x) => x.id === account);
+    const name = this.accountName(list, account);
+    if (acc?.perToken) return `a new ${this.agentName(p.provider)} chat would start on ${name}, an API key billed per token: the person starts it by hand.`;
+    if (acc?.signedOut) return `a new ${this.agentName(p.provider)} chat would start on ${name}, which is signed out.`;
+    if (this.host.settings().creditsAtLimit?.[creditsKey(p.provider, account)]) return `a new ${this.agentName(p.provider)} chat would start on ${name}, which spends credits at a limit: the person starts it by hand.`;
+    return { account, name, options: { ...this.host.startOptions(p.provider) } };
+  }
+
+  /** The capabilities a new chat starts with, in words (all of them: the card names exactly what is made). */
+  private canWords(provider: ProviderId, o: SessionOptions): string[] {
+    const codexComputer = provider === 'codex' && this.host.codexComputer() && (o.browser !== false || o.computerUse !== false);
+    return [
+      o.browserTab !== false && 'the Browser tab',
+      o.remoteControl && 'Remote Control',
+      provider === 'claude' && o.computerUse && 'Computer use',
+      provider === 'claude' && o.browser && 'Claude in Chrome',
+      codexComputer && "the Codex app's browser and computer use",
+      provider !== 'claude' && provider !== 'codex' && o.computerUse && 'Computer use',
+      o.device === true && 'the Android device',
+    ].filter((x): x is string => !!x);
+  }
+
   private async start(rt: SessionRuntime, a: Record<string, unknown>, step: ToolItem, who: Who, signal?: AbortSignal): Promise<Act> {
     const many = Array.isArray(a.starts) ? a.starts : [a];
     if (!many.length) return no('Nothing to start.');
@@ -829,14 +871,17 @@ export class SelfControl {
       if (typeof p === 'string') return no(`Nothing was started: ${p}`);
       plans.push(p);
     }
-    // Sable's own facts for each chat, on a line of their own: the account it starts on too.
+    // Sable's own facts for each chat, on a line of their own: the account it really starts on, its speed
+    // (always standard) and every capability it starts with. Exactly that is what is made.
     const lines: SelfAsk['lines'] = [];
     for (const p of plans) {
-      const accounts = await this.host.accounts(p.provider);
+      const resolved = await this.resolveStart(p);
+      if (typeof resolved === 'string') return no(`Nothing was started: ${resolved}`);
+      p.account = resolved.account;
+      p.options = resolved.options;
       const model = p.model ? findModel(p.caps?.models, p.model)?.name ?? p.model : undefined;
-      const o = this.host.settings().sessionOptions?.[p.provider] ?? {};
-      const can = [o.computerUse && 'Computer use', p.provider === 'claude' && o.browser && 'Claude in Chrome', o.device === true && 'the Android device'].filter(Boolean);
-      const facts = [this.agentName(p.provider), p.where, model, p.effort && `${p.effort} effort`, this.modeName(p.mode, p.caps), `on ${this.accountName(accounts, this.host.defaultAccount(p.provider))}`, can.length && `with ${can.join(' and ')}`].filter(Boolean).join(' · ');
+      const can = this.canWords(p.provider, resolved.options);
+      const facts = [this.agentName(p.provider), p.where, model, p.effort && `${p.effort} effort`, this.modeName(p.mode, p.caps), `on ${resolved.name}`, 'standard speed', can.length ? `with ${can.join(', ')}` : 'with no capabilities on'].filter(Boolean).join(' · ');
       lines.push({ head: p.title ? quote(p.title) : 'A new chat', facts, ...(p.message ? { text: p.message } : {}) });
     }
     const asks = plans.some((p) => p.message);
@@ -857,14 +902,27 @@ export class SelfControl {
         this.giveBack(rt, who, 'started', plans.length);
         return no(`The person did not allow it: nothing was started.${answer.said ? ` They said: ${answer.said}` : ''}`);
       }
+      // The card may have waited: what each chat would start with is read again, and a change starts nothing.
+      for (const p of plans) {
+        const now = await this.resolveStart(p);
+        if (typeof now === 'string' || now.account !== p.account || !same(now.options, p.options)) {
+          this.giveBack(rt, who, 'started', plans.length);
+          return no('Nothing was started: the account or the capabilities a new chat starts with changed while the person was asked. Read again and ask once more.');
+        }
+      }
     }
     const made: { id: string; title: string; sent?: boolean; error?: string; text?: string }[] = [];
     const failed: string[] = [];
     for (const p of plans) {
       let id: string;
       try {
-        const snap = await this.host.call('session.create', { provider: p.provider, cwd: p.cwd ?? this.host.chatsRoot(), ...(p.chat ? { chat: { text: p.message ?? p.title } } : {}), ...(p.model ? { model: p.model } : {}), mode: p.mode, ...(p.effort ? { effort: p.effort } : {}), ...(p.title ? { title: p.title } : {}), early: true });
+        const snap = await this.host.call('session.create', { provider: p.provider, cwd: p.cwd ?? this.host.chatsRoot(), ...(p.chat ? { chat: { text: p.message ?? p.title } } : {}), ...(p.model ? { model: p.model } : {}), mode: p.mode, ...(p.effort ? { effort: p.effort } : {}), ...(p.title ? { title: p.title } : {}), accountId: p.account, options: { ...p.options }, speed: 'standard', early: true });
         id = snap.session.id;
+        // Checked again at creation: on another account than the card said, it stays empty and is archived.
+        if ((snap.session.accountId ?? DEFAULT_ACCOUNT) !== p.account) {
+          await this.host.call('session.update', { sessionId: id, patch: { archived: true } }).catch(() => undefined);
+          throw new Error('it would have started on another account than the card said; it was archived');
+        }
       } catch (err) {
         failed.push(`${p.title ? quote(p.title) : 'a new chat'} (${oneLine((err as Error)?.message ?? String(err), 160)})`);
         continue;
@@ -955,6 +1013,17 @@ export class SelfControl {
     return { ok: true, text: `Message ${how} in ${quote(title)}, under a line saying it came from this chat's agent. Its answer stays in that chat: you do not see it.`, mark: { change: `Sent a message to ${quote(title)}`, icon: 'send', chat: s.id, said: [m.text] } };
   }
 
+  /**
+   * The agent-origin rule as the provider write checks it (no one is told here): undefined when the text is
+   * no agent's message or `rt` asks before it acts in the mode its next message gets and in its running work's.
+   */
+  refusalAt(rt: SessionRuntime, text: string): string | undefined {
+    if (!agentOrigin(text)) return undefined;
+    const modes = [...new Set([rt.meta.mode, rt.workMode])];
+    const loose = modes.find((x) => !asksFirstKnown(x, rt.caps, rt.meta.provider));
+    return loose === undefined ? undefined : `${quote(rt.meta.title)} runs in ${this.modeName(loose, rt.caps)} now, which does not ask before it acts`;
+  }
+
   /** Who sent each message Sable carried for an agent, by its submission id (bounded): told when one is not delivered. */
   private carried = new Map<string, string>();
 
@@ -969,11 +1038,8 @@ export class SelfControl {
    * the chat that sent it (when known) is told it was refused.
    */
   atDelivery(rt: SessionRuntime, entry: { id: string; submitId?: string; text: string }): string | undefined {
-    if (!agentOrigin(entry.text)) return undefined;
-    const modes = [...new Set([rt.meta.mode, rt.workMode])];
-    const loose = modes.find((x) => !asksFirstKnown(x, rt.caps, rt.meta.provider));
-    if (loose === undefined) return undefined;
-    const why = `${quote(rt.meta.title)} runs in ${this.modeName(loose, rt.caps)} now, which does not ask before it acts`;
+    const why = this.refusalAt(rt, entry.text);
+    if (!why) return undefined;
     const from = this.carried.get(entry.submitId ?? entry.id) ?? this.carried.get(entry.id);
     const sender = from && from !== rt.id ? this.host.runtime(from) : undefined;
     sender?.add<NoticeItem>({ type: 'notice', variant: 'error', level: 'warn', text: `A message from this chat's agent to ${quote(rt.meta.title)} was not delivered`, detail: `${why}. Nothing was sent there.` });
@@ -1151,8 +1217,15 @@ export class SelfControl {
     // A switch the person picked for after the turn is theirs: Sable never replaces it.
     if (busy && s.switchDue) return no(`${target2} already has a switch picked for after its turn: Sable leaves it. Tell the person.`);
     const facts = [`${this.agentName(s.provider)} · from ${this.accountName(list, s.accountId)} to ${name}`, to.plan ? oneLine(to.plan, 30) : '', busy ? 'once its turn is over' : ''].filter(Boolean).join(' · ');
+    const was = { provider: s.provider, account: s.accountId ?? DEFAULT_ACCOUNT, due: JSON.stringify(s.switchDue ?? null) };
     const answer = await this.ask(rt, step, `Move ${target} to ${name}`, 'Move', { lines: [{ head: `${target2} moves to another account`, facts }] }, signal);
     if (!answer.yes) return no(`The person did not allow it: the chat stays where it is.${answer.said ? ` They said: ${answer.said}` : ''}`);
+    // The card may have waited: the chat's agent, account and any switch picked meanwhile, and the destination, are read again.
+    const fresh = await this.host.accounts(s.provider);
+    const dest = fresh.find((x) => x.id === to.id);
+    const nowMeta = this.host.sessions().find((x) => x.id === s.id);
+    if (!nowMeta || nowMeta.provider !== was.provider || (nowMeta.accountId ?? DEFAULT_ACCOUNT) !== was.account || JSON.stringify(nowMeta.switchDue ?? null) !== was.due) return no('It did not move: the chat changed while the person was asked (its account, or a switch the person picked). Nothing was recorded.');
+    if (!dest?.signedIn || dest.perToken || this.host.settings().creditsAtLimit?.[creditsKey(s.provider, to.id)]) return no(`It did not move: ${name} can no longer take the chat (signed out, an API key, or credits at a limit). Nothing was recorded.`);
     if (busy) {
       // A chat at work moves when its turn is over, as a pick in the account menu does ("After this turn").
       const r = await this.host.call('session.setSwitchDue', { sessionId: s.id, due: { kind: 'account', accountId: to.id } });
@@ -1208,9 +1281,9 @@ export class SelfControl {
   }
 
   private async atReset(rt: SessionRuntime, a: Record<string, unknown>): Promise<Act> {
-    const s = a.chat !== undefined ? this.chat(a.chat) : rt.meta;
-    if (!s || s.custom) return no('No chat has that id.');
-    if (!s.limitWait) return no('That chat waits on no limit card.');
+    if (a.chat !== undefined && str(a.chat) !== rt.id) return no('continue_at_reset is for this chat only: another chat carries on at its reset when the person says so on its limit card.');
+    const s = rt.meta;
+    if (!s.limitWait) return no('This chat waits on no limit card.');
     const r = await this.host.call('spare.atReset', { sessionId: s.id });
     if (!r.ok) return no(r.error ?? 'It could not wait for the reset.');
     return { ok: true, text: `${quote(s.title)} carries on by itself when the window resets.`, mark: { change: `${quote(s.title)} continues at the reset`, icon: 'reset', chat: s.id } };
@@ -1351,7 +1424,7 @@ export class SelfControl {
     // A speed above standard costs more of the person's quota (or is billed outside the plan): the person says yes.
     if (speed && speed !== 'standard') {
       const info = model?.speeds?.find((x) => x.id === speed);
-      const facts = [info?.note ? oneLine(info.note, 80) : 'Costs more than standard', info?.paid ? 'billed outside the plan' : ''].filter(Boolean).join(' · ');
+      const facts = [toModel && `model ${toModel.name}`, effort && `effort ${effort}`, `speed ${info?.name ?? speed}`, info?.note ? oneLine(info.note, 80) : 'costs more than standard', info?.paid ? 'billed outside the plan' : ''].filter(Boolean).join(' · ');
       const answer = await this.ask(rt, step, `Run this chat at ${info?.name ?? speed}`, 'Allow', { lines: [{ head: `This chat runs at ${info?.name ?? speed} from the person's next message`, facts }] }, signal);
       if (!answer.yes) return no(`The person did not allow it: nothing was changed.${answer.said ? ` They said: ${answer.said}` : ''}`);
     }
@@ -1398,9 +1471,11 @@ export class SelfControl {
   }
 
   private async customize(): Promise<Act> {
-    const snap = await this.host.call('custom.open', {});
-    this.show1({ kind: 'chat', sessionId: snap.session.id });
-    return { ok: true, text: "Opened the Customize chat: the person tells that chat's agent how Sable should look. You cannot change custom styles yourself.", mark: { change: 'Opened Customize Sable', icon: 'settings', chat: snap.session.id } };
+    // Navigation only: the Customize chat when it exists, else Settings › Customize (where the person starts it).
+    const chat = this.host.sessions().find((x) => x.custom && !x.archived);
+    if (chat) this.show1({ kind: 'chat', sessionId: chat.id });
+    else this.show1({ kind: 'settings', page: 'customize' });
+    return { ok: true, text: `Opened ${chat ? 'the Customize chat' : 'Settings › Customize'}: the person tells that chat's agent how Sable should look. You cannot change custom styles yourself.`, mark: { change: 'Opened Customize Sable', icon: 'settings' } };
   }
 }
 

@@ -2158,7 +2158,9 @@ class CodexSession implements ProviderSession {
     const turn = this.turnId;
     let wrote = false;
     let attempted = false;
-    if (turn && this.rt.turnActive && this.loaded && !this.rt.stopRequested) {
+    // Another chat's agent's message is never steered (core/self-control.ts): it waits here for the turn's end.
+    const fromAgent = !!agentOrigin(this.rt.get<UserItem>(item.id)?.text ?? item.text);
+    if (turn && this.rt.turnActive && this.loaded && !this.rt.stopRequested && !fromAgent) {
       const card = this.rt.get<UserItem>(item.id);
       try {
         const rpc = await this.provider.client();

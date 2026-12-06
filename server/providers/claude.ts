@@ -2760,6 +2760,8 @@ class ClaudeSession implements ProviderSession {
     opts?.check?.();
     // Let go by the bridge (the chat moved, or closed): never a process on the account it left (review of 23 Nov, D6).
     if (this.retired) throw new Error(RETIRED);
+    // Another chat's agent's message is never written into a running turn (core/self-control.ts): it goes as a turn of its own.
+    if (this.rt.turnActive && agentOrigin(this.rt.get<UserItem>(item.id)?.text ?? item.text)) throw new Error("A message from another chat's agent is never steered into a running turn.");
     if (this.interrupted && this.rt.turnActive) throw new Error('The running turn is stopping.');
     // Otherwise the SDK reports a missing cwd as a binary that "failed to launch".
     if (!existsSync(this.rt.meta.cwd)) throw new Error(`The folder ${this.rt.meta.cwd} does not exist.`);

@@ -627,6 +627,13 @@ export class App {
       }),
       accounts: (provider) => this.selfAccounts(provider),
       defaultAccount: (provider) => this.defaultAccountId(provider),
+      startAccount: async (provider, model, cwd) => {
+        const id = this.defaultAccountId(provider);
+        const cap = await this.underCapStart(provider, id, model ?? this.store.state.settings.defaultModels[provider], cwd).catch(() => undefined);
+        return cap?.to ?? id;
+      },
+      startOptions: (provider) => withDefaultOptions(provider, this.store.state.settings.sessionOptions?.[provider]) ?? {},
+      codexComputer: () => !!(this.providers.get('codex') as { computerUsePlugin?: () => string | undefined } | undefined)?.computerUsePlugin?.(),
       caps: (provider, cwd) => this.call('provider.caps', { provider, cwd }),
       view: () => {
         const all = [...this.views.values()];
@@ -999,7 +1006,7 @@ export class App {
       const auth = info?.accounts?.find(row => row.id === a.id)?.auth ?? (a.id === DEFAULT_ACCOUNT ? info?.auth : undefined);
       // Billed per token: an API key by its sign-in now, or an account whose report says it has no plan limits.
       const perToken = (!!auth && isApiKeyAuth(auth)) || report?.planLimits === false;
-      return { id: a.id, label: a.label, plan: auth?.plan, signedIn: !!auth?.loggedIn, ...(perToken ? { perToken } : {}), readAt: report?.readAt, limits, ...(report && typeof report.planLimits === 'boolean' ? { planLimits: report.planLimits } : {}) };
+      return { id: a.id, label: a.label, plan: auth?.plan, signedIn: !!auth?.loggedIn, ...(auth && !auth.loggedIn && !auth.checking && !auth.unknown ? { signedOut: true } : {}), ...(perToken ? { perToken } : {}), readAt: report?.readAt, limits, ...(report && typeof report.planLimits === 'boolean' ? { planLimits: report.planLimits } : {}) };
     });
   }
 
@@ -2441,6 +2448,11 @@ export class App {
       else setTimeout(() => this.sendNextQueued(rt), 0);
       return this.deferSend(rt, text, attachments, ctx, extra);
     }
+    // An agent's message is never steered into a running turn (core/self-control.ts): it waits for the turn's end, and is checked again then.
+    if (agentOrigin(text) && (rt.turnActive || extra?.steerNow)) {
+      if (early) rt.remove(early.id);
+      return this.deferSend(rt, text, attachments, ctx, extra);
+    }
     extra?.steerNow?.();
     const item = early ?? addUser();
     if ((item.steered || extra?.steerNow) && !item.phoneSender && ctx?.allowed) this.steerSenders.set(item, ctx);
@@ -2981,6 +2993,8 @@ export class App {
       if (!ownsReports()) throw new NotNow('The delegate report was removed before dispatch.');
       if (this.updates?.installing) throw new NotNow('Sable is restarting for an update.');
       check?.();
+      // The agent-origin rule, once more at the provider write: whatever path brought the message here.
+      this.agentWriteGuard(rt, rt.get<UserItem>(item.id) ?? item, steerNow);
       if (this.disposed || this.sessions.get(rt.id) !== rt || rt.handle !== handle || this.stopsOf(rt) !== stops) throw new NotNow('The agent was stopped or closed before the message went out.');
     };
     if (rt.meta.lane) await this.lanes.ready(rt);
@@ -4079,6 +4093,14 @@ export class App {
    * Continue at reset): checked as at delivery (core/self-control.ts `atDelivery`). True when it stays:
    * nothing goes, this chat says so and the chat that sent it is told.
    */
+  private agentWriteGuard(rt: SessionRuntime, card: UserItem, steerNow = false, carry = false) {
+    if (!agentOrigin(card.text)) return;
+    const why = this.self.refusalAt(rt, card.text);
+    if (why) throw new Error(`Not sent: ${why}.`);
+    // Never steered into a running turn: it goes as a turn of its own (a carry-on after a limit is one).
+    if (!carry && (card.steered || steerNow)) throw new Error("Not sent: a message from another chat's agent is never steered into a running turn.");
+  }
+
   private agentRefusedStays(rt: SessionRuntime, item: UserItem): boolean {
     const why = this.self.atDelivery(rt, item);
     if (!why) return false;
@@ -4659,6 +4681,7 @@ export class App {
       const check = () => {
         if (!valid()) throw new NotNow('The chat no longer waits for this reset.');
         if (refused) still(this.refusedGuard(rt, refused));
+        if (refused) this.agentWriteGuard(rt, refused, false, true);
       };
       if (rt.meta.provider === 'claude') await this.sendFirstInput(rt, handle, item, check, () => {});
       else await this.sendWithHandover(rt, handle, item, check);
@@ -4789,6 +4812,8 @@ export class App {
     // Checked again right before it goes: what was refused is still the chat's last word (#8).
     if (!this.sameRefusal(rt, mark) || mark.refusedId !== refused.id) return;
     if (!this.refusedAllowed(rt, refused)) return;
+    // Another chat's agent's message goes on only while this chat still asks before it acts.
+    if (this.agentRefusedStays(rt, refused)) return;
     if (this.agentWorks(handle)) {
       rt.notice('info', 'Sign-in renewed', 'The agent is still working. If it finishes without answering, send your message again.');
       return;
@@ -4802,6 +4827,7 @@ export class App {
     try {
       await this.sendWithHandover(rt, handle, item, () => {
         still(this.refusedGuard(rt, refused));
+        this.agentWriteGuard(rt, refused, false, true);
         if (this.stopsOf(rt) !== mark.stops || this.closesOf(rt) !== mark.closes || this.moving.has(rt.id) || this.limitPending(rt)) throw new NotNow('The sign-in retry was interrupted.');
       });
       this.journal.record({ agent: mark.provider, accountId: mark.accountId }, { event: 'retry' });
@@ -5721,6 +5747,7 @@ export class App {
           live();
           if (this.stopsOf(rt) !== stops) throw stopped;
           still(this.refusedGuard(rt, refused));
+          if (person) this.agentWriteGuard(rt, person, false, true);
         };
         if (provider === 'claude') await this.sendFirstInput(rt, handle, retry, checkDelivery, rollback);
         else await this.sendWithHandover(rt, handle, retry, checkDelivery);
@@ -6246,6 +6273,11 @@ export class App {
     const waiting = rt.queue.find(q => q.id === id);
     // A message an agent sent goes only while this chat still asks before it acts (core/self-control.ts):
     // otherwise it gets nothing, and the chat that sent it is told.
+    // Nor is it ever steered: Send now while a turn runs leaves it waiting for that turn's end, and says so.
+    if (waiting && agentOrigin(waiting.text) && (rt.turnActive || steerNow)) {
+      rt.queueReason(id, "A message from another chat's agent waits for this turn to end: it goes as the next turn.");
+      return false;
+    }
     const refused = waiting ? this.self.atDelivery(rt, waiting) : undefined;
     if (refused) {
       if (!rt.takeQueued(id)) return false;
@@ -7607,7 +7639,8 @@ export class App {
       // A phone answers only what it may itself (`answerWaiting: false`, phone.ts).
       if (answerWaiting !== false && rt.caps?.modes.find((m) => m.id === mode)?.tone === 'danger') {
         for (const p of rt.prompts().permissions) {
-          if (p.toolName === 'ExitPlanMode') continue;
+          // A card of Sable's own tools was shown to the person: only the person answers it.
+          if (p.toolName === 'ExitPlanMode' || p.detail?.selfAsk) continue;
           const allow = p.options.find((o) => o.tone === 'allow');
           if (allow) rt.answerPermission(p.id, { optionId: allow.id });
         }
