@@ -6,6 +6,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import {
   DEFAULT_ACCOUNT,
+  withoutAgentOrigin,
   matchModel,
   type AccountCap,
   type AgentHandover,
@@ -2331,7 +2332,7 @@ export class App {
   private async dispatchNow(rt: SessionRuntime, text: string, attachments?: UserItem['attachments'], extra?: DeliveryFields, ctx?: CallContext, explicit = false) {
     const addUser = () => {
       if (rt.meta.titleSource === 'auto' && !rt.items.some((i) => i.type === 'user')) {
-        rt.update({ title: extra?.until?.check ? autoTitle(`Until ${extra.until.check.command} passes`) : autoTitle(text, !!(explicit || extra?.id)), titleAuthored: !extra?.until && (explicit || extra?.id) ? true : undefined });
+        rt.update({ title: extra?.until?.check ? autoTitle(`Until ${extra.until.check.command} passes`) : autoTitle(withoutAgentOrigin(text), !!(explicit || extra?.id)), titleAuthored: !extra?.until && (explicit || extra?.id) ? true : undefined });
       }
       // The chat just used goes to the top of its folder at once.
       rt.touch();
@@ -6214,6 +6215,16 @@ export class App {
       if (this.disposed || this.sessions.get(rt.id) !== rt || this.stopsOf(rt) !== stops) throw new NotNow('The chat was stopped or closed.');
     }
     const waiting = rt.queue.find(q => q.id === id);
+    // A message an agent sent goes only while this chat still asks before it acts (core/self-control.ts):
+    // otherwise it gets nothing, and the chat that sent it is told.
+    const refused = waiting ? this.self.atDelivery(rt, waiting) : undefined;
+    if (refused) {
+      if (!rt.takeQueued(id)) return false;
+      this.spare.queueChanged(rt);
+      await rt.persistInput?.();
+      rt.add<NoticeItem>({ type: 'notice', variant: 'error', level: 'warn', text: 'A message from an agent was not delivered', detail: `${refused}. It was taken out of the queue.` });
+      return true;
+    }
     if (waiting?.issuedUuid && !caller) {
       // Sent again by Sable itself: the original receipt is looked for once, within its bound; found,
       // the row became the sent card it was. A live process that still holds it is left to deliver it.

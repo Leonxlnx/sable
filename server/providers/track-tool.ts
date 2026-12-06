@@ -61,12 +61,19 @@ export interface TrackCall {
 }
 
 /**
- * Characters that change how text reads without being seen: bidi controls and marks, zero-width
- * characters, the soft hyphen, the byte order mark. Every agent-supplied string that reaches a card or a
- * step line loses them (`oneLine`, `cleanText`), so what the person reads is what is sent.
+ * Code points a card draws as nothing (or as blank) that a model still reads, by Unicode property: format
+ * characters (bidi controls, zero-width characters, the tag characters U+E0000 to U+E007F, the interlinear
+ * annotation controls), private use, unassigned and lone surrogates, the variation selectors, fillers that
+ * draw blank (Hangul fillers, the blank Braille cell), the combining grapheme joiner. Sable's own displays
+ * strip them (`oneLine`, `cleanText`); text an agent gives Sable to carry, or to name a chat or a project
+ * with, is refused when it holds any (`holdsHidden`), so nothing rides along unseen.
  */
-// eslint-disable-next-line no-misleading-character-class
-const UNSEEN = /[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0]/g;
+const UNSEEN = /[\p{Cf}\p{Co}\p{Cn}\p{Cs}\u{E0100}-\u{E01EF}\u{FE00}-\u{FE0F}\u{180B}-\u{180F}\u{034F}\u{115F}\u{1160}\u{17B4}\u{17B5}\u{3164}\u{FFA0}\u{2800}]/gu;
+/** The same, and control characters other than line breaks and tabs: a test, not a strip. */
+const HIDDEN = /[\p{Cf}\p{Co}\p{Cn}\p{Cs}\u{E0100}-\u{E01EF}\u{FE00}-\u{FE0F}\u{180B}-\u{180F}\u{034F}\u{115F}\u{1160}\u{17B4}\u{17B5}\u{3164}\u{FFA0}\u{2800}]|[^\P{Cc}\t\n\r]/u;
+
+/** Whether text holds a code point a card cannot show (`HIDDEN`). */
+export const holdsHidden = (s: string): boolean => HIDDEN.test(s);
 
 /** One plain line of at most `max` characters: unseen and control characters and line breaks out, runs of space one. */
 export function oneLine(s: string, max: number): string {
@@ -86,6 +93,7 @@ export function cleanText(s: string): string {
       .replace(/\r\n?|[\u0085\u2028\u2029]/g, '\n')
       // eslint-disable-next-line no-control-regex
       .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '')
+      .replace(/(\S)[^\S\n]{2,}/g, '$1 ')
       .replace(/[^\S\n]+$/gm, '')
       .replace(/\n{3,}/g, '\n\n')
       .trim()

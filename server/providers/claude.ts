@@ -61,7 +61,7 @@ import { limitsAfterTurn } from '../core/limit-refresh';
 import { amended, isGuess, markGuess } from '../core/caps-guess';
 import { claudeFamilyOnly, claudePlan, type PlanName } from './plans';
 import { carryClaudeConversation } from '../accounts/handover';
-import { chatReplyInstruction, CONCISE_REPLIES_PROMPT, selfControlInstruction, selfToolsFor, STEER_FIRST_BLOCK } from '../../shared/protocol';
+import { agentOrigin, chatReplyInstruction, CONCISE_REPLIES_PROMPT, selfControlInstruction, selfToolsFor, STEER_FIRST_BLOCK } from '../../shared/protocol';
 import { UNTIL_INPUT_END, nativePersonalPrompt, nativePersonalWords, endsWithSteerNote, syntheticOf, withoutHandover, HANDOVER_JOIN, STEER_NOW_BLOCK, isAuthFailure, isCompactOutput, isStandIn, parseSynthetic, stripWrappers, syntheticLine } from '../../shared/synthetic';
 import { widgetServer } from './claude-widget';
 import { BROWSER_HINT, BROWSER_TOOL_IDS, browserTabEnabled, cleanToolInput, streamsInput } from './browser-tool';
@@ -2827,7 +2827,8 @@ class ClaudeSession implements ProviderSession {
     // (a block of its own after their words; the conversation shows only what they wrote). Not for a
     // slash command, which is not a question.
     const steerFirst = !!item.steered && !item.until && this.rt.turnActive && !/^\/[\w:-]+/.test(item.text.trim());
-    const reminder = opts?.steerNow ? STEER_NOW_BLOCK : steerFirst ? STEER_FIRST_BLOCK : undefined;
+    // Never for a message another chat's agent sent: the reminder says the person sent it, which it did not.
+    const reminder = agentOrigin(item.text) ? undefined : opts?.steerNow ? STEER_NOW_BLOCK : steerFirst ? STEER_FIRST_BLOCK : undefined;
     const start = opts?.personalOffset;
     if (start !== undefined && card) text = nativePersonalPrompt(text, personalWords, start);
     else if (item.until?.check) text += UNTIL_INPUT_END;

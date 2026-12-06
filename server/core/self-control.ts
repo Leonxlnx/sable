@@ -16,6 +16,7 @@ import {
   type Effort,
   type FolderGroup,
   type ModelInfo,
+  type NoticeItem,
   type Project,
   type ProviderId,
   type RateLimit,
@@ -40,8 +41,9 @@ import { isSessionWindow, isAllModelsWeekly } from '../../shared/limit-windows';
 import { windowLine } from '../providers/limits-tool';
 import { allowsEverything } from '../providers/browser-tool';
 import { ALLOW_ALL_MODE } from '../providers/opencode-map';
-import { cleanText, oneLine } from '../providers/track-tool';
+import { cleanText, holdsHidden, oneLine } from '../providers/track-tool';
 import { AGENT_NAMES, PANEL_TABS, SETTINGS_PAGES, type SelfTool, selfToolOf } from '../providers/self-tool';
+import { creditsKey } from './limit-policy';
 import type { SessionRuntime } from './runtime';
 
 /**
@@ -111,7 +113,7 @@ type Result = { ok: boolean; text: string };
 interface StartPlan { provider: ProviderId; cwd?: string; chat: boolean; model?: string; mode: string; effort?: Effort; title?: string; message?: string; where: string; caps?: Capabilities }
 type Act = Result & { mark?: SelfMark };
 /** Whom a call acts for: the person's message it answers (`key`, '' for none), the device it was asked from, and whether another chat's agent began the turn. */
-interface Who { key: string; device?: 'phone' | 'web'; agent: boolean }
+interface Who { key: string; device?: 'phone' | 'web' | 'remote'; agent: boolean }
 
 const no = (text: string): Act => ({ ok: false, text });
 const MAX_LIST = 50;
@@ -126,6 +128,8 @@ const TITLE_MAX = 80;
 export const MESSAGE_CAPS = { started: 3, sent: 5, changed: 100 } as const;
 /** Chats one chat starts in an hour where no person answered a card (no message, or a mode that never asks). */
 export const HOUR_STARTS = 6;
+/** Text an agent gives Sable that holds what a card cannot show (`holdsHidden`): refused, never stripped. */
+const HIDDEN_TEXT = 'It holds characters a card cannot show (format, private-use, unassigned, tag or blank-drawing characters): nothing was done. Write it in plain visible text.';
 export const SELF_OFF = 'Changes by agents are off in Settings › General (Let agents use Sable): nothing was changed. Tell the person what to change by hand.';
 
 /** The waiting-message choices as Settings offers them (`STEER_AFTER` in src/features/timeline/steer-wait.ts). */
@@ -212,15 +216,27 @@ export function neverAsks(mode: string | undefined, caps?: Capabilities): boolea
  * Auto, which runs commands in the project unasked) and edit modes mostly do not ask; unknown caps tell
  * nothing, so they count as not asking.
  */
-export function asksFirst(mode: string | undefined, caps?: Capabilities): boolean {
+export function asksFirst(mode: string | undefined, caps?: Capabilities, provider?: ProviderId): boolean {
   if (!mode || neverAsks(mode, caps)) return false;
+  // OpenCode's Build asks only where the person's own OpenCode settings say so (its defaults ask for
+  // nothing): only its Plan counts.
+  if (provider === 'opencode') return mode === 'plan';
   const tone = caps?.modes.find((m) => m.id === mode)?.tone;
   return tone === 'ask' || tone === 'plan';
 }
 
+/**
+ * `asksFirst` where the chat's modes may not be read yet (a message that waited in a queue, delivered
+ * after a restart): the modes that are known not to ask are refused by their ids.
+ */
+export function asksFirstKnown(mode: string | undefined, caps: Capabilities | undefined, provider: ProviderId): boolean {
+  if (caps?.modes.length) return asksFirst(mode, caps, provider);
+  return !!mode && !neverAsks(mode) && !['auto', 'acceptEdits'].includes(mode) && (provider !== 'opencode' || mode === 'plan');
+}
+
 /** A chat's state in the sidebar's words: what it does, else waiting, failed or at rest. `own`: the caller's chat, whose running step it may hear; another chat's never. */
 export function chatState(s: SessionMeta, own = false): string {
-  const work = workLabel(s);
+  const work = workLabel(own ? s : { ...s, trackedTitle: undefined });
   if (s.status === 'running' || s.status === 'starting') return `working${own && s.activity ? `: ${oneLine(s.activity, 60)}` : ''}${work ? ` (${work})` : ''}`;
   if (s.status === 'awaiting') return 'waiting for the person';
   if (work) return work;
@@ -255,8 +271,10 @@ export class SelfControl {
       if (!(action in METHODS)) return no(`Unknown action${action ? ` "${oneLine(action, 30)}"` : ''}: see the tool's description.`);
       // Plan mode changes nothing: only what the window shows may change.
       const planning = rt.caps?.modes.find((m) => m.id === rt.workMode)?.tone === 'plan' || rt.workMode === 'plan';
-      if (planning && action !== 'open' && action !== 'show') return no('This chat is in Plan mode, where Sable changes nothing. Ask again once the plan is approved.');
+      if (planning && action !== 'open' && action !== 'show') return no(`This chat runs in ${this.modeName(rt.workMode, rt.caps)}, where Sable changes nothing. Ask again once the person leaves that mode.`);
       const who = this.who(rt, step);
+      // A message from outside Sable (Remote Control in the Claude app or on claude.ai) is not known to be the person's: it only reads.
+      if (who.device === 'remote') return no('This turn began with a message that came from outside Sable (Remote Control), which Sable cannot tell is the person\'s: it only reads for it. The person does it in Sable.');
       if (who.device) {
         const allowed: readonly string[] = who.device === 'web' ? WEB_METHODS : PHONE_METHODS;
         if (!METHODS[action].every((m) => allowed.includes(m)))
@@ -305,6 +323,10 @@ export class SelfControl {
           if (titleSource !== 'user') this.host.runtime(sessionId)?.update({ titleSource: titleSource ?? 'auto' });
           continue;
         }
+        if (c.method === 'project.arrange') {
+          await this.arrangeBack(c.params);
+          continue;
+        }
         await this.host.call(c.method, c.params as never);
       }
       return { ok: true };
@@ -328,6 +350,42 @@ export class SelfControl {
     await this.host.call('app.setSettings', { patch: patch as Partial<AppSettings> });
   }
 
+  /** The undo call that puts a folder back where it stood in `before`: into its project at its place, or loose after the entry it followed. */
+  private placeIn(before: { top: string[]; inside: Record<string, string[]> }, folder: string): SelfCall {
+    for (const [group, list] of Object.entries(before.inside)) {
+      const at = list.findIndex((x) => norm(x) === norm(folder));
+      if (at >= 0) return { method: 'project.arrange', params: { into: { path: folder, group, at } } };
+    }
+    const at = before.top.findIndex((x) => norm(x) === norm(folder));
+    return { method: 'project.arrange', params: { loose: { path: folder, after: at > 0 ? before.top[at - 1] : null } } };
+  }
+
+  /** An arrangement's undo, worked out over the sidebar as it is now (nothing the person added since is moved or brought back). */
+  private async arrangeBack(params: Record<string, unknown>) {
+    const now = this.arrangement();
+    const known = (k: string) => now.top.includes(k) || Object.values(now.inside).some((l) => l.includes(k));
+    if (Array.isArray(params.reorder)) {
+      const top = (params.reorder as unknown[]).filter((k): k is string => typeof k === 'string' && now.top.includes(k));
+      return void (await this.host.call('project.arrange', { top }));
+    }
+    const into = params.into as { path?: string; group?: string; at?: number } | undefined;
+    if (into?.path && into.group) {
+      if (!known(into.path) || !this.host.groups().some((g) => g.id === into.group)) return;
+      const list = (now.inside[into.group] ?? []).filter((x) => norm(x) !== norm(into.path!));
+      list.splice(Math.min(Math.max(0, into.at ?? list.length), list.length), 0, into.path);
+      return void (await this.host.call('project.arrange', { inside: { [into.group]: list } }));
+    }
+    const loose = params.loose as { path?: string; after?: string | null } | undefined;
+    if (loose?.path) {
+      if (!known(loose.path)) return;
+      const top = now.top.filter((x) => norm(x) !== norm(loose.path!));
+      const at = loose.after ? top.indexOf(loose.after) + 1 : 0;
+      top.splice(at, 0, loose.path);
+      return void (await this.host.call('project.arrange', { top }));
+    }
+    await this.host.call('project.arrange', params as RpcMethods['project.arrange']['params']);
+  }
+
   /** What one thing a change left reads now. */
   private current(e: SelfExpect): unknown {
     if (e.kind === 'meta') {
@@ -337,6 +395,12 @@ export class SelfControl {
     }
     if (e.kind === 'setting') return getIn(this.host.settings(), e.path);
     if (e.kind === 'arrange') return this.arrangement();
+    if (e.kind === 'folders') return this.arrangement().inside[e.id] ?? null;
+    if (e.kind === 'folder') return this.host.projects().find((x) => !x.hidden && norm(x.path) === norm(e.path))?.group ?? null;
+    if (e.kind === 'top') {
+      const named = new Set(e.value);
+      return this.arrangement().top.filter((k) => named.has(k));
+    }
     return this.host.groups().find((g) => g.id === e.id)?.name ?? null;
   }
 
@@ -363,24 +427,46 @@ export class SelfControl {
   /**
    * Whom the call acts for: the newest root message before its step that someone sent (Sable's own texts,
    * the agent's own notifications and an `/until` check pass over), from which device, and whether another
-   * chat's agent sent it; the caps count per the newest message of the person's own (`key`).
+   * chat's agent sent it. A message still on its way (a steer the agent may have read before its receipt)
+   * can only narrow that; Remote Control (outside Sable) narrows to reading. The caps count per the newest
+   * message the person sent from Sable itself (`key`): never one of an agent's or from outside.
    */
   private who(rt: SessionRuntime, step: ToolItem): Who {
     const at = rt.items.indexOf(step);
-    let first: Omit<Who, 'key'> | undefined;
+    const RANK = { phone: 1, web: 2, remote: 3 } as const;
+    let device: Who['device'];
+    let agent = false;
+    let decided = false;
+    const narrow = (d: Who['device']) => {
+      if (d && (!device || RANK[d] > RANK[device])) device = d;
+    };
     for (let i = (at < 0 ? rt.items.length : at) - 1; i >= 0; i--) {
       const it = rt.items[i];
-      if (it.type !== 'user' || it.parentId || it.state === 'queued') continue;
+      if (it.type !== 'user' || it.parentId) continue;
       const u = it as UserItem;
       if (u.until || (!u.phoneSender && syntheticOf(u))) continue;
       const from = u.phoneSender ? undefined : agentOrigin(u.text);
-      if (!first) {
-        const device = u.phoneSender ? (u.phoneSender.kind === 'web' ? 'web' : 'phone') : from ? (from.device === 'web' ? 'web' : 'phone') : undefined;
-        first = { ...(device ? { device } : {}), agent: !!from };
+      const d: Who['device'] = u.phoneSender ? (u.phoneSender.kind === 'web' ? 'web' : 'phone') : u.remote ? 'remote' : from ? (from.device === 'web' ? 'web' : 'phone') : undefined;
+      if (u.state === 'queued') {
+        if (!decided) {
+          narrow(d);
+          agent ||= !!from;
+        }
+        continue;
       }
-      if (!from) return { key: u.id, ...first };
+      if (!decided) {
+        decided = true;
+        narrow(d);
+        agent ||= !!from;
+      }
+      if (!from && !u.remote) return { key: u.id, ...(device ? { device } : {}), agent };
     }
-    return { key: '', ...(first ?? { agent: false }) };
+    return { key: '', ...(device ? { device } : {}), agent };
+  }
+
+  /** The device a message an agent sends says its turn was asked from. */
+  private relay(who: Who): 'phone' | 'web' | undefined {
+    return who.device === 'remote' ? 'phone' : who.device;
   }
 
   private tally(rt: SessionRuntime, who: Who) {
@@ -415,6 +501,10 @@ export class SelfControl {
     return true;
   }
 
+  private giveFree(rt: SessionRuntime, n: number) {
+    this.free.get(rt.id)?.splice(-n, n);
+  }
+
   private atOnce(rt: SessionRuntime): boolean {
     return rt.answersAtOnce(neverAsks(rt.workMode, rt.caps));
   }
@@ -434,6 +524,7 @@ export class SelfControl {
 
   /** A message the agent gives Sable to carry: cleaned, never a command, short enough to read whole. */
   private message(v: unknown): { text: string } | string {
+    if (typeof v === 'string' && holdsHidden(v)) return HIDDEN_TEXT;
     const text = typeof v === 'string' ? cleanText(v) : '';
     if (!text) return 'The message is empty.';
     if (/^[/!]/.test(text)) return 'A message from an agent never starts with / or ! (the agent there would take it as a command): reword it.';
@@ -628,7 +719,7 @@ export class SelfControl {
     const caps = rt.caps;
     const models = caps?.models.filter((m) => m.picker !== false).slice(0, 30) ?? [];
     lines.push('', `This chat's model (sable_app model): ${models.length ? models.map((m) => `${m.name} (${m.id})${m.efforts?.length ? ` efforts ${m.efforts.join('/')}` : ''}${m.speeds?.length ? ` speeds standard/${m.speeds.map((x) => x.id).join('/')}` : ''}`).join('; ') : 'the list is not known yet'}. A speed above standard asks the person.`);
-    const modes = caps?.modes.filter((m) => asksFirst(m.id, caps)) ?? [];
+    const modes = caps?.modes.filter((m) => asksFirst(m.id, caps, rt.meta.provider)) ?? [];
     if (modes.length) lines.push(`Modes a new ${this.agentName(rt.meta.provider)} chat may start in, and modes a chat must be in for a message from you: ${modes.map((m) => `${m.name} (${m.id})`).join(', ')}.`);
     lines.push('', `Side panel tabs (sable_app show panel): ${PANEL_TABS.join(', ')}. Settings pages (show settings): ${SETTINGS_PAGES.join(', ')}.`);
     return lines.join('\n');
@@ -695,10 +786,11 @@ export class SelfControl {
     const st = this.host.settings();
     const askedMode = str(a.mode);
     if (askedMode && !caps.modes.some((m) => m.id === askedMode)) return `${this.agentName(provider)} has no mode ${quote(askedMode)}.`;
-    if (askedMode && !asksFirst(askedMode, caps)) return `A chat Sable starts for you runs in a mode that asks first (${caps.modes.filter((m) => asksFirst(m.id, caps)).map((m) => m.id).join(', ')}), never in ${this.modeName(askedMode, caps)}.`;
-    // The person's default mode when it asks first, else the agent's first mode that asks.
+    const asking = caps.modes.filter((m) => asksFirst(m.id, caps, provider));
+    if (askedMode && !asksFirst(askedMode, caps, provider)) return `A chat Sable starts for you runs in a mode that asks first (${asking.map((m) => m.id).join(', ') || 'none here'}), never in ${this.modeName(askedMode, caps)}.`;
+    // The person's default mode when it asks first, else the agent's first mode that asks (one that works before one that plans).
     const fallback = st.defaultModes[provider];
-    const mode = askedMode || (asksFirst(fallback, caps) ? fallback! : caps.modes.find((m) => m.tone === 'ask')?.id);
+    const mode = askedMode || (asksFirst(fallback, caps, provider) ? fallback! : (asking.find((m) => m.tone === 'ask') ?? asking[0])?.id);
     if (!mode) return `${this.agentName(provider)} has no mode that asks first here.`;
     let effort: Effort | undefined;
     if (str(a.effort)) {
@@ -707,6 +799,7 @@ export class SelfControl {
       if (!m?.efforts?.length || !m.efforts.includes(e)) return `${m?.name ?? 'The model'} has ${m?.efforts?.length ? `the efforts ${m.efforts.join(', ')}` : 'no effort levels'}.`;
       effort = e;
     }
+    if (holdsHidden(str(a.title))) return HIDDEN_TEXT;
     const title = str(a.title) ? oneLine(str(a.title), TITLE_MAX) || undefined : undefined;
     let message: string | undefined;
     if (typeof a.message === 'string' && a.message.trim()) {
@@ -733,14 +826,17 @@ export class SelfControl {
     for (const p of plans) {
       const accounts = await this.host.accounts(p.provider);
       const model = p.model ? findModel(p.caps?.models, p.model)?.name ?? p.model : undefined;
-      const facts = [this.agentName(p.provider), p.where, model, p.effort && `${p.effort} effort`, this.modeName(p.mode, p.caps), `on ${this.accountName(accounts, this.host.defaultAccount(p.provider))}`].filter(Boolean).join(' · ');
+      const o = this.host.settings().sessionOptions?.[p.provider] ?? {};
+      const can = [o.computerUse && 'Computer use', p.provider === 'claude' && o.browser && 'Claude in Chrome', o.device === true && 'the Android device'].filter(Boolean);
+      const facts = [this.agentName(p.provider), p.where, model, p.effort && `${p.effort} effort`, this.modeName(p.mode, p.caps), `on ${this.accountName(accounts, this.host.defaultAccount(p.provider))}`, can.length && `with ${can.join(' and ')}`].filter(Boolean).join(' · ');
       lines.push({ head: p.title ? quote(p.title) : 'A new chat', facts, ...(p.message ? { text: p.message } : {}) });
     }
     const asks = plans.some((p) => p.message);
     if (asks && cardWords({ lines }).length > CARD_MAX) return no(`Nothing was started: the messages together are too long for one card (at most ${CARD_MAX} characters). Start fewer chats at once, or shorten them.`);
     if (!this.take(rt, who, 'started', plans.length)) return no(`At most ${MESSAGE_CAPS.started} chats are started for one message of the person's: nothing was started.`);
     // Starts no person answered a card for are bounded over time as well.
-    if ((!asks || this.atOnce(rt)) && !this.takeFree(rt, plans.length)) {
+    const freeTaken = !asks || this.atOnce(rt);
+    if (freeTaken && !this.takeFree(rt, plans.length)) {
       this.giveBack(rt, who, 'started', plans.length);
       return no(`At most ${HOUR_STARTS} chats are started in an hour from one chat without the person's answer: nothing was started.`);
     }
@@ -768,7 +864,7 @@ export class SelfControl {
       if (p.message) {
         one.text = p.message;
         try {
-          const r = await this.host.call('session.send', { sessionId: id, text: agentMessage(rt.meta.title, p.message, who.device), submitId: randomUUID() });
+          const r = await this.host.call('session.send', { sessionId: id, text: agentMessage(rt.meta.title, p.message, this.relay(who)), submitId: randomUUID() });
           one.sent = r.ok;
           if (!r.ok) one.error = r.error ?? 'the chat refused it';
         } catch (err) {
@@ -778,9 +874,12 @@ export class SelfControl {
       }
       one.title = this.host.runtime(id)?.meta.title ?? one.title;
     }
-    if (failed.length) this.giveBack(rt, who, 'started', failed.length);
+    if (failed.length) {
+      this.giveBack(rt, who, 'started', failed.length);
+      if (freeTaken) this.giveFree(rt, failed.length);
+    }
     if (!made.length) return no(`Nothing was started: ${failed.join('; ')}.`);
-    if (a.show === true) this.show1({ kind: 'chat', sessionId: made[made.length - 1].id });
+    if (a.show === true && !who.device) this.show1({ kind: 'chat', sessionId: made[made.length - 1].id });
     const list = made.map((m) => `${m.id} ${quote(m.title)}${m.sent ? ', its first message sent' : m.error ? `, its first message not sent (${m.error})` : ''}`).join('; ');
     return {
       ok: !failed.length,
@@ -794,6 +893,16 @@ export class SelfControl {
     };
   }
 
+  /** What a message's target is now, as a send checks it: its modes (next and running), its title, and whether each mode asks first. */
+  private async targetNow(id: string): Promise<{ s: SessionMeta; caps?: Capabilities; modes: string[]; loose?: string } | undefined> {
+    const s = this.chat(id);
+    if (!s || s.custom) return undefined;
+    const target = this.host.runtime(s.id);
+    const caps = target?.caps ?? (await this.host.caps(s.provider, s.cwd).catch(() => undefined));
+    const modes = [...new Set([s.mode, target?.workMode ?? s.mode])];
+    return { s, caps, modes, loose: modes.find((x) => !asksFirst(x, caps, s.provider)) };
+  }
+
   private async send(rt: SessionRuntime, a: Record<string, unknown>, step: ToolItem, who: Who, signal?: AbortSignal): Promise<Act> {
     const s = this.chat(a.chat);
     if (!s) return no('No chat has that id: read about "chats" for the ids.');
@@ -802,25 +911,60 @@ export class SelfControl {
     const m = this.message(a.message);
     if (typeof m === 'string') return no(`It was not sent: ${m}`);
     // Only into a chat that asks before it acts, in the mode its running work has and in the one its next message gets.
-    const target = this.host.runtime(s.id);
-    const caps = target?.caps ?? (await this.host.caps(s.provider, s.cwd).catch(() => undefined));
-    const modes = [...new Set([s.mode, target?.workMode ?? s.mode])];
-    const loose = modes.find((x) => !asksFirst(x, caps));
-    if (loose !== undefined) return no(`It was not sent: ${quote(s.title)} runs in ${this.modeName(loose, caps)}, which does not ask before it acts, so Sable never carries an agent's message there. The person sends it themselves.`);
+    const before = (await this.targetNow(s.id))!;
+    const { caps } = before;
+    if (before.loose !== undefined) return no(`It was not sent: ${quote(s.title)} runs in ${this.modeName(before.loose, caps)}, which does not ask before it acts${s.provider === 'opencode' ? ' (for OpenCode only Plan counts as asking)' : ''}, so Sable never carries an agent's message there. The person sends it themselves.`);
     const tally = this.tally(rt, who);
     if (tally.renamed.has(s.id)) return no('It was not sent: that chat was renamed since the person\'s message, so the person sends to it themselves.');
     if (!this.take(rt, who, 'sent')) return no(`At most ${MESSAGE_CAPS.sent} messages are sent to other chats for one message of the person's: this one was not sent.`);
     const steer = a.steer === true;
+    const title = s.title;
     const facts = [this.agentName(s.provider), this.cardFolder(s), this.modeName(s.mode, caps), chatState(s), steer ? 'into its running turn' : ''].filter(Boolean).join(' · ');
-    const answer = await this.ask(rt, step, 'Send a message', 'Send', { lines: [{ head: `To ${quote(s.title)}`, facts, text: m.text }] }, signal);
+    const answer = await this.ask(rt, step, 'Send a message', 'Send', { lines: [{ head: `To ${quote(title)}`, facts, text: m.text }] }, signal);
     if (!answer.yes) {
       this.giveBack(rt, who, 'sent');
       return no(`The person did not allow it: nothing was sent.${answer.said ? ` They said: ${answer.said}` : ''}`);
     }
-    const r = await this.host.call('session.send', { sessionId: s.id, text: agentMessage(rt.meta.title, m.text, who.device), submitId: randomUUID(), ...(steer ? { steer: true } : {}) });
-    if (!r.ok) return no(`It was not sent: ${r.error ?? 'the chat refused it'}.`);
-    const how = r.queued ? 'queued behind its running turn' : steer ? 'steered into its running turn' : 'sent';
-    return { ok: true, text: `Message ${how} in ${quote(s.title)}, under a line saying it came from this chat's agent. Its answer stays in that chat: you do not see it.`, mark: { change: `Sent a message to ${quote(s.title)}`, icon: 'send', chat: s.id, said: [m.text] } };
+    // The card may have waited: the target is read again, and anything that changed since it was shown sends nothing.
+    const now = await this.targetNow(s.id);
+    if (!now || now.loose !== undefined || now.modes.join() !== before.modes.join() || now.s.title !== title || this.tally(rt, who).renamed.has(s.id)) {
+      this.giveBack(rt, who, 'sent');
+      return no('It was not sent: that chat changed while the person was asked (its mode or its title), so nothing went. Read it again and ask once more if it still makes sense.');
+    }
+    const submitId = randomUUID();
+    this.remember(submitId, rt.id);
+    const r = await this.host.call('session.send', { sessionId: s.id, text: agentMessage(rt.meta.title, m.text, this.relay(who)), submitId, ...(steer ? { steer: true } : {}) });
+    if (!r.ok) {
+      this.giveBack(rt, who, 'sent');
+      return no(`It was not sent: ${r.error ?? 'the chat refused it'}.`);
+    }
+    const how = r.queued ? 'queued behind its running turn (it goes only if that chat still asks first then)' : steer ? 'steered into its running turn' : 'sent';
+    return { ok: true, text: `Message ${how} in ${quote(title)}, under a line saying it came from this chat's agent. Its answer stays in that chat: you do not see it.`, mark: { change: `Sent a message to ${quote(title)}`, icon: 'send', chat: s.id, said: [m.text] } };
+  }
+
+  /** Who sent each message Sable carried for an agent, by its submission id (bounded): told when one is not delivered. */
+  private carried = new Map<string, string>();
+
+  private remember(submitId: string, from: string) {
+    this.carried.set(submitId, from);
+    if (this.carried.size > 500) this.carried.delete(this.carried.keys().next().value!);
+  }
+
+  /**
+   * A message an agent sent that waited in `rt`'s queue, at its delivery: undefined when it may go, else
+   * why not. It goes only while the chat still asks before it acts; otherwise the chat gets nothing and
+   * the chat that sent it (when known) is told it was refused.
+   */
+  atDelivery(rt: SessionRuntime, entry: { id: string; submitId?: string; text: string }): string | undefined {
+    if (!agentOrigin(entry.text)) return undefined;
+    const modes = [...new Set([rt.meta.mode, rt.workMode])];
+    const loose = modes.find((x) => !asksFirstKnown(x, rt.caps, rt.meta.provider));
+    if (loose === undefined) return undefined;
+    const why = `${quote(rt.meta.title)} runs in ${this.modeName(loose, rt.caps)} now, which does not ask before it acts`;
+    const from = this.carried.get(entry.submitId ?? entry.id) ?? this.carried.get(entry.id);
+    const sender = from && from !== rt.id ? this.host.runtime(from) : undefined;
+    sender?.add<NoticeItem>({ type: 'notice', variant: 'error', level: 'warn', text: `A message from this chat's agent to ${quote(rt.meta.title)} was not delivered`, detail: `${why}. Nothing was sent there.` });
+    return why;
   }
 
   private async flag(rt: SessionRuntime, who: Who, action: string, a: Record<string, unknown>): Promise<Act> {
@@ -855,6 +999,7 @@ export class SelfControl {
   private async rename(rt: SessionRuntime, who: Who, a: Record<string, unknown>): Promise<Act> {
     const s = this.chat(a.chat);
     if (!s || s.custom) return no('No chat has that id: read about "chats" for the ids.');
+    if (holdsHidden(str(a.title))) return no(HIDDEN_TEXT);
     const title = oneLine(str(a.title), TITLE_MAX);
     if (!title) return no('Give the new `title`.');
     // The chat's record changes in place: what it was is read first.
@@ -890,23 +1035,26 @@ export class SelfControl {
   }
 
   private async newProject(a: Record<string, unknown>): Promise<Act> {
+    if (holdsHidden(str(a.name))) return no(HIDDEN_TEXT);
     const name = oneLine(str(a.name), 60);
     if (!name) return no('Give the project a `name`.');
     const paths = this.folders(a.folders);
     if (typeof paths === 'string') return no(`No project was made: ${paths}`);
     const before = this.arrangement();
+    const back = paths.map((f) => this.placeIn(before, f)).filter((c) => !!(c.params as { into?: unknown }).into);
     const pins = await this.unpin(paths);
     const g = await this.host.call('group.create', { name, paths });
     return {
       ok: true,
       text: `Made the project ${quote(g.name)} (id ${g.id})${paths.length ? ` with ${plural(paths.length, 'folder')}` : ''}. The step's Undo removes it again (its folders stay).`,
-      mark: { change: `Made the project ${quote(g.name)}`, icon: 'project', undo: [{ method: 'group.remove', params: { id: g.id } }, { method: 'project.arrange', params: before }, ...pins], expect: [{ kind: 'arrange', value: this.arrangement() }, { kind: 'group', id: g.id, name: g.name }] },
+      mark: { change: `Made the project ${quote(g.name)}`, icon: 'project', undo: [{ method: 'group.remove', params: { id: g.id } }, ...back, ...pins], expect: [{ kind: 'group', id: g.id, name: g.name }, { kind: 'folders', id: g.id, value: this.arrangement().inside[g.id] ?? [] }] },
     };
   }
 
   private async renameProject(a: Record<string, unknown>): Promise<Act> {
     const g = this.group(str(a.project));
     if (!g) return no('No project has that id: read about "chats" for the projects.');
+    if (holdsHidden(str(a.name))) return no(HIDDEN_TEXT);
     const name = oneLine(str(a.name), 60);
     if (!name) return no('Give the new `name`.');
     const old = g.name;
@@ -938,7 +1086,8 @@ export class SelfControl {
     }
     const name = this.host.projects().find((p) => norm(p.path) === norm(folder))?.name ?? path.basename(folder);
     const change = out ? `Took ${quote(name)} out of its project` : `Moved ${quote(name)} into ${quote(g!.name)}`;
-    return { ok: true, text: `${change}. The step's Undo puts it back.`, mark: { change, icon: 'project', undo: [{ method: 'project.arrange', params: before }, ...pins], expect: [{ kind: 'arrange', value: this.arrangement() }] } };
+    const now = this.host.projects().find((p) => norm(p.path) === norm(folder));
+    return { ok: true, text: `${change}. The step's Undo puts it back.`, mark: { change, icon: 'project', undo: [this.placeIn(before, folder), ...pins], expect: [{ kind: 'folder', path: folder, value: now?.group ?? null }] } };
   }
 
   private async order(a: Record<string, unknown>): Promise<Act> {
@@ -957,7 +1106,7 @@ export class SelfControl {
         top.push(f);
       }
     }
-    const undo: SelfCall[] = [{ method: 'project.arrange', params: before }];
+    const undo: SelfCall[] = [{ method: 'project.arrange', params: { reorder: before.top } }];
     const expect: SelfExpect[] = [];
     const st = this.host.settings();
     if ((st.folderOrder ?? 'manual') !== 'manual') {
@@ -967,7 +1116,7 @@ export class SelfControl {
       expect.push(this.settingExpect(['folderOrder']));
     }
     await this.host.call('project.arrange', { top });
-    expect.push({ kind: 'arrange', value: this.arrangement() });
+    expect.push({ kind: 'top', value: top });
     return { ok: true, text: `Ordered the sidebar: ${plural(top.length, 'entry', 'entries')} first, the rest after them.`, mark: { change: `Ordered the sidebar`, icon: 'project', undo, expect } };
   }
 
@@ -981,6 +1130,7 @@ export class SelfControl {
     const name = this.accountName(list, to.id);
     if (!to.signedIn) return no(`${name} is not signed in: the person signs in from the account menu.`);
     if (to.perToken) return no(`${name} is an API key, billed per token: Sable never moves a chat there. The person moves it in the account menu if they want that.`);
+    if (this.host.settings().creditsAtLimit?.[creditsKey(s.provider, to.id)]) return no(`${name} spends credits at a limit (its setting in Settings › Accounts): Sable never moves a chat there. The person moves it in the account menu if they want that.`);
     const self = s.id === rt.id;
     const target = self ? 'this chat' : quote(s.title);
     const target2 = self ? 'This chat' : quote(s.title);
@@ -1020,6 +1170,7 @@ export class SelfControl {
     const name = this.accountName(list, to.id);
     if (!to.signedIn) return no(`${name} is not signed in: new chats do not start there. The person signs in from the account menu.`);
     if (to.perToken) return no(`${name} is an API key, billed per token: Sable never makes it where new chats start. The person chooses that in the account menu if they want it.`);
+    if (this.host.settings().creditsAtLimit?.[creditsKey(provider, to.id)]) return no(`${name} spends credits at a limit (its setting in Settings › Accounts): Sable never makes it where new chats start. The person chooses that in the account menu if they want it.`);
     const prev = this.host.settings().defaultAccounts?.[provider];
     if (this.host.defaultAccount(provider) === to.id && prev === to.id) return { ok: true, text: `New ${this.agentName(provider)} chats start on ${name} already.` };
     await this.host.call('app.setSettings', { patch: { defaultAccounts: { ...this.host.settings().defaultAccounts, [provider]: to.id } } });
@@ -1057,7 +1208,7 @@ export class SelfControl {
     if (typeof m === 'string') return no(`Nothing is held: ${m}`);
     const answer = await this.ask(rt, step, 'Hold a message for spare quota', 'Hold it', { lines: [{ head: 'Sent to this chat once an account has quota that would expire unused', facts: `${this.agentName(rt.meta.provider)} · from this chat's agent, not from you`, text: m.text }] }, signal);
     if (!answer.yes) return no(`The person did not allow it: nothing is held.${answer.said ? ` They said: ${answer.said}` : ''}`);
-    const r = await this.host.call('spare.send', { sessionId: rt.id, text: agentMessage(rt.meta.title, m.text, who.device) });
+    const r = await this.host.call('spare.send', { sessionId: rt.id, text: agentMessage(rt.meta.title, m.text, this.relay(who)) });
     if (!r.ok) return no(r.error ?? 'It could not be held.');
     return { ok: true, text: 'The message waits in the queue until an account has spare quota; the person can send or cancel it there.', mark: { change: 'Held a message for spare quota', icon: 'send', said: [m.text] } };
   }
@@ -1191,8 +1342,9 @@ export class SelfControl {
     }
     const undo: SelfCall[] = [];
     const said: string[] = [];
+    const back = s.model || models.find((m) => m.isDefault)?.id;
     if (toModel) {
-      undo.push({ method: 'session.setModel', params: { sessionId: s.id, model: s.model } });
+      if (back) undo.push({ method: 'session.setModel', params: { sessionId: s.id, model: back } });
       await this.host.call('session.setModel', { sessionId: s.id, model: toModel.id });
       said.push(`Model: ${toModel.name}`);
     }
@@ -1206,7 +1358,7 @@ export class SelfControl {
       await this.host.call('session.setSpeed', { sessionId: s.id, speed });
       said.push(`Speed: ${speed}`);
     }
-    const expect = [toModel && this.metaExpect(s.id, 'model'), effort && this.metaExpect(s.id, 'effort'), speed && this.metaExpect(s.id, 'speed')].filter((x): x is SelfExpect => !!x);
+    const expect = [toModel && back && this.metaExpect(s.id, 'model'), effort && this.metaExpect(s.id, 'effort'), speed && this.metaExpect(s.id, 'speed')].filter((x): x is SelfExpect => !!x);
     const change = said.join(', ');
     return { ok: true, text: `${change}, from the person's next message on (your turn keeps what it started with). The step's Undo puts it back.`, mark: { change, icon: 'model', undo: undo.reverse(), expect } };
   }

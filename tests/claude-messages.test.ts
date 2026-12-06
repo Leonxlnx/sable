@@ -19,7 +19,7 @@ import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_SETTINGS, REPLY_FIRST_PROMPT, STEER_FIRST_BLOCK, type NoticeItem, type SessionMeta, type TextItem, type TimelineItem, type ToolItem, type TurnItem, type UserItem } from '@shared/protocol';
+import { DEFAULT_SETTINGS, REPLY_FIRST_PROMPT, STEER_FIRST_BLOCK, agentMessage, type NoticeItem, type SessionMeta, type TextItem, type TimelineItem, type ToolItem, type TurnItem, type UserItem } from '@shared/protocol';
 import { HANDOVER_HEAD_ACCOUNT, HANDOVER_JOIN, STEER_NOW_BLOCK, delegateReport, nativePersonalPrompt, parseSynthetic, HANDOVER_TAIL, lostTasksNote, stripWrappers } from '@shared/synthetic';
 import { App, REPORT_WAKES } from '../server/app';
 import { claudeFolderKey } from '../server/core/lanes';
@@ -1036,6 +1036,15 @@ describe("a message from the Claude app stays the app's", () => {
 });
 
 describe("a steer folded in stays Sable's", () => {
+  it("an agent's message steered in goes without the note that the person sent it", async () => {
+    const h = await claude();
+    const a = await h.send('refactor the module');
+    await h.replay(a.uuid, 'refactor the module');
+    const s = await h.send(agentMessage('Main', 'Also check the imports.'));
+    expect(h.rt.get<UserItem>(s.item.id)?.steered).toBe(true);
+    expect(JSON.stringify(s.content)).not.toContain(JSON.stringify(STEER_FIRST_BLOCK));
+  });
+
   it('replayed under another uuid with the note Sable adds after a steer, and with a handover before it', async () => {
     const h = await claude();
     const a = await h.send('refactor the module');

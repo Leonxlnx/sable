@@ -1301,7 +1301,13 @@ export type SelfExpect =
   | { kind: 'meta'; sessionId: string; field: 'pinned' | 'archived' | 'unread' | 'muted' | 'title' | 'model' | 'effort' | 'speed'; value: unknown }
   | { kind: 'setting'; path: string[]; value: unknown }
   | { kind: 'arrange'; value: unknown }
-  | { kind: 'group'; id: string; name: string | null };
+  | { kind: 'group'; id: string; name: string | null }
+  /** A project's folders, in order. */
+  | { kind: 'folders'; id: string; value: string[] }
+  /** The project a folder is in (null: loose). */
+  | { kind: 'folder'; path: string; value: string | null }
+  /** The order of the named top entries among themselves. */
+  | { kind: 'top'; value: string[] };
 
 /** Whether a step's Undo is still offered (the window hides it after; the bridge refuses it). */
 export function selfUndoable(mark: SelfMark | undefined, sessionId: string, now: number): boolean {
@@ -3554,6 +3560,11 @@ export function agentMessage(fromTitle: string, text: string, device?: 'phone' |
 export function agentOrigin(text: string | undefined): { device?: 'phone' | 'web' } | undefined {
   const m = typeof text === 'string' ? /^From the agent of the chat "[^"\n]*" in Sable(?: \(asked from the (phone|browser)\))?, not from the person:(?:\n|$)/.exec(text) : null;
   return m ? { ...(m[1] ? { device: m[1] === 'browser' ? 'web' : 'phone' } : {}) } : undefined;
+}
+
+/** A message's words without the origin line of `agentMessage` (what a chat is titled by, what the agent was asked). */
+export function withoutAgentOrigin(text: string): string {
+  return agentOrigin(text) ? text.replace(/^[^\n]*\n\n?/, '') : text;
 }
 
 /** The same with the acting tools off (Settings › General › "Let agents use Sable"). */
