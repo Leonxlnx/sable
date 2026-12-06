@@ -12,7 +12,7 @@ import { STATE_MARK, isAgentLive, isJob, jobAgent, jobEndWord, jobRan, jobRowSta
 import { epoch, still } from '@m/lib/epoch';
 import { useNow } from '@m/lib/useNow';
 import { onScreen } from '@m/lib/screen';
-import { cancelDownload, downloadKey, installable, openDownload, startDownload, useDownload } from '@m/lib/downloads';
+import { cancelDownload, downloadKey, installable, openDownload, startDownload, stoppable, useDownload } from '@m/lib/downloads';
 import { PLAIN_OFF } from '@m/lib/download-core';
 import { canonicalName, isPackageName } from '@shared/file-name';
 import { conn } from '@m/lib/conn';
@@ -1962,12 +1962,13 @@ function ShareRow({ sid, itemId, index, name: listed, size, shared }: { sid: str
           {apk ? 'Install' : 'Open'}
         </button>
       ) : blocked ? null : busy ? (
-        <button type="button" className="share-key" data-busy aria-label={`Stop downloading ${name}`} onClick={() => (haptic('tap'), void cancelDownload(key))}>
+        // While it is checked and kept ("Checking") nothing can stop it any more: no Stop is offered then (download-core.ts `stoppable`).
+        <button type="button" className="share-key" data-busy disabled={!stoppable(d)} aria-label={stoppable(d) ? `Stop downloading ${name}` : `Checking ${name}`} onClick={() => (haptic('tap'), void cancelDownload(key))}>
           <svg className="share-ring" viewBox="0 0 40 40" aria-hidden data-wait={d.state === 'asking' || d.state === 'pending' || d.state === 'verifying' || undefined}>
             <circle cx="20" cy="20" r="17" className="share-ring-track" />
             <circle cx="20" cy="20" r="17" className="share-ring-fill" pathLength={100} strokeDasharray={`${Math.max(2, p * 100)} 100`} />
           </svg>
-          <span className="share-stop" />
+          {stoppable(d) && <span className="share-stop" />}
         </button>
       ) : (
         <button type="button" className="share-key" aria-label={`${d.state === 'failed' ? 'Try again' : 'Download'} ${name}`} onClick={get}>

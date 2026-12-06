@@ -168,6 +168,56 @@ export function waitText(s: Pick<SessionMeta, 'id' | 'status' | 'limitWait'>, pe
   return waitingNote(s.id, pending);
 }
 
+/** Chats of the earlier list that the newer one no longer has (deleted on the desktop): their notifications go. */
+export function goneChats(previous: Readonly<Record<string, unknown>>, current: Readonly<Record<string, unknown>>): string[] {
+  return Object.keys(previous).filter((id) => !current[id]);
+}
+
+/** The prompts of one chat a waiting notification describes, as one key (their ids in order). */
+export function promptsKey(sessionId: string, pending: { permissions: PermissionRequest[]; questions: QuestionRequest[] }): string {
+  const ids = [...pending.permissions.filter((p) => p.sessionId === sessionId).map((p) => p.id), ...pending.questions.filter((q) => q.sessionId === sessionId).map((q) => `q:${q.id}`)];
+  return ids.join('\u0000');
+}
+
+/**
+ * The waiting notifications this phone posted, by chat, with the prompts each one described. A chat
+ * whose prompts change while it still waits (one of two answered on the desktop) is `changed`: its
+ * notification is said again, silently, from the prompts that remain, with its keys rebuilt from them.
+ * A chat that no longer waits, or is gone, is forgotten (`forget`, and by `changed` itself).
+ */
+export class WaitingNotes {
+  private said = new Map<string, string>();
+
+  posted(sessionId: string, pending: { permissions: PermissionRequest[]; questions: QuestionRequest[] }) {
+    this.said.set(sessionId, promptsKey(sessionId, pending));
+  }
+
+  forget(sessionId: string) {
+    this.said.delete(sessionId);
+  }
+
+  has(sessionId: string) {
+    return this.said.has(sessionId);
+  }
+
+  changed(sessions: Readonly<Record<string, Pick<SessionMeta, 'status' | 'limitWait'> | undefined>>, pending: { permissions: PermissionRequest[]; questions: QuestionRequest[] }): string[] {
+    const out: string[] = [];
+    for (const [id, key] of this.said) {
+      const s = sessions[id];
+      if (!s || !waitsOnYou(s)) {
+        this.said.delete(id);
+        continue;
+      }
+      const now = promptsKey(id, pending);
+      // None left while the status still says waiting: its end clears the notification, not a "Waiting for you".
+      if (now === key || (!now && key)) continue;
+      this.said.set(id, now);
+      out.push(id);
+    }
+    return out;
+  }
+}
+
 export interface NoteAction {
   noteId: number;
   token: string;

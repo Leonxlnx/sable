@@ -6,7 +6,7 @@ import path from 'node:path';
 import { closeForQuit } from './quit';
 import { startServer, type RunningServer } from '../server/serve';
 import { cancelSignInRequest, installSignIn, signInHeld } from './sign-in';
-import { toSlow } from './guest-busy';
+import { RequestFlood, toSlow } from './guest-busy';
 import { GuestLog, watchGuestRequests } from './guest-log';
 import { bootMark } from '../server/util/boot';
 import { fixPathFromLoginShell } from '../server/util/login-env';
@@ -16,6 +16,7 @@ import { preferredPort } from './port';
 import { windowsThumbs } from './thumbs';
 import { badgePixels, readAttention, TaskbarAttention, type AttentionWindow } from './attention';
 import { DownloadGate, handleDownload, type DownloadItemLike } from './downloads';
+import { isOwnAddress } from '../shared/own-address';
 
 // Start-up marks (server/util/boot.ts): the process, the entry (main.cjs) and the bundle (its banner)
 // starting to run, and here, once the bundle's modules have run.
@@ -193,12 +194,15 @@ const isAppUrl = (target: string) => {
   }
 };
 
-/** What the panel browser may show: web pages, never the app itself, files or internal pages. */
+/**
+ * What the panel browser may show: web pages, never the app itself (its port on any loopback spelling:
+ * localhost, 127.x, [::1], 0.0.0.0, a trailing dot; `shared/own-address.ts`), files or internal pages.
+ */
 const isViewable = (target: string) => {
   if (target === 'about:blank') return true;
   try {
     const u = new URL(target);
-    return (u.protocol === 'http:' || u.protocol === 'https:') && u.origin !== appOrigin;
+    return (u.protocol === 'http:' || u.protocol === 'https:') && !isOwnAddress(u.href, appOrigin);
   } catch {
     return false;
   }
@@ -358,8 +362,8 @@ function guardGuest(contents: WebContents) {
   const guard = (e: { url: string; preventDefault(): void }) => {
     if (isViewable(e.url)) return;
     e.preventDefault();
-    // Said to the tab (only the kind of address, "mailto:"): an agent whose click went nowhere hears why.
-    if (ours()) toApp({ type: 'blocked', id: contents.id, url: (/^[a-z][a-z0-9+.-]*:/i.exec(e.url)?.[0] ?? '').slice(0, 30).toLowerCase() });
+    // Said to the tab (only the kind of address, "mailto:", or that it was Sable itself): an agent whose click went nowhere hears why.
+    if (ours()) toApp({ type: 'blocked', id: contents.id, ...(isOwnAddress(e.url, appOrigin) ? { kind: 'own' } : { url: (/^[a-z][a-z0-9+.-]*:/i.exec(e.url)?.[0] ?? '').slice(0, 30).toLowerCase() }) });
   };
   contents.on('will-navigate', guard);
   contents.on('will-redirect', guard);
@@ -413,6 +417,7 @@ function guardGuest(contents: WebContents) {
     hidden.delete(contents.id);
     agentHands.delete(contents.id);
     lastNet.delete(contents.id);
+    reqCount.forget(contents.id);
     for (const [r, f] of flying) if (f.wc === contents.id) flying.delete(r);
   });
   contents.setWindowOpenHandler(({ url }) => {
@@ -622,25 +627,15 @@ function stopFlood(guest: WebContents) {
  * seconds in a row is stopped like a console flood (its tab shows that, with Reload).
  */
 const REQ_STOP = 1_200;
-const reqCount = new Map<number, { since: number; n: number; over: number }>();
+const reqCount = new RequestFlood(REQ_STOP);
 
 function countRequest(id: number | undefined) {
   if (typeof id !== 'number') return;
-  const now = Date.now();
-  let c = reqCount.get(id);
-  if (!c) reqCount.set(id, (c = { since: now, n: 0, over: 0 }));
-  if (now - c.since >= 1000) {
-    c.over = c.n > REQ_STOP ? c.over + 1 : 0;
-    c.since = now;
-    c.n = 0;
-    if (c.over >= 2) {
-      reqCount.delete(id);
-      const guest = webContents.fromId(id);
-      if (guest && !guest.isDestroyed() && guest.getType() === 'webview') stopFlood(guest);
-      return;
-    }
-  }
-  c.n++;
+  // A request that ends after its page went counts nothing (and makes no entry for that page again).
+  const guest = () => webContents.fromId(id);
+  if (!reqCount.count(id, Date.now(), () => !!guest() && !guest()!.isDestroyed())) return;
+  const g = guest();
+  if (g && !g.isDestroyed() && g.getType() === 'webview') stopFlood(g);
 }
 
 /*
@@ -822,7 +817,9 @@ function hardenBrowser() {
     }
     queueNet(d.webContentsId, doc, { url: url.slice(0, 300), method: d.method, status: d.statusCode, error: d.error?.slice(0, 80) });
   };
-  watchGuestRequests(ses.webRequest, guestLog, cancelSignInRequest, netBegan);
+  // Every request of a panel page to the app itself is cancelled, whatever made it: a navigation, a
+  // redirect, a frame, a fetch or a socket (will-navigate never hears a load the window asks for).
+  watchGuestRequests(ses.webRequest, guestLog, (d) => isOwnAddress(d.url, appOrigin) || cancelSignInRequest(d), netBegan);
   ses.webRequest.onResponseStarted((d) => {
     const f = flying.get(d.id);
     if (f && f.answered === undefined) f.answered = Date.now();

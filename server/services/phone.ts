@@ -134,6 +134,8 @@ const PAIR_TTL_MS = 10 * 60_000;
 const TICKETS_PER_PHONE = 4;
 /** A queued message a phone takes back with a receipt stays reserved this long for its word (`phone.takeDone`); a receipt is remembered this long after. */
 const TAKE_HOLD_MS = 45_000;
+/** What became of a queued row a phone took back (`phone.takeDone`). */
+export type TakeOutcome = 'taken' | 'queued' | 'dispatched' | 'unknown';
 const TAKE_KEEP_MS = 15 * 60_000;
 const REQUEST_TTL_MS = 2 * 60_000;
 const HELLO_TIMEOUT_MS = 8_000;
@@ -2059,29 +2061,37 @@ export class PhoneService {
    * `phone.takeDone`: the phone kept the words of a take (`kept`, by default) or could not. Idempotent:
    * the same receipt answers the same. Kept: a held message leaves the queue now; one that went back
    * meanwhile leaves it if it is still there as it was; `taken` says whether it is out of the queue.
+   * `outcome` tells the phone what became of the row (by its id and revision), so it never offers to
+   * send again what the desktop sent: `taken` (out of the queue for this receipt: the words are the
+   * phone's), `queued` (still in the desktop's queue: the phone lets its copy go), `dispatched` (it left
+   * the queue another way after it went back: sent, or removed on the desktop), `unknown` (no such
+   * receipt here: a restart, or past its time).
    */
-  private async takeDone(deviceId: string, raw: Record<string, unknown>): Promise<{ taken: boolean }> {
+  private async takeDone(deviceId: string, raw: Record<string, unknown>): Promise<{ taken: boolean; outcome: TakeOutcome }> {
     const take = typeof raw.take === 'string' ? raw.take : '';
     const t = this.takes.get(take);
-    if (!t || t.deviceId !== deviceId) return { taken: false };
+    if (!t || t.deviceId !== deviceId) return { taken: false, outcome: 'unknown' };
     const rt = this.app.sessions.get(t.sessionId);
-    if (!rt) return { taken: false };
+    if (!rt) return { taken: false, outcome: 'unknown' };
     if (t.state === 'taken') {
       await this.app.store.persistInput(rt.id, true);
-      return { taken: true };
+      return { taken: true, outcome: 'taken' };
     }
+    // Not taken for this receipt: still in the queue (as it was or changed), or gone from it another way.
+    const left = () => ({ taken: false, outcome: rt.queue.some((q) => q.id === t.id) ? ('queued' as const) : ('dispatched' as const) });
     if (raw.kept === false) {
       this.releaseTake(take);
-      return { taken: false };
+      return left();
     }
     clearTimeout(t.timer);
     // Went back meanwhile: taken now only while it is still that message, unchanged and not reserved by another take.
-    if (t.state === 'released' && !rt.reserveQueued(t.id)) return { taken: false };
+    if (t.state === 'released' && !rt.reserveQueued(t.id)) return left();
     const out = this.app.takeReserved(rt, t.id, t.rev);
     Object.assign(t, { state: out ? 'taken' : 'released', at: Date.now(), timer: undefined });
+    if (!out) return left();
     // This device RPC bypasses App.call's shutdown fence. A sealed snapshot cannot acknowledge a take.
-    if (out) await this.app.store.persistInput(rt.id, true);
-    return { taken: !!out };
+    await this.app.store.persistInput(rt.id, true);
+    return { taken: true, outcome: 'taken' };
   }
 
   /** Every held take of one phone (or all of them) goes back as it was. */
@@ -2451,7 +2461,8 @@ export class PhoneService {
           result = { fingerprint: this.identity().fingerprint, ticket: this.ticketOf(device.id) };
         } else if (own === 'phone.queue') {
           const sessionId = String(raw.sessionId ?? '');
-          await this.app.call('session.snapshot', { sessionId });
+          // Read so its queue is there, never marked read: nobody opened the chat (a take's recovery asks this off screen).
+          await this.app.call('session.snapshot', { sessionId, peek: true });
           const q = this.app.sessions.get(sessionId)?.queue ?? [];
           const from = typeof raw.from === 'number' && Number.isInteger(raw.from) && raw.from >= 0 ? raw.from : 0;
           result = { queue: this.web ? webQueue(trimQueue(q.slice(from, from + QUEUE_PAGE)), deskNamesOf(this.app)) : trimQueue(q.slice(from, from + QUEUE_PAGE)), from, total: q.length };

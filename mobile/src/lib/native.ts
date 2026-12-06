@@ -215,6 +215,7 @@ const Notes = registerPlugin<{
   live(o: LiveSpec & { stop?: boolean }): Promise<void>;
   status(): Promise<NoteStatus>;
   settings(o: { live?: boolean }): Promise<void>;
+  stopResult(o: { sessionId: string; sent: boolean }): Promise<void>;
 }>('Notes');
 
 export async function notificationsAllowed(): Promise<boolean> {
@@ -321,6 +322,15 @@ export function clearNotification(sessionId: string) {
 /** A later notification in the same chat must survive the older action's round trip. */
 export function clearAnsweredNote(a: NoteAction) {
   void poster.clearOne(a.sessionId, async () => (await Notes.cancelAction({ noteId: a.noteId, token: a.token })).removed);
+}
+
+/**
+ * The answer to a Stop from a chat's live card, back to Android (KeepAliveService.stopResult): `sent`
+ * keeps "Stopping" until the turn ends; not sent (refused, offline, nothing to stop) offers Stop again.
+ */
+export function noteStopResult(sessionId: string, sent: boolean) {
+  if (!isNative) return;
+  void Notes.stopResult({ sessionId, sent }).catch(() => {});
 }
 
 /** Back on screen: the lines of the time away start over (the notifications stay until opened or swiped). */

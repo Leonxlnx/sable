@@ -4,7 +4,7 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type Reac
 import { goBack, pushBack } from '@m/lib/back';
 import { conn } from '@m/lib/conn';
 import { clearNotification, forgetNotificationLines, haptic, inForeground, isNative, loadPref, notify, onAppState, onBackButton, onNoteAction, onPairLink, setLive, setShortcuts } from '@m/lib/native';
-import { endNote, lastNote, liveEnabled, waitChange, waitText, workEnded } from '@m/lib/notes';
+import { endNote, goneChats, lastNote, liveEnabled, waitChange, WaitingNotes, waitText, workEnded } from '@m/lib/notes';
 import { limitWaitWords, limitWaits, waitsOnYou } from '@m/lib/chat-rules';
 import { answerFromNote } from '@m/lib/note-answer';
 import { epoch, still } from '@m/lib/epoch';
@@ -65,15 +65,48 @@ async function doneText(id: string): Promise<string | null> {
  */
 function watchTurns() {
   let prev = getState().sessions;
+  let prevPending = getState().pending;
   let seeded = getState().listAt !== undefined;
   let listAt = getState().listAt;
   // The limit card each chat's notification already said (its item id), so a card is said once.
   const limitSaid = new Map<string, string>();
+  // The waiting notifications posted, with the prompts they described (lib/notes.ts).
+  const waiting = new WaitingNotes();
+  const sayWaiting = (id: string, quiet: boolean) => {
+    const cur = getState().sessions[id];
+    if (!cur) return;
+    const w = waitText(cur, getState().pending);
+    const deviceId = conn.pairing?.deviceId;
+    waiting.posted(id, getState().pending);
+    void notify(cur.title, w.text, id, 'waiting', w.ask && deviceId ? { ...w.ask, deviceId } : undefined, quiet);
+  };
   return () => {
-    const { sessions } = getState();
+    const { sessions, pending } = getState();
+    // A waiting chat's prompts changed (one of two answered on the desktop): its notification says what
+    // still waits, silently, with its keys rebuilt from those prompts; it replaces the one in the shade.
+    if (pending !== prevPending) {
+      prevPending = pending;
+      const e1 = epoch();
+      const top = chatOf(nav.stack[nav.stack.length - 1]);
+      for (const id of waiting.changed(sessions, pending)) {
+        if (!still(e1) || !liveEnabled(getState())) continue;
+        // On screen its notification was taken away (it is being read): nothing comes back for it.
+        if (inForeground() && id === top) {
+          waiting.forget(id);
+          continue;
+        }
+        sayWaiting(id, true);
+      }
+    }
     if (sessions === prev) return;
     const previous = prev;
     prev = sessions;
+    // A chat deleted on the desktop: its notification and what was kept for it go with it.
+    for (const id of goneChats(previous, sessions)) {
+      clearNotification(id);
+      limitSaid.delete(id);
+      waiting.forget(id);
+    }
     // A whole new list on screen (a reconnect after time away): what changed meanwhile is not news (no
     // wave, no haptic); it seeds again. In the background it still is: the phone was following.
     if (getState().listAt !== listAt) {
@@ -87,7 +120,10 @@ function watchTurns() {
       if (!seeded || !prior || prior === s) continue;
       const was = prior.status;
       // Read on the desktop: its notification has been seen.
-      if (prior.unread && !s.unread) clearNotification(s.id);
+      if (prior.unread && !s.unread) {
+        clearNotification(s.id);
+        waiting.forget(s.id);
+      }
       const ended = workEnded(prior, s);
       // Starts waiting on you: a prompt, or a limit card that owes a decision (desktop 0.2.53).
       const change = waitChange(prior, s, limitSaid.get(s.id));
@@ -95,7 +131,10 @@ function watchTurns() {
       else if (!s.limitWait) limitSaid.delete(s.id);
       const waits = change.starts;
       // Answered or decided on the desktop (the turn goes on, the card was decided): "Waiting" is no longer true.
-      if (change.ends && (s.status === 'running' || s.status === 'starting' || (was !== 'awaiting' && !ended))) clearNotification(s.id);
+      if (change.ends && (s.status === 'running' || s.status === 'starting' || (was !== 'awaiting' && !ended))) {
+        clearNotification(s.id);
+        waiting.forget(s.id);
+      }
       if (ended && s.status === 'idle' && inForeground()) {
         // The ring closes on the composer of the chat on screen, or on home on that chat's row at the top (else on the new-chat bar).
         fieldBeat('done', [...document.querySelectorAll('.layer')].pop()?.querySelector('.composer') ?? document.querySelector(`.home [data-live="${CSS.escape(s.id)}"]`) ?? document.querySelector('.home-dock'));
@@ -122,12 +161,11 @@ function watchTurns() {
         window.setTimeout(() => {
           const cur = getState().sessions[id];
           if (!cur || !waitsOnYou(cur) || !canNotify()) return;
-          const w = waitText(cur, getState().pending);
-          const deviceId = conn.pairing?.deviceId;
-          void notify(cur.title, w.text, id, 'waiting', w.ask && deviceId ? { ...w.ask, deviceId } : undefined);
+          sayWaiting(id, false);
         }, 400);
       } else if (endNote(s) === 'waiting') {
         // A wake ended while the card is still owed: the card's words again, silent (said once already).
+        waiting.posted(id, getState().pending);
         void notify(s.title, waitText(s, getState().pending).text, id, 'waiting', undefined, true);
       } else if (s.status === 'error') void notify(s.title, s.lastError?.trim() || 'Stopped with an error', id, 'failed');
       else

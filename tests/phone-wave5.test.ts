@@ -513,6 +513,30 @@ describe('a queued message taken back with a receipt (20)', () => {
     expect(app.store.loadSession(rt.id).queue?.map(q => q.text)).toEqual(['keep across the update']);
   });
 
+  it('says what became of the row: still queued, gone another way after the hold, or unknown', async () => {
+    const { app, phone, port, home } = await setup();
+    const { c } = await pairSecure(app, port);
+    const rt = await chatOf(app, c, home);
+    type Done = { result: { taken: boolean; outcome: string } };
+    const a = rt.enqueue('kept back');
+    const ra = (await c.call('queue.take', { sessionId: rt.id, id: a.id, ack: true })) as { result: { take: string } };
+    expect(((await c.call('phone.takeDone', { take: ra.result.take, kept: false })) as Done).result).toEqual({ taken: false, outcome: 'queued' });
+    // The hold ran out and the desktop sent the message meanwhile: the phone must not offer it again.
+    phone.takeHoldMs = 50;
+    const b = rt.enqueue('sent meanwhile');
+    const rb = (await c.call('queue.take', { sessionId: rt.id, id: b.id, ack: true })) as { result: { take: string } };
+    await until(() => !rt.isReserved(b.id));
+    expect(rt.takeQueued(b.id)).toBeTruthy();
+    expect(((await c.call('phone.takeDone', { take: rb.result.take })) as Done).result).toEqual({ taken: false, outcome: 'dispatched' });
+    // Changed on the desktop after the hold: still queued there.
+    const rc = (await c.call('queue.take', { sessionId: rt.id, id: a.id, ack: true })) as { result: { take: string } };
+    await until(() => !rt.isReserved(a.id));
+    await app.call('queue.update', { sessionId: rt.id, id: a.id, text: 'kept back, edited' });
+    expect(((await c.call('phone.takeDone', { take: rc.result.take })) as Done).result).toEqual({ taken: false, outcome: 'queued' });
+    // A receipt this desktop does not know (it restarted): nobody can say.
+    expect(((await c.call('phone.takeDone', { take: 'forgotten' })) as Done).result).toEqual({ taken: false, outcome: 'unknown' });
+  });
+
   it("another phone's receipt takes nothing", async () => {
     const { app, port, home } = await setup();
     const one = await pairSecure(app, port, 'One');

@@ -23,6 +23,7 @@ const fake = vi.hoisted(() => ({
 vi.mock('../mobile/src/lib/conn', () => ({ conn: fake.conn }));
 vi.mock('../mobile/src/lib/native', () => ({
   clearAnsweredNote: fake.cleared,
+  noteStopResult: () => {},
   clearChatNotifications: () => {},
   clearShortcuts: () => {},
   loadPref: async (_k: string, f: unknown) => f,
@@ -183,6 +184,31 @@ it('keeps Open on a closed socket or refused answer and clears only the old post
   expect(call).toHaveBeenCalledTimes(2);
   expect(fake.cleared).toHaveBeenCalledTimes(2);
   fake.conn.pairing = undefined;
+});
+it('tells Android what became of a Stop from a live card, so a failed one never stays "Stopping"', async () => {
+  const s = await load();
+  const modulePath = '../mobile/src/lib/note-answer';
+  const { stopFromNote } = await import(/* @vite-ignore */ modulePath);
+  const told: [string, boolean][] = [];
+  const tell = (sid: string, sent: boolean) => void told.push([sid, sent]);
+  s.setState({ conn: 'open', fresh: true, notify: true, listAt: 1, sessions: { a: { ...meta('a'), status: 'running' } } });
+  const call = vi.fn().mockRejectedValueOnce(new Error('The desktop did not answer in time')).mockResolvedValueOnce({ ok: false }).mockResolvedValue({ ok: true });
+  fake.conn.call = call;
+  // Timed out, refused, then sent.
+  await stopFromNote({ sessionId: 'a' }, tell);
+  await stopFromNote({ sessionId: 'a' }, tell);
+  await stopFromNote({ sessionId: 'a' }, tell);
+  expect(call).toHaveBeenCalledTimes(3);
+  expect(call).toHaveBeenCalledWith('session.interrupt', { sessionId: 'a' });
+  // Nothing to stop any more (the turn ended): said too, and nothing is asked.
+  s.setState({ sessions: { a: { ...meta('a'), status: 'idle' } } });
+  await stopFromNote({ sessionId: 'a' }, tell);
+  expect(call).toHaveBeenCalledTimes(3);
+  expect(told).toEqual([['a', false], ['a', false], ['a', true], ['a', false]]);
+  // Android lets an unanswered Stop go by itself, and takes the page's answer.
+  const java = (await import('node:fs')).readFileSync('mobile/android/app/src/main/java/io/github/leonxlnx/sable/mobile/KeepAliveService.java', 'utf8');
+  expect(java).toContain('expireStop(context, sessionId, STOP_ACK_MS);');
+  expect(java).toMatch(/static void stopResult\(Context context, String sessionId, boolean sent\)/);
 });
 const perm = (id: string, sessionId = 'a') => ({ id, sessionId, tool: 'Bash', title: 'Run', input: {} }) as unknown as PermissionRequest;
 const hello = (over: Record<string, unknown> = {}) => ({ sessions: [meta('a')], providers: [], projects: [], settings: {}, version: 'x', ...over });

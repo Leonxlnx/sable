@@ -10,11 +10,16 @@ import { bootMark } from './util/boot';
 
 /**
  * Only same-machine pages may talk to the bridge: it can read files and run commands.
- * Browsers always send Origin on WebSocket handshakes and pages cannot forge it.
+ * Browsers always send Origin on WebSocket handshakes and pages cannot forge it. With a canonical
+ * host (the production server: "127.0.0.1:<port>") the handshake must name exactly that host, and a
+ * page's origin must be exactly that address: a page that reached the same port as "localhost" or
+ * "[::1]" (the Browser tab, another browser) is another origin and is refused.
  */
-function originAllowed(req: IncomingMessage): boolean {
+export function originAllowed(req: Pick<IncomingMessage, 'headers'>, canonical?: string): boolean {
   const origin = req.headers.origin;
+  if (canonical && req.headers.host !== canonical) return false;
   if (!origin) return true; // non-browser clients (tests, desktop shell)
+  if (canonical) return origin === `http://${canonical}`;
   try {
     const o = new URL(origin);
     const local = o.hostname === 'localhost' || o.hostname === '127.0.0.1' || o.hostname === '[::1]' || o.hostname.endsWith('.localhost');
@@ -26,7 +31,9 @@ function originAllowed(req: IncomingMessage): boolean {
 
 const trace = process.env.SABLE_BOOT_TRACE === '1';
 
-export function attachBridge(http: Server, opts: Partial<AppOptions> = {}) {
+/** `host`: the only Host (and origin) the bridge's socket accepts (`originAllowed`); the dev server sets none. */
+export function attachBridge(http: Server, options: Partial<AppOptions> & { host?: string } = {}) {
+  const { host, ...opts } = options;
   const app = new App({ providers: defaultProviders(), ...opts });
   bootMark('bridge:app');
   registerServices(app);
@@ -37,7 +44,7 @@ export function attachBridge(http: Server, opts: Partial<AppOptions> = {}) {
   const onUpgrade = (req: IncomingMessage, socket: import('node:stream').Duplex, head: Buffer) => {
     const url = new URL(req.url ?? '/', 'http://localhost');
     if (url.pathname !== BRIDGE_PATH) return; // leave Vite's HMR socket alone
-    if (!originAllowed(req)) {
+    if (!originAllowed(req, host)) {
       socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
       socket.destroy();
       return;

@@ -11,7 +11,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import type { PhoneFileStart, SessionMeta, TimelineItem } from '@shared/protocol';
-import { confirmTake, KEEP_FAILED_TAKE, stillQueued, takeBack, TAKE_RETRY, type TakeDeps } from '../mobile/src/lib/take';
+import { confirmTake, KEEP_FAILED_TAKE, LEFT_QUEUE, reconcile, STILL_QUEUED, stillQueued, takeBack, takeWord, TAKE_RETRY, type TakeDeps } from '../mobile/src/lib/take';
 import { eraseAll, pairingKeys, sweep, type KeyList } from '../mobile/src/lib/erase';
 import { epoch } from '../mobile/src/lib/epoch';
 import { onForget } from '../mobile/src/lib/forget';
@@ -83,7 +83,7 @@ describe('a queued message taken back (20)', () => {
 
   it('keeps the words on the phone first, then tells the desktop it may let the message go', async () => {
     const { d, log } = deps();
-    await expect(takeBack(d, 's', 'q')).resolves.toEqual({ text: 'fix the tests', stillQueued: false });
+    await expect(takeBack(d, 's', 'q')).resolves.toEqual({ text: 'fix the tests', outcome: 'taken' });
     expect(log).toEqual(['take', 'stage s fix the tests R1', 'done R1 true', 'settle R1']);
   });
 
@@ -102,19 +102,42 @@ describe('a queued message taken back (20)', () => {
     expect(log).toEqual(['done new-revision false']);
   });
 
-  it('releases a staged copy only when its complete row still exists after a negative confirmation', async () => {
-    const row = { id: 'q', text: 'staged' };
-    const first = { id: 'other', text: 'staged' };
-    await expect(stillQueued('q', 'staged', async from => ({ queue: [from ? row : first], total: 2 }))).resolves.toBe(true);
-    for (const queue of [[], [first], [{ ...row, text: 'edited' }], [{ ...row, attachments: ['file'] }]]) {
-      await expect(stillQueued('q', 'staged', async () => ({ queue, total: queue.length }))).resolves.toBe(false);
+  it('an unanswerable confirmation finds its row by id alone, never by words a queue page cut', async () => {
+    const long = 'w'.repeat(9000);
+    const row = { id: 'q', text: long.slice(0, 8000) + '…' };
+    const first = { id: 'other', text: long };
+    await expect(stillQueued('q', async from => ({ queue: [from ? row : first], total: 2 }))).resolves.toBe(true);
+    for (const queue of [[], [first]]) await expect(stillQueued('q', async () => ({ queue, total: queue.length }))).resolves.toBe(false);
+    // An unknown outcome is still queued when the row is there, and stays unknown when it is not.
+    await expect(reconcile('unknown', 'q', async () => ({ queue: [row], total: 1 }))).resolves.toBe('queued');
+    await expect(reconcile('unknown', 'q', async () => ({ queue: [first], total: 1 }))).resolves.toBe('unknown');
+    await expect(reconcile('dispatched', 'q', async () => ({ queue: [row], total: 1 }))).resolves.toBe('dispatched');
+  });
+
+  it("the desktop's outcome decides: taken words go to the field, a row still queued or sent meanwhile never does", async () => {
+    for (const [answer, outcome] of [
+      [{ taken: true, outcome: 'taken' }, 'taken'],
+      [{ taken: false, outcome: 'queued' }, 'queued'],
+      [{ taken: false, outcome: 'dispatched' }, 'dispatched'],
+      [{ taken: false, outcome: 'unknown' }, 'unknown'],
+      // A desktop from before outcomes: "no" is unknown (reconciled by the row's id, never put in the field).
+      [{ taken: false }, 'unknown'],
+    ] as const) {
+      const seen: string[] = [];
+      const { d } = deps({ done: async () => answer, settle: (_t, o) => void seen.push(o) });
+      await expect(takeBack(d, 's', 'q')).resolves.toEqual({ text: 'fix the tests', outcome });
+      expect(seen).toEqual([outcome]);
     }
+    expect(takeWord('queued')).toBe(STILL_QUEUED);
+    expect(takeWord('dispatched')).toBe(LEFT_QUEUE);
+    expect(takeWord('taken')).toBeUndefined();
+    expect(takeWord('unknown')).toBeUndefined();
   });
 
   it('a confirmation the connection cut is sent again (the receipt answers the same), and left for later past a few tries', async () => {
     let n = 0;
     const { d, log } = deps({ done: async (take, kept) => (log.push(`done ${take} ${kept}`), ++n < 2 ? Promise.reject(transportError('The connection to the desktop was lost', 'lost')) : { taken: true }) });
-    await expect(takeBack(d, 's', 'q')).resolves.toMatchObject({ stillQueued: false });
+    await expect(takeBack(d, 's', 'q')).resolves.toMatchObject({ outcome: 'taken' });
     expect(log.filter((l) => l === 'done R1 true')).toHaveLength(2);
     const never = deps({ done: async () => Promise.reject(transportError('Not connected to the desktop', 'unsent')) });
     await expect(confirmTake(never.d, 'R2')).resolves.toBeUndefined();
@@ -124,7 +147,7 @@ describe('a queued message taken back (20)', () => {
 
   it('reconciles a negative confirmation and requires a reservation token', async () => {
     const kept = deps({ done: async () => ({ taken: false }) });
-    await expect(takeBack(kept.d, 's', 'q')).resolves.toEqual({ text: 'fix the tests', stillQueued: true });
+    await expect(takeBack(kept.d, 's', 'q')).resolves.toEqual({ text: 'fix the tests', outcome: 'unknown' });
     const old = deps({ take: async () => ({ message: { text: 'old' } }) });
     await expect(takeBack(old.d, 's', 'q')).rejects.toThrow('did not reserve');
     expect(old.log).toEqual([]);
@@ -137,6 +160,16 @@ describe('a queued message taken back (20)', () => {
     expect(JSON.parse(fake.prefs.get(drafts.TAKEN)!)).toMatchObject({ takes: [{ id: 'R9', sid: 's', staged: { text: 'taken', row: 'q', revision: drafts.draftRev('s') } }] });
     expect(await drafts.pendingTakes()).toEqual(['R9']);
     await drafts.settleTaken('R9', true);
+    expect(drafts.getDraft('s')).toBe('had\ntaken');
+    // Words whose fate nobody can tell wait apart from the field, unconfirmed, until the person decides.
+    await drafts.stageTaken('s', 'maybe sent', 'R10', 'q2');
+    await drafts.markUnsure('R10');
+    expect(drafts.getDraft('s')).toBe('had\ntaken');
+    expect(drafts.unsureTakes()).toEqual([{ id: 'R10', sid: 's', text: 'maybe sent' }]);
+    expect(await drafts.pendingTakes()).toEqual([]);
+    expect(JSON.parse(fake.prefs.get(drafts.TAKEN)!)).toMatchObject({ takes: [{ id: 'R10', unsure: true, staged: { text: 'maybe sent' } }] });
+    await drafts.settleTaken('R10', false);
+    expect(drafts.unsureTakes()).toEqual([]);
     expect(drafts.getDraft('s')).toBe('had\ntaken');
     await until(() => JSON.parse(fake.prefs.get(drafts.TAKEN)!).takes.length === 0);
     drafts.setDraft('s', '');

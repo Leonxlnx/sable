@@ -24,7 +24,7 @@ import { memorySink } from './sink';
  */
 
 export type { Download, DownloadState } from './download-core';
-export { installable } from './download-core';
+export { installable, stoppable } from './download-core';
 
 type Native = FilesPlugin & {
   open(o: { id?: string; file?: string; sha256?: string; size?: number }): Promise<void>;
@@ -71,6 +71,7 @@ const core = createDownloads({
     },
   },
   lost: (err) => isTransport(err),
+  connected: () => conn.state === 'open' && !!conn.sealed(),
   native: isNative,
   storage: {
     get: () => localStorage.getItem(KEY),

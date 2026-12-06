@@ -12,7 +12,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'd
 const port = Number(process.env.PORT ?? 4173);
 
 const server = await startServer({ root, port });
-console.log(`Sable is running at http://localhost:${server.port}`);
+// Its one address: the same port as "localhost" is refused (server/serve.ts).
+console.log(`Sable is running at ${server.url}`);
 
 let stopping = false;
 const stop = async () => {
