@@ -12,12 +12,43 @@ export interface FindHit {
 
 /** Occurrences of `needle` in `hay`, case-insensitive, not overlapping. */
 export function countIn(hay: string, needle: string): number {
+  return spansIn(hay, needle).length;
+}
+
+/**
+ * Where `needle` occurs in `text`, case-insensitive and not overlapping, as [start, end) offsets in
+ * `text` itself. Lowercasing can change a text's length ("İ" becomes two code units): the match is
+ * made on the folded text and mapped back character by character, so a range built from the offsets
+ * never runs past its text node. A match that starts or ends inside a folded character takes all of it.
+ */
+export function spansIn(text: string, needle: string): [number, number][] {
   const n = needle.toLowerCase();
-  if (!n) return 0;
-  const h = hay.toLowerCase();
-  let count = 0;
-  for (let i = h.indexOf(n); i >= 0; i = h.indexOf(n, i + n.length)) count++;
-  return count;
+  if (!n) return [];
+  const out: [number, number][] = [];
+  const low = text.toLowerCase();
+  // Nearly every text: lowercasing kept its length, so its offsets are the text's own.
+  if (low.length === text.length) {
+    for (let i = low.indexOf(n); i >= 0; i = low.indexOf(n, i + n.length)) out.push([i, i + n.length]);
+    return out;
+  }
+  let folded = '';
+  // For each code unit of the folded text: the offset in `text` of the character it came from.
+  const from: number[] = [];
+  for (let i = 0; i < text.length; ) {
+    const cp = text.codePointAt(i)!;
+    const len = cp > 0xffff ? 2 : 1;
+    const low = String.fromCodePoint(cp).toLowerCase();
+    folded += low;
+    for (let k = 0; k < low.length; k++) from.push(i);
+    i += len;
+  }
+  const end = (at: number) => {
+    const start = from[at];
+    const cp = text.codePointAt(start)!;
+    return start + (cp > 0xffff ? 2 : 1);
+  };
+  for (let i = folded.indexOf(n); i >= 0; i = folded.indexOf(n, i + n.length)) out.push([from[i], end(i + n.length - 1)]);
+  return out;
 }
 
 /** The items that contain the query, in conversation order, with their occurrence counts. */
@@ -79,3 +110,33 @@ export function jumpTarget(userIds: string[], from: number, dir: 1 | -1): string
   if (i >= userIds.length) return undefined;
   return userIds[i];
 }
+
+/** Events Sable dispatches itself to move the view (the find bar's PageUp): never the reader's input. */
+export const ownEvents = new WeakSet<Event>();
+const READER_INPUT = ['wheel', 'pointerdown', 'touchstart', 'keydown'] as const;
+
+/**
+ * Calls `cancel` once, at the reader's first input on `target` (a wheel, a press on the conversation or
+ * its scrollbar, a touch, a key); Sable's own events (`ownEvents`) do not count. Returns the way to stop
+ * listening. The find bar's second look at a match (760 ms later, for a layout that moved it) is
+ * called off by it: the reader who scrolled away is not pulled back.
+ */
+export function onReaderInput(target: EventTarget, cancel: () => void): () => void {
+  const opts = { capture: true, passive: true } as const;
+  const off = () => {
+    for (const t of READER_INPUT) target.removeEventListener(t, on, opts);
+  };
+  const on = (e: Event) => {
+    if (ownEvents.has(e)) return;
+    off();
+    cancel();
+  };
+  for (const t of READER_INPUT) target.addEventListener(t, on, opts);
+  return off;
+}
+
+/** How long until a value changed at `now` may be passed on, when the last was passed on at `last`. */
+export const nextIn = (last: number, now: number, every: number) => Math.max(0, last + every - now);
+
+/** How often an open find bar searches again while the conversation changes (an answer streaming). */
+export const FIND_REFRESH_MS = 300;

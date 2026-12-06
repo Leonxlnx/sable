@@ -10,7 +10,7 @@ import { uiZoom } from '@/lib/motion';
 import { drawnOff } from '@/features/timeline/gather';
 import { useStore } from '@/state/store';
 import { IconButton } from '@/ui';
-import { findHits, jumpTarget, ordinal, startAt, step, totalOf, type Cursor, type FindSource } from './find';
+import { findHits, FIND_REFRESH_MS, jumpTarget, nextIn, onReaderInput, ordinal, ownEvents, spansIn, startAt, step, totalOf, type Cursor, type FindSource } from './find';
 import './find.css';
 
 const ALL = 'sable-find';
@@ -31,15 +31,14 @@ const builtRow = (id: string) => [...document.querySelectorAll<HTMLElement>(`[da
 
 /** Every occurrence of the query in an element's text, as ranges (matches inside one text node). */
 function rangesIn(el: HTMLElement, query: string): Range[] {
-  const q = query.toLowerCase();
   const out: Range[] = [];
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-    const text = (n.nodeValue ?? '').toLowerCase();
-    for (let i = text.indexOf(q); i >= 0; i = text.indexOf(q, i + q.length)) {
+    // Offsets in the node's own text, whatever lowercasing does to its length (find.ts `spansIn`).
+    for (const [start, end] of spansIn(n.nodeValue ?? '', query)) {
       const r = document.createRange();
-      r.setStart(n, i);
-      r.setEnd(n, i + q.length);
+      r.setStart(n, start);
+      r.setEnd(n, end);
       out.push(r);
     }
   }
@@ -72,6 +71,29 @@ export function conversationHits(sessionId: string, query: string) {
   return findHits(sourcesOf(sessionId).sources, query);
 }
 
+/**
+ * The conversation's revision as an open search sees it: passed on at most once per `FIND_REFRESH_MS`
+ * (the last change always arrives), so words streamed into an answer already shown join the search a
+ * few times a second, not once per frame. `-1` while the bar is closed or empty: then nothing is read,
+ * and the value of the moment the bar opens is taken as it is (the opening search reads it all anyway).
+ */
+function useSearchRev(rev: number): number {
+  const [, bump] = useState(0);
+  const shown = useRef(rev);
+  const last = useRef(0);
+  if (rev === -1 || shown.current === -1) shown.current = rev;
+  useEffect(() => {
+    if (rev === -1 || shown.current === rev) return;
+    const t = window.setTimeout(() => {
+      last.current = performance.now();
+      shown.current = rev;
+      bump((n) => n + 1);
+    }, nextIn(last.current, performance.now(), FIND_REFRESH_MS));
+    return () => window.clearTimeout(t);
+  }, [rev]);
+  return shown.current;
+}
+
 const inOtherSurface = (t: EventTarget | null) => !!(t as HTMLElement | null)?.closest?.('.app-rail, [role="dialog"], [role="menu"], [role="listbox"]');
 
 /**
@@ -95,7 +117,9 @@ export function ConversationFind({ sessionId }: { sessionId: string }) {
 
   const reading = useStore(s => open && !!s.data[sessionId]?.incomplete);
   const q = query.trim();
-  const hits = useMemo(() => (open && q ? conversationHits(sessionId, q) ?? [] : []), [open, q, sessionId, size, settled, reading]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Words added to an item already there (an answer streaming) change neither the roots nor the status.
+  const searched = useSearchRev(useStore((s) => (open && q ? (s.data[sessionId]?.rev ?? 0) : -1)));
+  const hits = useMemo(() => (open && q ? conversationHits(sessionId, q) ?? [] : []), [open, q, sessionId, size, settled, reading, searched]); // eslint-disable-line react-hooks/exhaustive-deps
   const hitsRef = useRef(hits);
   hitsRef.current = hits;
 
@@ -158,16 +182,25 @@ export function ConversationFind({ sessionId }: { sessionId: string }) {
         const top = r.top - off;
         if (top >= s.top + 72 && r.bottom - off <= s.bottom - 180) return;
         // The reader moves the view here: the timeline must not pull it back to the end.
-        scroller.dispatchEvent(new KeyboardEvent('keydown', { key: 'PageUp' }));
+        const page = new KeyboardEvent('keydown', { key: 'PageUp' });
+        ownEvents.add(page);
+        scroller.dispatchEvent(page);
         scroller.scrollBy({ top: top - s.top - s.height * 0.38, behavior: smooth ? 'smooth' : 'auto' });
       };
       bring(!window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-      late = window.setTimeout(() => bring(false), 760);
+      // A second look once the layout around the match settled, unless the reader moved on meanwhile.
+      late = window.setTimeout(() => {
+        unwatch();
+        bring(false);
+      }, 760);
+      if (scroller) unwatch = onReaderInput(scroller, () => window.clearTimeout(late));
     };
+    let unwatch = () => {};
     raf = requestAnimationFrame(paint);
     return () => {
       cancelAnimationFrame(raf);
       window.clearTimeout(late);
+      unwatch();
     };
   }, [open, q, sessionId, current?.itemId, cursor?.nth, cursor?.hit, hits.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
