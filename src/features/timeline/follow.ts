@@ -81,6 +81,20 @@ export function endMoved(scroll: number, snap: number, then: { scroll: number; s
   return scroll - then.scroll - (snap - then.snap);
 }
 
+/**
+ * Whether a scroll that took the view up is the reader's though the conversation heard no wheel, key or
+ * drag of theirs (Timeline.tsx `onScroll`, `heard`): the pointer rests on a frame in it (a widget's, a code
+ * block's preview: a wheel there goes to the frame's own document and reaches the conversation by
+ * chaining as a scroll alone), or nothing was laid out since the last scroll (`laidOut`: the scroller's
+ * height and view unchanged), so no layout can have pulled it up. Taken for layout pulling the view up,
+ * such a scroll was pinned straight back to the end: at the end of a chat whose last turn holds a tall
+ * widget no wheel step over the widget moved the conversation (each took it 120 px up and the pin took it
+ * back in the same frame; the owner, 6 Dec: "it holds me stuck").
+ */
+export function unheardReader(s: { heard: boolean; overFrame: boolean; laidOut: boolean; top: number; lastTop: number }): boolean {
+  return !s.heard && s.top < s.lastTop - 1 && (s.overFrame || !s.laidOut);
+}
+
 /** The follower's frequency (rad/s) for a way up to `END_EASY` px: a line of 28 px from rest rises at 103 px/s at most. */
 export const END_W = 10;
 /** Up to this way (px) the follower keeps `END_W`: a line or two. */

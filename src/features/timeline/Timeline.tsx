@@ -19,7 +19,7 @@ import { keptAt } from './build-window';
 import { DOCK_GLIDE_EASE, takeCardLeft, takeTrayMoved } from '@/features/session/dock-glide';
 import { cardTop } from '@/features/session/dock-top';
 import { drawnY, followOwed, followY, frameTime, glideMs, glideY, RISE, riseMs, type FollowLimit } from '@/features/composer/stack-glide';
-import { END_EASY, endFollow, endMoved, endSnap, endStiffness, glideFrame, sendFollower, tailGlide, tailPlace } from './follow';
+import { END_EASY, endFollow, endMoved, endSnap, endStiffness, glideFrame, sendFollower, tailGlide, tailPlace, unheardReader } from './follow';
 import { waitForRoom } from './smooth';
 import { drawnOff } from './gather';
 import { useStaged } from '@/features/session/staged';
@@ -657,10 +657,22 @@ export function Timeline({ sessionId }: { sessionId: string }) {
   // or settling to their real height, scroll anchoring, the dock resizing) never does.
   const intent = useRef(0);
   const dragging = useRef(false);
+  /**
+   * The pointer rests on a widget's frame (or a code block's preview): a wheel there goes to the frame's
+   * own document, never to this scroller's wheel listener, and reaches the conversation by chaining as a
+   * scroll alone. Read as layout pulling the view up, it was pinned straight back to the end: at the end
+   * of a chat whose last turn holds a tall widget the wheel did nothing at all (the owner, 6 Dec: "it
+   * holds me stuck"). Known from the scroller's own pointerover, which names the frame as its target.
+   */
+  const overFrame = useRef(false);
+  /** The scroller's height and view at the last scroll event (`onScroll`: whether anything was laid out since). */
+  const seen = useRef({ h: 0, c: 0 });
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
     const mark = () => (intent.current = performance.now());
+    const onOver = (e: PointerEvent) => (overFrame.current = (e.target as Element | null)?.tagName === 'IFRAME');
+    const onLeave = () => (overFrame.current = false);
     // Scrolling up with the wheel lets go at once, before the scroll event arrives. Nothing here
     // reads the layout or writes to the page: a wheel arrives every few ms during a flick, and a
     // style change on the conversation's root here (it once switched hover off while scrolling)
@@ -692,9 +704,13 @@ export function Timeline({ sessionId }: { sessionId: string }) {
     el.addEventListener('touchmove', mark, { passive: true });
     el.addEventListener('keydown', onKey);
     el.addEventListener('pointerdown', down);
+    el.addEventListener('pointerover', onOver, { passive: true });
+    el.addEventListener('pointerleave', onLeave, { passive: true });
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', up);
     return () => {
+      el.removeEventListener('pointerover', onOver);
+      el.removeEventListener('pointerleave', onLeave);
       window.removeEventListener('pointercancel', up);
       el.removeEventListener('click', onClick, true);
       el.removeEventListener('wheel', onWheel);
@@ -717,18 +733,34 @@ export function Timeline({ sessionId }: { sessionId: string }) {
 
   const onScroll = useCallback(() => {
     const el = scroller.current;
-    if (!el || restoreTo.current !== null) return;
+    if (!el) return;
     const top = el.scrollTop;
     const dist = el.scrollHeight - top - el.clientHeight;
+    const byReader = dragging.current || performance.now() - intent.current < 600;
+    // Laid out since the last scroll: the scroller's height or view changed (follow.ts `unheardReader`).
+    const laidOut = el.scrollHeight !== seen.current.h || el.clientHeight !== seen.current.c;
+    seen.current = { h: el.scrollHeight, c: el.clientHeight };
+    // The reader's though no wheel was heard here: a wheel over a widget's frame (`overFrame`), or a scroll up
+    // that no layout can have made.
+    const fromFrame = unheardReader({ heard: byReader, overFrame: overFrame.current, laidOut, top, lastTop: lastTop.current });
+    // A reading place still to be restored waits for the content, unless the reader moved meanwhile (the
+    // keys, the scroll bar, a wheel over a frame): its timer must not take the view to the end after that.
+    // (Only the reader's own signs here: the content grows meanwhile.)
+    if (restoreTo.current !== null) {
+      if (!byReader && !(fromFrame && overFrame.current)) return;
+      restoreTo.current = null;
+    }
     room.current = dist;
     scrolled.current = performance.now();
-    const byReader = dragging.current || performance.now() - intent.current < 600;
     // A scroll the reader made (also one a wheel over a widget handed on to the conversation), not
     // the view following the end: widget frames let the pointer through until it rests.
-    if (byReader || !stuck.current) readerScrolls();
+    if (byReader || fromFrame || !stuck.current) readerScrolls();
     if (top < lastTop.current - 1 && dist > 1) {
-      if (byReader) stuck.current = false;
-      else if (stuck.current) {
+      if (byReader || fromFrame) {
+        stuck.current = false;
+        // The rest of the gesture is the reader's too (the frames let it through from now on).
+        if (fromFrame) intent.current = performance.now();
+      } else if (stuck.current) {
         // Pulled up by layout while following the end: go straight back.
         pin();
         return;
