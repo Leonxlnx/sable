@@ -98,6 +98,8 @@ contextBridge.exposeInMainWorld('sableDesktop', {
       cancel: (webContentsId: number, ticket: string, token: string, why: 'cancelled' | 'not-looking'): Promise<void> => ipcRenderer.invoke('sable:signin-cancel', Number(webContentsId), String(ticket), String(token), why),
       finish: (webContentsId: number, hold: string, how: 'continue' | 'close'): Promise<boolean> => ipcRenderer.invoke('sable:signin-finish', Number(webContentsId), String(hold), how),
     },
+    /** Shows a file a download of this run saved, selected in its folder (by the token its 'download' events carry). */
+    revealDownload: (token: string) => ipcRenderer.send('sable:download-reveal', String(token)),
     /** Which page is in front: the others are muted and slowed down by the shell. */
     setShown: (webContentsId: number, shown: boolean) => ipcRenderer.send('sable:browser-shown', Number(webContentsId), !!shown),
     /** An agent's tool starts (`on`) or ends its work on a page: a dialog the page raises meanwhile is answered at once and reported ('dialog'). */

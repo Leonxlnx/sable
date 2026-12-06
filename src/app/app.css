@@ -970,3 +970,15 @@ html[data-desktop='darwin']:not([data-fs]) .app[data-sidebar='false'] .topbar {
 .toast[data-level='success'] svg {
   color: var(--text);
 }
+
+/* What the click does besides dismissing ("Show in folder"): a quieter word at the end of the line. */
+.toast-act {
+  flex-shrink: 0;
+  margin-left: 4px;
+  color: var(--text-2);
+  font-weight: var(--w-medium);
+}
+
+.toast:hover .toast-act {
+  color: var(--text);
+}

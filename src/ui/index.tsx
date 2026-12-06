@@ -1081,10 +1081,23 @@ export function Toasts() {
   return createPortal(
     <div ref={box} className="toasts" aria-live="polite" onPointerDown={(e) => e.nativeEvent.stopPropagation()} onMouseDown={(e) => e.preventDefault()}>
       {toasts.map((t) => (
-        <button key={t.id} type="button" className="toast" tabIndex={-1} data-toast={t.id} data-level={t.level} aria-label={`${t.text}. Dismiss`} onClick={() => dismiss(t.id)}>
+        <button
+          key={t.id}
+          type="button"
+          className="toast"
+          tabIndex={-1}
+          data-toast={t.id}
+          data-level={t.level}
+          aria-label={t.action ? `${t.text}. ${t.action.label}` : `${t.text}. Dismiss`}
+          onClick={() => {
+            t.action?.run();
+            dismiss(t.id);
+          }}
+        >
           <Icon name={t.level === 'error' ? 'error' : t.level === 'warn' ? 'warning' : t.level === 'success' ? 'check-circle' : 'info'} size={16} />
           {/* Said again while it stands: the same words in a new node, so the live region reads them out again. */}
           <span key={t.again ?? 0}>{t.text}</span>
+          {t.action && <span className="toast-act">{t.action.label}</span>}
         </button>
       ))}
     </div>,

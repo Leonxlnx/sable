@@ -15,6 +15,7 @@ import { pickFolder, type ShowFolderDialog } from './folder';
 import { preferredPort } from './port';
 import { windowsThumbs } from './thumbs';
 import { badgePixels, readAttention, TaskbarAttention, type AttentionWindow } from './attention';
+import { BIG_DOWNLOAD, planDownload, PROGRESS_MS } from './downloads';
 
 // Start-up marks (server/util/boot.ts): the process, the entry (main.cjs) and the bundle (its banner)
 // starting to run, and here, once the bundle's modules have run.
@@ -438,6 +439,10 @@ function guardGuest(contents: WebContents) {
  * starts and ends; a little after its end still counts, for what the page does on a timer).
  */
 const agentHands = new Map<number, number>();
+/** Downloads on their way (lowercased paths: a second of the same name takes the next number) and those saved this run, by token. */
+const savingDownloads = new Set<string>();
+const savedDownloads = new Map<string, string>();
+let downloadSeq = 0;
 const agentAt = (id: number) => (agentHands.get(id) ?? 0) > Date.now();
 
 /**
@@ -728,10 +733,48 @@ function hardenBrowser() {
   ses.setDevicePermissionHandler(() => false);
   // Local files never load in the panel browser, whoever asks.
   ses.protocol.handle('file', () => new Response('Files do not open in the panel browser.', { status: 403, headers: { 'content-type': 'text/plain' } }));
+  // Downloads (electron/downloads.ts): the person's click saves to their Downloads folder, never opened
+  // after; while an agent's tool works the page nothing is saved. Said with the page it came from, so its
+  // own tab tells the person (and the agent).
   ses.on('will-download', (e, item, wc) => {
-    e.preventDefault();
-    // With the page it came from, so its own tab says so (and tells the agent whose click or address started it).
-    if (win && !win.isDestroyed()) win.webContents.send('sable:browser-event', { type: 'download-blocked', name: item.getFilename(), id: wc && !wc.isDestroyed() ? wc.id : undefined });
+    const id = wc && !wc.isDestroyed() ? wc.id : undefined;
+    const name = item.getFilename();
+    const say = (m: Record<string, unknown>) => {
+      if (win && !win.isDestroyed()) win.webContents.send('sable:browser-event', { type: 'download', id, name, ...m });
+    };
+    const dir = app.getPath('downloads');
+    const plan = planDownload({ name, dir, agentActing: id !== undefined && (agentHands.get(id) ?? 0) > Date.now(), exists: existsSync, pending: savingDownloads });
+    if ('refuse' in plan) {
+      e.preventDefault();
+      return say({ kind: 'refused', url: item.getURL() });
+    }
+    const file = plan.save;
+    const key = file.toLowerCase();
+    savingDownloads.add(key);
+    item.setSavePath(file);
+    const token = String(++downloadSeq);
+    const total = item.getTotalBytes();
+    say({ kind: 'started', text: token, count: 0, status: total, name: path.basename(file), url: item.getURL() });
+    let said = 0;
+    item.on('updated', () => {
+      const now = Date.now();
+      if (item.getTotalBytes() < BIG_DOWNLOAD || now - said < PROGRESS_MS) return;
+      said = now;
+      say({ kind: 'progress', text: token, count: item.getReceivedBytes(), status: item.getTotalBytes(), name: path.basename(file) });
+    });
+    item.once('done', (_ev, state) => {
+      savingDownloads.delete(key);
+      if (state === 'completed') savedDownloads.set(token, file);
+      // Bounded: the oldest saved files can no longer be shown from their toast.
+      if (savedDownloads.size > 200) savedDownloads.delete(savedDownloads.keys().next().value!);
+      say({ kind: state === 'completed' ? 'done' : state === 'cancelled' ? 'cancelled' : 'failed', text: token, name: path.basename(file) });
+    });
+  });
+  // "Show in folder" from a download's toast: only a file this run saved, by its token.
+  ipcMain.on('sable:download-reveal', (e, token: unknown) => {
+    if (!fromApp(e)) return;
+    const file = savedDownloads.get(String(token));
+    if (file && existsSync(file)) shell.showItemInFolder(file);
   });
 
   // Saved sign-ins: decrypted and filled only here, in main (electron/sign-in.ts). The same folder the bridge's store uses.

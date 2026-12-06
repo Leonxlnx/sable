@@ -95,6 +95,10 @@ export interface Toast {
   text: string;
   /** How often it was said again while it stood: each time it is read out anew, in place. */
   again?: number;
+  /** One thing it is about (a download): said again under the same key, it is that toast, its words changed in place. */
+  key?: string;
+  /** What a click on it does besides dismissing it ("Show in folder"). */
+  action?: { label: string; run: () => void };
 }
 
 export type Draft = import('@/features/composer/restore').FieldDraft;
@@ -183,7 +187,7 @@ export interface Store {
 
   setUi: (patch: Partial<Ui>) => void;
   setDraft: (key: string, patch: Partial<Draft>) => void;
-  toast: (text: string, level?: Toast['level']) => void;
+  toast: (text: string, level?: Toast['level'], opts?: { key?: string; action?: Toast['action']; stay?: boolean }) => void;
   dismissToast: (id: number) => void;
 }
 
@@ -315,15 +319,20 @@ export const useStore = create<Store>((set, get) => ({
       return { drafts: { ...s.drafts, [key]: { ...cur, ...patch } } };
     }),
 
-  toast: (text, level = 'info') => {
+  toast: (text, level = 'info', opts = {}) => {
+    // One thing said again under its key (a download's progress, then "Saved"): the same toast, new words.
+    const keyed = opts.key ? get().toasts.find((t) => t.key === opts.key) : undefined;
     // The same words while they still stand are one toast, whoever says them again (two watchers,
     // two accounts at one limit, a click repeated): the one in view stays and its time starts anew.
-    const same = get().toasts.find((t) => t.text === text && t.level === level);
+    const same = keyed ?? get().toasts.find((t) => t.text === text && t.level === level && !t.key && !opts.key);
     const id = same?.id ?? toastId++;
-    if (!same) set((s) => ({ toasts: [...s.toasts, { id, level, text }] }));
+    const extra = { ...(opts.key ? { key: opts.key } : {}), ...(opts.action ? { action: opts.action } : {}) };
+    if (!same) set((s) => ({ toasts: [...s.toasts, { id, level, text, ...extra }] }));
+    else if (keyed) set((s) => ({ toasts: s.toasts.map((t) => (t.id === id ? { id, level, text, ...extra, ...(t.again ? { again: t.again } : {}) } : t)) }));
     else set((s) => ({ toasts: s.toasts.map((t) => (t.id === id ? { ...t, again: (t.again ?? 0) + 1 } : t)) }));
     window.clearTimeout(toastTimers.get(id));
-    toastTimers.set(id, window.setTimeout(() => get().dismissToast(id), level === 'error' ? 7000 : level === 'warn' ? 6000 : 3800));
+    // `stay`: while it says something still under way (a download), it stays until it is said again.
+    toastTimers.set(id, window.setTimeout(() => get().dismissToast(id), opts.stay ? 120_000 : opts.action ? 8000 : level === 'error' ? 7000 : level === 'warn' ? 6000 : 3800));
   },
 
   dismissToast: (id) => {
