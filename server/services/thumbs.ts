@@ -484,15 +484,17 @@ try {
  * A picture file scaled to at most `px` wide, in a process of its own (GDI+ in PowerShell: PNG, JPEG,
  * GIF, BMP, TIFF): a JPEG, or a PNG when it has see-through parts. Null where that is not there, the
  * file is none of those, or it fails. Nothing of it runs on the bridge's thread but starting the
- * process and reading its answer.
+ * process and reading its answer. The script goes in on stdin behind a short, constant command line:
+ * as `-EncodedCommand` the first start of the process held the main thread for 0.9 to 3.6 s (profiled
+ * in the packaged app: all of it inside `spawn`, where the command line is inspected before the
+ * process exists), with stdin a start costs what any process does.
  */
 export function windowsScaledPicture(file: string, px: number): Promise<ThumbImage | null> {
   if (process.platform !== 'win32') return Promise.resolve(null);
-  const encoded = Buffer.from(SCALE_SCRIPT, 'utf16le').toString('base64');
   return new Promise((resolve) => {
-    execFile(
+    const child = execFile(
       'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded],
+      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', '& ([scriptblock]::Create([Console]::In.ReadToEnd()))'],
       {
         env: { ...process.env, SABLE_THUMB_SRC: file, SABLE_THUMB_PX: String(px), SABLE_THUMB_TALL: String(THUMB.scaleTall), SABLE_THUMB_PIXELS: String(THUMB.maxPixels), SABLE_THUMB_BYTES: String(THUMB.png) },
         timeout: THUMB.pdfMs,
@@ -509,6 +511,8 @@ export function windowsScaledPicture(file: string, px: number): Promise<ThumbIma
         resolve(data.length && data.length <= THUMB.png && pictureType(data) === mime ? { mime, data } : null);
       },
     );
+    child.stdin?.on('error', () => {});
+    child.stdin?.end(SCALE_SCRIPT);
   });
 }
 
