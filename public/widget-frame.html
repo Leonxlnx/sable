@@ -56,6 +56,20 @@
           addEventListener('pointerdown', function (e) { if (e.isTrusted) gesture++; }, true);
           addEventListener('keydown', function (e) { if (e.isTrusted) gesture++; }, true);
 
+          /* A wheel here scrolls the conversation round this frame, which cannot hear it: say so (the way
+             it turned), at most once in 80 ms and at once when it turns. */
+          var wheelAt = 0;
+          var wheelDir = 0;
+          addEventListener('wheel', function (e) {
+            if (!e.isTrusted || !e.deltaY) return;
+            var dir = e.deltaY < 0 ? -1 : 1;
+            var now = Date.now();
+            if (dir === wheelDir && now - wheelAt < 80) return;
+            wheelAt = now;
+            wheelDir = dir;
+            send({ type: 'wheel', dy: dir });
+          }, { capture: true, passive: true });
+
           /* The one thing a widget may ask of the app: send a message as the user, after a click. */
           window.sendPrompt = function (text) {
             send({ type: 'prompt', text: String(text == null ? '' : text).slice(0, 4000), gesture: gesture });

@@ -281,7 +281,16 @@ export const WidgetFrame = memo(function WidgetFrame({ cacheKey, code, final, ti
   // (Timeline.tsx `holdForWidgets`): the owner's text moved 15 to 25 px after the first frame when the
   // widget took its height under it (6 Dec, a chat ending on a widget drawn for the first time).
   const [firstDraw] = useState(() => final && remembered == null && !streamed.current && !whole);
-  const unsized = firstDraw && !settled && !stopped && !empty;
+
+  const reserve = remembered ?? (whole ? 0 : final ? 160 : 200);
+  const sizing = frameContent({ off: !!stopped || empty, settled, h, floor: floor.current, reserve, shrink: held !== null && held === h });
+  const content = sizing.content;
+  floor.current = sizing.floor;
+  // Measured smaller than what the block holds: it shrinks once that height has stayed.
+  const holding = settled && h !== null && sizing.floor > h;
+  // A first draw keeps that hold too (a widget its script draws measures its bare page first), and says it
+  // is sizing until the height is decided: the open waits that long, and the height then lands unseen.
+  const unsized = stillSizing({ firstDraw, settled, holding, off: !!stopped || empty });
 
   // Height changes animate once this mount has measured something; the first one never does, nor the
   // first height of a widget drawn for the first time (`unsized`: it lands at once, unseen).
@@ -290,14 +299,6 @@ export const WidgetFrame = memo(function WidgetFrame({ cacheKey, code, final, ti
     const r = requestAnimationFrame(() => setAnim(true));
     return () => cancelAnimationFrame(r);
   }, [h, anim, unsized]);
-
-  const reserve = remembered ?? (whole ? 0 : final ? 160 : 200);
-  // A first draw takes its measured height whole, also when that is smaller than the stand-in: it lands unseen.
-  const sizing = frameContent({ off: !!stopped || empty, settled, h, floor: floor.current, reserve, shrink: (firstDraw && !anim) || (held !== null && held === h) });
-  const content = sizing.content;
-  floor.current = sizing.floor;
-  // Measured smaller than what the block holds: it shrinks once that height has stayed.
-  const holding = settled && h !== null && sizing.floor > h;
   useLayoutEffect(() => {
     if (!holding || h === null) {
       setHeld(null);
@@ -368,6 +369,18 @@ export function frameContent(s: { off: boolean; settled: boolean; h: number | nu
   if (s.settled && s.h !== null && (s.h >= s.floor || s.shrink)) return { content: s.h, floor: s.h };
   const content = Math.max(s.floor, s.h ?? s.reserve);
   return { content, floor: content };
+}
+
+/**
+ * Whether a widget of history this window draws for the first time still stands in for a height nobody
+ * knows (`data-sizing`; a conversation being opened keeps its text unseen meanwhile, Timeline.tsx
+ * `holdForWidgets`): until it is drawn and measured, and on while that height is smaller than the box
+ * holds and has not stayed (`holding`, `SHRINK_MS`). Let go at the first measure, a widget its script
+ * draws late gave the open its bare page's height, the text was shown, and the widget then grew under it
+ * by its whole height. `off`: stopped or empty.
+ */
+export function stillSizing(s: { firstDraw: boolean; settled: boolean; holding: boolean; off: boolean }): boolean {
+  return s.firstDraw && !s.off && (!s.settled || s.holding);
 }
 
 /** Rows of dither light that grow in as the code arrives: a sense of progress without a number. */

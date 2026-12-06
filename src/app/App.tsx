@@ -373,7 +373,8 @@ function useShownView(live: StageView, body: RefObject<HTMLElement | null>): { s
     // with the veil as ever. (0.2.38 kept the veil's on top for the view's to take over; never proven in a
     // film, it is out again: a plain skeleton that comes and is replaced by the conversation is enough.)
     // A conversation resolves in its place, never rising: its text stands still from its first frame (veil.ts `viewRise`).
-    const run = veilReveal(el, { hide, show, rise: viewRise(shown.key) });
+    // One that opens on a widget drawn for the first time keeps the cover until the widget has its height (veil.ts `veilHold`).
+    const run = veilReveal(el, { hide, show, rise: viewRise(shown.key), waiting: shown.sessionId ? waitingChat : undefined });
     swapRun = run;
     void run.done.then(() => swapRun === run && settle(el));
   }, [shown, body]);

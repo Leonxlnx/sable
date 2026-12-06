@@ -10,7 +10,7 @@ import { EMPTY, TimelineCtx, type TimelineCtxValue } from './ctx';
 import { navFeed } from './nav-bus';
 import { Navigator } from './Navigator';
 import { navReady } from './nav-model';
-import { readerScrolls } from '@/features/genui/frames';
+import { onFrameWheel, readerScrolls } from '@/features/genui/frames';
 import { REVEAL_EVENT, type RevealDetail } from './reveal';
 import { TurnList } from './TurnView';
 import { StandInCards } from './StandIn';
@@ -19,12 +19,12 @@ import { keptAt } from './build-window';
 import { DOCK_GLIDE_EASE, takeCardLeft, takeTrayMoved } from '@/features/session/dock-glide';
 import { cardTop } from '@/features/session/dock-top';
 import { drawnY, followOwed, followY, frameTime, glideMs, glideY, RISE, riseMs, type FollowLimit } from '@/features/composer/stack-glide';
-import { END_EASY, endFollow, endMoved, endSnap, endStiffness, glideFrame, sendFollower, pinTarget, sizedAll, tailGlide, tailPlace, unheardReader } from './follow';
+import { END_EASY, INTENT_MS, endFollow, endMoved, endSnap, endStiffness, followsByGlide, frameWheel, glideFrame, openHold, sendFollower, pinTarget, tailGlide, tailPlace, travelledInSight, unheardReader } from './follow';
 import { waitForRoom } from './smooth';
 import { drawnOff } from './gather';
 import { useStaged } from '@/features/session/staged';
 import { useTellVoid } from '@/features/session/void';
-import { waitingIn } from '@/art/veil';
+import { veilHold, waitingIn } from '@/art/veil';
 import './timeline.css';
 
 /** Within this distance of the end, new content keeps the view pinned to it. */
@@ -279,6 +279,35 @@ export function Timeline({ sessionId }: { sessionId: string }) {
     glide.current.v = 0;
   }, []);
 
+  /**
+   * Where the view stood when the newest words were last read (the observer below), as it was drawn at the
+   * end of that change: the scroll and the room above the conversation. What moved the newest words on
+   * screen since then is read against this (follow.ts `endMoved`), never against `lastTop`: a scroll the
+   * browser made by itself in between (scroll anchoring keeping the view's text in place while a widget
+   * above it got its height, the scroll event that reported it moving `lastTop` along) read as no move of
+   * the scroll while the words had moved down in the layout, and the conversation was thrown up by the
+   * widget's growth and glided back down (12 px, a cold open of a long chat with a widget in its last turn).
+   * A scroll the view travelled in sight goes along (the follower's steps, the reader's own, one with no
+   * layout behind it: `travelledInSight`), or it would be followed a second time at the next change.
+   */
+  const wordsView = useRef({ scroll: 0, snap: 0 });
+
+  /**
+   * Once a glide that drew the conversation lower has run out (the dock's, a sent card's rise, a send from
+   * further up), the end is kept once more: while it ran the scroll stood on the whole pixel the layout
+   * names (`pinTarget`), and at 125% and 150% that is up to a device pixel short of the browser's own end.
+   * Left there, the next change anywhere above moved the text in view by that pixel.
+   */
+  const pinAfter = useCallback(
+    (a: Animation | null) => {
+      const again = () => {
+        if (stuck.current && !glide.current.raf && Math.abs(drawnOff(content.current)) < 0.5) pin();
+      };
+      a?.finished.then(again, () => {});
+    },
+    [pin],
+  );
+
   const previousBefore = useRef(before);
   useLayoutEffect(() => {
     if (before !== previousBefore.current && (before < previousBefore.current || previousBefore.current === -1) && stuck.current) pin();
@@ -318,6 +347,8 @@ export function Timeline({ sessionId }: { sessionId: string }) {
       if (step.done) pin();
       else el.scrollTop = step.top;
       lastTop.current = g.wrote = el.scrollTop;
+      // Travelled in sight: not growth to follow at the next change (`wordsView`).
+      wordsView.current.scroll = el.scrollTop;
       if (!step.done) g.raf = requestAnimationFrame(tick);
     };
     g.raf = requestAnimationFrame(tick);
@@ -345,9 +376,9 @@ export function Timeline({ sessionId }: { sessionId: string }) {
     const moved = el.scrollTop - top;
     // On the rise's clock for the whole way it goes (`from`: a glide or follow under way is carried on), so
     // a steer during a rise keeps the curve's top speed. A follow's hold on the live line goes on (`glideY`).
-    if (moved > 0.5) glideY(inner, moved, undefined, atEnd ? { ms: riseMs(moved + drawnY(inner)), ease: RISE } : { ms: glideMs(moved) });
+    if (moved > 0.5) pinAfter(glideY(inner, moved, undefined, atEnd ? { ms: riseMs(moved + drawnY(inner)), ease: RISE } : { ms: glideMs(moved) }));
     return true;
-  }, [pin, endOf]);
+  }, [pin, pinAfter, endOf]);
 
   useEffect(() => () => cancelAnimationFrame(glide.current.raf), []);
 
@@ -409,6 +440,8 @@ export function Timeline({ sessionId }: { sessionId: string }) {
    * has made anyway). Returns the cleanup.
    */
   const [sizing, setSizing] = useState(false);
+  /** The open's hold as the frames see it; the conversation is quiet (its end kept, no glide) through the frame that ends it. */
+  const opening = useMemo(() => openHold(SIZING_MAX_MS), []);
   const holdForWidgets = useCallback((): (() => void) | undefined => {
     const el = scroller.current;
     const inner = content.current;
@@ -422,24 +455,38 @@ export function Timeline({ sessionId }: { sessionId: string }) {
     if (!boxes.length) return;
     tl.setAttribute('data-sizing', '');
     setSizing(true);
-    const t0 = performance.now();
+    opening.begin(performance.now());
+    // Under a change of view the veil keeps its cover over this view meanwhile (veil.ts `veilHold`): the
+    // conversation then resolves once, complete. Without one (a start into the chat, reduced motion, a
+    // conversation read after its view was shown) the text is unseen behind the skeleton here.
+    const unveil = veilHold(el.closest<HTMLElement>('.stage-body'), el);
     let raf = 0;
+    let after = 0;
     const release = () => {
+      if (!opening.held()) return;
+      opening.end();
       tl.removeAttribute('data-sizing');
       setSizing(false);
+      unveil();
+      // This frame's own observer answers the widget's height with the conversation still quiet: the end is
+      // kept and nothing glides (follow.ts `followsByGlide`). From the next frame it follows as ever.
+      after = requestAnimationFrame(() => opening.after());
     };
     // In the frame itself, before its layout: the widget's height was committed in a task before it, and
     // the end is kept by this frame's own observer, before the frame is painted.
     const look = () => {
-      if (sizedAll(boxes) || performance.now() - t0 > SIZING_MAX_MS) return release();
+      if (opening.due(boxes, performance.now())) return release();
       raf = requestAnimationFrame(look);
     };
     raf = requestAnimationFrame(look);
     return () => {
       cancelAnimationFrame(raf);
+      cancelAnimationFrame(after);
       release();
+      cancelAnimationFrame(after);
+      opening.after();
     };
-  }, []);
+  }, [opening]);
 
   // Land at the end of an existing transcript before the first paint, or where the reader left it.
   useLayoutEffect(() => {
@@ -501,14 +548,6 @@ export function Timeline({ sessionId }: { sessionId: string }) {
     let snap = 0;
     // The newest words and where they stood in the layout at the last change (follow.ts `endFollow`).
     let words: Mark[] = [];
-    // Where the view stood when they were read, as it was drawn at the end of that change: the scroll
-    // and the room above the conversation. What moved the newest words on screen since then is read
-    // against this (follow.ts `endMoved`), never against `lastTop`: a scroll the browser made by itself
-    // in between (scroll anchoring keeping the view's text in place while a widget above it got its
-    // height, the scroll event that reported it moving `lastTop` along) read as no move of the scroll
-    // while the words had moved down in the layout, and the conversation was thrown up by the widget's
-    // growth and glided back down (12 px, a cold open of a long chat with a widget in its last turn).
-    let wordsView = { scroll: 0, snap: 0 };
     /**
      * The end is kept, and when the change was at the end (follow.ts `endFollow`) the conversation is
      * drawn where it stood and follows on one spring (stack-glide.ts `followY`): a streamed line or a
@@ -544,7 +583,7 @@ export function Timeline({ sessionId }: { sessionId: string }) {
       }
       const d = endFollow(endMoved(el.scrollTop, snap, prevView), mark?.at ?? null, mark ? layoutTop(mark.el, inner) : null, el.clientHeight);
       const stands = d ? standsAtEnd(inner) : null;
-      if (d && live.current && !reducedMotion() && stands !== 'tail' && !heldLive(inner, el)) {
+      if (stands !== 'tail' && followsByGlide({ d, live: live.current, opening: opening.quiet(), reduced: reducedMotion() }) && !heldLive(inner, el)) {
         // The live line keeps its place on screen while what grew above it rises (r02: the conversation
         // stepped up by the new lines in one frame, or the line was carried down 23 px and rose again).
         // It is held by the follow's own path the other way, on its row's ink (timeline.css
@@ -651,10 +690,10 @@ export function Timeline({ sessionId }: { sessionId: string }) {
       room.current = el.scrollHeight - el.clientHeight - el.scrollTop;
       glideTail();
       const prevWords = words;
-      const prevView = wordsView;
+      const prevView = wordsView.current;
       words = stuck.current ? newestWords(inner) : [];
       // Read once this change is done: the scroll it drew the newest words with (below).
-      const viewed = () => (wordsView = { scroll: el.scrollTop, snap });
+      const viewed = () => (wordsView.current = { scroll: el.scrollTop, snap });
       if (restoreTo.current !== null && restore()) return void viewed();
       if (stuck.current) {
         if (resized) pin();
@@ -669,7 +708,7 @@ export function Timeline({ sessionId }: { sessionId: string }) {
           const moved = el.scrollTop - top;
           // From where the conversation is drawn: a glide that still waits or runs (the card before was
           // just answered) is taken into this one, never played over it.
-          if (moved > 0.5) glideY(inner, moved, undefined, byTray ? { ms: riseMs(moved), ease: RISE } : { ms: glideMs(moved) });
+          if (moved > 0.5) pinAfter(glideY(inner, moved, undefined, byTray ? { ms: riseMs(moved), ease: RISE } : { ms: glideMs(moved) }));
         } else if (taller) follow();
         else if (standInRising(chat.current) && live.current && !glide.current.raf && !reducedMotion() && standInBelow(inner, prevWords)) {
           // A sent message's card was laid out at the end (stand-in.ts): the end is kept in this frame
@@ -689,7 +728,7 @@ export function Timeline({ sessionId }: { sessionId: string }) {
             // conversation by more than about 12 px, where the dock's curve took the 121 px of a one-line
             // message at 26 to 66 px between two presented frames. The send's line waits for it: it
             // reaches the card's place once the last lines are out of it (composer/flight.ts `riseWait`).
-            if (moved <= el.clientHeight) glideY(inner, moved, undefined, { ms: riseMs(moved), ease: RISE });
+            if (moved <= el.clientHeight) pinAfter(glideY(inner, moved, undefined, { ms: riseMs(moved), ease: RISE }));
           }
         } else if (docked) {
           // The conversation comes down with the dock (held with it when a card or a queue row left by
@@ -705,28 +744,30 @@ export function Timeline({ sessionId }: { sessionId: string }) {
     ro.observe(inner, { box: 'border-box' });
     ro.observe(el);
     return () => ro.disconnect();
-  }, [follow, glideTail, pin, restore]);
+  }, [follow, glideTail, pin, pinAfter, restore, opening]);
 
   // Only the reader lets go of the end. Layout moving the scroll position (rows above built
   // or settling to their real height, scroll anchoring, the dock resizing) never does.
   const intent = useRef(0);
   const dragging = useRef(false);
-  /**
-   * The pointer rests on a widget's frame (or a code block's preview): a wheel there goes to the frame's
-   * own document, never to this scroller's wheel listener, and reaches the conversation by chaining as a
-   * scroll alone. Read as layout pulling the view up, it was pinned straight back to the end: at the end
-   * of a chat whose last turn holds a tall widget the wheel did nothing at all (the owner, 6 Dec: "it
-   * holds me stuck"). Known from the scroller's own pointerover, which names the frame as its target.
-   */
-  const overFrame = useRef(false);
+  /** When a widget's frame last told of a wheel over it (ms; `onFrameWheel`), and the last time the view was pinned back as pulled up by layout. */
+  const frameWheeled = useRef(0);
+  const pulled = useRef<{ at: number; by: number } | null>(null);
+  /** When "Jump to latest" last sent the view to the end (ms): it travels there in sight. */
+  const jumped = useRef(0);
   /** The scroller's height and view at the last scroll event (`onScroll`: whether anything was laid out since). */
   const seen = useRef({ h: 0, c: 0 });
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
     const mark = () => (intent.current = performance.now());
-    const onOver = (e: PointerEvent) => (overFrame.current = (e.target as Element | null)?.tagName === 'IFRAME');
-    const onLeave = () => (overFrame.current = false);
+    // The reader's own signs give up a reading place still to be restored, here, where they are heard: its
+    // timer must not take the view to the end after that. A scroll never does (`onScroll`): while the place
+    // waits, the content grows and scrolls by itself.
+    const moved = () => {
+      mark();
+      restoreTo.current = null;
+    };
     // Scrolling up with the wheel lets go at once, before the scroll event arrives. Nothing here
     // reads the layout or writes to the page: a wheel arrives every few ms during a flick, and a
     // style change on the conversation's root here (it once switched hover off while scrolling)
@@ -740,12 +781,30 @@ export function Timeline({ sessionId }: { sessionId: string }) {
       if (e.deltaY < 0 && room.current > 1) stuck.current = false;
     };
     const onKey = (e: KeyboardEvent) => {
-      if (/^(Arrow(Up|Down)|Page(Up|Down)|Home|End| )$/.test(e.key)) mark();
+      if (/^(Arrow(Up|Down)|Page(Up|Down)|Home|End| )$/.test(e.key)) moved();
     };
-    const down = () => {
+    const down = (e: PointerEvent) => {
       dragging.current = true;
       mark();
+      // The scroll bar (the scroller itself, past its content's width): the reader moves the view.
+      if (e.target === el && e.offsetX >= el.clientWidth) restoreTo.current = null;
     };
+    // A wheel over a widget's frame in this conversation: the frame heard it and says so (genui/host.ts); the
+    // conversation scrolls by it and hears no wheel of its own. It counts as the reader's for the scroll that
+    // follows; the frames keep the pointer until that scroll comes (a widget's own scroller may have taken it).
+    const offFrameWheel = onFrameWheel((frame, dir) => {
+      if (!el.contains(frame)) return;
+      const now = performance.now();
+      const { undo } = frameWheel(dir, now, stuck.current ? pulled.current : null);
+      intent.current = frameWheeled.current = now;
+      pulled.current = null;
+      if (!undo) return;
+      // The scroll was here before the word and was pinned back as layout's: the reader's step, again.
+      stuck.current = false;
+      el.scrollTop -= undo;
+      lastTop.current = wordsView.current.scroll = el.scrollTop;
+      readerScrolls();
+    });
     const up = () => (dragging.current = false);
     // Opening something (a turn's steps, a step's details) grows the content under the pointer:
     // the reader is reading there, so the view stays where it is instead of following the end.
@@ -755,20 +814,17 @@ export function Timeline({ sessionId }: { sessionId: string }) {
     };
     el.addEventListener('click', onClick, true);
     el.addEventListener('wheel', onWheel, { passive: true });
-    el.addEventListener('touchmove', mark, { passive: true });
+    el.addEventListener('touchmove', moved, { passive: true });
     el.addEventListener('keydown', onKey);
     el.addEventListener('pointerdown', down);
-    el.addEventListener('pointerover', onOver, { passive: true });
-    el.addEventListener('pointerleave', onLeave, { passive: true });
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', up);
     return () => {
-      el.removeEventListener('pointerover', onOver);
-      el.removeEventListener('pointerleave', onLeave);
+      offFrameWheel();
       window.removeEventListener('pointercancel', up);
       el.removeEventListener('click', onClick, true);
       el.removeEventListener('wheel', onWheel);
-      el.removeEventListener('touchmove', mark);
+      el.removeEventListener('touchmove', moved);
       el.removeEventListener('keydown', onKey);
       el.removeEventListener('pointerdown', down);
       window.removeEventListener('pointerup', up);
@@ -790,20 +846,22 @@ export function Timeline({ sessionId }: { sessionId: string }) {
     if (!el) return;
     const top = el.scrollTop;
     const dist = el.scrollHeight - top - el.clientHeight;
-    const byReader = dragging.current || performance.now() - intent.current < 600;
+    const now = performance.now();
+    const byReader = dragging.current || now - intent.current < INTENT_MS;
     // Laid out since the last scroll: the scroller's height or view changed (follow.ts `unheardReader`).
     const laidOut = el.scrollHeight !== seen.current.h || el.clientHeight !== seen.current.c;
     seen.current = { h: el.scrollHeight, c: el.clientHeight };
-    // The reader's though no wheel was heard here: a wheel over a widget's frame (`overFrame`), or a scroll up
-    // that no layout can have made.
-    const fromFrame = unheardReader({ heard: byReader, overFrame: overFrame.current, laidOut, top, lastTop: lastTop.current });
-    // A reading place still to be restored waits for the content, unless the reader moved meanwhile (the
-    // keys, the scroll bar, a wheel over a frame): its timer must not take the view to the end after that.
-    // (Only the reader's own signs here: the content grows meanwhile.)
+    // The reader's though no wheel was heard here: a scroll up that no layout can have made.
+    const fromFrame = unheardReader({ heard: byReader, laidOut, top, lastTop: lastTop.current });
+    // A reading place still to be restored waits for the content, which grows and scrolls by itself
+    // meanwhile: no scroll gives it up. The reader's own signs do, where they are heard (the wheel, the keys,
+    // a touch, the scroll bar); a wheel over a widget's frame is heard only as its word and this scroll.
     if (restoreTo.current !== null) {
-      if (!byReader && !(fromFrame && overFrame.current)) return;
+      if (now - frameWheeled.current >= INTENT_MS) return;
       restoreTo.current = null;
     }
+    // Travelled in sight, with no layout behind it: not growth to follow at the next change (`wordsView`).
+    if (travelledInSight({ byReader: byReader || now - jumped.current < 1000, laidOut })) wordsView.current.scroll = top;
     room.current = dist;
     scrolled.current = performance.now();
     // A scroll the reader made (also one a wheel over a widget handed on to the conversation), not
@@ -815,7 +873,9 @@ export function Timeline({ sessionId }: { sessionId: string }) {
         // The rest of the gesture is the reader's too (the frames let it through from now on).
         if (fromFrame) intent.current = performance.now();
       } else if (stuck.current) {
-        // Pulled up by layout while following the end: go straight back.
+        // Pulled up by layout while following the end: go straight back. (Should a widget's frame say within
+        // a moment that it was a wheel over it, the step is the reader's and is made again: `frameWheel`.)
+        pulled.current = { at: now, by: lastTop.current - top };
         pin();
         return;
       }
@@ -839,6 +899,8 @@ export function Timeline({ sessionId }: { sessionId: string }) {
     stuck.current = true;
     setAway(false);
     lastTop.current = el.scrollTop;
+    // The view travels there in sight (`wordsView`).
+    jumped.current = performance.now();
     el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
   }, []);
 

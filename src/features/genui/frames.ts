@@ -39,5 +39,27 @@ function rest() {
   for (const f of frames) f.style.pointerEvents = '';
 }
 
+/** Who hears of a wheel over a frame (the conversations on screen). */
+const wheelers = new Set<(frame: HTMLIFrameElement, dir: number) => void>();
+
+/**
+ * Hears of every wheel over a widget's frame (host.ts): the frame that took it and the way it turned
+ * (-1 up, 1 down). The wheel itself never reaches the app (the frame is another document); the
+ * conversation scrolls by it all the same, and reads that scroll as the reader's by this word
+ * (Timeline.tsx). The returned function stops listening.
+ */
+export function onFrameWheel(fn: (frame: HTMLIFrameElement, dir: number) => void): () => void {
+  wheelers.add(fn);
+  return () => {
+    wheelers.delete(fn);
+  };
+}
+
+/** A frame said it heard a wheel (host.ts, inside the frame's message budget). */
+export function frameWheeled(frame: HTMLIFrameElement, dir: unknown) {
+  const d = typeof dir === 'number' && dir < 0 ? -1 : 1;
+  for (const fn of wheelers) fn(frame, d);
+}
+
 /** For tests: whether frames ignore the pointer now. */
 export const framesPassThrough = () => scrolling;

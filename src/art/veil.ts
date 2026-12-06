@@ -414,6 +414,8 @@ export interface VeilSwitch {
   /** What comes: unseen until the veil is solid, then there, rising `rise` px as it resolves. */
   show?: HTMLElement[];
   rise?: number;
+  /** What stands on the solid veil should this reveal have to wait long (`veilHold`); as `veilCover`'s. */
+  waiting?: () => HTMLElement | null;
 }
 
 export interface VeilRun {
@@ -430,15 +432,104 @@ const quiet = (p: Promise<unknown>) =>
     () => {},
   );
 
+// ── a reveal that waits for what it shows ──
+
+/** What asked a host's reveal to wait (`veilHold`): elements inside the view that is to come. */
+const holds = new WeakMap<HTMLElement, Set<HTMLElement>>();
+/** A reveal that waits: its switch, the cover it waits under, and what its caller was promised. */
+interface Waiting {
+  sw: VeilSwitch;
+  cover: Cover;
+  settle: (run: VeilRun) => void;
+  cap: number;
+}
+const waitings = new WeakMap<HTMLElement, Waiting>();
+/** The longest a reveal waits for a hold (ms): whoever holds has a shorter bound of its own (Timeline.tsx `SIZING_MAX_MS`). */
+export const VEIL_HOLD_MAX = 2500;
+
+/**
+ * Asks the reveal that shows `el` (something inside a view of `host`) to wait: the cover stays solid
+ * over the new view until the returned function is called, then uncovers as ever. For a conversation
+ * that opens on a widget this window draws for the first time (Timeline.tsx `holdForWidgets`): its
+ * height is not known until its frame has drawn it, and the conversation resolves once, complete, in
+ * its final place, instead of onto an empty column, a skeleton and then the text. A reveal that shows
+ * another view never waits for it; nothing waits longer than `VEIL_HOLD_MAX`. Without a veil (the
+ * launch, reduced motion, a view already uncovered) it holds nothing: the caller keeps its own cover.
+ */
+export function veilHold(host: HTMLElement | null, el: HTMLElement): () => void {
+  if (!host) return () => {};
+  let set = holds.get(host);
+  if (!set) holds.set(host, (set = new Set()));
+  set.add(el);
+  return () => {
+    if (!set.delete(el)) return;
+    revealWaiting(host);
+  };
+}
+
+/** Whether something in what `sw` shows asked the reveal to wait. */
+function heldFor(host: HTMLElement, sw: VeilSwitch): boolean {
+  const set = holds.get(host);
+  if (!set?.size || !sw.show?.length) return false;
+  for (const el of set) if (el.isConnected && sw.show.some((v) => v.contains(el))) return true;
+  return false;
+}
+
+/** The reveal that waited on `host` goes, once nothing holds it (`force`: its time is up). */
+function revealWaiting(host: HTMLElement, force = false) {
+  const w = waitings.get(host);
+  if (!w || (!force && heldFor(host, w.sw))) return;
+  // Another change of view took the cover over meanwhile: its own reveal carries this switch along.
+  if (covers.get(host) !== w.cover) return;
+  waitings.delete(host);
+  window.clearTimeout(w.cap);
+  w.settle(revealNow(host, w.cover, w.sw));
+}
+
+/** A reveal asked for while another still waited takes that one's switch along: what it hid stays hidden, what comes is the newer. */
+export function mergeSwitch(old: VeilSwitch, now: VeilSwitch): VeilSwitch {
+  const fresh = !!now.show?.length;
+  const show = fresh ? now.show : old.show;
+  const hide = [...new Set([...(old.hide ?? []), ...(now.hide ?? [])])].filter((el) => !show?.includes(el));
+  return { hide, show, rise: fresh ? now.rise : old.rise, waiting: now.waiting ?? old.waiting };
+}
+
 /**
  * Uncovers `host` (covered by `veilCover`): at once when the cover is solid, else the moment it
  * is. Every part is an animation on the cover's own clock: what goes and what comes switch on the
  * frame the veil is solid, however late the page's script runs. Without a cover (reduced motion)
- * nothing is animated and both promises are settled.
+ * nothing is animated and both promises are settled. While something in the view that comes holds
+ * the reveal (`veilHold`), the cover stays (a quick one goes on to solid) and both promises settle
+ * with the reveal that follows.
  */
 export function veilReveal(host: HTMLElement | null, sw: VeilSwitch = {}): VeilRun {
-  const cover = host ? covers.get(host) : undefined;
-  if (!host || !cover) return SETTLED;
+  let cover = host ? covers.get(host) : undefined;
+  const waited = host ? waitings.get(host) : undefined;
+  if (host && waited) {
+    waitings.delete(host);
+    window.clearTimeout(waited.cap);
+    sw = mergeSwitch(waited.sw, sw);
+  }
+  let run = SETTLED;
+  if (host && cover) {
+    if (heldFor(host, sw)) {
+      // Solid for the wait: the old view must not show through a quick cover for as long as a widget takes.
+      if (cover.peak < 4) {
+        veilCover(host, { waiting: sw.waiting });
+        cover = covers.get(host) ?? cover;
+      }
+      let settle!: (r: VeilRun) => void;
+      const real = new Promise<VeilRun>((r) => (settle = r));
+      const cap = window.setTimeout(() => revealWaiting(host, true), VEIL_HOLD_MAX);
+      waitings.set(host, { sw, cover, settle, cap });
+      run = { solid: quiet(real.then((r) => r.solid)), done: quiet(real.then((r) => r.done)) };
+    } else run = revealNow(host, cover, sw);
+  }
+  waited?.settle(run);
+  return run;
+}
+
+function revealNow(host: HTMLElement, cover: Cover, sw: VeilSwitch): VeilRun {
   cover.revealing = true;
   // How long until solid. A cover made in this same task has not started: it starts now, with these.
   // Everything below is pinned to this moment (`pin`): left to start by itself, an animation starts
@@ -542,8 +633,8 @@ export function veilFramed(host: HTMLElement | null): boolean {
   return !!c && !c.revealing && c.framed;
 }
 
-/** Whether a cover is on `host` and still waits for its reveal. */
+/** Whether a cover is on `host` and still waits for its reveal to be asked for (one that was asked for and waits, `veilHold`, is not held). */
 export function veilHeld(host: HTMLElement | null): boolean {
   const c = host ? covers.get(host) : undefined;
-  return !!c && !c.revealing;
+  return !!c && !c.revealing && !waitings.has(host!);
 }
