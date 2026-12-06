@@ -18,6 +18,14 @@ import { isAbsolutePath, sameFile } from './from-root';
 
 type Phone = PermissionRequest & { incomplete?: true };
 
+/**
+ * A request of Sable's own tools (starting chats, a message to another chat, a move, Spare, a faster speed):
+ * its allowing keys wait until the request was read to its end, as on the desktop. Deny always answers.
+ */
+export function readWholeFirst(req: Pick<Phone, 'toolName'>): boolean {
+  return /^(mcp__sable__)?sable_(chats|accounts|app)$/.test(req.toolName ?? '');
+}
+
 /** The keys a permission sheet offers: allowing ones only when the phone was shown all of it. */
 export function permissionKeys(req: Phone): { grants: PermissionOption[]; denials: PermissionOption[]; desktopOnly: boolean } {
   const rank = (o: PermissionOption) => (o.tone === 'allow' ? 0 : o.tone === 'always' ? 1 : 2);

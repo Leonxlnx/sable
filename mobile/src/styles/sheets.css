@@ -788,6 +788,13 @@
   overflow-wrap: anywhere;
 }
 
+/* The end of a request's words (Prompts.tsx): once it stood above the keys, a request of Sable's own tools may be allowed. */
+.ask-end {
+  display: block;
+  height: 1px;
+  margin-top: -1px;
+}
+
 .ask-count {
   flex-shrink: 0;
   height: 26px;

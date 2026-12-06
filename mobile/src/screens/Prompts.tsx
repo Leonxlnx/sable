@@ -7,7 +7,7 @@ import { fromRoot } from '@m/lib/from-root';
 import { questionHop } from '@m/lib/question-hop';
 import { conn } from '@m/lib/conn';
 import { diffRows, renderMarkdown } from '@m/lib/md';
-import { answerCall, changeLabels, fileLabel, keysInRow, keysInWideRow, optionKey, patchLines, peekLines, permissionKeys, questionKey, questionsDesktopOnly, scopeOf } from '@m/lib/asks';
+import { answerCall, changeLabels, fileLabel, keysInRow, keysInWideRow, optionKey, patchLines, peekLines, permissionKeys, questionKey, questionsDesktopOnly, readWholeFirst, scopeOf } from '@m/lib/asks';
 import { haptic } from '@m/lib/native';
 import { sessionData, setState, useStore } from '@m/lib/store';
 import { permissionShown } from '@m/lib/shown';
@@ -116,6 +116,19 @@ export function PermissionBody({ sid, req, more, onLater, laterLabel = 'Later' }
   const [note, setNote] = useState<PermissionOption | null>(null);
   const [message, setMessage] = useState('');
   useEffect(() => (note ? pushBack(() => (setNote(null), true)) : undefined), [note]);
+  // A request of Sable's own tools is allowed only once it was read to its end (as on the desktop): the
+  // end of its words must have stood above the keys once. Deny always answers.
+  const [seen, setSeen] = useState(() => !readWholeFirst(req));
+  const endRef = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const end = endRef.current;
+    if (seen || !end) return;
+    const keys = Math.round(end.closest('.ask')?.querySelector('.ask-actions-wrap')?.getBoundingClientRect().height ?? 0);
+    const io = new IntersectionObserver((list) => list.some((e) => e.isIntersecting) && setSeen(true), { rootMargin: `0px 0px -${keys}px 0px` });
+    io.observe(end);
+    return () => io.disconnect();
+  }, [seen]);
+  const held = (o: PermissionOption) => !seen && o.tone !== 'deny';
   // This card is on screen: what a mode change from this phone may answer (lib/shown.ts).
   useEffect(() => permissionShown(sid, req), [sid, req]);
   const answer = async (o: PermissionOption, msg?: string) => {
@@ -130,6 +143,7 @@ export function PermissionBody({ sid, req, more, onLater, laterLabel = 'Later' }
     }
   };
   const choose = (o: PermissionOption) => {
+    if (held(o)) return;
     if (o.tone === 'deny' && req.allowFeedback) {
       haptic('tap');
       setNote(o);
@@ -163,6 +177,7 @@ export function PermissionBody({ sid, req, more, onLater, laterLabel = 'Later' }
         <div className="ask-titles">
           <h2 className="ask-title">{req.title}</h2>
           {req.description && req.description !== req.title && <p className="ask-sub">{req.description}</p>}
+          <span ref={endRef} className="ask-end" aria-hidden />
         </div>
         {more > 0 && <span className="ask-count num">+{more}</span>}
         {/* r05: the one quiet action at the head's far end, as the question's Skip: the foot holds the answers alone */}
@@ -313,7 +328,7 @@ export function PermissionBody({ sid, req, more, onLater, laterLabel = 'Later' }
                   equal quiet keys (r05: a hairline, no fill); Later stands at the head's far end. */}
               {(() => {
                 const key = (o: (typeof grants)[number], cls: string) => (
-                  <button key={o.id} type="button" className={`btn ask-btn ${cls}`} disabled={!!busy && busy !== o.id} data-busy={busy === o.id || undefined} onClick={() => choose(o)}>
+                  <button key={o.id} type="button" className={`btn ask-btn ${cls}`} disabled={(!!busy && busy !== o.id) || held(o)} data-busy={busy === o.id || undefined} onClick={() => choose(o)}>
                     {/* the word stays, unseen, under the dots: a key as wide as its words (a tablet's row) keeps its
                         width while it answers, so the keys beside it do not shift (review r07) */}
                     {busy === o.id ? (
