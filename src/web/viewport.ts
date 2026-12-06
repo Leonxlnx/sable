@@ -1,3 +1,6 @@
+import { useStore } from '../state/store';
+import { isDrawer } from './drawer';
+
 /**
  * The visible part of the page in a paired browser (`window.visualViewport`): its height and how far the
  * browser panned it, as `--vvh` and `--vvt` on the root, so the window stands exactly in it (web.css). An
@@ -9,16 +12,53 @@ export function keyboardUp(viewportHeight: number, windowHeight: number): boolea
   return windowHeight - viewportHeight > 120;
 }
 
+/**
+ * The sidebar while the keyboard is up (a touch tablet held wide, the drawer's width or more): the keys leave
+ * about 500 px of height, and the sidebar beside the chat took a third of the width from the composer and the
+ * turn being written. It folds as the keyboard comes up and comes back as the keyboard goes, only if it was
+ * the keyboard that folded it (`folded`). Never while the focus is inside the sidebar (`inside`: a name being
+ * edited there raised the keys, and folding would hide the field being typed in), and never without touch
+ * (`touch`: a desktop browser's pinch zoom also shrinks the visible page). Pure; a change the person makes
+ * while the keys stay up clears `folded` (startViewport's subscription), so it is never undone.
+ */
+export function keysSidebar(up: boolean, wasUp: boolean, open: boolean, folded: boolean, inside = false, touch = true): { open: boolean; folded: boolean } {
+  if (up && !wasUp) return open && touch && !inside ? { open: false, folded: true } : { open, folded: false };
+  if (!up && wasUp) return folded && !open ? { open: true, folded: false } : { open, folded: false };
+  return { open, folded: folded && !open };
+}
+
 export function startViewport() {
   const vv = window.visualViewport;
   const root = document.documentElement;
   let frame = 0;
+  let wasUp = false;
+  let folded = false;
+  // The sidebar's state as this code last set it: any other change is the person's, and ends the fold.
+  let ours: boolean | null = null;
+  useStore.subscribe((st) => {
+    if (ours === null || st.ui.sidebarOpen === ours) return;
+    ours = null;
+    folded = false;
+  });
   const apply = () => {
     frame = 0;
     const h = vv ? vv.height : window.innerHeight;
+    const up = keyboardUp(h, window.innerHeight);
     root.style.setProperty('--vvh', `${Math.round(h)}px`);
     root.style.setProperty('--vvt', `${Math.round(Math.max(0, vv?.offsetTop ?? 0))}px`);
-    root.style.setProperty('--web-sab', keyboardUp(h, window.innerHeight) ? '0px' : 'env(safe-area-inset-bottom, 0px)');
+    root.style.setProperty('--web-sab', up ? '0px' : 'env(safe-area-inset-bottom, 0px)');
+    if (up) root.dataset.keys = '';
+    else delete root.dataset.keys;
+    // Below the drawer's width the sidebar is a drawer that is closed anyway (web/drawer.ts).
+    const s = useStore.getState();
+    const inside = !!document.activeElement?.closest?.('.app-side');
+    const next = keysSidebar(up, wasUp, s.ui.sidebarOpen, folded, inside, 'touch' in root.dataset);
+    wasUp = up;
+    folded = next.folded;
+    if (next.open !== s.ui.sidebarOpen && !isDrawer()) {
+      ours = next.open;
+      s.setUi({ sidebarOpen: next.open });
+    } else if (!folded) ours = null;
   };
   const soon = () => {
     if (!frame) frame = requestAnimationFrame(apply);

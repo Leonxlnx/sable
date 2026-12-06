@@ -1285,7 +1285,7 @@ export interface SelfMark {
   said?: string[];
 }
 
-export type SelfIcon = 'pin' | 'archive' | 'rename' | 'chat' | 'send' | 'read' | 'mute' | 'project' | 'account' | 'reset' | 'backdrop' | 'settings' | 'model' | 'panel';
+export type SelfIcon = 'pin' | 'archive' | 'rename' | 'chat' | 'start' | 'send' | 'spare' | 'speed' | 'read' | 'mute' | 'project' | 'account' | 'reset' | 'backdrop' | 'settings' | 'model' | 'panel';
 
 /** The only methods an undo may call. */
 export const SELF_UNDO_METHODS = ['session.update', 'session.rename', 'group.remove', 'group.rename', 'project.arrange', 'project.pin', 'app.setSettings', 'session.setModel', 'session.setEffort', 'session.setSpeed'] as const;
@@ -1320,7 +1320,10 @@ export function selfUndoable(mark: SelfMark | undefined, sessionId: string, now:
  * own facts on a line of their own (agent, folder, mode, account: nothing the agent wrote), and the message.
  */
 export interface SelfAsk {
-  lines: { head: string; facts?: string; text?: string }[];
+  /** `parts`: the facts one by one, in a fixed order per kind of request (`facts` is them joined, for older readers). */
+  lines: { head: string; facts?: string; parts?: string[]; text?: string }[];
+  /** The card's mark: what is asked (start chats, send a message, move a chat, hold one for spare quota, a speed). */
+  icon?: SelfIcon;
 }
 
 /** What a window is asked to show for the agent (`app.show`): a chat, a side panel tab, a Settings page. */

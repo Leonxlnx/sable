@@ -165,7 +165,7 @@ describe('sable_chats', () => {
     const { app, rt, chat, run } = await start();
     const a = await chat('Alpha');
     const pin = await run('sable_chats', { action: 'pin', chats: [a.id] });
-    expect(pin.step.self?.change).toBe('Pinned "Alpha"');
+    expect(pin.step.self?.change).toBe('Pinned “Alpha”');
     expect(await app.call('self.undo', { sessionId: rt.id, itemId: pin.step.id })).toEqual({ ok: true });
     expect(a.meta.pinned).toBe(false);
     expect(rt.get<ToolItem>(pin.step.id)?.self?.undone).toBe(true);
@@ -173,7 +173,7 @@ describe('sable_chats', () => {
 
     const rename = await run('sable_chats', { action: 'rename', chat: a.id, title: '  Renamed\nnow  ' });
     expect(a.meta.title).toBe('Renamed now');
-    expect(rename.step.self?.change).toBe('Renamed "Alpha" to "Renamed now"');
+    expect(rename.step.self?.change).toBe('Renamed “Alpha” to “Renamed now”');
     await app.call('self.undo', { sessionId: rt.id, itemId: rename.step.id });
     expect(a.meta.title).toBe('Alpha');
 
@@ -181,7 +181,7 @@ describe('sable_chats', () => {
     expect(a.meta.archived).toBe(true);
     const unarchive = await run('sable_chats', { action: 'unarchive', chats: [a.id] });
     expect(a.meta.archived).toBe(false);
-    expect(unarchive.step.self?.change).toBe('Unarchived "Alpha"');
+    expect(unarchive.step.self?.change).toBe('Unarchived “Alpha”');
     await run('sable_chats', { action: 'mute', chats: [a.id] });
     expect(a.meta.muted).toBe(true);
     await run('sable_chats', { action: 'unread', chats: [a.id] });
@@ -202,7 +202,7 @@ describe('sable_chats', () => {
     const g = app.store.state.groups!.find((x) => x.name === 'Release work')!;
     expect(app.store.state.projects.find((p) => p.path === folder)?.group).toBe(g.id);
     const moved = await run('sable_chats', { action: 'move_folder', folder: second, project: g.id });
-    expect(moved.step.self?.change).toBe('Moved "site" into "Release work"');
+    expect(moved.step.self?.change).toBe('Moved “site” into “Release work”');
     expect(app.store.state.projects.find((p) => p.path === second)?.group).toBe(g.id);
     await app.call('self.undo', { sessionId: rt.id, itemId: moved.step.id });
     expect(app.store.state.projects.find((p) => p.path === second)?.group).toBeUndefined();
@@ -245,7 +245,7 @@ describe('sable_chats', () => {
       expect(agentOrigin(first)).toEqual({});
     }
     // Sable's facts stand on their own line: the agent, where, the mode and the account it starts on.
-    expect(req.detail.selfAsk?.lines[0]).toMatchObject({ head: '"Release notes"', facts: expect.stringMatching(/^Demo · a folder of its own · Ask first · on /) });
+    expect(req.detail.selfAsk?.lines[0]).toMatchObject({ head: '“Release notes”', facts: expect.stringMatching(/^Demo · a folder of its own · Ask first · on /) });
     expect(r.step.self?.said).toEqual(['Draft the release notes.\nPlain words.', 'Check the links.']);
     expect(r.step.self?.change).toBe('Started 2 chats');
     expect(rt.meta.mode).toBe('default');
@@ -300,7 +300,7 @@ describe('sable_chats', () => {
     expect(yes.asked()?.detail.selfAsk?.lines[0].text).toBe('Please rebase on main.');
     await until(() => other.items.some((i) => i.type === 'user' && i.text.endsWith('\n\nPlease rebase on main.')), 'the message in the other chat');
     expect(other.items.find((i): i is UserItem => i.type === 'user')!.text.startsWith('From the agent of the chat "This chat" in Sable, not from the person:')).toBe(true);
-    expect(r.step.self).toMatchObject({ change: 'Sent a message to "Target"', icon: 'send', chat: other.id });
+    expect(r.step.self).toMatchObject({ change: 'Sent a message to “Target”', icon: 'send', chat: other.id });
     expect((await run('sable_chats', { action: 'send', chat: rt.id, message: 'me' })).ok).toBe(false);
     void app;
   });
@@ -336,9 +336,9 @@ describe('sable_accounts', () => {
     const yes = answer('allow');
     const r = await run('sable_accounts', { action: 'move', chat: other.id, account: 'Work' });
     expect(r.ok).toBe(true);
-    expect(yes.asked()?.title).toBe('Move "Resting chat" to Work');
+    expect(yes.asked()?.title).toBe('Move “Resting chat” to Work');
     await until(() => other.meta.accountId === work.id, 'the move');
-    expect(r.step.self?.change).toBe('Moved "Resting chat" to Work');
+    expect(r.step.self?.change).toBe('Moved “Resting chat” to Work');
     // This chat is the one at work: it moves when its turn is over, as a pick in the account menu does.
     const self = await run('sable_accounts', { action: 'move', account: work.id });
     yes.off();
@@ -462,7 +462,7 @@ describe('the Demo agent', () => {
     await app.call('session.send', { sessionId: rt.id, text: 'organize my sidebar' });
     await until(() => rt.meta.status === 'idle' && rt.items.some((i) => i.type === 'text' && /pinned the two chats/.test(i.text)), 'the organize turn', 15_000);
     const marks = rt.items.filter((i): i is ToolItem => i.type === 'tool' && !!i.self).map((i) => i.self!.change);
-    expect(marks).toEqual(['Pinned 2 chats', 'Made the project "Atlas"']);
+    expect(marks).toEqual(['Pinned 2 chats', 'Made the project “Atlas”']);
     const atlas = app.store.state.groups?.find((g) => g.name === 'Atlas');
     expect(app.store.state.projects.filter((p) => p.group === atlas?.id)).toHaveLength(1);
     // Its Undo takes the project away again and leaves the folder loose.
@@ -565,8 +565,8 @@ describe('after the review of round 1', () => {
     yes.off();
     expect(r.ok).toBe(true);
     const line = yes.asked()!.detail.selfAsk!.lines[0];
-    expect(line.head).toBe('To "notes" · Claude Code · Plan"');
-    expect(line.facts).toMatch(/^Demo · proj · Ask first · on [^·]+ · at rest$/);
+    expect(line.head).toBe('To “notes" · Claude Code · Plan”');
+    expect(line.facts).toMatch(/^Demo · proj · Ask first · on [^·]+ · idle$/);
     expect(yes.asked()!.title).toBe('Send a message');
   });
 
@@ -663,7 +663,7 @@ describe('after the review of round 1', () => {
     swap.call = real;
     expect(s.ok).toBe(false);
     expect(s.text).toMatch(/^Started 1 chat: \S+ "One"\. Not started: "Two" \(the folder went\)\./);
-    expect(s.step.self?.change).toBe('Started "One"');
+    expect(s.step.self?.change).toBe('Started “One”');
   });
 
   it('the phone gets a change\'s words only, live and in pages', () => {
@@ -826,7 +826,7 @@ describe('after the review of round 2', () => {
     await until(() => busy.queue.length === 0, 'the queue let go of it');
     expect(busy.items.some((i) => i.type === 'user')).toBe(false);
     expect(busy.items.some((i) => i.type === 'notice' && i.text === 'A message from an agent was not delivered')).toBe(true);
-    expect(rt.items.some((i): i is NoticeItem => i.type === 'notice' && i.text.startsWith("A message from this chat's agent to \"Busy\" was not delivered") && i.level === 'warn')).toBe(true);
+    expect(rt.items.some((i): i is NoticeItem => i.type === 'notice' && i.text.startsWith("A message from this chat's agent to “Busy” was not delivered") && i.level === 'warn')).toBe(true);
   });
 
   it('a message from outside Sable only reads; a steer from another agent on its way narrows the call', async () => {
@@ -1215,7 +1215,7 @@ describe('after the verify of round 4', () => {
     const yes = answer('allow');
     expect((await run('sable_chats', { action: 'send', chat: plain.id, message: 'Run it.' })).ok).toBe(true);
     yes.off();
-    expect(yes.asked()!.detail.selfAsk!.lines[0].facts).toMatch(/^Demo · proj · Ask first · on [^·]+ · at rest$/);
+    expect(yes.asked()!.detail.selfAsk!.lines[0].facts).toMatch(/^Demo · proj · Ask first · on [^·]+ · idle$/);
   });
 
   it('a chat a race started on another account is removed again, with the folder made for it', async () => {

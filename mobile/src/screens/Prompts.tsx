@@ -13,6 +13,8 @@ import { sessionData, setState, useStore } from '@m/lib/store';
 import { permissionShown } from '@m/lib/shown';
 import { AutoHeight } from '@m/ui/AutoHeight';
 import { Icon, TOOL_ICON } from '@m/ui/icons';
+import { selfIcon } from '@m/lib/self-icon';
+import { selfAskShown } from '@shared/self-ask';
 import { StatusMark } from '@m/ui/marks';
 import { REVEAL, SNAP } from '@m/ui/motion';
 import { Sheet } from '@m/ui/Sheet';
@@ -167,19 +169,22 @@ export function PermissionBody({ sid, req, more, onLater, laterLabel = 'Later' }
   const labels = changeLabels(req, root);
   // Files a share would hand over, each by its whole path (one outside the chat's folder is allowed only by name here).
   const files = d.files?.length ? d.files : undefined;
+  const selfShown = d.selfAsk?.lines.length ? selfAskShown(d.selfAsk) : null;
   return (
     <Root.Provider value={root}>
     <div className="ask">
       <div className="ask-head">
         <span className="ask-glyph">
-          <Icon name={TOOL_ICON[req.kind] ?? 'tool'} size={18} />
+          <Icon name={d.selfAsk ? selfIcon(d.selfAsk.icon) : (TOOL_ICON[req.kind] ?? 'tool')} size={18} />
         </span>
         <div className="ask-titles">
           <h2 className="ask-title">{req.title}</h2>
           {d.selfAsk?.lines.length ? (
             // A request of Sable's own tools, as the desktop shows it: the head, Sable's facts on their own line, the message as written.
             <div className="ask-self">
-              {d.selfAsk.lines.map((l, i) => (
+              {/* Sable's facts that every part shares, said once (shared/self-ask.ts). */}
+              {selfShown?.shared && <p className="ask-self-facts">{selfShown.shared}</p>}
+              {(selfShown?.lines ?? d.selfAsk.lines).map((l, i) => (
                 <div key={i} className="ask-self-part">
                   <p className="ask-self-head">{l.head}</p>
                   {l.facts && <p className="ask-self-facts">{l.facts}</p>}

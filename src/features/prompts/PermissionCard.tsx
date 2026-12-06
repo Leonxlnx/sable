@@ -12,6 +12,8 @@ import { useStore } from '@/state/store';
 import { PathLabel } from '@/ui';
 import { usePromptKeys } from './keys';
 import { answerOrder, optionKeys } from '@/features/triage/deck';
+import { selfIcon } from '@/features/self/icons';
+import { selfAskShown } from '@shared/self-ask';
 
 
 /** One labelled value. Code (commands, patterns) is set in the code font; a path is a label in the UI font. */
@@ -143,10 +145,13 @@ export function PermissionSubject({ req, input, onSeen }: { req: PermissionReque
   const home = useStore((s) => s.home);
   const rel = (p?: string) => (p ? relPath(p, cwd, home) : p);
   // A request of Sable's own tools (starting chats, a message to one, a move): each part whole, the message as written.
-  if (d.selfAsk?.lines.length)
+  if (d.selfAsk?.lines.length) {
+    // Sable's facts that every part shares are said once, at the top; each chat keeps only its own.
+    const shown = selfAskShown(d.selfAsk);
     return (
       <FadeScroll className="pc-scroll pc-self scroll" expand onEnd={onSeen}>
-        {d.selfAsk.lines.map((l, i) => (
+        {shown.shared && <div className="pc-self-facts pc-self-shared">{shown.shared}</div>}
+        {shown.lines.map((l, i) => (
           <div key={i} className="pc-self-item">
             <div className="pc-self-head">{l.head}</div>
             {l.facts && <div className="pc-self-facts">{l.facts}</div>}
@@ -155,6 +160,7 @@ export function PermissionSubject({ req, input, onSeen }: { req: PermissionReque
         ))}
       </FadeScroll>
     );
+  }
   switch (req.kind) {
     case 'bash':
       return d.command ? (
@@ -244,7 +250,8 @@ export function PermissionCard({ sessionId, req, more }: { sessionId: string; re
   const primary = optionKeys(req.options).allow ?? req.options[0];
   // The deck's order: no apart on the left, the plain allow last on the right.
   const { no, yes } = answerOrder(req.options);
-  const tool = TOOL_ICON[req.kind] ?? TOOL_ICON.other;
+  // A request of Sable's own tools wears the mark of what it asks (start chats, send, move, spare).
+  const mark = req.detail.selfAsk ? selfIcon(req.detail.selfAsk.icon) : (TOOL_ICON[req.kind] ?? TOOL_ICON.other).icon;
 
   const respond = (o: PermissionOption, msg?: string) => {
     if (sent) return;
@@ -284,12 +291,14 @@ export function PermissionCard({ sessionId, req, more }: { sessionId: string; re
       disabled={sent || held(o)}
       className={o === primary ? 'btn btn-primary' : o.tone === 'deny' ? 'btn btn-ghost' : 'btn'}
       data-tone={o.tone}
-      title={held(o) ? 'Read the whole request first' : o.hint ? `${o.label}. ${o.hint}` : o.label}
+      // A deny's hint names the field Deny opens, which says it itself: no tooltip only a pointer could reach.
+      title={held(o) ? 'Read the whole request first' : o.hint && o.tone !== 'deny' ? `${o.label}. ${o.hint}` : o.label}
       onClick={() => choose(o)}
     >
       <span>{o.label}</span>
       {/* A long option (a whole command) keeps its own words; its hint is in the tooltip. */}
-      {o.hint && o.label.length <= HINT_ROOM && <span className="pc-hint">{o.hint}</span>}
+      {/* A deny's hint ("Tell the agent what to do instead") is the field it opens: a tooltip, never words fused to the key. */}
+      {o.hint && o.tone !== 'deny' && o.label.length <= HINT_ROOM && <span className="pc-hint">{o.hint}</span>}
     </button>
   );
 
@@ -300,7 +309,7 @@ export function PermissionCard({ sessionId, req, more }: { sessionId: string; re
       <header className="pc-head">
         <div className="pc-titles">
           <h3 className="pc-title pc-title-marked">
-            <Icon name={tool.icon} size={16} className="pc-mark" />
+            <Icon name={mark} size={16} className="pc-mark" />
             <span>{req.title}</span>
           </h3>
           {req.description && !restates(req) && !req.detail.selfAsk && <p className="pc-desc">{req.description}</p>}

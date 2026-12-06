@@ -39,6 +39,7 @@ import { hasWork, waited } from '@shared/work-label';
 import { stepNoun, thoughtFor } from '@shared/step-word';
 import { WIDGET_NOT_SHOWN, widgetFailed } from '@shared/widget';
 import { Icon, TOOL_ICON, type IconName } from '@m/ui/icons';
+import { selfIcon } from '@m/lib/self-icon';
 import { FileGlyph, kindName } from '@m/ui/FileGlyph';
 import { PROVIDER_NAME, ProviderMark, Ring, StatusMark, Tiles } from '@m/ui/marks';
 import { REVEAL, reduced } from '@m/ui/motion';
@@ -1408,7 +1409,7 @@ const Block = memo(function Block({ sid, id }: { sid: string; id: string }) {
     return (
       <div className="block block-quiet">
         <span className="block-icon">
-          <Icon name="sliders" size={16} />
+          <Icon name={selfIcon(it.self.icon)} size={16} />
         </span>
         <span className="block-title">{it.self.change}</span>
         {it.self.undone && <span className="block-aside">Undone</span>}

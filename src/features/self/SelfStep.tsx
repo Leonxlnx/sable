@@ -1,27 +1,10 @@
 import { useState } from 'react';
-import { selfUndoable, type SelfIcon, type ToolItem } from '@shared/protocol';
-import { Icon, type IconName } from '@/icons';
+import { selfUndoable, type ToolItem } from '@shared/protocol';
+import { Icon } from '@/icons';
+import { selfIcon } from './icons';
 import { openSession, undoSelfChange } from '@/state/actions';
 import { useStore } from '@/state/store';
 import './self.css';
-
-/** Each change's mark: a plain line icon of what it touched. */
-export const SELF_ICON: Record<SelfIcon, IconName> = {
-  pin: 'pin',
-  archive: 'archive',
-  rename: 'pencil',
-  chat: 'chat',
-  send: 'reply',
-  read: 'checks',
-  mute: 'bell-off',
-  project: 'stack',
-  account: 'user',
-  reset: 'refresh',
-  backdrop: 'palette',
-  settings: 'sliders',
-  model: 'sparkle',
-  panel: 'sidebar',
-};
 
 /**
  * A change the agent made to Sable with its own tools (`ToolItem.self`): one quiet line in the conversation,
@@ -46,7 +29,7 @@ export function SelfStep({ item, sessionId }: { item: ToolItem & { self: NonNull
     <div className="self-block">
       <div className="self-step" data-undone={mark.undone || undefined}>
         <span className="tool-icon self-icon" aria-hidden>
-          <Icon name={SELF_ICON[mark.icon ?? 'settings'] ?? 'settings'} size={14} />
+          <Icon name={selfIcon(mark.icon)} size={14} />
         </span>
         {said.length ? (
           <button type="button" className="self-change self-said-toggle truncate" aria-expanded={open} onClick={() => setOpen((v) => !v)}>

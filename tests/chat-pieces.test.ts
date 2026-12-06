@@ -197,7 +197,7 @@ describe('touch', () => {
     expect(rule(composer, '.tb-chip')).toContain('height: 28px');
     // The drawer's scrim leaves the stage about three fifths of its light (40% ink); the drawer has the depth of glass
     // and a shadow on the stage's side.
-    expect(web).toContain('var(--shadow-glass), 14px 0 36px -10px rgb(0 0 0 / 0.62), 0 0 0 100vmax rgb(0 0 0 / 0.4)');
+    expect(web).toContain('var(--shadow-glass), 6px 0 14px -4px rgb(0 0 0 / 0.5), 22px 0 56px -8px rgb(0 0 0 / 0.72), 0 0 0 100vmax rgb(0 0 0 / 0.4)');
   });
 
   it('ultracode is a disc of 32 off and keeps its mark’s centre at 16 on; the narrow pane’s discs are 32', () => {

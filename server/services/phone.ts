@@ -519,7 +519,7 @@ export function phonePermission(p: PermissionRequest): PhonePermission {
   // A request of Sable's own tools as the desktop shows it: each part's head, Sable's facts and the message as written.
   if (d.selfAsk?.lines?.length) {
     if (d.selfAsk.lines.length > 3) cut = true;
-    detail.selfAsk = { lines: d.selfAsk.lines.slice(0, 3).map((l) => ({ head: c(String(l.head ?? ''), ASK_TEXT.title), ...(l.facts ? { facts: c(String(l.facts), ASK_TEXT.hint) } : {}), ...(l.text ? { text: c(String(l.text), FULL.field) } : {}) })) };
+    detail.selfAsk = { lines: d.selfAsk.lines.slice(0, 3).map((l) => ({ head: c(String(l.head ?? ''), ASK_TEXT.title), ...(l.facts ? { facts: c(String(l.facts), ASK_TEXT.hint) } : {}), ...(Array.isArray(l.parts) && l.parts.length <= 12 ? { parts: l.parts.map((x) => c(String(x), ASK_TEXT.hint)) } : {}), ...(l.text ? { text: c(String(l.text), FULL.field) } : {}) })), ...(typeof d.selfAsk.icon === 'string' ? { icon: d.selfAsk.icon } : {}) };
   }
   if (d.files && (d.files.length > 12 || d.files.some((f) => f.path.length > 400 || f.name.length > 200))) cut = true;
   const change = p.diff ? askDiff(p.diff) : undefined;

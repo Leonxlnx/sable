@@ -5,7 +5,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { TimelineItem } from '@shared/protocol';
 import { Markdown } from '@/components/Markdown';
-import { handsActsOn, runsOn } from '@/features/timeline/Turn';
+import { commandOnly, handsActsOn, runsOn } from '@/features/timeline/Turn';
 import type { TurnGroup } from '@/features/timeline/turns';
 
 /**
@@ -236,6 +236,24 @@ describe('acts under a run of the agent’s own turns', () => {
     expect(handsActsOn(items, t1, undefined)).toBe(false);
     expect(handsActsOn(items, t1, turn('u1', 'done', true))).toBe(false);
     expect(handsActsOn(items, t1, { kind: 'item', key: 't1', id: 't1' } as never)).toBe(false);
+  });
+
+  // Round 9, after review: the person's own turn keeps its row and figures however short its answer (0.2.31).
+  it('the person’s own turn never hands its acts on', () => {
+    expect(handsActsOn(items, turn('u1', 'done', true), turn('n1', 'done', true))).toBe(false);
+  });
+
+  it('a command the person ran in the agent’s terminal, with nothing the agent wrote, has no Copy and Fork', () => {
+    const NL = String.fromCharCode(10);
+    const cmd: Record<string, TimelineItem> = {
+      c1: user('c1', '<command-name>/model</command-name>' + NL + '<command-message>model</command-message>' + NL + '<command-args>opus</command-args>'),
+      o1: user('o1', '<local-command-stdout>Set model to Opus 5.5</local-command-stdout>'),
+      t9: { id: 't9', type: 'text', text: 'Switched.', ts: 3 } as unknown as TimelineItem,
+    };
+    const only = { kind: 'turn', key: 'c1', state: 'done', segments: [{ answer: 'o1' }], ids: ['c1', 'o1'], end: null } as unknown as TurnGroup;
+    expect(commandOnly(cmd, only)).toBe(true);
+    expect(commandOnly(cmd, { ...only, ids: ['c1', 'o1', 't9'] })).toBe(false);
+    expect(commandOnly(items, turn('u1', 'done', true))).toBe(false);
   });
 });
 

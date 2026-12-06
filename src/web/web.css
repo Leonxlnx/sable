@@ -91,7 +91,7 @@ html[data-web][data-drawer] .app-side {
      dark stage was crushed to black, at 30% its words read through as a second list). The drawer
      casts onto it on the stage's side: glass's own shadows fall under a pane, where this one has the
      screen's edge. */
-  box-shadow: var(--rim-inner), var(--shadow-glass), 14px 0 36px -10px rgb(0 0 0 / 0.62), 0 0 0 100vmax rgb(0 0 0 / 0.4);
+  box-shadow: var(--rim-inner), var(--shadow-glass), 6px 0 14px -4px rgb(0 0 0 / 0.5), 22px 0 56px -8px rgb(0 0 0 / 0.72), 0 0 0 100vmax rgb(0 0 0 / 0.4);
   transition: translate calc(var(--d-3) * 1.3) var(--ease-out), opacity var(--d-2) var(--ease);
 }
 /* The rim: one hairline of one strength all the way round (the ring every pane has). */
@@ -130,6 +130,10 @@ html[data-web][data-touch] {
 }
 
 
+/* The sidebar's other rows (New session, Open a folder, a folder's header) are a finger's 44 px too. */
+html[data-web][data-touch] :is(.side-new, .sgroup-head) {
+  height: 44px;
+}
 html[data-web][data-touch] :is(.srow, .srow-in) {
   /* (the row's inner line too: at its own 30 px the name stood 5 px above the taller row's middle) */
   height: 44px;
@@ -192,10 +196,10 @@ html[data-web][data-touch] .mx-list {
   max-height: calc(var(--mx-rows, 5) * 44px);
 }
 /* Small controls keep their size and look; what answers a finger is 44 px round them. */
-html[data-web][data-touch] :is(.icon-btn, .srow-act, .sgroup-tool, .cq-act, .rail-tab, .chip, .tb-chip, .cmp-attach, .side-tool) {
+html[data-web][data-touch] :is(.icon-btn, .srow-act, .sgroup-tool, .cq-act, .rail-tab, .chip, .tb-chip, .cmp-attach, .side-tool, .hc, .preview-btn, .ctx-meter) {
   position: relative;
 }
-html[data-web][data-touch] :is(.icon-btn, .srow-act, .sgroup-tool, .cq-act, .rail-tab, .chip, .tb-chip, .cmp-attach, .side-tool)::after {
+html[data-web][data-touch] :is(.icon-btn, .srow-act, .sgroup-tool, .cq-act, .rail-tab, .chip, .tb-chip, .cmp-attach, .side-tool, .hc, .preview-btn, .ctx-meter)::after {
   content: '';
   position: absolute;
   left: 50%;
@@ -436,6 +440,12 @@ html[data-web][data-touch] .ux[data-on] {
 html[data-web][data-touch] .cmp-attach {
   width: 32px;
   height: 32px;
+}
+/* The dock stands a little higher over the screen's lower edge for a thumb (the stage already stands on
+   the home indicator's inset, web.css `.app`): 24 px under the pane where the desktop has 18. With the
+   keys up the composer sits on them as before. */
+html[data-web][data-touch]:not([data-keys]) .dock {
+  padding-bottom: 24px;
 }
 /* The acts under an answer keep the desktop's rhythm (glyphs 28 apart, the first on the column's
    edge); each answers a finger over 40 px round its glyph, laid over its neighbour's air, not

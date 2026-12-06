@@ -300,6 +300,27 @@ export const ARM_FROM = 0.64;
 export const ARM_RISE = 0.48;
 export const ARM_W = 0.12;
 
+/**
+ * The waiting band (round 9): while the chat waits on the person the ground's light beside the dock is one dense
+ * low band, whole up to `WAIT_FLAT` of its height and then a soft edge to nothing `WAIT_RISE` stage heights over
+ * the lower edge, so the ordered dither thins it out as a soft upper edge. The resting band's long tail and its
+ * arm, at the waiting tone's few clear steps, were lone 8 px squares rising in columns far above the band.
+ */
+export const WAIT_RISE = 0.17;
+export const WAIT_FLAT = 0.42;
+/** The edge's last light is let go of: below a fifth the ordered dither lit single cells far apart above the band. */
+export const WAIT_FLOOR = 0.2;
+
+/** How much light the waiting band has at height `y` (0 the stage's top, 1 its lower edge). */
+export function waitBand(y: number): number {
+  const u = (1 - y) / WAIT_RISE;
+  if (u >= 1) return 0;
+  if (u <= WAIT_FLAT) return 1;
+  const s = (u - WAIT_FLAT) / (1 - WAIT_FLAT);
+  const v = 1 - s * s * (3 - 2 * s);
+  return v <= WAIT_FLOOR ? 0 : (v - WAIT_FLOOR) / (1 - WAIT_FLOOR);
+}
+
 /** How much of a pattern's light the chat's band keeps at (x, y), both 0..1 from the top left, on a stage `aspect` wide. */
 export function groundBand(x: number, y: number, aspect: number): number {
   const sx = (x - 0.5 - BAND_SHIFT) * 2;
@@ -350,12 +371,18 @@ export function sideGains(P: { w: number; h: number; lum: Float32Array }): [numb
   return l > r ? [k, 1] : [1, k];
 }
 
-/** Rows an image is sampled at; finer than any texture's rows, so cells never see its pixels. */
-const IMAGE_ROWS = 240;
+/**
+ * Rows an image is sampled at: finer than the fine cells a picture is drawn in (a chat's 160,000 cells
+ * are about 350 rows on a laptop's stage), so no cell sees a sample's edge. At 240 a dark picture's
+ * gradients stood as stair-stepped blocks in a chat's flanks (round 9).
+ */
+const IMAGE_ROWS = 480;
+/** The widest a picture is sampled (a 21:9 stage at IMAGE_ROWS). */
+const IMAGE_COLS = 1200;
 
 function rasterize(src: CanvasImageSource & { width: number; height: number }, aspect: number): ImagePixels | null {
   const h = IMAGE_ROWS;
-  const w = Math.max(2, Math.min(720, Math.round(h * aspect)));
+  const w = Math.max(2, Math.min(IMAGE_COLS, Math.round(h * aspect)));
   const c = scratch(w, h);
   const ctx = context(c, { willReadFrequently: true });
   if (!ctx || !src.width || !src.height) return null;
@@ -379,7 +406,21 @@ function rasterize(src: CanvasImageSource & { width: number; height: number }, a
     rgb[i * 3 + 2] = b + (l - b) * IMAGE_CALM;
     lum[i] = l;
   }
-  return { w, h, aspect, lum, rgb };
+  // A soft blur of a sample's radius, once: the 8-bit steps of a dark gradient and a photo's grain are
+  // tone the fine cells' dither carries, never a step or a block at a cell's edge.
+  return { w, h, aspect, lum: blurred(lum, w, h, 1), rgb: blurredRgb(rgb, w, h) };
+}
+
+/** `blurred` for each of an image's three channels (radius 1). */
+function blurredRgb(rgb: Float32Array, w: number, h: number): Float32Array {
+  const one = new Float32Array(w * h);
+  const out = new Float32Array(w * h * 3);
+  for (let j = 0; j < 3; j++) {
+    for (let i = 0; i < w * h; i++) one[i] = rgb[i * 3 + j];
+    const b = blurred(one, w, h, 1);
+    for (let i = 0; i < w * h; i++) out[i * 3 + j] = b[i];
+  }
+  return out;
 }
 
 // ── noise tables (built once per thread, shared by every field) ──
@@ -1933,7 +1974,10 @@ export class Field {
           // The band gathers beside and under the dock: past the column's edge it falls off with the distance.
           const ax = px - this.aspect * 0.5;
           const rd = ((ax < 0 ? -ax : ax) - this.colH) / BAND_REACH;
-          const band = groundBand(px / this.aspect, py, this.aspect) * (rd <= 0 ? 1 : 1 / (1 + rd * rd));
+          const near = rd <= 0 ? 1 : 1 / (1 + rd * rd);
+          const rest = groundBand(px / this.aspect, py, this.aspect);
+          // Waiting: one dense low band with a soft upper edge (waitBand), eased with the palette.
+          const band = (this.waitK > 0 ? rest + (waitBand(py) - rest) * this.waitK : rest) * near;
           // Clearer only where nothing is read: beside the column, and deep in its foot (the foot's upper
           // part still holds the last lines above the composer, tests/ground-contrast.test.ts).
           const deep = this.colRowFoot * this.colRowFoot * this.colRowFoot;
