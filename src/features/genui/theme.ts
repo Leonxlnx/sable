@@ -183,12 +183,15 @@ let fontsCache: Promise<string> | undefined;
  * Read once from the files the app already loaded; empty when that fails (system fonts then).
  */
 export function fontCss(): Promise<string> {
-  fontsCache ??= Promise.all([toDataUrl(interUrl).catch(() => ''), toDataUrl(monoUrl).catch(() => '')]).then(([inter, mono]) => {
-    const face = (family: string, src: string, weight: string) =>
-      src ? `@font-face{font-family:'${family}';font-style:normal;font-display:block;font-weight:${weight};src:url(${src}) format('woff2-variations'),url(${src}) format('woff2')}` : '';
-    return face('Inter Variable', inter, '100 900') + face('Geist Mono Variable', mono, '100 900');
-  });
+  fontsCache ??= Promise.all([toDataUrl(interUrl).catch(() => ''), toDataUrl(monoUrl).catch(() => '')]).then(([inter, mono]) => fontFaces(inter, mono));
   return fontsCache;
+}
+
+/** The frame's @font-face rules for the two fonts as data URLs (an empty one is left out). */
+export function fontFaces(inter: string, mono: string): string {
+  const face = (family: string, src: string, weight: string) =>
+    src ? `@font-face{font-family:'${family}';font-style:normal;font-display:block;font-weight:${weight};src:url(${src}) format('woff2-variations'),url(${src}) format('woff2')}` : '';
+  return face('Inter Variable', inter, '100 900') + face('Geist Mono Variable', mono, '100 900');
 }
 
 /** A standalone page for "Save as file": the widget with the same look, outside Sable. */
