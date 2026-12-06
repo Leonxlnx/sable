@@ -16,7 +16,7 @@ vi.mock('@m/ui/icon-data', async () => await import('../mobile/src/ui/icon-data'
 const MD = '../mobile/src/lib/md';
 const { closeOpenMarks, renderMarkdown } = (await import(/* @vite-ignore */ MD)) as { closeOpenMarks: (t: string) => string; renderMarkdown: (t: string, streaming?: boolean) => string };
 
-import { FOLLOW_JUMP, FOLLOW_MIN, FOLLOW_ROOM, FOLLOW_STEP_MAX, FOLLOW_TAU_MS, followFrame, followPace, followRests, followStep, followUntil } from '../mobile/src/lib/follow';
+import { FOLLOW_JUMP, FOLLOW_MIN, FOLLOW_STEP_MAX, FOLLOW_TAU_MS, followFrame, followPace, followRests, followStep } from '../mobile/src/lib/follow';
 import { PASS_MS, passState, settledRows } from '../mobile/src/lib/queue-pass';
 
 const src = (rel: string) => readFileSync(path.join(__dirname, '..', rel), 'utf8');
@@ -159,13 +159,9 @@ describe('the follow moves at the stream own pace (cook r09, M06)', () => {
     expect(Math.max(...r.heads) - Math.min(...r.heads)).toBeLessThanOrEqual(26 + 4);
   });
 
-  it('the reveal is given a room, and how long the follow takes to owe no more than a way', () => {
-    expect(FOLLOW_ROOM).toBeGreaterThan(30);
-    expect(followUntil(10, 20)).toBe(0);
-    expect(followUntil(40, 26)).toBeCloseTo((14 / FOLLOW_STEP_MAX) * (1000 / 60), 5);
+  it('the reveal waits for no room: the follow takes the growth at its own pace', () => {
     const chat = src('mobile/src/screens/Chat.tsx');
-    expect(chat).toMatch(/waitForRoom\(FOLLOWS, \(\) => \{/);
-    expect(chat).toMatch(/return \(\) => waitForRoom\(FOLLOWS, null\)/);
+    expect(chat).not.toContain('waitForRoom');
   });
 
   it('the follow own scroll never sheds the prompt bar glass', () => {

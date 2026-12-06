@@ -14,8 +14,7 @@ import { around, growDown, growUp, MOUNT_MAX, rangeOf, SpacerSums, trimTop, type
 import { matchRanges, searchWords } from '@m/lib/find';
 import { canStop, followSent, limitWaitWords, limitWaits, newestSent, waitsOnYou, wholeForFind, worksNow } from '@m/lib/chat-rules';
 import { useCovered } from '@m/ui/covered';
-import { FOLLOW_JUMP, FOLLOW_ROOM, followFrame, followPace, followRests, followUntil, keepsEnd, takeSentHere } from '@m/lib/follow';
-import { waitForRoom } from '@desk/features/timeline/smooth';
+import { FOLLOW_JUMP, followFrame, followPace, followRests, keepsEnd, takeSentHere } from '@m/lib/follow';
 import { groupTurns, stabilize, startingTurn } from '@m/lib/turns';
 import { onOutgoing, outgoing } from '@m/lib/phone-send';
 import { standingEntry, standInOf } from '@m/lib/stand-in';
@@ -34,7 +33,7 @@ import { clockOf, liveWords, useSecond } from '@m/lib/live-words';
 import { Composer } from './Composer';
 import { Prompts } from './Prompts';
 import { ReviewLine } from './Review';
-import { FOLLOWS, ItemRow, StandIn, TurnGuard, TurnView } from './Timeline';
+import { ItemRow, StandIn, TurnGuard, TurnView } from './Timeline';
 import { mayCall } from '../web/allow';
 import { CHAT_BAND } from '@m/lib/band';
 
@@ -500,17 +499,6 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
     tr.raf = requestAnimationFrame(tick);
   }, []);
   useEffect(() => () => cancelAnimationFrame(travel.current.raf), []);
-  // The reveal asks the follow before it opens a line or a block (smooth.ts `waitForRoom`): what the view still owes, while
-  // it keeps the newest line; a reader scrolled away or a finger down asks for no wait.
-  useEffect(() => {
-    waitForRoom(FOLLOWS, () => {
-      const sc = scroller.current;
-      if (!sc || !atBottom.current || touch.current.down || reduced()) return null;
-      const owed = Math.max(0, sc.scrollHeight - sc.clientHeight - sc.scrollTop);
-      return { owed, room: FOLLOW_ROOM, until: (x: number) => followUntil(owed, x) };
-    });
-    return () => waitForRoom(FOLLOWS, null);
-  }, []);
 
   // Stays at the newest line while it grows, unless you scrolled up to read.
   useLayoutEffect(() => {

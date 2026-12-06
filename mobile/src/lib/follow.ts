@@ -66,12 +66,12 @@ export function followStep(left: number, dt: number): number {
  * rate, so the view still comes to rest exactly at the end.
  */
 export const FOLLOW_STEP_MAX = 7;
-export const FOLLOW_RATE_MS = 450;
+export const FOLLOW_RATE_MS = 350;
 export const FOLLOW_HOLD = 16;
 /** How the hold scales with the rate (ms of growth): a slow stream keeps the view nearer its end. */
-export const FOLLOW_HOLD_MS = 60;
-export const FOLLOW_CORRECT_MS = 300;
-export const FOLLOW_ACCEL_MS = 110;
+export const FOLLOW_HOLD_MS = 150;
+export const FOLLOW_CORRECT_MS = 220;
+export const FOLLOW_ACCEL_MS = 90;
 
 /** A follow under way: its speed (px/ms) and the growth rate it has measured (px/ms). */
 export interface FollowPace {
@@ -98,21 +98,6 @@ export function followFrame(f: FollowPace, left: number, grew: number, dt: numbe
   if (left <= 0) return 0;
   const step = Math.min(left, FOLLOW_STEP_MAX, Math.max(0, f.v) * ms);
   return left - step < 0.5 && left <= FOLLOW_STEP_MAX ? left : step;
-}
-
-/**
- * The room the reveal is given (smooth.ts `waitForRoom`): how far under its place the newest line may stand when the
- * next line or block opens. A word or a line (30 px by the reveal's own reckoning) opens while the follow owes up to
- * 46 px, more than the lag it holds under way, so words never wait (at 40 each word waited a frame: the text came
- * every other frame); a block (64) opens once the follow owes 12 px or less, a code fence (80) once it has caught up:
- * the reveal waits at that break for a few frames at the most (smooth.ts bounds it), so a heading does not land
- * 60 px under the reading place.
- */
-export const FOLLOW_ROOM = 64;
-
-/** How long the follow takes to owe no more than `x` px when it owes `left` (ms), at its fastest. */
-export function followUntil(left: number, x: number): number {
-  return left <= x ? 0 : ((left - x) / FOLLOW_STEP_MAX) * (1000 / 60);
 }
 
 /** Whether a follow has nothing more to do until the conversation grows again. */
