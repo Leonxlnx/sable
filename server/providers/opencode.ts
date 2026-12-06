@@ -26,6 +26,7 @@ import type {
   TurnItem,
   UserItem,
 } from '../../shared/protocol';
+import { agentOrigin } from '../../shared/protocol';
 import { nativeBatchPrompt, nativePersonalWords, UNTIL_INPUT_END, readDelegateIds } from '../../shared/synthetic';
 import { lostLine, type SessionRuntime } from '../core/runtime';
 import { runCli } from '../util/proc';
@@ -691,6 +692,11 @@ class OpenCodeSession implements ProviderSession {
       if (turn.done || this.closed) return;
       await this.applyChoices();
       if (turn.done || this.closed) return;
+      // Another chat's agent's message goes only where OpenCode confirmed Plan, the one mode Sable counts
+      // as asking (core/self-control.ts): a build without that option would run it in Build.
+      if (this.applied.mode !== agentModeFor('plan') && entries.some((x) => agentOrigin(this.rt.get<UserItem>(x.item.id)?.text ?? x.item.text))) {
+        throw new Error("OpenCode did not confirm Plan for this chat, so a message from another chat's agent was not sent.");
+      }
       acp = await this.provider.client();
     } catch (err) {
       this.completeTurn(turn, started, undefined, errMsg(err));

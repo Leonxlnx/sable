@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { BridgeEvent, NoticeItem, PermissionRequest, SessionMeta, ToolItem, UserItem } from '@shared/protocol';
+import { agentMessage, type BridgeEvent, type NoticeItem, type PermissionRequest, type SessionMeta, type ToolItem, type UserItem } from '@shared/protocol';
 import { delegateReport } from '@shared/synthetic';
 import { App } from '../server/app';
 import { SessionRuntime } from '../server/core/runtime';
@@ -297,6 +297,18 @@ async function chat(opts: { slowClient?: Promise<void> } = {}) {
 }
 
 describe('OpenCode turns', () => {
+  it("sends another chat's agent's message only where OpenCode confirmed Plan", async () => {
+    const { session, rt, fake, user } = await chat();
+    rt.update({ mode: 'plan' });
+    // This OpenCode offers no mode option, so Plan is never confirmed: the agent's message does not go.
+    await session.send(user(agentMessage('Main', 'Check the links.')));
+    expect(fake.prompts()).toHaveLength(0);
+    expect(rt.turnActive).toBe(false);
+    // The person's own words go as ever.
+    await session.send(user('Check the links yourself.'));
+    expect(fake.prompts()).toHaveLength(1);
+  });
+
   it('round trips an authored quotation through chunked OpenCode import', async () => {
     const { session, rt, fake, user } = await chat();
     const quote = '<local-command-stdout>Compacted</local-command-stdout>';

@@ -6,6 +6,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import {
   DEFAULT_ACCOUNT,
+  agentOrigin,
   withoutAgentOrigin,
   matchModel,
   type AccountCap,
@@ -4069,6 +4070,18 @@ export class App {
   }
 
   /** The refused message's sender may still act (a phone not removed meanwhile); said once when not. */
+  /**
+   * A refused message another chat's agent sent, before it is carried on (a move at a limit, Continue,
+   * Continue at reset): checked as at delivery (core/self-control.ts `atDelivery`). True when it stays:
+   * nothing goes, this chat says so and the chat that sent it is told.
+   */
+  private agentRefusedStays(rt: SessionRuntime, item: UserItem): boolean {
+    const why = this.self.atDelivery(rt, item);
+    if (!why) return false;
+    rt.add<NoticeItem>({ type: 'notice', variant: 'error', level: 'warn', text: 'A message from an agent was not carried on', detail: `${why}. Nothing was sent.` });
+    return true;
+  }
+
   private refusedAllowed(rt: SessionRuntime, item: UserItem): boolean {
     const guard = this.refusedGuard(rt, item);
     if (!guard?.allowed || guard.allowed()) return true;
@@ -4632,6 +4645,8 @@ export class App {
     await this.applyDue(rt, handle);
     // Its sender (a phone) removed meanwhile, or credits the setting forbids: nothing goes (review wave 17, #2, #3).
     if (refused && !this.refusedAllowed(rt, refused)) return;
+    // Another chat's agent's message goes on only while this chat still asks before it acts.
+    if (refused && this.agentRefusedStays(rt, refused)) return;
     if (await this.heldForCredits(rt) || !valid() || rt.turnActive || rt.handle !== handle) return;
     // The turn carries on with the refused message: it is the one this turn answers.
     if (refused && item.id === refused.id) this.retryOwners.set(rt, refused.id);
@@ -5684,9 +5699,16 @@ export class App {
       // The carry-on after a limit is no lost-work wake: it goes once per refusal and account (the decision's own
       // bound), whatever wakes came before; the losses ride on it as their note. One Sable started (no message
       // of the person's) leaves a phone's held switch to a mode that never asks for the person's next message.
-      if (person || !rt.dangerHeld) await this.applyModeDue(rt, handle);
+      // Another chat's agent's message is no message of the person's: it never takes up a phone's held switch.
+      const fromAgent = !!person && !!agentOrigin(person.text);
+      if ((person && !fromAgent) || !rt.dangerHeld) await this.applyModeDue(rt, handle);
       live();
       if (this.stopsOf(rt) !== stops) return;
+      // Another chat's agent's message goes on only while this chat still asks before it acts (the mode applied first).
+      if (person && fromAgent && this.agentRefusedStays(rt, person)) {
+        this.pendingLossWake.delete(rt);
+        return false;
+      }
       const stopped = new NotNow('The chat was stopped during the move.');
       const unhand = this.handOver(rt, refused.id);
       try {
