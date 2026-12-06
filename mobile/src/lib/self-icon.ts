@@ -3,21 +3,21 @@ import type { IconName } from '@m/ui/icons';
 
 /**
  * The mark of each thing Sable's own tools do, as the desktop gives it (src/features/self/icons.ts), from the
- * phone's own icon set: one per action (start chats, send a message, move a chat), never one mark for all.
+ * phone's own icon set, the same Phosphor marks: one per action (start chats, send a message, move a chat), never one mark for all.
  */
 const SELF_ICON: Record<SelfIcon, IconName> = {
   pin: 'pin',
   archive: 'archive',
   rename: 'edit',
   chat: 'chat',
-  start: 'chat',
-  send: 'share',
-  spare: 'gauge',
+  start: 'chats',
+  send: 'plane',
+  spare: 'hourglass',
   speed: 'bolt',
   read: 'checks',
-  mute: 'bell',
+  mute: 'muted',
   project: 'folder',
-  account: 'swap',
+  account: 'userSwitch',
   reset: 'retry',
   backdrop: 'image',
   settings: 'sliders',

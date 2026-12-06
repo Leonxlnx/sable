@@ -306,10 +306,10 @@ export const ARM_W = 0.12;
  * the lower edge, so the ordered dither thins it out as a soft upper edge. The resting band's long tail and its
  * arm, at the waiting tone's few clear steps, were lone 8 px squares rising in columns far above the band.
  */
-export const WAIT_RISE = 0.2;
-export const WAIT_FLAT = 0.38;
-/** The edge's last light is let go of: at a few per cent the ordered dither lit single cells far apart above the band. */
-export const WAIT_FLOOR = 0.12;
+export const WAIT_RISE = 0.17;
+export const WAIT_FLAT = 0.42;
+/** The edge's last light is let go of: below a fifth the ordered dither lit single cells far apart above the band. */
+export const WAIT_FLOOR = 0.2;
 
 /** How much light the waiting band has at height `y` (0 the stage's top, 1 its lower edge). */
 export function waitBand(y: number): number {

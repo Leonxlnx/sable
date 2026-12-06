@@ -291,7 +291,8 @@ export function PermissionCard({ sessionId, req, more }: { sessionId: string; re
       disabled={sent || held(o)}
       className={o === primary ? 'btn btn-primary' : o.tone === 'deny' ? 'btn btn-ghost' : 'btn'}
       data-tone={o.tone}
-      title={held(o) ? 'Read the whole request first' : o.hint ? `${o.label}. ${o.hint}` : o.label}
+      // A deny's hint names the field Deny opens, which says it itself: no tooltip only a pointer could reach.
+      title={held(o) ? 'Read the whole request first' : o.hint && o.tone !== 'deny' ? `${o.label}. ${o.hint}` : o.label}
       onClick={() => choose(o)}
     >
       <span>{o.label}</span>
