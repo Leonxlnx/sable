@@ -639,25 +639,26 @@ html,body{overflow-x:hidden}
 .sc h2{margin:0 0 4px}
 .sc-sub{color:var(--text-3);font-size:12px;margin:0 0 14px}
 .sc-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
-.sc-card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px}
-.sc-n{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:6px;background:var(--fill-2);font-size:11px;font-weight:600;color:var(--text-2);margin-bottom:10px}
+.sc-card{display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px}
+.sc-n{margin-right:6px;font-weight:400;color:var(--text-3);font-variant-numeric:tabular-nums}
 .sc-card h4{margin:0 0 6px;color:var(--text);font-size:13px}
 .sc-card p{margin:0;color:var(--text-2);font-size:12.5px}
-.sc-done{margin-top:10px;font-size:11.5px;color:var(--good)}
+.sc-done{margin-top:auto;padding-top:10px;font-size:12px;color:var(--text-3);font-variant-numeric:tabular-nums}
+.sc-wait{color:var(--warn)}
 .sc-two{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:16px}
 </style>
 <div class="sc">
   <h2>Release pipeline, step by step</h2>
   <p class="sc-sub">What runs between a merge to main and a build on the update server.</p>
   <div class="sc-grid">
-    <div class="sc-card"><span class="sc-n">1</span><h4>Type-check</h4><p>Both configs and the phone's, so a fresh clone builds the desktop app on its own.</p><div class="sc-done">Passed in 41 s</div></div>
-    <div class="sc-card"><span class="sc-n">2</span><h4>Tests</h4><p>The whole suite through the lock. Timing tests that fail under load run again alone.</p><div class="sc-done">2,431 passed</div></div>
-    <div class="sc-card"><span class="sc-n">3</span><h4>Build</h4><p>Vite for the window, esbuild for the bridge and the shell.</p><div class="sc-done">Built in 2 m 08 s</div></div>
-    <div class="sc-card"><span class="sc-n">4</span><h4>Package</h4><p>electron-builder into a folder of its own, never the one the owner runs his copy from. The installer is checked for size before it is signed.</p><div class="sc-done">212 MB</div></div>
-    <div class="sc-card"><span class="sc-n">5</span><h4>Smoke</h4><p>The packaged app started off screen with a Demo bridge: home, a chat, a send.</p><div class="sc-done">3 of 3</div></div>
-    <div class="sc-card"><span class="sc-n">6</span><h4>Phone</h4><p>The APK built and started in the emulator; pairing by QR from a test bridge.</p><div class="sc-done">Paired</div></div>
-    <div class="sc-card"><span class="sc-n">7</span><h4>Release notes</h4><p>Drafted from the commits since the last tag, then read by a person.</p><div class="sc-done">Ready</div></div>
-    <div class="sc-card"><span class="sc-n">8</span><h4>Publish</h4><p>The release and its assets, each with its SHA-256; the updater picks it up within the hour.</p><div class="sc-done">Waiting for you</div></div>
+    <div class="sc-card"><h4><span class="sc-n">1</span>Type-check</h4><p>Both configs and the phone's, so a fresh clone builds the desktop app on its own.</p><div class="sc-done">Passed in 41 s</div></div>
+    <div class="sc-card"><h4><span class="sc-n">2</span>Tests</h4><p>The whole suite through the lock. Timing tests that fail under load run again alone.</p><div class="sc-done">2,431 passed</div></div>
+    <div class="sc-card"><h4><span class="sc-n">3</span>Build</h4><p>Vite for the window, esbuild for the bridge and the shell.</p><div class="sc-done">Built in 2 m 08 s</div></div>
+    <div class="sc-card"><h4><span class="sc-n">4</span>Package</h4><p>electron-builder into a folder of its own, never the one the owner runs his copy from. The installer is checked for size before it is signed.</p><div class="sc-done">212 MB</div></div>
+    <div class="sc-card"><h4><span class="sc-n">5</span>Smoke</h4><p>The packaged app started off screen with a Demo bridge: home, a chat, a send.</p><div class="sc-done">3 of 3</div></div>
+    <div class="sc-card"><h4><span class="sc-n">6</span>Phone</h4><p>The APK built and started in the emulator; pairing by QR from a test bridge.</p><div class="sc-done">Paired</div></div>
+    <div class="sc-card"><h4><span class="sc-n">7</span>Release notes</h4><p>Drafted from the commits since the last tag, then read by a person.</p><div class="sc-done">Ready</div></div>
+    <div class="sc-card"><h4><span class="sc-n">8</span>Publish</h4><p>The release and its assets, each with its SHA-256; the updater picks it up within the hour.</p><div class="sc-done sc-wait">Waiting for you</div></div>
   </div>
   <div class="sc-two">
     <div class="sc-card"><h4>What can stop it</h4><p>A red test that is not a known timing test, a build larger than the last by more than 10%, or a smoke that does not reach a reply. Each stops the run and says where.</p></div>
@@ -676,7 +677,9 @@ export const REPORT_WIDGET = `<style>
 .rw-checks li{display:grid;grid-template-columns:16px 1fr auto;align-items:center;gap:10px;margin:0;padding:7px 0;border-top:1px solid var(--line);font-size:13px}
 .rw-checks li:first-child{border-top:0}
 .rw-checks i{width:7px;height:7px;border-radius:50%;background:var(--good);justify-self:center}
-.rw-checks i.warn{background:var(--warn)}
+.rw-checks i.note{background:none;box-shadow:inset 0 0 0 1.5px var(--text-3)}
+.rw-add{color:var(--good)}
+.rw-del{color:var(--bad)}
 .rw-checks em{font-style:normal;color:var(--text-3);font-size:12px;font-variant-numeric:tabular-nums}
 @media (max-width:560px){.rw-stats{grid-template-columns:repeat(2,1fr)}}
 </style>
@@ -686,20 +689,20 @@ export const REPORT_WIDGET = `<style>
     <div class="card stat"><span class="stat-label">Routes changed</span><span class="stat-value">7</span></div>
     <div class="card stat"><span class="stat-label">Bodies by hand</span><span class="stat-value">0</span></div>
     <div class="card stat"><span class="stat-label">Tests</span><span class="stat-value">148</span></div>
-    <div class="card stat"><span class="stat-label">Lines</span><span class="stat-value">+212 −340</span></div>
+    <div class="card stat"><span class="stat-label">Lines</span><span class="stat-value"><span class="rw-add">+212</span> <span class="rw-del">−340</span></span></div>
   </div>
   <ul class="rw-checks">
     <li><i></i><span>Every error leaves through <code>errorHandler</code></span><em>7 of 7 routes</em></li>
     <li><i></i><span>Test suite</span><em>148 passed</em></li>
     <li><i></i><span>Type check</span><em>clean</em></li>
-    <li><i class="warn"></i><span>Webhooks keep their own retry body for Stripe</span><em>by design</em></li>
+    <li><i class="note"></i><span>Webhooks keep their own retry body for Stripe</span><em>by design</em></li>
   </ul>
   <table>
     <thead><tr><th>File</th><th>Change</th><th class="num">Lines</th></tr></thead>
     <tbody>
-      <tr><td>src/server/admin.ts</td><td>Throws HttpError(403)</td><td class="num">+4 −11</td></tr>
-      <tr><td>src/server/errors.ts</td><td>One body shape, codes typed</td><td class="num">+38 −22</td></tr>
-      <tr><td>src/server/routes.ts</td><td>Five handlers stop writing bodies</td><td class="num">+18 −64</td></tr>
+      <tr><td>src/server/admin.ts</td><td>Throws HttpError(403)</td><td class="num"><span class="rw-add">+4</span> <span class="rw-del">−11</span></td></tr>
+      <tr><td>src/server/errors.ts</td><td>One body shape, codes typed</td><td class="num"><span class="rw-add">+38</span> <span class="rw-del">−22</span></td></tr>
+      <tr><td>src/server/routes.ts</td><td>Five handlers stop writing bodies</td><td class="num"><span class="rw-add">+18</span> <span class="rw-del">−64</span></td></tr>
     </tbody>
   </table>
 </div>`;
