@@ -161,8 +161,8 @@ describe('a Demo widget’s figures', () => {
     expect(REPORT_WIDGET).toContain('<span class="stat-value"><span class="rw-add">+</span>212 <span class="rw-del">−</span>340</span>');
     // No figure wears the colour whole.
     expect(REPORT_WIDGET).not.toMatch(/<span class="rw-(add|del)">[+−]\d/);
-    // The table's signs stand in one column: a fixed sign column before the digits.
-    expect(REPORT_WIDGET).toContain('.rw-l{display:inline-grid;grid-template-columns:1ch 3ch;text-align:right}');
+    // The table's figures line up on their digits (one width each, right-aligned), the sign right before them.
+    expect(REPORT_WIDGET).toContain('.rw-l{display:inline-block;min-width:3.6ch;text-align:right}');
   });
 
   it('a regression reads as one: worse red, better green, in the quieter diff hues', () => {

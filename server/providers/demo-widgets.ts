@@ -240,6 +240,7 @@ export const DASHBOARD_WIDGET = `<style>
 .dw-delta b{font-weight:400;color:var(--text-2)}
 .dw-better{color:var(--add-text)}
 .dw-worse{color:var(--del-text)}
+.dw-better,.dw-worse{font-weight:600}
 .dw-chart{position:relative}
 .dw-chart svg{display:block;width:100%;height:auto}
 .dw-chart-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin:0 0 8px}
@@ -683,7 +684,7 @@ export const REPORT_WIDGET = `<style>
 .rw-checks i.note{background:none;box-shadow:inset 0 0 0 1.5px var(--text-3)}
 .rw-add{color:var(--add-text)}
 .rw-del{color:var(--del-text)}
-.rw-l{display:inline-grid;grid-template-columns:1ch 3ch;text-align:right}
+.rw-l{display:inline-block;min-width:3.6ch;text-align:right}
 .rw-l+.rw-l{margin-left:.6ch}
 .rw-checks em{font-style:normal;color:var(--text-3);font-size:12px;font-variant-numeric:tabular-nums}
 @media (max-width:560px){.rw-stats{grid-template-columns:repeat(2,1fr)}}
