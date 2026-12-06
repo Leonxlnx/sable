@@ -14,8 +14,10 @@
  * the cut at once and costs no time.
  *
  * The projection only ever appends as the source grows (each character is classed by what stands before it on its
- * line and by the lines before), except for the source's last few characters, which the next arrival may class
- * anew; the reveal runs behind the arrival, so it never sees that.
+ * line and by the lines before), except for the source's last line, which the next arrival may class anew; the
+ * reveal runs behind the arrival, so it never sees that. So it is made incrementally (`paceNext`, review r10 S1):
+ * what was projected up to the source's last line break is kept, and only the line being written is read again; a
+ * chunk of a 220 KB answer costs what a chunk of a short one does (read whole, it was 6 ms a chunk on a desktop).
  */
 export interface PaceText {
   /** The characters that show, in order (a line break that ends a line with words is one of them). */
@@ -24,6 +26,26 @@ export interface PaceText {
   at: number[];
   /** The source's length this was made for. */
   size: number;
+}
+
+/** A projection that can be carried on when its source grows (`paceNext`). */
+export interface PaceState extends PaceText {
+  src: string;
+  /** The characters that show, as they stand in the source (`text` has a long token's signs as blanks). */
+  out: string[];
+  /** Source indices of the fence lines so far, in order. */
+  fences: number[];
+  /** Where the source's last line begins, and what was projected up to there: `out`/`at` and `fences` lengths, the fence open there, whether the line before was a table's. */
+  line: number;
+  outLine: number;
+  fencesLine: number;
+  fence: string;
+  prevPipe: boolean;
+  /** `text` up to the last line break in `out` at or before `outLine` (its tokens broken already), and how many characters that is. */
+  stable: string;
+  stableLen: number;
+  /** How many characters of the source this call read (for the tests: it does not grow with the answer). */
+  work: number;
 }
 
 /** The source cut that shows `n` characters of `p.text`: up to right before the next one that shows (all of it once every one shows). */
@@ -40,30 +62,70 @@ export function cutBefore(src: string, p: PaceText, n: number): number {
   return c;
 }
 
+/** Whether the source at `cut` stands inside a fenced block (an odd number of fence lines before it). */
+export function inFence(p: PaceState, cut: number): boolean {
+  let n = 0;
+  for (const f of p.fences) {
+    if (f >= cut) break;
+    n++;
+  }
+  return n % 2 === 1;
+}
+
 const SPACE = 32;
 const TAB = 9;
-const NL = 10;
 const CR = 13;
 const isBlank = (c: number) => c === SPACE || c === TAB;
 
 /** The projection of a Markdown source (pure; see the head of this file). */
-export function paceText(src: string): PaceText {
-  const out: string[] = [];
-  const at: number[] = [];
-  let fence = false;
+export function paceText(src: string): PaceState {
+  return paceNext(null, src);
+}
+
+/**
+ * The projection of `src`, carried on from `prev` when `src` is `prev`'s source grown at its end (else made from the
+ * start). `prev`'s arrays are carried on in place: use only the newest state.
+ */
+export function paceNext(prev: PaceState | null, src: string): PaceState {
+  const keep = prev !== null && src.length >= prev.src.length && src.startsWith(prev.src) ? prev : null;
+  const out = keep ? keep.out : [];
+  const at = keep ? keep.at : [];
+  const fences = keep ? keep.fences : [];
+  let i = keep ? keep.line : 0;
+  let fence = keep ? keep.fence : '';
   // whether the line before began with a pipe (a table under way: its next rows are body rows)
-  let prevPipe = false;
-  let i = 0;
+  let prevPipe = keep ? keep.prevPipe : false;
+  let stable = keep ? keep.stable : '';
+  let stableLen = keep ? keep.stableLen : 0;
+  if (keep) {
+    out.length = keep.outLine;
+    at.length = keep.outLine;
+    fences.length = keep.fencesLine;
+  }
+  const from = i;
   const n = src.length;
+  // what the last line starts from (the state to carry on with)
+  let line = i;
+  let outLine = out.length;
+  let fencesLine = fences.length;
+  let fenceLine = fence;
+  let pipeLine = prevPipe;
   while (i < n) {
     let end = src.indexOf('\n', i);
     const whole = end >= 0;
     if (!whole) end = n;
+    line = i;
+    outLine = out.length;
+    fencesLine = fences.length;
+    fenceLine = fence;
+    pipeLine = prevPipe;
     // the line's first character that is not indent
     let s = i;
     while (s < end && isBlank(src.charCodeAt(s))) s++;
     const first = s < end ? src[s] : '';
-    const isFence = first === '`' && src.startsWith('```', s);
+    // a fence line: three backticks or three tildes (one that is open closes only by its own sign)
+    const mark = (first === '`' || first === '~') && src.startsWith(first.repeat(3), s) ? first : '';
+    const isFence = mark !== '' && (fence === '' || fence === mark);
     let seen = 0;
     const show = (k: number) => {
       out.push(src[k]);
@@ -72,7 +134,8 @@ export function paceText(src: string): PaceText {
     };
     if (isFence) {
       // a fence line shows nothing of itself (its language is a label the block draws)
-      fence = !fence;
+      fence = fence ? '' : mark;
+      fences.push(i);
       prevPipe = false;
     } else if (fence) {
       // code: every character shows, its indent too
@@ -166,8 +229,24 @@ export function paceText(src: string): PaceText {
       at.push(end + 1);
     }
     i = end + 1;
+    if (whole && i >= n) {
+      // the source ends on a line break: the next line starts from here
+      line = n;
+      outLine = out.length;
+      fencesLine = fences.length;
+      fenceLine = fence;
+      pipeLine = prevPipe;
+    }
   }
-  return { text: breakTokens(out), at, size: n };
+  // the text: what stood before the last line break of the kept part is kept as it was broken; the rest is broken anew
+  let mark = outLine;
+  while (mark > stableLen && out[mark - 1] !== '\n') mark--;
+  if (mark > stableLen) {
+    stable += breakTokens(out, stableLen, mark);
+    stableLen = mark;
+  }
+  const text = stable + breakTokens(out, stableLen, out.length);
+  return { text, at, size: n, src, out, fences, line, outLine, fencesLine, fence: fenceLine, prevPipe: pipeLine, stable, stableLen, work: n - from };
 }
 
 /** A run of this many characters since its last break may break at a sign inside it. */
@@ -175,35 +254,40 @@ const TOKEN_PART = 4;
 const isWord = (ch: string) => (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9');
 
 /**
- * The pacing text with long tokens in parts: the reveal shows whole words, and a word of 20 characters
- * ("sessions.validate(token).", a path) is 80 ms with nothing new at an agent's pace. A sign inside a token (a dot, a
- * slash, a bracket, a hyphen, an underscore, a colon) with letters on both sides reads as a blank to the reveal, so
- * the token comes part by part; the text on screen is the source's own, this string only says where a part ends.
+ * The pacing text of `chars[from, to)` with long tokens in parts (`from` stands after a line break or at the start):
+ * the reveal shows whole words, and a word of 20 characters ("sessions.validate(token).", a path) is 80 ms with
+ * nothing new at an agent's pace. A sign inside a token (a dot, a slash, a bracket, a hyphen, an underscore, a colon)
+ * with letters on both sides reads as a blank to the reveal, so the token comes part by part; the text on screen is
+ * the source's own, this string only says where a part ends.
  */
-function breakTokens(chars: string[]): string {
+function breakTokens(chars: string[], from: number, to: number): string {
   let run = 0;
-  for (let i = 0; i < chars.length; i++) {
+  let s = '';
+  for (let i = from; i < to; i++) {
     const ch = chars[i];
     if (ch <= ' ') {
       run = 0;
+      s += ch;
       continue;
     }
     run++;
     if (run > TOKEN_PART && !isWord(ch) && i + 2 < chars.length && isWord(chars[i + 1]) && isWord(chars[i + 2]) && i > 0 && isWord(chars[i - 1])) {
-      chars[i] = ' ';
+      s += ' ';
       run = 0;
-    }
+    } else s += ch;
   }
-  return chars.join('');
+  return s;
 }
 
 /**
  * A table's row being written, with the cell under way closed (pure): smooth.ts `steadyTail` shows a row a whole cell
  * at a time, so a cell of 26 characters was 100 to 230 ms with nothing new on the phone. Closed where the reveal
  * stands, the cell's words come one by one like any other words. Only for a row after another pipe row, with words in
- * its last cell and no mark left open in it; anything else is returned as it is.
+ * its last cell and no mark left open in it; anything else is returned as it is. `code`: the cut stands inside a
+ * fenced block (`inFence`), where a line that begins with a pipe is code and gets nothing added (review r10 N1).
  */
-export function openCell(text: string): string {
+export function openCell(text: string, code = false): string {
+  if (code) return text;
   const cut = text.lastIndexOf('\n') + 1;
   const tail = text.slice(cut);
   if (!tail.trimStart().startsWith('|') || cut < 2) return text;

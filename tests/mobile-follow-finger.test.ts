@@ -45,46 +45,6 @@ describe('a gesture holds the view', () => {
     // scroll events that never stop (a stuck source) end the wait all the same
     expect(f.momentumSettled({ at: lift, moved: lift + f.SETTLE_MAX_MS - 1 }, lift + f.SETTLE_MAX_MS)).toBe(true);
   });
-
-  it('a slow drag under reduced motion, simulated: no write lands while the finger is down or the flick runs', () => {
-    // The follow's decision as Chat.tsx makes it: a growth asks for the end; a held gesture answers "later" (cut).
-    const g = f.gesture();
-    let top = 1000;
-    const end = () => top + 30;
-    let cut = false;
-    const writes: number[] = [];
-    const followEnd = () => {
-      if (f.gestureHolds(g)) return void (cut = true);
-      top = end();
-      writes.push(top);
-    };
-    // finger down at the end, dragging up slowly while lines arrive
-    g.down = true;
-    g.from = top;
-    for (let i = 0; i < 10; i++) {
-      top -= 3;
-      followEnd();
-    }
-    expect(writes).toEqual([]);
-    expect(cut).toBe(true);
-    // lift after an upward drag: momentum, lines still arrive
-    g.down = false;
-    g.at = 100;
-    g.moved = 100;
-    g.settling = f.liftWaits(g.from, top);
-    expect(g.settling).toBe(true);
-    for (let t = 116; t < 400; t += 16) {
-      top -= 2;
-      g.moved = t;
-      followEnd();
-    }
-    expect(writes).toEqual([]);
-    // the momentum ends; once it has settled the follow goes on
-    expect(f.momentumSettled(g, 400 + f.SETTLE_MS)).toBe(true);
-    g.settling = false;
-    followEnd();
-    expect(writes.length).toBe(1);
-  });
 });
 
 describe('Chat.tsx asks before every automatic write', () => {

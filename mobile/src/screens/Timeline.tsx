@@ -19,7 +19,7 @@ import { conn } from '@m/lib/conn';
 import { closeOpenMarks, closesNext, diffLines, renderMarkdown, settledCut } from '@m/lib/md';
 import { writeHead } from '@m/lib/write-head';
 import { steadyTail, useSmoothLength } from '@desk/features/timeline/smooth';
-import { cutBefore, openCell, paceText } from '@m/lib/pace-text';
+import { cutBefore, inFence, openCell, paceNext, type PaceState } from '@m/lib/pace-text';
 import { liveKey, setLiveShown, useLiveShown } from '@m/lib/live-shown';
 import { haptic, openExternal, shareText } from '@m/lib/native';
 import { turnFiles, turnSummary } from '@m/lib/turn-summary';
@@ -1828,14 +1828,16 @@ const Answer = memo(function Answer({ sid, id, tone = 'answer' }: { sid: string;
   if (it?.streaming) paced.current = true;
   // cook r10: the reveal paces over the characters that show (lib/pace-text.ts), not over the Markdown source: a
   // marker, a link's address or a table's head costs it no time, so the words keep coming across a block's start.
-  const proj = useMemo(() => (paced.current ? paceText(whole) : null), [whole, it?.streaming]); // eslint-disable-line react-hooks/exhaustive-deps
+  // (carried on from the last projection: only the line being written is read again, review r10 S1)
+  const carried = useRef<PaceState | null>(null);
+  const proj = useMemo(() => (paced.current ? (carried.current = paceNext(carried.current, whole)) : null), [whole, it?.streaming]); // eslint-disable-line react-hooks/exhaustive-deps
   const pace = useSmoothLength(proj ? proj.text : whole, !!it?.streaming, FOLLOWS, id, true, REVEAL_LAG_MS);
   const shown = proj ? cutBefore(whole, proj, pace) : whole.length;
   const streaming = !!it && (!!it.streaming || shown < whole.length);
   const html = useMemo(() => (it && !streaming ? renderMarkdown(it.text) : ''), [it, streaming]);
   const box = useRef<HTMLDivElement>(null);
   // A file chip's "(" at the end waits unseen only when what came after it closes it at once (lib/md.ts closesNext).
-  useStreamed(box, streaming ? steadyTail(proj && shown < whole.length ? openCell(whole.slice(0, shown)) : whole.slice(0, shown)) : whole, streaming, streaming && closesNext(whole, shown));
+  useStreamed(box, streaming ? steadyTail(proj && shown < whole.length ? openCell(whole.slice(0, shown), inFence(proj, shown)) : whole.slice(0, shown)) : whole, streaming, streaming && closesNext(whole, shown));
   const [busy, setBusy] = useState(false);
   if (got?.type === 'user') return <UserBubble sid={sid} id={id} />;
   if (!it || !it.text.trim()) return null;

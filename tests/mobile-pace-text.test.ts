@@ -7,11 +7,14 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 const PACE = '../mobile/src/lib/pace-text';
-const { paceText, cutAt, cutBefore, openCell } = (await import(/* @vite-ignore */ PACE)) as {
-  paceText: (src: string) => { text: string; at: number[]; size: number };
+type State = { text: string; at: number[]; size: number; work: number; fences: number[] };
+const { paceText, paceNext, inFence, cutAt, cutBefore, openCell } = (await import(/* @vite-ignore */ PACE)) as {
+  paceText: (src: string) => State;
+  paceNext: (prev: State | null, src: string) => State;
+  inFence: (p: State, cut: number) => boolean;
   cutAt: (p: { text: string; at: number[]; size: number }, n: number) => number;
   cutBefore: (src: string, p: { text: string; at: number[]; size: number }, n: number) => number;
-  openCell: (text: string) => string;
+  openCell: (text: string, code?: boolean) => string;
 };
 const NL = String.fromCharCode(10);
 const lines = (...l: string[]) => l.join(NL);
@@ -62,6 +65,62 @@ describe('what the reveal paces over', () => {
       prev = t;
     }
     expect(prev).toBe(paceText(src).text);
+  });
+
+  it('carried on chunk by chunk it is the same projection as made whole, and a chunk of a long answer reads no more than a short one\'s (review r10 S1)', () => {
+    const block = lines('# How it works', '', 'relay-api uses **opaque** sessions (`src/a/b.ts`), see [the list](https://example.com/x).', '', '- one `two`', '  1. three', '', '| A | B |', '|---|---|', '| `x` | long words here |', '', '```ts', 'const a = sessions.validate(token);', '| not a table', '```', '', '~~~', '# not a heading', '~~~', '', 'The end of it.', '');
+    const short = block;
+    const long = block.repeat(900);
+    expect(long.length).toBeGreaterThan(200_000);
+    // the same result, whatever the chunks: by 1, by 7 and by 23 characters over the short one
+    for (const step of [1, 7, 23]) {
+      let st: State | null = null;
+      for (let i = step; i < short.length + step; i += step) st = paceNext(st, short.slice(0, i));
+      const whole = paceText(short);
+      expect(st!.text, `by ${step}`).toBe(whole.text);
+      expect(st!.at, `by ${step}`).toEqual(whole.at);
+    }
+    // a long answer: the last 400 characters in chunks of 9, carried on from the rest
+    const worst = (text: string) => {
+      let st = paceNext(null, text.slice(0, text.length - 400));
+      let most = 0;
+      for (let i = text.length - 400 + 9; i < text.length + 9; i += 9) {
+        st = paceNext(st, text.slice(0, i));
+        most = Math.max(most, st.work);
+      }
+      return { most, st };
+    };
+    const a = worst(short + short);
+    const b = worst(long);
+    // what a chunk reads is the line being written and the chunk, never the answer: the same for 2 KB and 200 KB
+    expect(b.most).toBe(a.most);
+    expect(b.most).toBeLessThan(200);
+    const whole = paceText(long);
+    expect(b.st.text).toBe(whole.text);
+    expect(b.st.at.length).toBe(whole.at.length);
+    expect(b.st.at[b.st.at.length - 1]).toBe(whole.at[whole.at.length - 1]);
+    // a source that is not the last one grown (a rewind, another text) is made from the start
+    expect(paceNext(b.st, 'other words').text).toBe('other words');
+  });
+
+  it('a tilde fence is a fence, and one sign never closes the other\'s (review r10 N2)', () => {
+    expect(paceText(lines('~~~', '# not a heading', '- not a list', '~~~', '# Heading')).text).toBe(lines('# not a heading', '- not a list', 'Heading'));
+    expect(paceText(lines('```', '~~~', '# code', '```', '# Heading')).text).toBe(lines('~~~', '# code', 'Heading'));
+  });
+
+  it('inside a fence a line that begins with a pipe is code: no cell is closed there (review r10 N1)', () => {
+    const src = lines('```sh', 'cat a.txt \\', '| grep one', '| sort wor');
+    const p = paceText(src);
+    expect(inFence(p, src.length)).toBe(true);
+    expect(inFence(p, 0)).toBe(false);
+    expect(openCell(src, inFence(p, src.length))).toBe(src);
+    // (outside a fence the same two lines are a table's rows)
+    expect(openCell(lines('| grep one', '| sort wor'), false)).toBe(lines('| grep one', '| sort wor') + ' |');
+    const done = paceText(lines(src, '```', 'after'));
+    expect(inFence(done, done.size)).toBe(false);
+    const tsx = readFileSync(new URL('../mobile/src/screens/Timeline.tsx', import.meta.url), 'utf8');
+    expect(tsx).toContain('openCell(whole.slice(0, shown), inFence(proj, shown))');
+    expect(tsx).toContain('carried.current = paceNext(carried.current, whole)');
   });
 
   it('a body cell under way is closed where the reveal stands, never a head row, an empty cell or an open mark', () => {
