@@ -18,6 +18,7 @@ import { registerSearch } from './search';
 import { registerSeen } from './seen';
 import { registerTerm } from './term';
 import { registerThumbs } from './thumbs';
+import { registerWidgetPictures } from './widget-pictures';
 import { registerUsage } from './usage';
 
 export interface ServiceOptions {
@@ -45,7 +46,7 @@ export function registerServices(app: App, opts: ServiceOptions = {}) {
   registerSearch(app);
   registerExport(app);
   registerPrompts(app);
-  registerThumbs(app);
+  registerWidgetPictures(app, registerThumbs(app));
   registerCustom(app);
   registerPulls(app);
   registerSeen(app);

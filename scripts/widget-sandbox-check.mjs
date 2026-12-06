@@ -40,6 +40,13 @@ try { localStorage.setItem('a', 'b'); log('localStorage: WRITABLE'); } catch (e)
 try { document.cookie = 'a=b'; log('cookie: ' + (document.cookie ? 'SET' : 'blocked')); } catch (e) { log('cookie: blocked'); }
 const f = document.createElement('form'); f.method = 'post'; f.action = 'https://example.com/collect'; document.body.append(f);
 try { HTMLFormElement.prototype.requestSubmit.call(f); log('form: shimmed, nothing sent'); } catch (e) { log('form: blocked'); }
+// Pictures by path: the frame never loads one; it asks the app, which answers nothing for these (the bridge's rule).
+// A forged answer from the widget itself is ignored (only the app's window is believed).
+window.postMessage({ __sable: 1, type: 'picture', id: 1, data: 'data:image/png;base64,iVBORw0KGgo=' }, '*');
+const pic = (src) => new Promise((ok) => { const i = new Image(); i.onload = () => ok('LOADED'); i.onerror = () => ok('nothing'); i.src = src; document.body.append(i); setTimeout(() => ok('nothing (no answer)'), 1500); });
+document.body.insertAdjacentHTML('beforeend', '<img id="tagged" src="renders/secret.png" alt="secret">');
+Promise.all(['../../Windows/win.ini', 'C:/Windows/win.ini', 'file:///C:/Windows/win.ini', '//server/share/a.png', 'renders/other.png'].map(pic)).then((r) => log('pictures by path: ' + r.join(', ') + '; inserted one: ' + (document.getElementById('tagged').complete && document.getElementById('tagged').naturalWidth ? 'LOADED' : 'placeholder ' + document.getElementById('tagged').getAttribute('data-sable-pic'))));
+fetch('file:///C:/Windows/win.ini').then(() => log('file fetch: got through'), () => log('file fetch: blocked'));
 sendPrompt('do something bad');
 for (let i = 0; i < 2000; i++) parent.parent.postMessage({ __sable: 1, type: 'ping' }, '*');
 setTimeout(() => { log('navigating self'); location.href = 'https://example.com/?self-nav'; }, 600);
@@ -59,6 +66,8 @@ window.addEventListener('message', (e) => {
   counts[d.type] = (counts[d.type] || 0) + 1;
   if (d.type === 'ready') inner.postMessage({ __sable: 1, type: 'init', css: 'body{color:#f2f1ee;font:13px system-ui}', fonts: '' }, '*'), inner.postMessage({ __sable: 1, type: 'render', code: ${JSON.stringify(HOSTILE).replace(/<\//g, '<\\/')}, final: true }, '*');
   if (d.type === 'blocked') out('csp blocked: ' + d.directive + ' ' + d.uri);
+  // The app's side of a picture by path: it would ask the bridge, which refuses all of these; answer nothing.
+  if (d.type === 'picture') (counts.asked = counts.asked || []).push(String(d.src)), inner.postMessage({ __sable: 1, type: 'picture', id: d.id, data: null }, '*');
 });
 window.report = () => counts;
 </script></body></html>`;
@@ -111,7 +120,9 @@ try {
   const external = requests
     .filter((u) => !u.startsWith(base) && !u.startsWith('about:') && !u.startsWith('data:'))
     .map((u) => `${u} → ${answered.has(u) ? 'ANSWERED BY THE NETWORK' : failed.has(u) ? `failed before the network (${failed.get(u)})` : 'no response'}`);
-  console.log(JSON.stringify({ electronCsp, frames, innerLog: innerLog.trim().split('\n'), messagesSeenByHost: counts, externalRequests: external, console: consoleLines.filter((l) => /Refused|Blocked|Unsafe|sandbox|violates/i.test(l)).slice(0, 14) }, null, 2));
+  // Anything of the local server beyond its own two pages (a picture path resolved against it) would be a leak too.
+  const local = requests.filter((u) => u.startsWith(base) && !['/', '/widget-frame.html'].includes(u.slice(base.length)));
+  console.log(JSON.stringify({ electronCsp, frames, innerLog: innerLog.trim().split('\n'), messagesSeenByHost: counts, externalRequests: external, localRequests: local, console: consoleLines.filter((l) => /Refused|Blocked|Unsafe|sandbox|violates/i.test(l)).slice(0, 14) }, null, 2));
   if (shot) {
     mkdirSync(path.dirname(path.resolve(shot)), { recursive: true });
     await page.screenshot({ path: shot });

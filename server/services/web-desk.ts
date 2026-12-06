@@ -175,6 +175,7 @@ export const WEB_DESK: Record<RpcName, DeskDecision> = {
   'fs.open': no(MACHINE),
   'fs.roots': no(MACHINE),
   'file.thumb': no(MACHINE),
+  'widget.picture': no(MACHINE),
   'git.status': yes('Only the folder of a chat this link opened, named by its opaque id (never a path from the browser); paths relative to it, as git lists them.'),
   'git.diff': yes('As git.status; one file only when git lists it there (phone-changes.ts rule), else every listed file.'),
   'git.branches': no(STRUCTURE),

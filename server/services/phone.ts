@@ -66,6 +66,7 @@ import { FRAME_MAX, grantFor, openGrant, phoneAttachments, readHello, type FileG
 import { qrMatrix, qrSvgPath } from './qr';
 import { searchOf, type ChatSearch } from './search';
 import { pictureOf } from './thumbs';
+import { isPicturePath, widgetPictureData } from './widget-pictures';
 
 /** The search limits, as the phone's tests read them (the search itself is in search.ts). */
 export { SEARCH } from './search';
@@ -210,15 +211,20 @@ const WIDGET_PIC = /data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+={0,2
 const WIDGET_PIC_MIN = 256;
 const widgetPicsOf = new WeakMap<object, string[]>();
 
+/** An `<img>`'s src attribute in a widget's code, quoted either way or bare. */
+const WIDGET_IMG_SRC = /<img\b[^>]*?\ssrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi;
+
 /**
- * The pictures in a widget's code, in order, each source once, at most `MAX_PICS`: a phone shows
- * them after any pictures of the step's result (`phone.image` by the same index). Remembered per
- * input (an item's input is replaced, never changed, so a page reads a long code once).
+ * The pictures in a widget's code, each source once, at most `MAX_PICS`: its inlined pictures in
+ * order, then the picture files its `<img src>` names by path (widget-pictures.ts, read by the
+ * desktop's rule when the phone asks). A phone shows them after any pictures of the step's result
+ * (`phone.image` by the same index). Remembered per input (an item's input is replaced, never
+ * changed, so a page reads a long code once).
  */
 export function widgetPics(input: unknown): string[] {
   if (!input || typeof input !== 'object') return [];
   const code = (input as { code?: unknown }).code;
-  if (typeof code !== 'string' || !code.includes('data:image/')) return [];
+  if (typeof code !== 'string' || (!code.includes('data:image/') && !/<img\b/i.test(code))) return [];
   const known = widgetPicsOf.get(input);
   if (known) return known;
   const out: string[] = [];
@@ -230,6 +236,14 @@ export function widgetPics(input: unknown): string[] {
     out.push(src);
     if (out.length >= MAX_PICS) break;
   }
+  if (out.length < MAX_PICS)
+    for (const m of code.matchAll(WIDGET_IMG_SRC)) {
+      const src = (m[1] ?? m[2] ?? m[3] ?? '').trim();
+      if (!src || src.startsWith('data:') || seen.has(src) || !isPicturePath(src)) continue;
+      seen.add(src);
+      out.push(src);
+      if (out.length >= MAX_PICS) break;
+    }
   widgetPicsOf.set(input, out);
   return out;
 }
@@ -242,6 +256,8 @@ function picCount(it: Partial<ToolItem>, kind: string | undefined = it.kind): nu
 
 /** How wide a file row's picture is made for the phone (a 40 px tile at up to 4x). */
 const PHONE_THUMB_PX = 160;
+/** How wide a widget's picture file is made for the phone (a screen's width at about 2.6x). */
+const PHONE_WIDGET_PX = 960;
 /** `phone.tail` with `to`: how far back a page may reach for the item asked for (roots, bytes). */
 export const REACH = { roots: 2400, bytes: 3_000_000 };
 
@@ -1745,7 +1761,15 @@ export class PhoneService {
             ? widgetPics(item.input)[index - shots.length]
             : undefined
         : undefined;
-    if (typeof src !== 'string' || !/^data:image\/(png|jpeg|gif|webp);base64,/.test(src)) throw new Error('That picture is not in this chat.');
+    if (typeof src !== 'string') throw new Error('That picture is not in this chat.');
+    // A picture file a widget names by its path: read by the desktop's own rule (widget-pictures.ts), at the phone's width.
+    if (!src.startsWith('data:') && item?.type === 'tool' && item.kind === 'widget') {
+      const data = await widgetPictureData(this.app, sessionId, src, PHONE_WIDGET_PX);
+      if (!data) throw new Error('That picture is not in this chat.');
+      if (data.length > IMAGE_MAX) throw new Error('That picture is too big to show on the phone.');
+      return { data };
+    }
+    if (!/^data:image\/(png|jpeg|gif|webp);base64,/.test(src)) throw new Error('That picture is not in this chat.');
     if (src.length > IMAGE_MAX) throw new Error('That picture is too big to show on the phone.');
     return { data: src };
   }

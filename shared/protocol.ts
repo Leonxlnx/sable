@@ -3194,6 +3194,13 @@ export interface RpcMethods {
    * itself is given), or null when there is none. Nothing else can be read this way.
    */
   'file.thumb': { params: { sessionId: string; itemId: string; index: number; size?: number }; result: { data: string | null } };
+  /**
+   * A picture a widget of the chat points at by its path (`<img src>`; server/services/widget-pictures.ts):
+   * a picture file in the chat's folder as it is named there (never through a link), or a file the chat
+   * handed over where the person allowed it, at most 40 MB on disk, scaled to `size` wide. A data URL, or
+   * null for anything else (the frame shows its quiet placeholder). The frame itself never resolves a path.
+   */
+  'widget.picture': { params: { sessionId: string; src: string; size?: number }; result: { data: string | null } };
 
   'git.status': { params: { cwd: string }; result: GitStatus };
   'git.diff': { params: { cwd: string; path?: string; staged?: boolean }; result: FileDiff[] };

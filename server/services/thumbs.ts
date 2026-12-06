@@ -65,6 +65,8 @@ export interface ThumbHost {
 export const THUMB = {
   /** Widths a picture is made at: the width asked for rounds up to one of these. */
   sizes: [96, 160, 256, 320, 480] as const,
+  /** And for a widget's pictures (widget-pictures.ts), drawn as wide as the column. */
+  wide: [640, 960, 1280, 1600] as const,
   /** A picture file this small is given as it is, before the shell is asked: for a sheet (`large`, 256 px and up) or a row (`small`). */
   inline: { small: 256 * 1024, large: 1536 * 1024 },
   /** The biggest picture file given as it is when nothing else made one. */
@@ -103,10 +105,11 @@ export function thumbKind(name: string): ThumbKind | null {
   return null;
 }
 
-/** The width a picture is made at for a width asked for. */
-export function thumbSize(px?: unknown): number {
+/** The width a picture is made at for a width asked for (`wide`: up to a widget's widest, `THUMB.wide`). */
+export function thumbSize(px?: unknown, wide = false): number {
   const n = typeof px === 'number' && Number.isFinite(px) ? px : 320;
-  return THUMB.sizes.find((s) => s >= n) ?? THUMB.sizes[THUMB.sizes.length - 1];
+  const steps: readonly number[] = wide ? [...THUMB.sizes, ...THUMB.wide] : THUMB.sizes;
+  return steps.find((s) => s >= n) ?? steps[steps.length - 1];
 }
 
 /** A shared file as a thumbnail may read it: the file that was checked. */
