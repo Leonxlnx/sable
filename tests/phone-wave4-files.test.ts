@@ -9,7 +9,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { FileDiff, PhoneFileStart } from '@shared/protocol';
-import { createDownloads, installable, SWAPPED, WINDOW, type Channel, type FilesPlugin } from '../mobile/src/lib/download-core';
+import { createDownloads, installable, NO_ANSWER, stoppable, SWAPPED, TIMEOUT_RETRIES, WINDOW, type Channel, type FilesPlugin } from '../mobile/src/lib/download-core';
 import { transportError } from '../mobile/src/lib/errors';
 import { isTransport } from '../mobile/src/lib/errors';
 import { memorySink } from '../mobile/src/lib/sink';
@@ -130,6 +130,64 @@ describe('a download over the secure channel (4, 10)', () => {
     await until(() => plain.get('k').state === 'done');
     expect(plain.get('k').verified).toBe(true);
     expect(installable(plain.get('k'))).toBe(false);
+  });
+});
+
+describe('a download whose call times out on an open connection (review 0.3.0, mobile 4)', () => {
+  it('is asked again a bounded number of times, then fails to be tried again, its bytes kept', async () => {
+    const sink = memorySink();
+    let late = true;
+    const base = channelOver(body);
+    // The desktop never answers a chunk from 2000 on in time; the socket stays open.
+    const ch: Channel = { ...base, chunk: async (p, ctx) => (late && p.offset >= 2000 ? Promise.reject(transportError('The desktop did not answer in time', 'timeout')) : base.chunk(p, ctx)) };
+    const waits: number[] = [];
+    const dl = createDownloads({ plugin: { ...legacyPlugin(), ...sink }, channel: ch, lost: isTransport, connected: () => true, native: true, sleep: async (ms) => void waits.push(ms) });
+    await dl.start('k', FILE);
+    await until(() => dl.get('k').state === 'failed');
+    // Asked again after each wait (no reconnect was needed), then a failure the row offers to try again.
+    expect(waits).toEqual(TIMEOUT_RETRIES);
+    expect(base.starts()).toBe(1 + TIMEOUT_RETRIES.length);
+    expect(dl.get('k')).toMatchObject({ state: 'failed', error: NO_ANSWER, bytes: 2000 });
+    expect(dl.get('k').stage).toBeTruthy();
+    // Tried again by hand: it goes on from the bytes it kept.
+    late = false;
+    const before = base.asked.length;
+    await dl.start('k', FILE);
+    await until(() => dl.get('k').state === 'done');
+    expect(base.asked.slice(before)[0]).toBe(2000);
+    expect(Buffer.from(sink.bytesOf(dl.get('k').file!)!).equals(body)).toBe(true);
+  });
+
+  it('with the connection gone it only pauses, for the reconnect to resume', async () => {
+    const sink = memorySink();
+    const base = channelOver(body);
+    const ch: Channel = { ...base, chunk: async (p, ctx) => (p.offset >= 2000 ? Promise.reject(transportError('The desktop did not answer in time', 'timeout')) : base.chunk(p, ctx)) };
+    const dl = createDownloads({ plugin: { ...legacyPlugin(), ...sink }, channel: ch, lost: isTransport, connected: () => false, native: true, sleep: async () => {} });
+    await dl.start('k', FILE);
+    expect(dl.get('k').state).toBe('paused');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(base.starts()).toBe(1);
+  });
+});
+
+describe('a download being checked (review 0.3.0, mobile 7)', () => {
+  it('cannot be stopped once it is checked and kept: a Stop then changes nothing, and the file is kept honestly', async () => {
+    const sink = memorySink();
+    let finish!: () => void;
+    const held = new Promise<void>((r) => (finish = r));
+    const plugin = { ...legacyPlugin(), ...sink };
+    const stageFinish = plugin.stageFinish;
+    plugin.stageFinish = async (o) => (await held, stageFinish(o));
+    const dl = createDownloads({ plugin, channel: channelOver(body), lost: isTransport, native: true });
+    const started = dl.start('k', FILE);
+    await until(() => dl.get('k').state === 'verifying');
+    expect(stoppable(dl.get('k'))).toBe(false);
+    await dl.cancel('k');
+    expect(dl.get('k').state).toBe('verifying');
+    finish();
+    await started;
+    expect(dl.get('k')).toMatchObject({ state: 'done', verified: true });
+    expect(stoppable(dl.get('k'))).toBe(true);
   });
 });
 

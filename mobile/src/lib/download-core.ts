@@ -119,6 +119,9 @@ export interface Channel {
   end(transfer: string): Promise<unknown>;
 }
 
+/** A download a Stop can still end: not while its file is checked and kept (that runs natively to its end). */
+export const stoppable = (d: Download | undefined) => d?.state !== 'verifying';
+
 /** An app goes to the installer only from a verified private copy that came over the secure channel. */
 export const installable = (d: Download) => d.state === 'done' && d.via === 'channel' && !!d.verified && !!d.file;
 
@@ -134,6 +137,13 @@ export const BUSY_WAIT = [300, 600, 1200, 2000, 3000, 4000, 5000, 6000];
 export const START_BUDGET = 150_000;
 /** Chunks asked for ahead of the one being written. */
 export const WINDOW = 2;
+/**
+ * A start or a chunk the desktop did not answer in time while the connection stays open: no reconnect
+ * comes to resume it, so it is asked again after these waits (none made progress in between), then it
+ * fails with `NO_ANSWER`, a failure the row offers to try again, its bytes kept for that.
+ */
+export const TIMEOUT_RETRIES = [2_000, 6_000];
+export const NO_ANSWER = 'The desktop did not answer in time. Try again.';
 
 export interface Deps {
   plugin: FilesPlugin;
@@ -147,6 +157,8 @@ export interface Deps {
   channel?: Channel;
   /** A lost connection (the call may not have reached the desktop): such a failure pauses, it does not fail. */
   lost?: (err: unknown) => boolean;
+  /** The connection is open now: a call that timed out on it is asked again here (`TIMEOUT_RETRIES`), no reconnect will. */
+  connected?: () => boolean;
   /** On the phone (the system's downloads for a legacy pairing); otherwise the web preview acts those out. */
   native: boolean;
   storage?: { get(): string | null; set(v: string): void };
@@ -244,6 +256,8 @@ export function createDownloads(deps: Deps) {
   const stops = new Map<string, AbortController>();
   /** Paused because the desktop had no room for one more of this phone's transfers: each goes on when one of them ends. */
   const turnWait = new Set<string>();
+  /** Calls of a download that timed out on an open connection since its bytes last moved (`TIMEOUT_RETRIES`). */
+  const timeouts = new Map<string, number>();
 
   const first = readKept(deps.storage);
   /** The history could not be read: nothing is written over it (nor pruned by it) until it can be. */
@@ -476,6 +490,7 @@ export function createDownloads(deps: Deps) {
         if (!mine()) return void ch.end(s.transfer).catch(() => {});
         if (w.have !== next.at + next.len) throw new Error('The download stopped. Try again.');
         written = w.have;
+        timeouts.delete(key);
         set(key, { ...base, bytes: written });
         ask();
       }
@@ -485,12 +500,29 @@ export function createDownloads(deps: Deps) {
       // Read whole on the phone (natively) and compared with the digest the share recorded: only then is it there.
       const v = await deps.plugin.stageFinish({ id: st.id });
       if (!mine()) return;
+      timeouts.delete(key);
       if (!v.ok || !v.file) return set(key, { state: 'failed', via: 'channel', error: SWAPPED, attempt, total: s.size });
       set(key, { ...base, bytes: written, state: 'done', verified: true, file: v.file, ...(v.published === false ? { published: false } : {}) });
     } catch (err) {
       if (transfer) void ch.end(transfer).catch(() => {});
       if (!mine()) return;
       const cur = all[key];
+      // Not answered in time while the connection stays open: no reconnect comes to resume it. Asked
+      // again a bounded number of times, then a failure to try again by hand, its bytes kept.
+      if ((err as { transport?: string } | undefined)?.transport === 'timeout' && deps.connected?.()) {
+        const n = (timeouts.get(key) ?? 0) + 1;
+        if (n > TIMEOUT_RETRIES.length) {
+          timeouts.delete(key);
+          return set(key, { ...cur, state: 'failed', error: NO_ANSWER, attempt });
+        }
+        timeouts.set(key, n);
+        set(key, { ...cur, state: 'paused', attempt });
+        void sleep(TIMEOUT_RETRIES[n - 1]).then(() => {
+          // Stopped, started again or resumed by a reconnect meanwhile: that attempt is the entry's.
+          if (mine() && all[key]?.state === 'paused' && deps.channel?.secure()) return viaChannel(key, from, ++attempts, cur?.total ?? size);
+        }).catch(() => {});
+        return;
+      }
       // The connection went away: it waits, its bytes kept, and goes on once connected.
       if (!refusedBy(deps, err)) return set(key, { ...cur, state: 'paused', attempt });
       // Still no room on the desktop when its time ran out (every transfer of this phone in use): it
@@ -562,6 +594,8 @@ export function createDownloads(deps: Deps) {
       const cur = all[key];
       if (cur && (cur.state === 'asking' || cur.state === 'pending' || cur.state === 'running' || cur.state === 'verifying')) return;
       const attempt = ++attempts;
+      // Asked by the person: the bound on unanswered calls starts again.
+      timeouts.delete(key);
       if (deps.channel?.secure()) return viaChannel(key, p, attempt, p.size);
       // A pairing from before the secure channel: nothing comes over it (pair again).
       const link = deps.link;
@@ -590,9 +624,15 @@ export function createDownloads(deps: Deps) {
       }
     },
 
-    /** Stops a download, also one whose link or file is still being prepared (that attempt ends now). */
+    /**
+     * Stops a download, also one whose link or file is still being prepared (that attempt ends now).
+     * Not while it is checked (`verifying`): the check and the copy to Downloads/Sable run natively to
+     * their end, so a Stop there could not keep its word; the row offers none then (`stoppable`).
+     */
     async cancel(key: string) {
       const d = all[key];
+      if (!stoppable(d)) return;
+      timeouts.delete(key);
       set(key, { state: 'idle' });
       stopAttempt(key);
       turnWait.delete(key);
