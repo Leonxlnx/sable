@@ -9,6 +9,23 @@ import { WIDGET_CODE_DESCRIPTION, WIDGET_DESCRIPTION, WIDGET_SERVER, WIDGET_TITL
 import { PROFILE_DESCRIPTION, PROFILE_FACT_DESCRIPTION, PROFILE_TOOL } from './profile-tool';
 import { TRACK_DESCRIPTION, TRACK_PARAMS, TRACK_TOOL } from './track-tool';
 import { LIMITS_DESCRIPTION, LIMITS_TOOL } from './limits-tool';
+import { SELF_DESCRIPTIONS, SELF_PARAMS, SELF_SEARCH_HINT, type SelfTool } from './self-tool';
+
+type SelfParam = (typeof SELF_PARAMS)[SelfTool][string];
+/** One of Sable's own tools' inputs as zod: the same table the Codex schemas come from. */
+function selfZod(p: SelfParam): z.ZodTypeAny {
+  const shape = (props: Record<string, SelfParam> = {}) => z.object(Object.fromEntries(Object.entries(props).map(([k, v]) => [k, selfZod(v).optional()])));
+  const base =
+    p.type === 'any' ? z.union([z.string(), z.number(), z.boolean()])
+    : p.type === 'array' ? z.array(z.string())
+    : p.type === 'object' ? shape(p.props)
+    : p.type === 'objects' ? z.array(shape(p.props))
+    : p.enum ? z.enum(p.enum as [string, ...string[]])
+    : p.type === 'number' ? z.number()
+    : p.type === 'boolean' ? z.boolean()
+    : z.string();
+  return base.describe(p.description);
+}
 
 /**
  * The in-process MCP server that gives Claude Code Sable's own tools: `show_widget` while generative
@@ -32,6 +49,8 @@ export function widgetServer(
     track?: (args: unknown, stepId?: string) => { ok: boolean; text: string };
     /** usage_limits: the plan windows of the chat's account, read from what Sable holds. */
     limits?: () => Promise<{ ok: boolean; text: string }>;
+    /** Sable's own tools (`self-tool.ts`): the ones this chat's agent gets and how a call runs (`stepId`: the call's own step). */
+    self?: { tools: readonly SelfTool[]; run: (tool: SelfTool, args: unknown, stepId?: string, signal?: AbortSignal) => Promise<{ ok: boolean; text: string }> };
   } = { widgets: true },
 ): McpSdkServerConfigWithInstance {
   const tools = [];
@@ -118,6 +137,29 @@ export function widgetServer(
         { annotations: { title: 'Plan limits', readOnlyHint: true, destructiveHint: false, openWorldHint: false }, alwaysLoad: true },
       ),
     );
+  }
+  const self = opts.self;
+  if (self) {
+    const TITLES: Record<SelfTool, string> = { sable_read: 'Read Sable', sable_chats: 'Chats in Sable', sable_accounts: 'Accounts in Sable', sable_app: 'Sable itself' };
+    for (const name of self.tools) {
+      const shape: Record<string, z.ZodTypeAny> = {};
+      for (const [key, p] of Object.entries(SELF_PARAMS[name])) shape[key] = key === 'action' ? selfZod(p) : selfZod(p).optional();
+      tools.push(
+        tool(
+          name,
+          SELF_DESCRIPTIONS[name],
+          shape,
+          async (args, extra: unknown) => {
+            const request = extra as { signal?: AbortSignal; _meta?: Record<string, unknown> } | undefined;
+            const id = request?._meta?.['claudecode/toolUseId'];
+            const r = await self.run(name, args, typeof id === 'string' ? id : undefined, request?.signal);
+            return { content: [{ type: 'text' as const, text: r.text }], isError: !r.ok };
+          },
+          // Reading is in every request; the acting tools wait behind tool search (the guidance names them).
+          { annotations: { title: TITLES[name], readOnlyHint: name === 'sable_read', destructiveHint: false, openWorldHint: false }, ...(name === 'sable_read' ? { alwaysLoad: true } : { searchHint: SELF_SEARCH_HINT }) },
+        ),
+      );
+    }
   }
   const session = opts.session;
   if (session) {

@@ -10,6 +10,7 @@ import { PathLabel } from '@/ui';
 import { DevUrlChip } from '@/features/rail/DevUrlChip';
 import { stepOf, useJumpOpen } from '@/features/review/jump';
 import { AgentBlock } from './Agent';
+import { SelfStep } from '@/features/self/SelfStep';
 import { planTitle } from './plan-title';
 import { useTimeline, useWholeAhead, useWholeOpen } from './ctx';
 import { ToolDetails } from './ToolDetails';
@@ -175,6 +176,11 @@ function ToolRow({ item }: { item: ToolItem }) {
   );
 }
 
+function SelfChange({ item }: { item: ToolItem & { self: NonNullable<ToolItem['self']> } }) {
+  const { sessionId } = useTimeline();
+  return <SelfStep item={item} sessionId={sessionId} />;
+}
+
 // ─────────────────────────────────── plan ───────────────────────────────────
 
 function PlanCard({ item }: { item: ToolItem }) {
@@ -226,6 +232,8 @@ function PlanCard({ item }: { item: ToolItem }) {
 /** Any tool call. Plans are cards; everything else, sub-agents included, is one compact row. */
 export const ToolView = memo(function ToolView({ item }: { item: ToolItem }) {
   if (item.kind === 'agent') return <AgentBlock item={item} />;
+  // A change the agent made to Sable with its own tools: what changed, with Undo where it can be undone.
+  if (item.self) return <SelfChange item={item as ToolItem & { self: NonNullable<ToolItem['self']> }} />;
   if (item.kind === 'plan') return <PlanCard item={item} />;
   return <ToolRow item={item} />;
 });

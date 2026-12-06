@@ -95,6 +95,7 @@ export const WEB_DESK: Record<RpcName, DeskDecision> = {
   'session.snapshot': yes('A page of a chat (page required) as the window reads it, every item through deskItem; the chat becomes watched on this link.'),
   'session.item': yes('One step whole, of a chat this link opened, through deskItem (transcript content, already granted by phone.item and phone.diff).'),
   'track.stop': no(SPENDS),
+  'self.undo': no('The Undo of a change an agent made to Sable stays on the desktop.'),
   'session.stopAgent': yes("As the paired phone's stopAgent: one piece of work of a chat this link opened, named by its step; webSteerRefusal. It only ever stops work."),
   'session.stopAgents': yes('As session.stopAgent, for every piece of that chat still working.'),
   'session.itemPart': no('Oversized rows are read in parts on the desktop.'),

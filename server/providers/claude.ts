@@ -61,7 +61,7 @@ import { limitsAfterTurn } from '../core/limit-refresh';
 import { amended, isGuess, markGuess } from '../core/caps-guess';
 import { claudeFamilyOnly, claudePlan, type PlanName } from './plans';
 import { carryClaudeConversation } from '../accounts/handover';
-import { chatReplyInstruction, CONCISE_REPLIES_PROMPT, STEER_FIRST_BLOCK } from '../../shared/protocol';
+import { chatReplyInstruction, CONCISE_REPLIES_PROMPT, selfControlInstruction, selfToolsFor, STEER_FIRST_BLOCK } from '../../shared/protocol';
 import { UNTIL_INPUT_END, nativePersonalPrompt, nativePersonalWords, endsWithSteerNote, syntheticOf, withoutHandover, HANDOVER_JOIN, STEER_NOW_BLOCK, isAuthFailure, isCompactOutput, isStandIn, parseSynthetic, stripWrappers, syntheticLine } from '../../shared/synthetic';
 import { widgetServer } from './claude-widget';
 import { BROWSER_HINT, BROWSER_TOOL_IDS, browserTabEnabled, cleanToolInput, streamsInput } from './browser-tool';
@@ -71,6 +71,7 @@ import { agentOfTool, agentToolId, callModel, delegateOrder, type AgentCall } fr
 import { PROFILE_TOOL_ID } from './profile-tool';
 import { TRACK_TOOL_ID } from './track-tool';
 import { LIMITS_TOOL_ID } from './limits-tool';
+import { selfToolId, selfToolOf, selfToolsOffered, type SelfTool } from './self-tool';
 import { pinnedProfile } from '../core/pinned-prompt';
 import { toolReceipt, type WantedReceipts } from '../core/delegate-result';
 import { readDelegateIds } from '../../shared/synthetic';
@@ -704,7 +705,19 @@ export class ClaudeProvider implements Provider {
    * alone is rarely enough for a model to reach for an optional tool unprompted).
    */
   appendix(meta?: Pick<SessionMeta, 'options' | 'custom'> & { id?: string; providerSessionId?: string }): string {
-    return [this.concise() ? CONCISE_REPLIES_PROMPT : '', this.widgets() ? WIDGET_FENCE_HINT : '', meta && browserTabEnabled(meta) ? BROWSER_HINT : '', meta && deviceEnabled(meta) ? DEVICE_HINT : '', this.profileText(meta), this.customText(meta), chatReplyInstruction(this.ctx.settings?.(), meta)].filter(Boolean).join('\n\n');
+    return [this.concise() ? CONCISE_REPLIES_PROMPT : '', this.widgets() ? WIDGET_FENCE_HINT : '', meta && browserTabEnabled(meta) ? BROWSER_HINT : '', meta && deviceEnabled(meta) ? DEVICE_HINT : '', this.profileText(meta), this.customText(meta), this.standing(meta)].filter(Boolean).join('\n\n');
+  }
+
+  /** Sable's standing instructions for a chat's agent: reply first, and what Sable's own tools are for (never children, checks or the Customize chat). */
+  standing(meta?: Pick<SessionMeta, 'options' | 'custom'> & { id?: string }): string {
+    const st = this.ctx.settings?.();
+    return [chatReplyInstruction(st, meta), this.ctx.selfControl ? selfControlInstruction(st, meta) : ''].filter(Boolean).join('\n\n');
+  }
+
+  /** Sable's own tools this chat's agent gets: reading always, acting while "Let agents use Sable" is on. */
+  selfTools(meta: Pick<SessionMeta, 'options' | 'custom'> & { id?: string }): readonly SelfTool[] {
+    if (!this.ctx.selfControl || !selfToolsFor(meta)) return [];
+    return selfToolsOffered(this.ctx.settings?.().selfControl !== false);
   }
 
   /** The Customize chat's brief: only for that chat (`SessionMeta.custom`). */
@@ -769,8 +782,20 @@ export class ClaudeProvider implements Provider {
           return rt ? usageLimits(rt) : Promise.resolve({ ok: false, text: 'No session is attached yet.' });
         }
       : undefined;
-    const own = this.widgets() || browser || device || delegates.length > 0 || !!profile || !!track || !!limits;
-    const allowed = [...(this.widgets() ? [WIDGET_TOOL_ID] : []), ...(browser ? BROWSER_TOOL_IDS : []), ...(device ? DEVICE_TOOL_IDS : []), ...delegates.map(agentToolId), ...(profile ? [PROFILE_TOOL_ID] : []), ...(track ? [TRACK_TOOL_ID] : []), ...(limits ? [LIMITS_TOOL_ID] : [])];
+    // Sable's own tools: the agent sees and operates the app (reading always, acting while the person allows it).
+    const selfControl = this.ctx.selfControl;
+    const selfTools = this.selfTools(meta);
+    const self = selfControl && selfTools.length
+      ? {
+          tools: selfTools,
+          run: (tool: SelfTool, args: unknown, stepId?: string, signal?: AbortSignal) => {
+            const rt = owner.session?.runtime();
+            return rt ? selfControl(rt, tool, args, stepId, signal) : Promise.resolve({ ok: false, text: 'No session is attached yet.' });
+          },
+        }
+      : undefined;
+    const own = this.widgets() || browser || device || delegates.length > 0 || !!profile || !!track || !!limits || !!self;
+    const allowed = [...(this.widgets() ? [WIDGET_TOOL_ID] : []), ...(browser ? BROWSER_TOOL_IDS : []), ...(device ? DEVICE_TOOL_IDS : []), ...delegates.map(agentToolId), ...(profile ? [PROFILE_TOOL_ID] : []), ...(track ? [TRACK_TOOL_ID] : []), ...(limits ? [LIMITS_TOOL_ID] : []), ...selfTools.map(selfToolId)];
     const runAgent = this.ctx.runAgent;
     const delegate =
       delegates.length && runAgent
@@ -814,7 +839,7 @@ export class ClaudeProvider implements Provider {
       // Generative UI: an in-process server with the show_widget tool, allowed without asking.
       // The user's own MCP servers still load from their settings.
       ...(own
-        ? { mcpServers: { [WIDGET_SERVER]: widgetServer({ widgets: this.widgets(), session: browser ? () => owner.session?.runtime() : undefined, device: device ? () => owner.session?.runtime() : undefined, delegate, profile, track, limits }) }, allowedTools: allowed }
+        ? { mcpServers: { [WIDGET_SERVER]: widgetServer({ widgets: this.widgets(), session: browser ? () => owner.session?.runtime() : undefined, device: device ? () => owner.session?.runtime() : undefined, delegate, profile, track, limits, self }) }, allowedTools: allowed }
         : {}),
       canUseTool: (name, toolInput, o) =>
         owner.session ? owner.session.canUseTool(name, toolInput, o) : Promise.resolve({ behavior: 'deny', message: 'No session is attached yet.' } as PermissionResult),
@@ -868,7 +893,7 @@ export class ClaudeProvider implements Provider {
   private warm?: { key: string; q: Query; input: PushQueue<SDKUserMessage>; owner: WarmOwner; timer: NodeJS.Timeout };
 
   async prewarm(choice: WarmChoice) {
-    const key = warmKey(choice, this.concise(), this.widgets(), this.profileText(), chatReplyInstruction(this.ctx.settings?.(), choice));
+    const key = warmKey(choice, this.concise(), this.widgets(), this.profileText(), this.standing(choice));
     if (this.warm?.key === key) {
       this.warm.timer.refresh();
       return;
@@ -1800,6 +1825,8 @@ class ClaudeSession implements ProviderSession {
    * it has said that it waits for background work.
    */
   private restartPending?: string | true; // true for a sign-in, which resumes on the next message
+  /** Sable's own tools the running process was given (`ClaudeProvider.selfTools`), as one key. */
+  private selfKey?: string;
   private restartTold = false;
   /** The running process has reported its own capabilities (better than the probe's). */
   liveCaps = false;
@@ -2059,7 +2086,7 @@ class ClaudeSession implements ProviderSession {
     const rt = this.rt;
     const meta = rt.workMode === rt.meta.mode ? rt.meta : { ...rt.meta, mode: rt.workMode };
     // A process started while the user was typing on the home screen, for exactly this choice.
-    const warm = !meta.options?.readOnly && !meta.id.startsWith('sub-') && !meta.providerSessionId && !this.resumeAt ? this.provider.takeWarm(warmKey(meta, this.provider.concise(), this.provider.widgets(), this.provider.profileText(meta), chatReplyInstruction(this.provider.ctx.settings?.(), meta))) : undefined;
+    const warm = !meta.options?.readOnly && !meta.id.startsWith('sub-') && !meta.providerSessionId && !this.resumeAt ? this.provider.takeWarm(warmKey(meta, this.provider.concise(), this.provider.widgets(), this.provider.profileText(meta), this.provider.standing(meta))) : undefined;
     let q: Query;
     let input: PushQueue<SDKUserMessage>;
     const owner: WarmOwner = warm?.owner ?? { scope: this.provider.scope(meta.options?.readOnly ? 'check' : meta.id.startsWith('sub-') ? 'sub-agent' : 'chat') };
@@ -2085,6 +2112,8 @@ class ClaudeSession implements ProviderSession {
     this.lastActive = Date.now();
     if (meta.options?.remoteControl) holdRemote(this.remoteHolder);
     this.applied = { ...meta.options };
+    // Sable's own tools and their guidance as this process has them ("Let agents use Sable" at its start).
+    this.selfKey = this.provider.selfTools(meta).join(',');
     // Its running total starts where the conversation it resumes left it (D-cost): what this chat last
     // saw for that conversation; not known for one it never counted. A new conversation starts at 0.
     const counted = meta.usage.cliCost;
@@ -2748,6 +2777,9 @@ class ClaudeSession implements ProviderSession {
         this.recheckHeld();
       } else this.setAside();
     }
+    // "Let agents use Sable" changed since this process started: its tools and their guidance are its start's,
+    // so the message goes to a new process (the conversation resumes there), never while anything works in it.
+    if (this.q && this.selfKey !== undefined && this.selfKey !== this.provider.selfTools(this.rt.meta).join(',') && !this.holdsWork()) this.tellLost(this.shutdown(), 'process');
     this.ensure();
     // The suggestion after this turn: a turn this message begins is the person's only when the message
     // is; a personal message steered into a turn of the agent's own makes that turn the person's.
@@ -3328,6 +3360,8 @@ class ClaudeSession implements ProviderSession {
     if (name === TRACK_TOOL_ID) return { behavior: 'allow', updatedInput: input };
     // usage_limits only reads the reading Sable holds.
     if (name === LIMITS_TOOL_ID) return { behavior: 'allow', updatedInput: input };
+    // Sable's own tools: reading runs at once; what needs the person asks on Sable's own card inside the call (core/self-control.ts).
+    if (selfToolOf(name)) return { behavior: 'allow', updatedInput: input };
 
     if (name === 'AskUserQuestion') {
       const questions = describeTool(name, input).detail.questions ?? [];

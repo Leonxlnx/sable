@@ -9,6 +9,7 @@ import { agentOfTool, describeAgentCall } from './agent-tool';
 import { PROFILE_TOOL_ID, describeProfileCall } from './profile-tool';
 import { TRACK_TOOL_ID, describeTrackCall } from './track-tool';
 import { LIMITS_TOOL_ID, describeLimitsCall } from './limits-tool';
+import { describeSelfCall, selfToolOf } from './self-tool';
 
 /** Normalizes Claude Code tool calls and results into Sable's display model. */
 
@@ -148,6 +149,8 @@ export function describeTool(name: string, input: Obj = {}): ToolView {
       return describeLimitsCall();
     default: {
       if (name.startsWith(`mcp__${WIDGET_SERVER}__browser_`) && browserOp(name)) return describeBrowser(name, input);
+      // Sable's own tools: what the call is about to do (the bridge puts what changed on the step, `ToolItem.self`).
+      if (name.startsWith(`mcp__${WIDGET_SERVER}__sable_`) && selfToolOf(name)) return describeSelfCall(name, input);
       if (name.startsWith(`mcp__${WIDGET_SERVER}__device_`) && deviceOp(name)) return describeDevice(name, input);
       const agent = agentOfTool(name);
       if (agent) return describeAgentCall(agent, input);

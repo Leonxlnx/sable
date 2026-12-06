@@ -143,7 +143,7 @@ function shapeRaw(item: TimelineItem): string {
       // A file handed over shows in view, as a widget does (the phone draws it as a card with Download).
       // A widget call that showed nothing (too large, empty: shared/widget.ts) is a step of its run, as on the desktop.
       if (item.kind === 'widget' && widgetFailed(item)) return 'w';
-      return item.kind === 'plan' ? 'p' : item.kind === 'widget' || item.kind === 'share' ? 'g' : item.kind === 'todo' ? 'k' : 'w';
+      return item.kind === 'plan' ? 'p' : item.kind === 'widget' || item.kind === 'share' || item.self ? 'g' : item.kind === 'todo' ? 'k' : 'w';
     case 'notice':
       // The bridge knows the turn was cut: whatever its variant, it is that turn's last line.
       if (item.early) return 'E';

@@ -109,6 +109,8 @@ import { Opens } from './core/opens';
 import { pickWarm, WARM } from './core/warm';
 import { hasWork } from '../shared/work-label';
 import { cliPresentSoon } from './util/cli-present';
+import { SelfControl, type SelfAccount } from './core/self-control';
+import { selfToolOf, type SelfTool } from './providers/self-tool';
 
 /**
  * Who asks, beside the params: `allowed` (the phone endpoint's guard, services/phone.ts) says whether
@@ -574,6 +576,8 @@ export class App {
   private consoles: boolean;
   /** Work agents started outside their tools and asked Sable to watch (`track_work`). */
   private tracker: WorkTracker;
+  /** Sable's own tools for a chat's agent (server/core/self-control.ts). */
+  private self: SelfControl;
 
   constructor(opts: AppOptions) {
     this.consoles = !!opts.openConsole || process.platform === 'win32';
@@ -606,6 +610,29 @@ export class App {
     this.backgroundLimitMs = opts.backgroundLimitMs;
     this.store = new Store(opts.home, (session, id) => this.sessions.get(session)?.get(id));
     this.tracker = new WorkTracker({ session: id => this.sessions.get(id), log: (...args) => this.log(...args) }, opts.trackProbe);
+    this.self = new SelfControl({
+      call: (method, params) => this.call(method, params),
+      emit: (e) => this.emit(e),
+      settings: () => this.store.state.settings,
+      projects: () => this.store.state.projects,
+      groups: () => this.store.state.groups ?? [],
+      chatsOrder: () => this.store.state.chatsOrder,
+      sessions: () => [...this.sessions.values()].map((rt) => rt.meta),
+      runtime: (id) => this.sessions.get(id),
+      agents: () => [...this.providers.values()].map((p) => {
+        const info = this.cache.get<ProviderInfo>(`info:${p.id}`);
+        return { id: p.id, name: p.name, installed: info?.installed ?? true, ...(info?.limitReset ? { reset: info.limitReset.via } : {}) };
+      }),
+      accounts: (provider) => this.selfAccounts(provider),
+      defaultAccount: (provider) => this.defaultAccountId(provider),
+      caps: (provider, cwd) => this.call('provider.caps', { provider, cwd }),
+      view: () => {
+        const all = [...this.views.values()];
+        return all.length ? all[all.length - 1] : undefined;
+      },
+      chatsRoot: () => this.chatsRoot(),
+      log: (...args) => this.log(...args),
+    });
     this.delegateJournal = new DelegateJournal(this.store.dir);
     this.phoneReceipts = new PhoneReceipts(this.store.dir);
     this.onDispose(() => this.phoneReceipts.close());
@@ -950,22 +977,32 @@ export class App {
   private async usageLimitsText(rt: SessionRuntime): Promise<{ ok: boolean; text: string }> {
     const provider = rt.meta.provider;
     const current = rt.meta.accountId ?? DEFAULT_ACCOUNT;
+    const list = await this.selfAccounts(provider);
+    const rank = (l: RateLimit) => (isSessionWindow(l) ? 0 : isAllModelsWeekly(l) ? 1 : 2);
+    const accounts: LimitsToolAccount[] = list.map((a) => ({ name: list.length > 1 ? a.label : a.plan ?? a.label, plan: a.plan, inUse: a.id === current, signedIn: a.signedIn,
+      readAt: a.readAt, limits: [...a.limits].sort((x, y) => rank(x) - rank(y)) }));
+    return { ok: true, text: limitsText(this.provider(provider, current).name, accounts, Date.now()) };
+  }
+
+  /** An agent's accounts with what Sable last read of them, in the person's order: `usage_limits` and `sable_read` read the same. */
+  private async selfAccounts(provider: ProviderId): Promise<SelfAccount[]> {
     const reports = this.handlers.has('usage.limits') ? await this.call('usage.limits', {}).catch(() => []) : [];
     const info = this.cache.get<ProviderInfo>(`info:${provider}`);
-    const list = this.accountList(provider);
-    const rank = (l: RateLimit) => (isSessionWindow(l) ? 0 : isAllModelsWeekly(l) ? 1 : 2);
-    const accounts: LimitsToolAccount[] = list.map((a) => {
+    return this.accountList(provider).map((a) => {
       const key = accountKey(provider, a.id);
       const report = reports.find(r => r.provider === provider && r.accountId === a.id);
       const live = this.limitsCache.get(key);
       const known = report?.limits ?? [];
       const limits = live?.length ? (this.limitsPartial.has(key) && known.length ? mergeWindows(known, live) : live) : known;
       const auth = info?.accounts?.find(row => row.id === a.id)?.auth ?? (a.id === DEFAULT_ACCOUNT ? info?.auth : undefined);
-      return { name: list.length > 1 ? a.label : auth?.plan ?? a.label, plan: auth?.plan, inUse: a.id === current, signedIn: !!auth?.loggedIn,
-        readAt: report?.readAt, limits: [...limits].sort((x, y) => rank(x) - rank(y)) };
+      // Billed per token: an API key by its sign-in now, or an account whose report says it has no plan limits.
+      const perToken = (!!auth && isApiKeyAuth(auth)) || report?.planLimits === false;
+      return { id: a.id, label: a.label, plan: auth?.plan, signedIn: !!auth?.loggedIn, ...(perToken ? { perToken } : {}), readAt: report?.readAt, limits, ...(report && typeof report.planLimits === 'boolean' ? { planLimits: report.planLimits } : {}) };
     });
-    return { ok: true, text: limitsText(this.provider(provider, current).name, accounts, Date.now()) };
   }
+
+  /** What each desktop window shows besides its chats (`app.onScreen` `view`), by the window's socket. */
+  private views = new Map<object, { chats: string[]; panel?: string | null; settings?: string | null }>();
 
   /** The chats each desktop window shows (`app.onScreen`), by the window's socket. */
   private screens = new Map<object, Set<string>>();
@@ -979,6 +1016,7 @@ export class App {
   /** What a window shows now (`undefined`: the window went); a chat that came or left is told. */
   setScreen(viewer: object, ids?: ReadonlySet<string>) {
     const before = this.screens.get(viewer);
+    if (!ids) this.views.delete(viewer);
     if (ids?.size) this.screens.set(viewer, new Set(ids));
     else this.screens.delete(viewer);
     const touched = new Set([...(before ?? []), ...(ids ?? [])]);
@@ -1014,6 +1052,11 @@ export class App {
         return this.tracker.track(rt, args, itemId);
       },
       onScreen: (sessionId) => this.isOnScreen(sessionId),
+      selfControl: (session, tool, args, itemId, signal) => {
+        const rt = this.sessions.get(session.id);
+        if (this.disposed || !rt || rt.meta !== session.meta) return Promise.resolve({ ok: false, text: 'No session is attached yet.' });
+        return this.self.run(rt, tool, args, itemId, signal);
+      },
       usageLimits: (session) => {
         const rt = this.sessions.get(session.id);
         if (this.disposed || !rt || rt.meta !== session.meta) return Promise.resolve({ ok: false, text: 'No session is attached yet.' });
@@ -6755,10 +6798,17 @@ export class App {
 
     // The chats a desktop window shows (the open one, both of a race): Claude Code suggests the next
     // message only after a turn the person began in one of them (`ClaudeSession.syncSuggest`).
-    this.register('app.onScreen', ({ sessionIds }, ctx) => {
+    this.register('app.onScreen', ({ sessionIds, view }, ctx) => {
       if (!ctx.viewer) return { ok: false };
       const ids = new Set((Array.isArray(sessionIds) ? sessionIds : []).filter((id): id is string => typeof id === 'string').slice(0, 8));
       this.setScreen(ctx.viewer, ids);
+      // What else the window shows, for `sable_read` (a tab or page name, checked by its shape).
+      const word = (v: unknown) => (typeof v === 'string' && /^[a-z]{1,20}$/.test(v) ? v : null);
+      const viewer = ctx.viewer;
+      if (ids.size || view) {
+        this.views.delete(viewer);
+        this.views.set(viewer, { chats: [...ids], panel: word(view?.panel), settings: word(view?.settings) });
+      } else this.views.delete(viewer);
       return { ok: true };
     });
     this.register('app.setSettings', ({ patch: raw }) => {
@@ -7619,6 +7669,12 @@ export class App {
     this.register('session.rename', ({ sessionId, title }) => {
       this.runtime(sessionId).update({ title: title.trim() || 'Untitled', titleSource: 'user' });
       return { ok: true };
+    });
+    // The Undo of a step of Sable's own tools (`ToolItem.self`): the bridge's own copy of the step says what to put back.
+    this.register('self.undo', ({ sessionId, itemId }) => {
+      const rt = this.runtime(sessionId);
+      if (typeof itemId !== 'string' || !itemId) return { ok: false, error: 'There is nothing to undo here.' };
+      return this.self.undo(rt, itemId);
     });
     this.register('session.update', ({ sessionId, patch }) => {
       const flags: Partial<SessionMeta> = {};

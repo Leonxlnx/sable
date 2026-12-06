@@ -19,6 +19,7 @@ import { demoSite, LOOKS, siteCss, siteHtml } from './demo-site';
 import { AUTH_FIXED, AUTH_JS, SESSION_FIXED, SESSION_JS, seedUntilFixture, untilFixture } from './demo-until';
 import { briefFiles, CHECK_LEAD, NO_PROBLEMS } from '../core/check';
 import { TRACK_TOOL_ID } from './track-tool';
+import * as SELF from './demo-self';
 import { RESUME_SUMMARY_TRAILER, stripWrappers } from '../../shared/synthetic';
 import path from 'node:path';
 
@@ -48,6 +49,8 @@ export interface ScenarioContext {
   model: string;
   /** `track_work` as the bridge answers it for this chat (absent in bare tests). */
   track?: (args: unknown, stepId?: string) => { ok: boolean; text: string };
+  /** Sable's own tools as the bridge runs them for this chat (absent in bare tests). */
+  self?: SELF.SelfRun;
 }
 
 export type ScenarioResult = void | { error: string };
@@ -2319,6 +2322,13 @@ const carryOn: Scenario = async (ctx) => {
 
 export const SCENARIOS = {
   flagship,
+  // Sable's own tools (demo-self.ts).
+  selfOrganize: ({ s, self }) => SELF.organize(s, self),
+  selfAccount: ({ s, self }) => SELF.switchAccount(s, self),
+  selfBackdrop: ({ s, self }) => SELF.backdrop(s, self),
+  selfStart: ({ s, self }) => SELF.startChats(s, self),
+  selfBrowser: ({ s, self }) => SELF.showBrowser(s, self),
+  selfSend: ({ s, self }) => SELF.messageChat(s, self),
   outlive,
   tracked,
   reported,
@@ -2373,6 +2383,14 @@ export type ScenarioId = keyof typeof SCENARIOS;
 export const ROTATION: ScenarioId[] = ['flagship', 'agents', 'search', 'questions', 'mcp', 'markdown'];
 
 const KEYWORDS: [RegExp, ScenarioId][] = [
+  // Sable's own tools (demo-self.ts): ahead of the words they share with other scenarios ("browser", "agents").
+  [/\b(organi[sz]e|tidy|sort)\b.*\bsidebar\b|\bsidebar\b.*\b(organi[sz]e|tidy|sort)\b/i, 'selfOrganize'],
+  [/\b(switch|move)\b.*\b(another|other|different)\s+(account|subscription)\b/i, 'selfAccount'],
+  [/\b(change|switch|new)\b.*\bbackdrop\b/i, 'selfBackdrop'],
+  [/\bstart\b.*\b(two|2|three|3)\s+chats?\b/i, 'selfStart'],
+  [/^\s*message another chat\b/i, 'selfSend'],
+  // Only the tab shown: "open the browser (at <page> and …)" is the Browser tab tools' own scenario.
+  [/^\s*show the browser( tab)?\s*$/i, 'selfBrowser'],
   // The Browser tab tools in an exact, listed order (tests and films).
   [/^browser script\b/i, 'browserScript'],
   // Until green: Sable's message for a failing check, and the project to loop on (demo-until.ts).

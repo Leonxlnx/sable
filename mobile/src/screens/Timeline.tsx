@@ -1403,6 +1403,17 @@ const Block = memo(function Block({ sid, id }: { sid: string; id: string }) {
   // Only a step is a block (anything else that reaches here shows nothing rather than break the turn).
   if (it?.type !== 'tool') return null;
   const kids = Math.max(known, (it as PhoneItem).kids ?? 0);
+  // A change the agent made to Sable with its own tools: its words (Undo stays on the desktop).
+  if (it.self)
+    return (
+      <div className="block block-quiet">
+        <span className="block-icon">
+          <Icon name="sliders" size={16} />
+        </span>
+        <span className="block-title">{it.self.change}</span>
+        {it.self.undone && <span className="block-aside">Undone</span>}
+      </div>
+    );
   if (it.kind === 'widget') {
     const title = (it.input as { title?: string } | undefined)?.title ?? it.title;
     const pics = (it as PhoneItem).pics ?? 0;

@@ -137,6 +137,19 @@ export function PermissionSubject({ req, input }: { req: PermissionRequest; inpu
   const cwd = useStore((s) => s.sessions[req.sessionId]?.cwd);
   const home = useStore((s) => s.home);
   const rel = (p?: string) => (p ? relPath(p, cwd, home) : p);
+  // A request of Sable's own tools (starting chats, a message to one, a move): each part whole, the message as written.
+  if (d.selfAsk?.lines.length)
+    return (
+      <FadeScroll className="pc-scroll pc-self scroll" expand>
+        {d.selfAsk.lines.map((l, i) => (
+          <div key={i} className="pc-self-item">
+            <div className="pc-self-head">{l.head}</div>
+            {l.facts && <div className="pc-self-facts">{l.facts}</div>}
+            {l.text && <div className="pc-cmd pc-self-text well">{l.text}</div>}
+          </div>
+        ))}
+      </FadeScroll>
+    );
   switch (req.kind) {
     case 'bash':
       return d.command ? (
@@ -280,7 +293,7 @@ export function PermissionCard({ sessionId, req, more }: { sessionId: string; re
             <Icon name={tool.icon} size={16} className="pc-mark" />
             <span>{req.title}</span>
           </h3>
-          {req.description && !restates(req) && <p className="pc-desc">{req.description}</p>}
+          {req.description && !restates(req) && !req.detail.selfAsk && <p className="pc-desc">{req.description}</p>}
         </div>
         {more > 0 && <span className="pc-more">{more} more waiting</span>}
       </header>

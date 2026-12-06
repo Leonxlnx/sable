@@ -17,6 +17,7 @@ import type { SessionRuntime } from '../core/runtime';
 import type { AgentCall } from './agent-tool';
 import type { ProfileAccess } from '../services/profile';
 import type { TitlePrompt } from '../core/titles';
+import type { SelfTool } from './self-tool';
 
 /** The account a provider instance serves. One instance exists per (provider, account) in use. */
 export interface AccountContext {
@@ -51,6 +52,8 @@ export interface ProviderContext {
   trackWork?: (rt: SessionRuntime, args: unknown, itemId: string | undefined) => { ok: boolean; text: string };
   /** `usage_limits` for `rt`: the plan windows of its account and the agent's other accounts, from the reading Sable holds (see `limits-tool.ts`). */
   usageLimits?: (rt: SessionRuntime) => Promise<{ ok: boolean; text: string }>;
+  /** Sable's own tools for `rt` (`sable_read`, `sable_chats`, `sable_accounts`, `sable_app`; see `self-tool.ts`, `core/self-control.ts`). `itemId`: the call's own step. */
+  selfControl?: (rt: SessionRuntime, tool: SelfTool, args: unknown, itemId: string | undefined, signal?: AbortSignal) => Promise<{ ok: boolean; text: string }>;
   /** A window of the desktop shows this chat now (`app.onScreen`). Absent in bare tests: taken as shown. */
   onScreen?: (sessionId: string) => boolean;
 }

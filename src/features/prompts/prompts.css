@@ -120,6 +120,46 @@
   border-radius: var(--r-md);
 }
 
+/* A request of Sable's own tools: each chat or move on a line of its own, its message whole in a well. */
+.pc-self {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pc-self-head {
+  font-size: var(--t-small);
+  line-height: 1.45;
+  color: var(--text-2);
+}
+
+.pc-self-text {
+  margin-top: 6px;
+  max-height: none;
+  font-family: var(--font-sans);
+  font-size: 13px;
+}
+
+/* Sable's own facts about the request (agent, folder, mode, account): a line of their own under the head,
+   a step quieter, never joined to anything the agent wrote. */
+.pc-self-facts {
+  margin-top: 2px;
+  font-size: var(--t-small);
+  line-height: 1.45;
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+
+/* More below the fold says so: "Show all" stands on the fade and lets the request take the card's height. */
+.pc-self[data-whole] {
+  max-height: none;
+}
+
+.pc-self > .pc-expand {
+  bottom: 4px;
+  margin-top: -34px;
+}
+
 .pc-diffs {
   display: flex;
   flex-direction: column;

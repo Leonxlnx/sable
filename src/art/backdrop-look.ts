@@ -1,4 +1,5 @@
-import { DEFAULT_BACKDROP, type BackdropConfig, type ProviderId } from '@shared/protocol';
+import { type BackdropConfig, type ProviderId } from '@shared/protocol';
+import { HOME_FOCUS, homeDefault, settingsSpot } from '@shared/backdrop';
 import type { DitherPalette } from './field';
 import { groundAmount } from './ground';
 
@@ -37,32 +38,14 @@ export function fieldStrength(a: number) {
   return { gain: a <= REFERENCE_AMOUNT ? LOW_GAIN + (1 - LOW_GAIN) * k : 1 + ((a - REFERENCE_AMOUNT) / 40) * 0.6, opacity: Math.min(1, LOW_OPACITY + (1 - LOW_OPACITY) * k) };
 }
 
-/**
- * Home's light for a pattern at the default's focus and reach (round 7): under the composer, a little
- * left of the middle, and shorter, so the far corners fall toward ink. The default itself (the stage's
- * lower edge right of the middle, reach 72) put the brightest cells in the lower right corner, 600 px
- * from the mark and the heading. Only the untouched default is drawn so: a focus or a reach the person
- * set is theirs. In the rendering, not in the stored config: no migration, and a chat's ground, the
- * presets and Settings' sliders read the config as it is.
- */
-export const HOME_FOCUS: readonly [number, number, number] = [0.47, 0.84, 0.46];
+/** Home's light at the untouched default (`HOME_FOCUS`, `homeDefault`, `settingsSpot` live in shared/backdrop.ts, which the bridge reads too). */
+export { HOME_FOCUS, homeDefault, settingsSpot };
 /** The default's rise on home (Look.rise): less than a chosen focus gets (`HOME_RISE`), so the far corners fall toward ink. */
 export const HOME_RISE_DEFAULT = 0.65;
-export const homeDefault = (cfg: Pick<BackdropConfig, 'focus' | 'reach'>) => cfg.focus.x === DEFAULT_BACKDROP.focus.x && cfg.focus.y === DEFAULT_BACKDROP.focus.y && cfg.reach === DEFAULT_BACKDROP.reach;
 export function homeSpot(cfg: Pick<BackdropConfig, 'focus' | 'reach'>): [number, number, number] {
   return homeDefault(cfg) ? [HOME_FOCUS[0], HOME_FOCUS[1], HOME_FOCUS[2]] : [cfg.focus.x, cfg.focus.y, cfg.reach / 100];
 }
 
-/**
- * The focus and reach Settings shows (the Home preview's handle, the Reach slider) and writes from: home's
- * light where home draws `homeSpot` (a pattern at the untouched default), else the config's own. A change
- * writes all three from here, so the first nudge moves the light on from where it stands, never 15% of the
- * stage over at a larger reach; from then on they are the person's and stored as such.
- */
-export function settingsSpot(cfg: Pick<BackdropConfig, 'focus' | 'reach' | 'source'>): Pick<BackdropConfig, 'focus' | 'reach'> {
-  if (cfg.source === 'image' || !homeDefault(cfg)) return { focus: cfg.focus, reach: cfg.reach };
-  return { focus: { x: HOME_FOCUS[0], y: HOME_FOCUS[1] }, reach: Math.round(HOME_FOCUS[2] * 100) };
-}
 
 /** How much of the field takes the second hue of its palette's ramp (field.ts Look.hue2). */
 export const FIELD_HUE2 = 0.8;

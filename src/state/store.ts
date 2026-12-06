@@ -1109,6 +1109,12 @@ export function startBridge() {
       for (const l of termListeners) l(e);
       return;
     }
+    // The agent asked this window to show something with Sable's own tools (a chat, a side panel tab, Settings).
+    if (e.type === 'app.show') {
+      const show = e.show;
+      void import('@/features/self/show').then((m) => m.handleShow(show)).catch(() => {});
+      return;
+    }
     // The agent's browser tool asks for this window's Browser tab (the handler loads on first use).
     if (e.type === 'browser.request') {
       const request = e.request;
@@ -1120,7 +1126,14 @@ export function startBridge() {
   // An answer never overtakes the events sent before it: they are applied first.
   bridge.beforeAnswer = flushEvents;
   startNotify();
-  startScreenReport(() => onScreen(useStore.getState()), (l) => useStore.subscribe(l));
+  startScreenReport(
+    () => onScreen(useStore.getState()),
+    (l) => useStore.subscribe(l),
+    () => {
+      const { ui } = useStore.getState();
+      return { panel: ui.activeSessionId && ui.railOpen ? ui.railTab : null, settings: ui.settings };
+    },
+  );
   bridge.onStatus((conn) => {
     if (conn === 'closed') pages.clear();
     useStore.setState({ conn });

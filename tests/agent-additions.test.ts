@@ -27,6 +27,8 @@ function ctx(settings: Partial<AppSettings> = {}, others: ProviderId[] = ['claud
     runAgent: async () => ({ ok: true, text: '' }),
     trackWork: () => ({ ok: true, text: '' }),
     usageLimits: async () => ({ ok: true, text: '' }),
+    // Sable's own tools (self-tool.ts): every chat of the app has them, so they count in the budget.
+    selfControl: async () => ({ ok: true, text: '' }),
     profile: () => ({ enabled: () => true, prompt: () => PROFILE, remember: () => ({ ok: true, text: '' }) }),
   } as unknown as ProviderContext;
 }

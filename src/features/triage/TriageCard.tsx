@@ -108,7 +108,8 @@ function PermissionBody({ p, req, pos, total, armed, handle, onPermission, onOpe
   // A command's title is the command, shown in full just below: the card is titled with what it is for.
   const echo = req.kind === 'bash' && !!req.description && req.title.trim() === req.detail.command?.trim();
   const title = echo ? req.description! : req.title;
-  const desc = !echo && req.description && !restates(req) ? req.description : null;
+  // A request of Sable's own tools shows whole in its subject (its description is the phone's copy of it).
+  const desc = !echo && req.description && !restates(req) && !req.detail.selfAsk ? req.description : null;
 
   // No on the left, yes on the right with the plain allow last: the way the card leaves (aside, or up).
   const button = (o: PermissionOption) => {

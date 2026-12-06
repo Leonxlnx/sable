@@ -43,7 +43,7 @@ import { limitsAfterTurn } from '../core/limit-refresh';
 import { pinnedProfile } from '../core/pinned-prompt';
 import { codexPlan } from './plans';
 import { windowForModel } from '../../shared/limit-windows';
-import { chatReplyInstruction, CONCISE_REPLIES_PROMPT, STEER_FIRST_BLOCK } from '../../shared/protocol';
+import { chatReplyInstruction, CONCISE_REPLIES_PROMPT, selfControlInstruction, selfToolsFor, STEER_FIRST_BLOCK } from '../../shared/protocol';
 import { WIDGET_DESCRIPTION, WIDGET_FENCE_HINT, WIDGET_INPUT_SCHEMA, WIDGET_TOOL, dynamicToolAnswer, widgetsEnabled } from './widget-tool';
 import { BROWSER_CORE, BROWSER_DESCRIPTIONS, BROWSER_HINT, BROWSER_INPUT_SCHEMAS, BROWSER_OPS, BROWSER_TOOLS, browserDynamicAnswer, browserOp, browserTabEnabled, SABLE_BROWSER_NAMESPACE } from './browser-tool';
 import { DEVICE_CORE, DEVICE_DESCRIPTIONS, DEVICE_HINT, DEVICE_INPUT_SCHEMAS, DEVICE_NAMESPACE, DEVICE_NAMESPACE_DESCRIPTION, DEVICE_OPS, DEVICE_TOOLS, deviceDynamicAnswer, deviceEnabled, deviceOp } from './device-tool';
@@ -54,6 +54,7 @@ import { AGENT_INPUT_SCHEMA, AGENT_TOOLS, agentOfTool, delegateOrder, agentToolD
 import { PROFILE_DESCRIPTION, PROFILE_INPUT_SCHEMA, PROFILE_TOOL, isProfileTool, profileDynamicAnswer } from './profile-tool';
 import { TRACK_DESCRIPTION, TRACK_INPUT_SCHEMA, TRACK_TOOL, isTrackTool, trackDynamicAnswer } from './track-tool';
 import { LIMITS_DESCRIPTION, LIMITS_INPUT_SCHEMA, LIMITS_TOOL, isLimitsTool, limitsDynamicAnswer } from './limits-tool';
+import { SELF_DESCRIPTIONS, SELF_INPUT_SCHEMAS, SELF_NAMESPACE, SELF_NAMESPACE_DESCRIPTION, selfCallOf, selfDynamicAnswer, selfToolsOffered, type SelfTool } from './self-tool';
 import { toolReceipt, type WantedReceipts } from '../core/delegate-result';
 import { UNTIL_INPUT_END, readDelegateIds } from '../../shared/synthetic';
 import { claimStep } from '../core/sub-agent';
@@ -894,6 +895,17 @@ export class CodexProvider implements Provider {
     return this.ctx.trackWork?.(rt, args, stepId) ?? { ok: false, text: 'Sable cannot track work in this session.' };
   }
 
+  /** Sable's own tools (`self-tool.ts`): run by the bridge for this chat. */
+  selfControl(rt: SessionRuntime, tool: SelfTool, args: unknown, stepId?: string, signal?: AbortSignal): Promise<{ ok: boolean; text: string }> {
+    return this.ctx.selfControl?.(rt, tool, args, stepId, signal) ?? Promise.resolve({ ok: false, text: 'Sable cannot do that in this session.' });
+  }
+
+  /** Sable's own tools this chat's agent gets: reading always, acting while "Let agents use Sable" is on. */
+  selfTools(meta?: Pick<SessionMeta, 'options' | 'custom'> & { id?: string }): readonly SelfTool[] {
+    if (!this.ctx.selfControl || !selfToolsFor(meta)) return [];
+    return selfToolsOffered(this.ctx.settings?.().selfControl !== false);
+  }
+
   /** usage_limits: the plan windows of the chat's account, from the reading Sable holds. */
   usageLimits(rt: SessionRuntime): Promise<{ ok: boolean; text: string }> {
     return this.ctx.usageLimits?.(rt) ?? Promise.resolve({ ok: false, text: 'Sable cannot read the limits in this session.' });
@@ -915,7 +927,7 @@ export class CodexProvider implements Provider {
    */
   async developerInstructions(cwd: string, meta?: Pick<SessionMeta, 'options' | 'custom'> & { id?: string; providerSessionId?: string }): Promise<string | undefined> {
     const settings = this.ctx.settings?.();
-    const ours = [settings?.conciseReplies === false ? '' : CONCISE_REPLIES_PROMPT, widgetsEnabled(settings) ? WIDGET_FENCE_HINT : '', meta && browserTabEnabled(meta) ? BROWSER_HINT : '', meta && deviceEnabled(meta) ? DEVICE_HINT : '', this.profileText(meta), this.customText(meta), chatReplyInstruction(settings, meta)].filter(Boolean).join('\n\n');
+    const ours = [settings?.conciseReplies === false ? '' : CONCISE_REPLIES_PROMPT, widgetsEnabled(settings) ? WIDGET_FENCE_HINT : '', meta && browserTabEnabled(meta) ? BROWSER_HINT : '', meta && deviceEnabled(meta) ? DEVICE_HINT : '', this.profileText(meta), this.customText(meta), chatReplyInstruction(settings, meta), this.ctx.selfControl ? selfControlInstruction(settings, meta) : ''].filter(Boolean).join('\n\n');
     if (!ours) return undefined;
     let own: string | undefined;
     try {
@@ -934,7 +946,7 @@ export class CodexProvider implements Provider {
    * so the page-acting ones go in one (`sable_browser`); a call to them arrives as
    * `{ namespace: 'sable_browser', tool: 'browser_click' }`, and `browserOp` reads the plain tool name.
    */
-  dynamicTools(meta?: Pick<SessionMeta, 'options'> & { id?: string }): CodexDynamicTool[] | undefined {
+  dynamicTools(meta?: Pick<SessionMeta, 'options' | 'custom'> & { id?: string }): CodexDynamicTool[] | undefined {
     const tools: CodexDynamicTool[] = [];
     if (widgetsEnabled(this.ctx.settings?.())) tools.push({ type: 'function', name: WIDGET_TOOL, description: WIDGET_DESCRIPTION, inputSchema: WIDGET_INPUT_SCHEMA });
     // The user's profile: one short fact at a time, merged by Sable (never secrets).
@@ -943,6 +955,16 @@ export class CodexProvider implements Provider {
     if (meta && !meta.id?.startsWith('sub-') && !meta.options?.readOnly && this.ctx.trackWork) tools.push({ type: 'function', name: TRACK_TOOL, description: TRACK_DESCRIPTION, inputSchema: TRACK_INPUT_SCHEMA });
     // usage_limits: the plan windows of the chat's account, so the agent can pace its work (a chat's own agent only).
     if (meta && !meta.id?.startsWith('sub-') && !meta.options?.readOnly && this.ctx.usageLimits) tools.push({ type: 'function', name: LIMITS_TOOL, description: LIMITS_DESCRIPTION, inputSchema: LIMITS_INPUT_SCHEMA });
+    // Sable's own tools: the agent sees and operates the app (a chat's own agent only, never the Customize chat).
+    // Reading in every request; acting behind Codex's tool search, in Sable's own namespace.
+    const self = this.selfTools(meta);
+    const acting: CodexFunctionTool[] = [];
+    for (const name of self) {
+      const fn: CodexFunctionTool = { type: 'function', name, description: SELF_DESCRIPTIONS[name], inputSchema: SELF_INPUT_SCHEMAS[name] };
+      if (name === 'sable_read') tools.push(fn);
+      else acting.push({ ...fn, deferLoading: true });
+    }
+    if (acting.length) tools.push({ type: 'namespace', name: SELF_NAMESPACE, description: SELF_NAMESPACE_DESCRIPTION, tools: acting });
     // Sub-agents from the other agent (Claude Code), while it is installed and signed in.
     if (meta && !meta.id?.startsWith('sub-') && !meta.options?.readOnly && this.ctx.runAgent)
       for (const agent of delegateOrder(this.ctx.otherAgents?.() ?? [])) {
@@ -3073,6 +3095,14 @@ class CodexSession implements ProviderSession {
           if (!p?.namespace && isTrackTool(typeof p?.tool === 'string' ? p.tool : undefined)) return trackDynamicAnswer(this.provider.trackWork(this.rt, p?.arguments, p.turnId && p.callId ? `${p.turnId}:${p.callId}` : undefined));
           // The plan windows of the chat's account: answered from the reading Sable holds.
           if (!p?.namespace && isLimitsTool(typeof p?.tool === 'string' ? p.tool : undefined)) return limitsDynamicAnswer(await this.provider.usageLimits(this.rt));
+          // Sable's own tools: the bridge reads and changes the app for this chat (and asks the person where it must).
+          const self = selfCallOf(p?.tool, p?.namespace);
+          if (self) {
+            // Only this chat's own thread acts: a sub-agent's thread, or a call that names none, only reads.
+            const own = typeof p?.threadId === 'string' && !!this.threadId && p.threadId === this.threadId;
+            if (!own && self !== 'sable_read') return selfDynamicAnswer({ ok: false, text: 'A sub-agent only reads Sable (sable_read). Nothing was changed: leave the change to the main agent.' });
+            return selfDynamicAnswer(await this.provider.selfControl(this.rt, self, p?.arguments, p.turnId && p.callId ? `${p.turnId}:${p.callId}` : undefined, ac.signal));
+          }
           // A sub-agent from the other agent (Claude Code): it runs nested under this call's step.
           const agent = agentOfTool(typeof p?.tool === 'string' ? p.tool : undefined);
           if (agent) return await this.runDelegate(agent, p?.arguments, ac.signal, p.turnId && p.callId ? `${p.turnId}:${p.callId}` : undefined);
