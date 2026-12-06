@@ -5,7 +5,7 @@
  * chip it becomes, and a table cell's open code span is closed so its words come one by one.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { FOLLOW_SPEED_MAX, FOLLOW_STEP_MAX, followPace, followTick, type FollowRun } from '../mobile/src/lib/follow';
+import { FOLLOW_SPEED_CATCH, FOLLOW_STEP_MAX, followPace, followTick, type FollowRun } from '../mobile/src/lib/follow';
 import { cutBefore, openCell, paceText } from '../mobile/src/lib/pace-text';
 
 vi.mock('@m/ui/icon-data', async () => await import('../mobile/src/ui/icon-data'));
@@ -44,8 +44,8 @@ describe('the follow keeps time, not frames', () => {
   it('never moves faster than its speed at 60 or 120 Hz, and never more than 8 px in a frame', () => {
     for (const hz of [60, 120]) {
       const s = stream(hz, { line: 64, every: 150 });
-      expect(Math.max(...s.speeds), `${hz} Hz`).toBeLessThanOrEqual(FOLLOW_SPEED_MAX + 1e-6);
-      expect(Math.max(...s.steps), `${hz} Hz`).toBeLessThanOrEqual(8);
+      expect(Math.max(...s.speeds), `${hz} Hz`).toBeLessThanOrEqual(FOLLOW_SPEED_CATCH + 1e-6);
+      expect(Math.max(...s.steps), `${hz} Hz`).toBeLessThanOrEqual(8 + 1e-6);
       expect(s.left).toBe(0);
     }
     expect(FOLLOW_STEP_MAX).toBeLessThanOrEqual(8);

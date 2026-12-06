@@ -702,9 +702,23 @@ button.chat-work:active .chat-work-text {
    r16 X07) */
 .tp[data-nest],
 .tp-in[data-nest] {
+  position: relative;
   padding-left: 16px;
-  background: linear-gradient(var(--line-2), var(--line-2)) 1px 6px / 1px calc(100% - 12px) no-repeat;
   animation: tp-in 220ms var(--ease-out) both;
+}
+
+/* the rail runs on through the 12 px between two opened pieces, so the opened part reads as one held column, never
+   a quote bar per piece */
+.tp[data-nest]::after,
+.tp-in[data-nest]::after {
+  content: '';
+  position: absolute;
+  left: 1px;
+  top: -6px;
+  bottom: -6px;
+  width: 1px;
+  background: var(--line-2);
+  pointer-events: none;
 }
 
 .tp[data-nest] .work[data-live]::before {

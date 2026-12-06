@@ -73,6 +73,10 @@ export const FOLLOW_STEP_MAX = 7;
  * `FOLLOW_STEP_MAX`, so 60 and 120 Hz show the same motion.
  */
 export const FOLLOW_SPEED_MAX = 0.42;
+/** cook r11: further behind than `FOLLOW_BEHIND` px (a table or a code block landed at once) it may go up to
+ *  `FOLLOW_SPEED_CATCH` (8 px a frame at 60 Hz, still within the bound), so the newest line never sinks under the bar. */
+export const FOLLOW_BEHIND = 64;
+export const FOLLOW_SPEED_CATCH = 0.48;
 /** cook r11: averaged over a second, the rate is the stream's own, not the last line's: a line is 26 px at once. */
 export const FOLLOW_RATE_MS = 900;
 /** cook r11: the lag held under way covers more of the stream's own pauses (a line every 150 to 350 ms): held at 16 px,
@@ -114,8 +118,9 @@ export function followFrame(f: FollowPace, left: number, grew: number, dt: numbe
   const want = Math.max(0, f.rate + (left - hold) / FOLLOW_CORRECT_MS);
   f.v += (want - f.v) * (1 - Math.exp(-ms / FOLLOW_ACCEL_MS));
   if (left <= 0) return 0;
-  const step = Math.min(left, FOLLOW_STEP_MAX, FOLLOW_SPEED_MAX * ms, Math.max(0, f.v) * ms);
-  return left - step < 0.5 ? left : step;
+  const cap = left > FOLLOW_BEHIND ? Math.min(8, FOLLOW_SPEED_CATCH * ms) : Math.min(FOLLOW_STEP_MAX, FOLLOW_SPEED_MAX * ms);
+  const step = Math.min(left, cap, Math.max(0, f.v) * ms);
+  return left - step < 0.5 && left <= cap ? left : step;
 }
 
 /**
