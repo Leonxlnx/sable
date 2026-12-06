@@ -251,8 +251,8 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
         upper={wantsImage ? 0 : waiting ? GROUND_UPPER_WAITING : GROUND_UPPER}
         reactGain={Math.min(2.4, Math.max(1, 0.62 / opacity))}
         speed={moving && !waiting ? (cfg.speed / 50) * (status === 'running' || status === 'starting' ? GROUND_PACE_WORKING : GROUND_PACE) : 0}
-        // A picture's light gathers behind the column in a chat (its height stays the person's): at the
-        // person's focus beside it, the picture's brightest part was one lit strip at the stage's edge.
+        // A picture reaches every edge of the stage in a chat (`groundReach`: no spot): at the person's
+        // focus and Reach it faded toward the sides and the foot, the one place it shows.
         spot={[wantsImage ? 0.5 : cfg.focus.x, cfg.focus.y, groundReach(cfg.reach, wantsImage) / 100]}
         // Its two sides evened out and its colour a fifth quieter than on home (field.ts IMAGE_SIDES).
         imageSides={wantsImage ? GROUND_IMAGE_CALM : 0}

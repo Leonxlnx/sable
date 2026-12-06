@@ -166,12 +166,14 @@ export const GROUND_OPEN = 0.88;
 /**
  * The ground's reach (0..100): home keeps its light off the middle with a short reach, which the
  * reading column does here by itself, so the light may stand further round the stage. The focus stays
- * the person's: the light still gathers where it does on home. A picture keeps the person's Reach as
- * it is: it is the same picture as on home, dark where home has it dark, and no margin is brighter
- * than the same place there.
+ * the person's: the light still gathers where it does on home. A picture reaches the whole stage (the
+ * owner, 6 Dec): the column already keeps it quiet behind the text, and the person's Reach only darkened
+ * the flanks, the one place it shows, toward the stage's sides and foot (with Reach 70, half its light in
+ * the lower corners, where the field's floor then took the dark of an ink picture to black). On home the
+ * Reach stays the person's.
  */
 export function groundReach(reach: number, picture = false): number {
-  return picture ? reach : reach + (100 - reach) * GROUND_OPEN;
+  return picture ? 100 : reach + (100 - reach) * GROUND_OPEN;
 }
 
 /**

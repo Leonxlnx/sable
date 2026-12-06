@@ -856,6 +856,11 @@ export class Field {
   private pxAt = 0;
   /** The sample drawn is of another shape than the stage's: a new one is due (see `step`). */
   stalePicture = false;
+  /** Ms until a stale picture may be sampled again (0: at the next step; Infinity: none is stale). */
+  resampleIn(now: number): number {
+    if (!this.stalePicture) return Infinity;
+    return now < this.pxAt ? 0 : Math.max(0, this.pxAt + IMAGE_RESAMPLE_MS - now);
+  }
   private imgColour = false;
   /** Strength of the moving pattern over an image (Look.overlay). */
   private overlay = 0;
@@ -2903,6 +2908,10 @@ export class FieldEngine {
   private look: Look;
   private running = false;
   private animate = false;
+  /** The host says the field is visible (uncovered, in the foreground), whether or not it moves. */
+  private visible = false;
+  /** One draw for a stale picture in a field that is not drawing (see `restageLater`). */
+  private restage: ReturnType<typeof setTimeout> | 0 = 0;
   /** The loop stopped because nothing moved (see `wake`). */
   private halted = false;
   /** A frozen clock (development frame sheets), or null. */
@@ -3049,13 +3058,33 @@ export class FieldEngine {
   /** `animate`: the field moves at all. `running`: the host says it is visible, uncovered and in the foreground. */
   setState(animate: boolean, running: boolean) {
     this.animate = animate;
+    this.visible = running;
     const on = animate && running;
-    if (on === this.running) return;
-    this.running = on;
-    this.halted = false;
-    this.resetWindow();
-    if (on) this.schedule(0);
-    else this.stop();
+    if (on !== this.running) {
+      this.running = on;
+      this.halted = false;
+      this.resetWindow();
+      if (on) this.schedule(0);
+      else this.stop();
+    }
+    this.restageLater();
+  }
+
+  /**
+   * A picture whose new shape waits for its sample (`Field.stalePicture`: it is sampled at most every
+   * IMAGE_RESAMPLE_MS) in a field that is not drawing (reduced motion, a still picture) but is visible:
+   * one draw when the sample is due, so the old sample does not stay stretched over the stage until
+   * something else draws. No loop: once it is sampled nothing is left at rest. A running field draws
+   * on by itself until it is sampled (`Field.still`).
+   */
+  private restageLater() {
+    if (this.restage) clearTimeout(this.restage);
+    this.restage = 0;
+    if (this.running || !this.visible || this.fixed != null || !this.field.stalePicture) return;
+    this.restage = setTimeout(() => {
+      this.restage = 0;
+      this.draw();
+    }, Math.min(1000, this.field.resampleIn(this.now())) + 1);
   }
 
   /** Starts drawing again after the loop stopped because nothing moved. */
@@ -3090,9 +3119,11 @@ export class FieldEngine {
 
   dispose() {
     this.running = false;
+    this.visible = false;
     this.stop();
     if (this.settle) clearInterval(this.settle);
     this.settle = 0;
+    this.restageLater();
   }
 
   private stop() {
@@ -3189,6 +3220,8 @@ export class FieldEngine {
     const t0 = performance.now();
     this.field.glyphs = this.texture === 'ascii' || this.texture === 'halftone';
     if (!this.renderer.draw(this.field, this.look, this.now())) return;
+    // A picture left stale by this draw in a field that is not drawing gets its one draw when the sample is due.
+    if (!this.running && (this.restage || this.field.stalePicture)) this.restageLater();
     const d = performance.now() - t0;
     this.costs[this.count % 20] = d;
     const first = !this.drawn;

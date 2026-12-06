@@ -104,6 +104,12 @@
   background: linear-gradient(to top, var(--sheet) 18%, transparent);
 }
 
+/* A picture reaches the miniature's sides and foot as it reaches the stage's (session.css): no fade over it.
+   A pattern keeps its foot. */
+:root[data-picture] .bg-mini-ground::after {
+  content: none;
+}
+
 .bg-mini-ground > .dither-grid::after {
   mask-image: linear-gradient(to right, #000 7%, transparent 18%, transparent 82%, #000 93%);
 }

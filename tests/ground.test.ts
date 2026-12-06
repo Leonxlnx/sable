@@ -95,8 +95,8 @@ describe('the ground’s reach', () => {
     expect(groundReach(0)).toBe(88);
   });
 
-  it('is the person’s own for a picture: the same picture as on home, dark where home has it dark', () => {
-    for (const r of [0, 40, 70, 100]) expect(groundReach(r, true)).toBe(r);
+  it('is the whole stage for a picture: it reaches the stage’s sides and foot, whatever the Reach (tests/picture-edges.test.ts)', () => {
+    for (const r of [0, 40, 70, 100]) expect(groundReach(r, true)).toBe(100);
   });
 });
 
