@@ -467,9 +467,9 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
     const c = content.current;
     if (!el || !c) return;
     const tr = travel.current;
-    // 0.3.2 review #1: a finger down, or an upward drag's momentum, holds every write of the follow's, the immediate
-    // one too (under reduced motion each new line snapped the view back under the finger); it goes on at the lift
-    // (`cut`).
+    // 0.3.2 review #1: a finger down, or a drag's momentum (either way), holds every write of the follow's, the
+    // immediate one too (under reduced motion each new line snapped the view back under the finger); it goes on once
+    // the gesture is over (`cut`).
     if (gestureHolds(touch.current)) {
       tr.cut = true;
       return;
@@ -579,8 +579,9 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
   const lifted = () => {
     const now = performance.now();
     const g = touch.current;
-    // An upward drag let go: its momentum is the reader's own scroll. Nothing of the follow's is written until it has
-    // settled (0.3.2 review #1: restarted a frame after the lift, the follow could win against a flick's first frames).
+    // A drag let go (either way): its momentum is the reader's own scroll. Nothing of the follow's is written until it
+    // has settled (0.3.2 review #1: restarted a frame after the lift, the follow could win against a flick's first
+    // frames; 0.3.3 review #2: a flick toward the end re-armed the follow in the last 48 px and was written under).
     const waits = liftWaits(g.from, scroller.current?.scrollTop ?? g.from);
     touch.current = { ...g, down: false, at: now, settling: waits, moved: now };
     cancelAnimationFrame(settle.current);

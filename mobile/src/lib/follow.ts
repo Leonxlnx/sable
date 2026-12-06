@@ -159,9 +159,12 @@ export function keepsEnd(was: boolean, s: { gap: number; newest: boolean; byHand
 }
 
 /**
- * The reader's own gesture (0.3.2 review #1): while a finger is down, and after an upward drag while its momentum
- * still runs, the conversation writes no offset of its own. Before, the immediate branch (reduced motion, a jump)
- * wrote before it looked for a finger, and a flick lost to the follow that restarted a frame after the lift.
+ * The reader's own gesture (0.3.2 review #1): while a finger is down, and after a drag while its momentum still
+ * runs, the conversation writes no offset of its own. Before, the immediate branch (reduced motion, a jump) wrote
+ * before it looked for a finger, and a flick lost to the follow that restarted a frame after the lift. 0.3.3 review
+ * #2: a drag either way. A flick toward the newest line enters the last `END_NEAR` px under its own momentum, which
+ * keeps the end again (`keepsEnd`), and the next line made the follow write under that momentum; now the follow
+ * waits for it to settle and goes on from where it came to rest.
  */
 export interface Gesture {
   /** A finger is on the conversation. */
@@ -170,7 +173,7 @@ export interface Gesture {
   at: number;
   /** The scroll offset when it went down. */
   from: number;
-  /** After an upward drag: its momentum has not settled yet. */
+  /** After a drag (either way): its momentum has not settled yet. */
   settling: boolean;
   /** When the reader's scroll last moved the view (ms). */
   moved: number;
@@ -181,8 +184,11 @@ export const gesture = (): Gesture => ({ down: false, at: 0, from: 0, settling: 
 /** Whether a gesture holds the view: nothing but the reader moves it. */
 export const gestureHolds = (g: Gesture) => g.down || g.settling;
 
-/** A lift after the view went up under the finger (toward older lines): its momentum is the reader's, wait for it. */
-export const liftWaits = (from: number, top: number) => top < from - 0.5;
+/**
+ * A lift after the view moved under the finger, toward older lines or toward the newest: its momentum is the
+ * reader's, wait for it. A tap (nothing moved, or a WebView's sub-pixel noise) goes on at once.
+ */
+export const liftWaits = (from: number, top: number) => Math.abs(top - from) > 0.5;
 
 /** No scroll of the reader's for this long after a lift: the momentum is over (ms). */
 export const SETTLE_MS = 120;
