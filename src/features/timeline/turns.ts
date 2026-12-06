@@ -174,7 +174,8 @@ export function shapeOf(item: TimelineItem | undefined): string {
       return 'h';
     case 'tool':
       if (item.check) return 'x';
-      return item.kind === 'plan' ? 'p' : item.kind === 'widget' ? 'g' : item.kind === 'share' ? 'f' : item.kind === 'todo' ? 'k' : 'w';
+      // A change the agent made to Sable with its own tools (`ToolItem.self`) stands in view as a widget does.
+      return item.kind === 'plan' ? 'p' : item.kind === 'widget' || item.self ? 'g' : item.kind === 'share' ? 'f' : item.kind === 'todo' ? 'k' : 'w';
     case 'notice':
       // The bridge knows the turn was cut: whatever its variant, it is that turn's last line.
       if (item.early) return 'E';

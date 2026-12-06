@@ -159,6 +159,21 @@ export async function stopAgents(sessionId: string): Promise<boolean> {
   }
 }
 
+/**
+ * Puts back what a step of Sable's own tools changed (`ToolItem.self`): the bridge reads what to undo from
+ * its own copy of the step. Answers whether it was undone; a refusal is a toast in the bridge's words.
+ */
+export async function undoSelfChange(sessionId: string, itemId: string): Promise<boolean> {
+  try {
+    const r = await bridge.call('self.undo', { sessionId, itemId });
+    if (!r.ok) useStore.getState().toast(r.error || 'It could not be undone.');
+    return r.ok;
+  } catch (err) {
+    fail(err);
+    return false;
+  }
+}
+
 export function showRailTab(tab: RailTab) {
   useStore.getState().setUi({ railOpen: true, railTab: tab });
 }
