@@ -370,14 +370,7 @@ describe('touch, the keyboard and the drawer', () => {
     expect(keysSidebar(false, false, dr.open, st.folded, false, true, false)).toEqual({ open: true, folded: false });
   });
 
-  it('the person’s own toggle cancels a restore that waits', () => {
-    const vp = readFileSync('src/web/viewport.ts', 'utf8');
-    // No drawer guard on the write any more: the rule itself knows the drawer and keeps the debt.
-    expect(vp).toContain("keysSidebar(up, wasUp, s.ui.sidebarOpen, folded, inside, 'touch' in root.dataset, isDrawer())");
-    expect(vp).not.toContain('!== s.ui.sidebarOpen && !isDrawer()');
-    // While owed, `ours` holds the closed state this code made, so the person opening the drawer clears the debt.
-    expect(vp).toContain('else if (!folded) ours = null;');
-  });
+  // That the person's own toggle cancels a restore that waits is run, not read: tests/viewport-restore.test.ts.
 
   it('a change the person makes to the sidebar while the keys are up is theirs: never undone when the keys go', () => {
     const vp = readFileSync('src/web/viewport.ts', 'utf8');
