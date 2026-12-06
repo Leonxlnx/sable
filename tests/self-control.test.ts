@@ -852,7 +852,9 @@ describe('after the review of round 2', () => {
     const deny = answer('deny');
     await run('sable_chats', { action: 'new', agent: 'demo', folder: 'none', title: 'With tools', message: 'Look at the screen.' });
     deny.off();
-    expect(deny.asked()?.detail.selfAsk?.lines[0].facts).toMatch(/· standard speed · with the Browser tab, Computer use, the Android device$/);
+    // Only what reaches beyond Sable is named; the Browser tab and standard speed are the person's defaults (round 10).
+    expect(deny.asked()?.detail.selfAsk?.lines[0].facts).toMatch(/· on [^·]+ · with Computer use, the Android device$/);
+    expect(deny.asked()?.detail.selfAsk?.lines[0].keys).toEqual(['agent', 'folder', 'mode', 'account', 'can']);
     const work = await demoAccount(app, 'Work');
     await app.call('app.setSettings', { patch: { creditsAtLimit: { [`demo:${work.id}`]: true } } });
     for (const action of ['default', 'move'] as const) {
@@ -1012,7 +1014,8 @@ describe('after the Codex review of 0.3.0', () => {
     const r = await run('sable_chats', { action: 'new', agent: 'demo', folder: 'none', title: 'Plain', message: 'Hello.' });
     yes.off();
     expect(r.ok).toBe(true);
-    expect(yes.asked()!.detail.selfAsk!.lines[0].facts).toMatch(/· on [^·]+ · standard speed · with the Browser tab$/);
+    // The person's default speed is Fast here, so standard speed differs and is said; the Browser tab is a default.
+    expect(yes.asked()!.detail.selfAsk!.lines[0].facts).toMatch(/· on [^·]+ · standard speed$/);
     const made = events.flatMap((e) => (e.type === 'session.added' && e.session.title === 'Plain' ? [e.session.id] : []))[0];
     expect(app.runtime(made).meta.speed ?? 'standard').toBe('standard');
     const { account: key } = await app.call('account.add', { provider: 'demo', label: 'Key' });
