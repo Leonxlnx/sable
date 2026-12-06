@@ -7,6 +7,12 @@ import { bandCell, bandInk, bandLight, beatCell, freeCell, freeReach, FREE_GAP, 
 import { keyboardLift, onKeyboard } from '@m/lib/keyboard';
 import { ridgeFree, ridgeImage, ridgeStep, ridgeThreshold, seedOf, type RidgeImage } from '@m/lib/ridge';
 
+/** The field's cell (CSS px): 2 for the fine fields on a phone (3 for the coarse), a px more from a tablet's width on (cook r09). */
+export const FIELD_WIDE = 700;
+export function fieldCell(fine: boolean, width: number): number {
+  return (fine ? 2 : 3) + (width >= FIELD_WIDE ? 1 : 0);
+}
+
 /**
  * The dither field behind home and chats, as on the desktop: light that gathers at the lower edge,
  * soft diagonal streaks, a 4x4 ordered dither in the agent's palette. Battery first: one still
@@ -253,7 +259,9 @@ export function Field({
     if (!ctx) return;
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
     // The stage is seen whole, so its cells are finer; it draws only the rows its light reaches (`lit`).
-    const CELL = live.current.stage || live.current.band || live.current.fine || live.current.ridge ? 2 : 3;
+    // cook r09: a cell at the phone's own scale on a wide screen too (a tablet, the split layout): 2 CSS px there read
+    // as static noise beside a column of words, one more px keeps the grain of the phone's dither (`fieldCell`).
+    const CELL = fieldCell(!!(live.current.stage || live.current.band || live.current.fine || live.current.ridge), window.innerWidth || 0);
     // Rows that can show light, as [from, to) ranges: the rest of the canvas is never touched.
     let lit: [number, number][] = [];
     // The whole image goes to the canvas once after the shape changed (rows that went dark are cleared).

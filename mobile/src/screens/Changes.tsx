@@ -7,7 +7,7 @@ import { plural } from '@desk/lib/format';
 import { footRoom } from '@m/lib/foot-room';
 import { fit } from '@m/lib/fit';
 import { pushBack } from '@m/lib/back';
-import { reloadChanges, reloadDiff, useChanges, useDiff, type ChangesScope } from '@m/lib/changes';
+import { PEEK_FILES, peekOf, reloadChanges, reloadDiff, useChanges, useDiff, type ChangesScope } from '@m/lib/changes';
 import { dropComment, putComment, rewordComment, useComments } from '@m/lib/comments';
 import { diffRows, hangOf, hunkIndex, rowNumber, type DiffRow, type LineRow } from '@m/lib/diff-rows';
 import { onKeyboard } from '@m/lib/keyboard';
@@ -103,7 +103,7 @@ export function ChangesScreen({ id, items, lead }: { id: string; items?: string[
       <>
         <div className="group-card chg-card" style={{ '--fig': `${figureWidth(d.files)}ch` } as CSSProperties}>
           {d.files.map((f) => (
-            <FileRow key={f.path} f={f} notes={notes.get(f.path) ?? 0} onOpen={open} />
+            <FileRow key={f.path} f={f} notes={notes.get(f.path) ?? 0} onOpen={open} peek={d.files.length <= PEEK_FILES && !f.binary && f.status !== 'D' ? scope : undefined} />
           ))}
         </div>
         {!!d.more && <p className="chg-more num">{plural(d.more, 'more file')}</p>}
@@ -181,11 +181,11 @@ function Meta({ items, data, leadText, status }: { items: boolean; data?: PhoneC
   );
 }
 
-const FileRow = memo(function FileRow({ f, notes, onOpen }: { f: PhoneChangedFile; notes: number; onOpen: (f: PhoneChangedFile) => void }) {
+const FileRow = memo(function FileRow({ f, notes, onOpen, peek }: { f: PhoneChangedFile; notes: number; onOpen: (f: PhoneChangedFile) => void; /** A short list: the file's first change under its row (cook r09). */ peek?: ChangesScope }) {
   const [dir, base] = splitPath(f.path);
   const label = STATUS_LABEL[f.status] ?? 'Changed';
   return (
-    <button type="button" className="chg-row" onClick={() => onOpen(f)} aria-label={`${f.path}, ${label}${f.additions ? `, ${f.additions} added` : ''}${f.deletions ? `, ${f.deletions} removed` : ''}${notes ? `, ${commentCount(notes)}` : ''}`}>
+    <button type="button" className="chg-row" data-peek={peek ? '' : undefined} onClick={() => onOpen(f)} aria-label={`${f.path}, ${label}${f.additions ? `, ${f.additions} added` : ''}${f.deletions ? `, ${f.deletions} removed` : ''}${notes ? `, ${commentCount(notes)}` : ''}`}>
       {/* r06: no letter badge. A changed file says nothing; any other state is a word under the name (the
           desktop's Changes tab), with its folder and how often the chat edited it. The figures keep two columns. */}
       <span className="chg-path" aria-hidden>
@@ -208,9 +208,27 @@ const FileRow = memo(function FileRow({ f, notes, onOpen }: { f: PhoneChangedFil
         <Stat add={f.additions} del={f.deletions} cols />
       </span>
       <Icon name="next" size={16} className="chg-chev" />
+      {peek && <FilePeek scope={peek} f={f} />}
     </button>
   );
 });
+
+/** The file's first change, three lines on the diff's own rows, read-only (a tap opens the whole diff, as the row does). */
+function FilePeek({ scope, f }: { scope: ChangesScope; f: PhoneChangedFile }) {
+  const e = useDiff(scope, f.path, f);
+  const rows = useMemo(() => peekOf(e.data?.diff), [e.data]);
+  if (!rows.length) return null;
+  return (
+    <span className="chg-peek dl" aria-hidden>
+      {rows.map((r, i) => (
+        <span key={i} className="dl-row" data-t={r.t}>
+          <span className="dl-s">{r.t === ' ' ? '' : r.t === '-' ? '−' : '+'}</span>
+          <span className="dl-c">{r.text}</span>
+        </span>
+      ))}
+    </span>
+  );
+}
 
 function ListSkeleton() {
   return (

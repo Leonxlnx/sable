@@ -14,7 +14,7 @@ import { around, growDown, growUp, MOUNT_MAX, rangeOf, SpacerSums, trimTop, type
 import { matchRanges, searchWords } from '@m/lib/find';
 import { canStop, followSent, limitWaitWords, limitWaits, newestSent, waitsOnYou, wholeForFind, worksNow } from '@m/lib/chat-rules';
 import { useCovered } from '@m/ui/covered';
-import { FOLLOW_JUMP, followStep, keepsEnd, takeSentHere } from '@m/lib/follow';
+import { FOLLOW_JUMP, followPace, followTick, keepsEnd, takeSentHere } from '@m/lib/follow';
 import { groupTurns, stabilize, startingTurn } from '@m/lib/turns';
 import { onOutgoing, outgoing } from '@m/lib/phone-send';
 import { standingEntry, standInOf } from '@m/lib/stand-in';
@@ -65,6 +65,9 @@ export function Chat({ id, at, seq, find }: { id: string; at?: string; seq?: num
     const rival = r ? st.sessions[r.rival] : undefined;
     return !!rival && !rival.archived;
   });
+  // cook r09: a prompt in the chat (a permission or a question) is the waiting state whatever the status says yet: the
+  // field is amber under every sheet that asks, never the agent's colour.
+  const asks = useStore((st) => (st.data[id]?.permissions.length ?? 0) + (st.data[id]?.questions.length ?? 0) > 0);
   const [error, setError] = useState<string>();
   const [remote, setRemote] = useState(false);
   // The account it runs on, named under the title when its agent has more than one (2.21).
@@ -104,7 +107,7 @@ export function Chat({ id, at, seq, find }: { id: string; at?: string; seq?: num
   }
   const live = s.status === 'running' || s.status === 'starting';
   // A prompt, or a limit card that owes a decision (desktop 0.2.53): the field stills amber either way.
-  const waiting = waitsOnYou(s);
+  const waiting = waitsOnYou(s) || asks;
   const remoteOn = !!s.options?.remoteControl || !!s.remote;
 
   return (
@@ -437,44 +440,60 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
     const el = scroller.current;
     if (!el) return;
     el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
+    // (a jump is the conversation's own scroll: the bar keeps its glass, r09 review #1)
+    if (!smooth) travel.current.wrote = el.scrollTop;
   }, []);
 
-  // While a turn writes, the view travels to the newest line instead of being put there a line at a time
-  // (lib/follow.ts `followStep`): the scroll is written once a frame until it is at the end; a reader who
-  // scrolled away or growth too large to travel ends it, and a finger down holds it (`cut`: it goes on
-  // when the finger lifts, review r04 #2). At rest the view is simply at the end.
+  // While a turn writes, the view follows the newest line at the stream's own pace (lib/follow.ts
+  // `followTick`, cook r09): one speed that tracks how fast the conversation grows, eased, never more than
+  // 7 px a frame, so the line being written stays where it is read and everything above rises evenly. A
+  // reader who scrolled away or growth too large to travel ends it, and a finger down holds it (`cut`: it
+  // goes on when the finger lifts, review r04 #2). At rest the view is simply at the end; a follow still
+  // under way when the turn ends comes to rest at the end on its own pace (a jump there was the last step).
   const busyRef = useRef(busy);
   busyRef.current = busy;
-  const travel = useRef({ raf: 0, last: 0, cut: false });
+  // `run` carries where the follow wants the view as a float (lib/follow.ts `followTick`): a WebView that rounds or
+  // truncates a written offset never leaves it short of the end or its frames running (r09 review #2). `wrote` is the
+  // offset the conversation's own writes left (every one, the jumps too), so the bar knows its own scroll (#1).
+  const travel = useRef({ raf: 0, last: 0, cut: false, h: 0, wrote: -1, run: { pos: 0, pace: followPace() } });
+  /** The conversation's own scroll write: the offset it leaves is remembered, so it never sheds the bar's glass. */
+  const put = useCallback((sc: HTMLElement, top: number) => {
+    sc.scrollTop = top;
+    travel.current.wrote = sc.scrollTop;
+  }, []);
   const followEnd = useCallback(() => {
     const el = scroller.current;
-    if (!el) return;
+    const c = content.current;
+    if (!el || !c) return;
+    const tr = travel.current;
     const left = el.scrollHeight - el.clientHeight - el.scrollTop;
-    if (left <= 0.5) return;
-    if (!busyRef.current || left > FOLLOW_JUMP || reduced()) {
-      cancelAnimationFrame(travel.current.raf);
-      travel.current.raf = 0;
-      el.scrollTop = el.scrollHeight;
+    if ((!busyRef.current && !tr.raf) || left > FOLLOW_JUMP || reduced()) {
+      cancelAnimationFrame(tr.raf);
+      tr.raf = 0;
+      if (left > 0.5) put(el, el.scrollHeight);
       return;
     }
-    if (travel.current.raf) return;
-    travel.current.last = performance.now();
+    if (tr.raf) return;
+    tr.last = performance.now();
+    tr.h = c.offsetHeight;
+    tr.run = { pos: el.scrollTop, pace: followPace() };
     const tick = (t: number) => {
-      travel.current.raf = 0;
+      tr.raf = 0;
       const sc = scroller.current;
+      const cc = content.current;
       travel.current.cut = touch.current.down;
-      if (!sc || !atBottom.current || touch.current.down) return;
-      const end = sc.scrollHeight - sc.clientHeight;
-      const rest = end - sc.scrollTop;
-      if (rest <= 0.5) return;
-      const dt = Math.min(48, Math.max(1, t - travel.current.last));
-      travel.current.last = t;
-      const step = followStep(rest, dt);
-      sc.scrollTop = step >= rest ? end : sc.scrollTop + step;
-      if (step < rest) travel.current.raf = requestAnimationFrame(tick);
+      if (!sc || !cc || !atBottom.current || touch.current.down) return;
+      const dt = Math.min(48, Math.max(1, t - tr.last));
+      tr.last = t;
+      const h = cc.offsetHeight;
+      const grew = h - tr.h;
+      tr.h = h;
+      const { to, stop } = followTick(tr.run, sc.scrollHeight - sc.clientHeight, sc.scrollTop, grew, dt);
+      if (to !== null) put(sc, to);
+      if (!stop) tr.raf = requestAnimationFrame(tick);
     };
-    travel.current.raf = requestAnimationFrame(tick);
-  }, []);
+    tr.raf = requestAnimationFrame(tick);
+  }, [put]);
   useEffect(() => () => cancelAnimationFrame(travel.current.raf), []);
 
   // Stays at the newest line while it grows, unless you scrolled up to read.
@@ -485,7 +504,7 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
     const ro = new ResizeObserver(() => {
       if (anchor.current && scroller.current) {
         const sc = scroller.current;
-        sc.scrollTop = anchor.current.top + (sc.scrollHeight - anchor.current.h);
+        put(sc, anchor.current.top + (sc.scrollHeight - anchor.current.h));
         anchor.current = null;
         return;
       }
@@ -499,7 +518,7 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, [toBottom, followEnd]);
+  }, [toBottom, followEnd, put]);
 
   // The keyboard: the room it takes is added under the newest line, and (when reading the newest)
   // the conversation glides up with it on its curve instead of jumping.
@@ -512,7 +531,7 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
         c.style.paddingBottom = lift ? `${lift + 28}px` : '';
         if (!atBottom.current) return;
         const before = sc.scrollTop;
-        sc.scrollTop = sc.scrollHeight;
+        put(sc, sc.scrollHeight);
         const d = sc.scrollTop - before;
         if (d && ms > 0) c.animate([{ transform: `translate3d(0, ${d}px, 0)` }, { transform: 'none' }], { duration: ms, easing: `cubic-bezier(${IME_EASE.join(',')})` });
         void prev;
@@ -542,12 +561,16 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
     requestAnimationFrame(() => atBottom.current && !touch.current.down && followEnd());
   };
   const frame = useRef(0);
-  // While the conversation moves, the prompt bar drops its blur (drawn again every frame otherwise); at rest it is glass again.
+  // While the person moves the conversation, the prompt bar drops its blur (drawn again every frame otherwise); at rest it is
+  // glass again. The follow's own scroll never sheds it (cook r09): only the field lies under the bar then, so the pane
+  // kept its blur at no extra cost, and the swap to an opaque grey slab mid-stream read as a change of material.
   const moving = useRef(0);
   const onScroll = () => {
     if (!frame.current) frame.current = requestAnimationFrame(measure);
     const chat = scroller.current?.parentElement;
     if (!chat) return;
+    // (r09 review #1: whatever `moving` says: after a touch the follow's own scroll kept the bar opaque for the stream)
+    if (Math.abs((scroller.current?.scrollTop ?? 0) - travel.current.wrote) < 1) return;
     if (!moving.current) chat.setAttribute('data-moving', '');
     clearTimeout(moving.current);
     moving.current = window.setTimeout(() => {
