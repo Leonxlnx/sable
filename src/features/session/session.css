@@ -80,6 +80,14 @@
     linear-gradient(to top, var(--sheet) 2px, transparent 24px);
 }
 
+/* A picture reaches the stage's sides and its foot as itself (the owner, 6 Dec: it faded to black
+   toward the left, the right and the bottom). Only the top bar keeps its ink. The side and foot fades
+   above are a pattern's: its band's light against the sheet's edges read as pillars (round 8); a
+   picture has edges of its own, and the column keeps it quiet behind the text. */
+:root[data-picture] .session-ground::after {
+  background: linear-gradient(to bottom, var(--sheet), transparent 72px);
+}
+
 /* The cells' hairline screen only where the light is (static, so a mask is allowed): over the bare
    column it read as a ruled sheet. The numbers are art/ground.ts's: the column's own half (the token:
    a tablet's column is narrower) with its air (12), and the feather beyond (110).
