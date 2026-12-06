@@ -77,6 +77,10 @@ describe('the ink ends on a whole line', () => {
     expect(w.plainZone({ gap: 1, jump: true, following: false })).toBe(0);
     // the jump key showing: its whole zone, whatever the view does
     expect(w.plainZone({ gap: 900, jump: true, following: false })).toBe(w.FOOT_ZONE);
+    // far back the key has its ink even when no finger let the end go (a view moved by code, a fold opened above):
+    // without it the key stood on a ghost line again
+    expect(w.plainZone({ gap: 900, jump: true, following: true })).toBe(w.FOOT_ZONE);
+    expect(w.plainZone({ gap: 47, jump: false, following: true })).toBe(0);
     // scrolled up a little, no key: the short zone
     expect(w.plainZone({ gap: 200, jump: false, following: false })).toBe(w.FOOT_NEAR);
     // a jump to the end, frame by frame: the key's zone, then the short one once the key goes, then nothing

@@ -20,6 +20,8 @@ export interface Line {
 export const FOOT_ZONE = 56;
 /** The ink over the bar otherwise (px): a line that would only show its upper half over the pane. */
 export const FOOT_NEAR = 14;
+/** Within this many px of the end a view that keeps the end has nothing passing under the bar (lib/follow.ts `END_NEAR`). */
+export const FOLLOW_NEAR = 48;
 /** Air between a line and the ink's edge (px). */
 export const LINE_AIR = 3;
 /** The most a cover grows past its zone for a line (px): a text line, never a tall thing that is no line. */
@@ -78,7 +80,9 @@ export const probeXs = (left: number, width: number, gutter = 20) => [left + gut
  * short zone. The line-by-line extension is added at rest only (`footCover`).
  */
 export function plainZone(s: { gap: number; jump: boolean; following: boolean }): number {
-  if (s.following || s.gap < 2) return 0;
+  // (`following` counts only near the end: a view that stands far back and was not let go by a finger, as after a
+  // jump from code or a fold opened above, still shows the key and needs its ink)
+  if (s.gap < 2 || (s.following && s.gap < FOLLOW_NEAR)) return 0;
   return s.jump ? FOOT_ZONE : FOOT_NEAR;
 }
 
