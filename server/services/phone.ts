@@ -2451,7 +2451,8 @@ export class PhoneService {
           result = { fingerprint: this.identity().fingerprint, ticket: this.ticketOf(device.id) };
         } else if (own === 'phone.queue') {
           const sessionId = String(raw.sessionId ?? '');
-          await this.app.call('session.snapshot', { sessionId });
+          // Read so its queue is there, never marked read: nobody opened the chat (a take's recovery asks this off screen).
+          await this.app.call('session.snapshot', { sessionId, peek: true });
           const q = this.app.sessions.get(sessionId)?.queue ?? [];
           const from = typeof raw.from === 'number' && Number.isInteger(raw.from) && raw.from >= 0 ? raw.from : 0;
           result = { queue: this.web ? webQueue(trimQueue(q.slice(from, from + QUEUE_PAGE)), deskNamesOf(this.app)) : trimQueue(q.slice(from, from + QUEUE_PAGE)), from, total: q.length };

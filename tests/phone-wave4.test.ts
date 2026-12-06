@@ -341,6 +341,10 @@ describe('the queue in pages (21)', () => {
     const page = (await c.call('phone.queue', { sessionId: rt.id, from: 2190 })) as { result: { queue: QueuedMessage[]; total: number; from: number } };
     expect(page.result.queue.map((m) => m.text.split(' ')[0])).toEqual(['2190', '2191', '2192', '2193', '2194', '2195', '2196', '2197', '2198', '2199']);
     expect(page.result.total).toBe(2200);
+    // Reading the queue opens nothing: an unread chat stays unread (a take's recovery asks this off screen).
+    rt.update({ unread: true });
+    await c.call('phone.queue', { sessionId: rt.id, from: 0 });
+    expect(rt.meta.unread).toBe(true);
     // Its live update as a phone gets it: the first page and the count.
     const e = phoneEvent({ type: 'queue.updated', sessionId: rt.id, queue: rt.queue }) as { queue: QueuedMessage[]; total?: number };
     expect(e.queue).toHaveLength(QUEUE_PAGE);
