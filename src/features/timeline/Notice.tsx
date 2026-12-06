@@ -150,12 +150,15 @@ export const Notice = memo(function Notice({ item }: { item: NoticeItem }) {
   // What a command printed: one of the quiet lines, as Claude Code's own commands are (Synthetic.tsx).
   if (item.variant === 'command') return <CommandOutput item={item} />;
 
+  // A warning in a line of its own (a retry: "API overloaded · retrying in 2s") wears the warning's amber
+  // mark, never the grey glyph of a step that passed: the level is the mark's, as on the card.
+  const warns = noticeLevel(item) === 'warn';
   return (
-    <div className="notice" data-variant={item.variant}>
+    <div className="notice" data-variant={item.variant} data-level={warns ? 'warn' : undefined}>
       <div className="notice-line">
         <span className="notice-rule" />
         <span className="notice-label">
-          <Icon name={ICON[item.variant] ?? 'info'} size={13} />
+          <Icon name={warns ? MARK.warn : (ICON[item.variant] ?? 'info')} size={13} />
           <span className="notice-words">
             <Linked text={item.text} />
           </span>

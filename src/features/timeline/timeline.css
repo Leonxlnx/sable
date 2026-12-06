@@ -2168,6 +2168,11 @@ button:hover > .row-caret {
   color: var(--text-3);
 }
 
+/* A warning's line (a retry) wears the warning's amber mark (Notice.tsx), as its card does. */
+.notice[data-level='warn'] .notice-label svg {
+  color: var(--amber);
+}
+
 .story .notice-detail {
   margin: 0 0 4px 24px;
   text-align: left;
