@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import path from 'node:path';
 import { deflateSync } from 'node:zlib';
 
@@ -157,8 +158,15 @@ export function drawScene(name: string, w = 960, h = 600): Buffer {
   return encodePng(w, h, px);
 }
 
-/** Writes the Demo's renders into `<cwd>/renders/` (only those not there yet); the folder's name relative to the chat. */
+/**
+ * Writes the Demo's renders into `<cwd>/renders/` (only those not there yet); the folder's name relative
+ * to the chat. Never into the home folder itself or a drive's root (a Demo chat started with no folder of
+ * its own there): its widget then shows the frame's placeholders.
+ */
 export function writeRenders(cwd: string): string {
+  const at = path.resolve(cwd);
+  const same = (a: string, b: string) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
+  if (!cwd || same(at, path.resolve(homedir())) || same(at, path.parse(at).root)) return 'renders';
   const dir = path.join(cwd, 'renders');
   mkdirSync(dir, { recursive: true });
   for (const name of Object.keys(SCENES)) {
