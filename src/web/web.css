@@ -85,16 +85,20 @@ html[data-web][data-drawer] .app-side {
      width when closed (it leaves by translate), its fill and its rim are rounded by themselves, and
      the list scrolls between the head and the foot, clear of the corners. */
   overflow: visible;
-  /* The fill of glass that does not blur (a dialog's: the static grain over the solid glass ink, one
-     step above the shell it stood in before), so the drawer reads as a layer lifted off the page. */
-  background: var(--grain) 0 0 / var(--grain-size), var(--glass-solid);
-  /* The stage steps back to about three fifths of its light (40% ink): the conversation behind no
-     longer competes with the drawer's list, and the field's colour still lives on behind it (at 45% a
-     dark stage was crushed to black, at 30% its words read through as a second list). The drawer
-     casts onto it on the stage's side: glass's own shadows fall under a pane, where this one has the
-     screen's edge. On a stage already at 40% ink a cast of half strength did not read (round 10): the
-     near one is a clear contact shade, the far one reaches 96 px over the stage, both darker. */
-  box-shadow: var(--rim-inner), var(--shadow-glass), 8px 0 18px -6px rgb(0 0 0 / 0.66), 40px 0 96px -12px rgb(0 0 0 / 0.86), 0 0 0 100vmax rgb(0 0 0 / 0.4);
+  /* One fill, the solid glass ink of a layer that does not blur (one step above the shell it stood in
+     before), so the drawer reads as a layer lifted off the page. The sidebar's own ground (`--side-bg`:
+     the opaque list, its edge fades, the headers' ground) is the same ink: with the shell there and the
+     glass round it the head and the foot stood on a lighter, grained band that ended in a step above
+     the first folder (round 11). No grain: the list is opaque, and grain only round it was that band. */
+  background: var(--glass-solid);
+  /* The stage steps back to under half of its light (55% ink): the conversation behind no longer
+     competes with the drawer's list, and the field's colour still lives on behind it. The drawer casts
+     onto it on the stage's side: glass's own shadows fall under a pane, where this one has the screen's
+     edge. The near cast is nearly black over the first 80 px past the drawer's edge and dark to about
+     120, where a line of the chat is cut (a word cut in half reaches some 100 px out): at 40% ink with a
+     softer cast those half words still read ("ore.validate()", round 11); further out the chat is a
+     quiet second plane under the scrim. */
+  box-shadow: var(--rim-inner), var(--shadow-glass), 120px 0 80px 0 rgb(0 0 0 / 0.95), 40px 0 96px -12px rgb(0 0 0 / 0.86), 0 0 0 100vmax rgb(0 0 0 / 0.55);
   transition: translate calc(var(--d-3) * 1.3) var(--ease-out), opacity var(--d-2) var(--ease);
 }
 /* The rim: one hairline of one strength all the way round (the ring every pane has). */
@@ -114,6 +118,10 @@ html[data-web][data-drawer] .app-side::before {
     linear-gradient(#000 0 0) content-box exclude,
     linear-gradient(#000 0 0);
   pointer-events: none;
+}
+/* The sidebar's ground in the drawer is the drawer's fill (see the fill above). */
+html[data-web][data-drawer] .app-side > .side {
+  --side-bg: var(--glass-solid);
 }
 html[data-web][data-drawer] .app[data-sidebar='false'] .app-side {
   width: var(--sidebar-w);
@@ -385,64 +393,202 @@ html[data-reach='lost'] .offline {
   border-radius: 99px;
 }
 
-/* ── touch: the composer's last line and the acts under an answer, for a finger ──
-   The chips and the attach disc are 32 px (the desktop's 28) and keep the desktop's 6 px from the
-   pane's edges all round: the line grows with its controls and the pane with it (2 px taller), so the
-   disc stands in its corner of 20 as on the desktop (6 along both edges, a little more on the
-   diagonal) and its centre is 22 up, within 2 px of the key's (20), the chips inside the key's own
-   height. (At 36 px on the key's centre line the disc stood 2 px from the rim, 1 px on the image.)
-   What answers a finger is the 44 px round each control (`::after` above), not its paint. */
+/* ── touch: the composer drawn for a finger (round 11) ──
+   On a coarse pointer the composer's controls are drawn at a finger's size, not only answered at it:
+   the chips and the attach disc are 44 px, and the key grows with them by the desktop's own rule, so
+   the pane keeps one family of corners. The rule (composer.css, the cove): what stands on the last
+   line nests 6 in from the pane's edges, so the line is the key less two channels (44 = 56 - 12); the
+   key is a disc of the pane's own corner radius (28); the cove is a circle of 34 about it; a horn of
+   28 that touches the cove ends the straight edges 90 from the corner (28 + 34 + 28, a whole pixel)
+   and the cove is again exactly a quarter circle. The numbers between the marks are derived from the
+   key, the channel and the cut, as composer.css's are (tests/tablet-fingers.test.ts derives them again).
+   The pane's family is 28 on touch (`--r-pane`), and every strip of the stack (the task strip,
+   until, spare, review, the queue tray) is tucked 28 behind what comes after it, so the pane's top
+   corners still land on the strips' straight sides. The hit boxes stay 44 (the `::after` above). */
+html[data-web][data-touch] {
+  --r-pane: 28px;
+}
+html[data-web][data-touch] .cmp-card {
+  /* cove-touch:begin */
+  --cove-key: 56px;
+  --cove-gap: 6px;
+  --cove-cut: 90px;
+  --cove-pane: shape(
+    from 28px 0,
+    hline to calc(100% - 28px),
+    arc to 100% 28px of 28px cw,
+    vline to calc(100% - 90px),
+    arc to calc(100% - 28px) calc(100% - 62px) of 28px cw,
+    arc to calc(100% - 62px) calc(100% - 28px) of 34px ccw,
+    arc to calc(100% - 90px) 100% of 28px cw,
+    hline to 28px,
+    arc to 0 calc(100% - 28px) of 28px cw,
+    vline to 28px,
+    arc to 28px 0 of 28px cw,
+    close
+  );
+  --cove-frost:
+    linear-gradient(#000 0 0) 0 0 / 100% calc(100% - 90px) no-repeat,
+    linear-gradient(#000 0 0) 0 100% / calc(100% - 90px) 110px no-repeat,
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='110' height='110'%3E%3Cpath d='M0 0H110V20A28 28 0 0 1 82 48A34 34 0 0 0 48 82A28 28 0 0 1 20 110H0Z'/%3E%3C/svg%3E") 100% 100% / 110px 110px no-repeat;
+  --cove-band: shape(
+    from 100% calc(100% - 90px),
+    arc to calc(100% - 28px) calc(100% - 62px) of 28px cw,
+    arc to calc(100% - 62px) calc(100% - 28px) of 34px ccw,
+    arc to calc(100% - 90px) 100% of 28px cw,
+    vline to calc(100% - var(--rim-w)),
+    arc to calc(100% - 62px - var(--rim-w)) calc(100% - 28px) of calc(28px - var(--rim-w)) ccw,
+    arc to calc(100% - 28px) calc(100% - 62px - var(--rim-w)) of calc(34px + var(--rim-w)) cw,
+    arc to calc(100% - var(--rim-w)) calc(100% - 90px) of calc(28px - var(--rim-w)) ccw,
+    close
+  );
+  --rim-rest: shape(
+    from 100% calc(100% - 90px),
+    vline to 28px,
+    arc to calc(100% - 28px) 0 of 28px ccw,
+    hline to 28px,
+    arc to 0 28px of 28px ccw,
+    vline to calc(100% - 28px),
+    arc to 28px 100% of 28px ccw,
+    hline to calc(100% - 90px),
+    vline to calc(100% - var(--rim-w)),
+    hline to 28px,
+    arc to var(--rim-w) calc(100% - 28px) of calc(28px - var(--rim-w)) cw,
+    vline to 28px,
+    arc to 28px var(--rim-w) of calc(28px - var(--rim-w)) cw,
+    hline to calc(100% - 28px),
+    arc to calc(100% - var(--rim-w)) 28px of calc(28px - var(--rim-w)) cw,
+    vline to calc(100% - 90px),
+    close
+  );
+  --cove-notch: shape(
+    from 100% calc(100% - 90px),
+    arc to calc(100% - 28px) calc(100% - 62px) of 28px cw,
+    arc to calc(100% - 62px) calc(100% - 28px) of 34px ccw,
+    arc to calc(100% - 90px) 100% of 28px cw,
+    vline to calc(100% + 240px),
+    hline to calc(100% + 200px),
+    vline to calc(100% - 90px),
+    close
+  );
+  --cove-rest: polygon(
+    -240px -240px,
+    calc(100% + 240px) -240px,
+    calc(100% + 240px) calc(100% - 90px),
+    calc(100% - 90px) calc(100% - 90px),
+    calc(100% - 90px) calc(100% + 240px),
+    -240px calc(100% + 240px)
+  );
+  --cove-disc: 68px;
+  --cove-disc-out: -6px;
+  --cove-arc: polygon(34px 34px, 34px -34px, -34px -34px, -34px 34px);
+  --horn-disc: 56px;
+  --horn-at: 62px;
+  --horn-arc-side: polygon(28px 28px, 84px 28px, 84px 84px, 28px 84px);
+  --horn-arc-base: polygon(28px 28px, 84px 28px, 84px 84px, 28px 84px);
+  /* cove-touch:end */
+  /* The pane is at least as tall as its straight right edge needs (the cut and a corner, 118): one
+     line of words has 14 above it and 22 under it to the bar's 44, and 6 under the bar. */
+  padding: 14px 6px 6px;
+  border-radius: var(--r-pane);
+}
 html[data-web][data-touch] .cmp-bar {
-  height: 32px;
-  margin-top: 12px;
+  height: 44px;
+  margin-top: 22px;
+  /* To where the cove begins and one channel more (the key's 28 and the cove's 34), as on the desktop. */
+  padding-right: 62px;
 }
 html[data-web][data-touch] .cmp-side {
-  height: 32px;
+  height: 44px;
 }
 html[data-web][data-touch] :is(.tb-chip, .chip-skel) {
-  height: 32px;
+  height: 44px;
+  font-size: var(--t-body);
 }
 html[data-web][data-touch] .tb-chip:not(.ux) {
-  padding: 0 12px;
+  padding: 0 16px;
 }
 /* The mode chip keeps its icon side 2 px shorter, as on the desktop. */
 html[data-web][data-touch] .tb-chip.cm-mode {
-  padding: 0 12px 0 10px;
+  padding: 0 16px 0 14px;
 }
-/* Ultracode: off, a disc of 32 with its mark in the middle (16); on, the mark 9 in from the chip's
-   near end, so its centre stays at 16 and it rides that end as the chip opens. The narrow pane's
-   discs (ultracode on, the mode as its icon) are 32 as well. */
+/* Ultracode: off, a disc of 44 with its mark in the middle; on, the mark 12 in from the chip's near
+   end, so its centre stays at 22 and it rides that end as the chip opens. */
 html[data-web][data-touch] .ux {
-  width: 32px;
-}
-/* Off, a disc of its own with the bar's gap before the phrase (composer.css). Its 44 px reach ends 8 px
-   past its right edge, 8 px before the phrase's words (the gap and the phrase's 12 of padding), so a
-   finger on the model's name never turns ultracode on. */
-html[data-web][data-touch] .ux:not([data-on])::after {
-  left: auto;
-  right: -8px;
   width: 44px;
-  translate: 0 -50%;
 }
 html[data-web][data-touch] .ux[data-on] {
   width: auto;
-  padding: 0 12px 0 9px;
-}
-@container cmp (max-width: 520px) {
-  html[data-web][data-touch] .ux[data-on] {
-    width: 32px;
-    padding: 0;
-  }
-}
-@container cmp (max-width: 330px) {
-  html[data-web][data-touch] .tb-chip.cm-mode {
-    width: 32px;
-    padding: 0;
-  }
+  padding: 0 16px 0 12px;
 }
 html[data-web][data-touch] .cmp-attach {
-  width: 32px;
-  height: 32px;
+  width: 44px;
+  height: 44px;
+}
+html[data-web][data-touch] :is(.cmp-keys, .cmp-send, .cmp-stop) {
+  width: 56px;
+  height: 56px;
+}
+/* The key's arrow and the stop's square in proportion (the desktop's 21 and 12 in a 40 px disc). */
+html[data-web][data-touch] .sk-glyph {
+  width: 29px;
+  height: 29px;
+}
+html[data-web][data-touch] .cmp-stop-sq {
+  width: 16px;
+  height: 16px;
+}
+/* A narrow pane sheds in the desktop's order (composer.css), at the widths the larger controls need:
+   ultracode keeps its mark alone, then the model's name and the dot go, then the mode chip becomes its
+   icon; the cove and the key never change. */
+@container cmp (max-width: 560px) {
+  html[data-web][data-touch] .ux[data-on] {
+    width: 44px;
+    padding: 0;
+  }
+  html[data-web][data-touch] .ux > .ux-word {
+    display: none;
+  }
+}
+@container cmp (max-width: 470px) {
+  html[data-web][data-touch] .ph[data-word] > :is(.ph-model, .ph-dot) {
+    display: none;
+  }
+}
+@container cmp (max-width: 400px) {
+  html[data-web][data-touch] .tb-chip.cm-mode {
+    width: 44px;
+    padding: 0;
+    justify-content: center;
+  }
+  html[data-web][data-touch] .cm-mode > .cm-mode-label {
+    display: none;
+  }
+}
+/* What the two sends do needs no line of its own on a tablet with the keys up: the bar is the one line
+   the keyboard leaves, and the hint stood there as a sixth item between the mode and ultracode. A queued
+   message carries its own Steer; without the keyboard the hint shows where it fits whole, as on the desktop. */
+html[data-web][data-touch][data-keys] .cmp-hint {
+  display: none;
+}
+html[data-web][data-touch] :is(.cmp-hint, .cmp-hint::before, .cmp-hint-in) {
+  height: 44px;
+  line-height: 44px;
+}
+/* The stack tucked as deep as the pane's corner (above). */
+html[data-web][data-touch] :is(.us-slot, .cq-clip) {
+  margin-bottom: -28px;
+}
+html[data-web][data-touch] .us {
+  height: 66px;
+  padding-bottom: 28px;
+  border-radius: var(--r-pane) var(--r-pane) 0 0;
+}
+html[data-web][data-touch] :is(.cq, .ts) {
+  padding-bottom: 28px;
+}
+html[data-web][data-touch] .cq {
+  border-radius: var(--r-pane) var(--r-pane) 0 0;
 }
 /* The dock stands a little higher over the screen's lower edge for a thumb (the stage already stands on
    the home indicator's inset, web.css `.app`): 24 px under the pane where the desktop has 18. With the
@@ -527,14 +673,14 @@ html[data-web][data-touch] .preview-btn :is(svg, .provider-mark) {
   height: 17px;
 }
 
-/* The composer's discs and chips: their glyphs at 17 to 18 px inside the 32 px paint. */
+/* The composer's discs and chips: their glyphs at 20 to 22 px inside the 44 px paint. */
 html[data-web][data-touch] .cmp-attach svg {
-  width: 18px;
-  height: 18px;
+  width: 22px;
+  height: 22px;
 }
 html[data-web][data-touch] :is(.cm-mode, .ux, .hc) svg:not(.hc-caret) {
-  width: 17px;
-  height: 17px;
+  width: 20px;
+  height: 20px;
 }
 
 /* Keys a finger has none of: no key glyphs in menus, the palette or the navigator on touch (Settings
