@@ -8,9 +8,9 @@
  * - The sheet's keys, one rule (lib/asks.ts `sheetRows`): the ivory key from text edge to text edge; standing grants
  *   as quiet words in one row; refusals as quiet words on the sheet's two edges; one grant and one refusal share a
  *   line. Skip and Later stand in the question's head at its two ends, words on the text edge.
- * - A question's "Something else" field is a card (12 px), its pencil in the radios' column on the text edge.
+ * - cook r11: a question's "Something else" field stands on the column's text edge at both sides (20 px), as every field.
  * - A tablet's card: the first refusal's word on the card's own text edge, the last key ending on it.
- * - Changes: a file's peek card on the card edge at both sides. Accounts: "and N more" on the chat titles' edge.
+ * - cook r11: Changes: a file's peek card on the column's edges (20 px) at both sides. Accounts: "and N more" on the chat titles' edge.
  *   Limits: the hairline between signed-out accounts ends as far in as it starts.
  */
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -192,7 +192,7 @@ describe.skipIf(!EDGE)('edges, measured with the phone\'s own stylesheets (cook 
     await page.close();
   });
 
-  it('a question: Skip and Later at the head\'s two ends on the text edge, the field a card, its pencil in the radios\' column', async () => {
+  it("a question: Skip and Later at the head's two ends on the text edge, the field on the text edge (cook r11)", async () => {
     const page = await open(412, 915, chatUnder + question());
     const w = await words(page);
     expect(w['Skip'].l).toBeCloseTo(TEXT, 0);
@@ -203,12 +203,13 @@ describe.skipIf(!EDGE)('edges, measured with the phone\'s own stylesheets (cook 
     const title = await rect(page, '#title');
     expect(title.l).toBeCloseTo(TEXT, 0);
     expect(w['Skip'].b).toBeLessThan(title.t);
+    // cook r11: the field on the column's text edge (critic r16 P05b: the one control 8 px outside it)
     const other = await rect(page, '#other');
-    expect(other.l).toBeCloseTo(CARD, 0);
-    expect(other.r).toBeCloseTo(412 - CARD, 0);
+    expect(other.l).toBeCloseTo(TEXT, 0);
+    expect(other.r).toBeCloseTo(412 - TEXT, 0);
     const pencil = await rect(page, '#pencil');
     const pick = await rect(page, '.pick');
-    expect(pencil.l).toBeCloseTo(pick.l, 0);
+    expect(pencil.l).toBeCloseTo(TEXT + 10, 0);
     expect(pick.l).toBeCloseTo(TEXT, 0);
     await page.close();
   });
@@ -237,7 +238,7 @@ describe.skipIf(!EDGE)('edges, measured with the phone\'s own stylesheets (cook 
     await page.close();
   });
 
-  it('Changes: a file\'s peek card stands on the card edge at both sides', async () => {
+  it("Changes: a file's peek card stands on the column's edges at both sides (cook r11)", async () => {
     const row =
       `<button type="button" class="chg-row" data-peek><span class="chg-path"><span class="chg-name" id="name">session.ts</span><span class="chg-dir"><span class="chg-folder">src/server/</span></span></span>` +
       `<span class="chg-side"><span class="num">+30 −1</span></span><svg class="chg-chev" width="16" height="16"></svg>` +
@@ -245,8 +246,8 @@ describe.skipIf(!EDGE)('edges, measured with the phone\'s own stylesheets (cook 
     for (const width of [360, 412]) {
       const page = await open(width, 915, `<div class="screen" style="position:absolute;inset:0"><div style="position:absolute;inset:80px 0 0">${row}</div></div>`);
       const peek = await rect(page, '#peek');
-      expect(peek.l, `${width}`).toBeCloseTo(CARD, 0);
-      expect(peek.r, `${width}`).toBeCloseTo(width - CARD, 0);
+      expect(peek.l, `${width}`).toBeCloseTo(TEXT, 0);
+      expect(peek.r, `${width}`).toBeCloseTo(width - TEXT, 0);
       expect((await rect(page, '#name')).l).toBeCloseTo(TEXT, 0);
       await page.close();
     }

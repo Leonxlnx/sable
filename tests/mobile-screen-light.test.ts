@@ -190,7 +190,7 @@ describe('2.35: small pure pieces', () => {
   it('a sheet\'s rim lies over what it holds, and the screen behind steps far back', () => {
     const css = src('styles/sheets.css');
     expect(/\.sheet::before \{[^}]*\}/.exec(css)![0]).toContain('box-shadow: none;'); // r05: no rim, the ink and shadow make the edge
-    expect(/\.sheet-scrim \{[^}]*\}/.exec(css)![0]).toContain('background: linear-gradient(rgb(0 0 0 / 0.84), rgb(0 0 0 / 0.84) calc(100% - 240px), rgb(0 0 0 / 0.62));');
+    expect(/\.sheet-scrim \{[^}]*\}/.exec(css)![0]).toContain('background: linear-gradient(var(--scrim), var(--scrim) calc(100% - 220px), var(--scrim-foot));');
     expect(/\.slider-fill \{[^}]*\}/.exec(css)![0]).toContain('width: calc(var(--u) * 100%);');
     expect(css).not.toMatch(/\.slider-fill::after/);
   });

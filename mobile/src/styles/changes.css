@@ -878,9 +878,11 @@ button.chg-row:active {
   /* cook r10: a card stands on the card edge at both sides (12 px from the screen: 8 px out from the row's words on
      the left, 4 px out from the chevron's column on the right; with a basis of 100% the negative margins only moved it,
      and its right edge stood 25 px in) */
-  flex-basis: calc(100% + 12px);
+  /* cook r11: on the column's own edges (the 20 px gutter both sides: the row's words on the left, the chevron's
+     outer edge on the right), one inset with the titles and dividers (critic r16 X03: 13 px out of the column) */
+  flex-basis: calc(100% - var(--gutter) + var(--s-4));
   order: 5;
-  margin: 0 -4px 2px -8px;
+  margin: 0 0 2px;
   padding: 4px 0;
   border-radius: var(--r-sm);
   background: rgb(0 0 0 / 0.22);

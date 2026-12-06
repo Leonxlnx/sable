@@ -1074,7 +1074,7 @@
 .peek-scrim {
   position: absolute;
   inset: 0;
-  background: rgb(0 0 0 / 0.62);
+  background: var(--scrim);
 }
 
 /* the row lifted out of the list: a card as wide as the menu under it (the row itself runs edge to edge),

@@ -70,11 +70,13 @@ describe('the prompt bar', () => {
 
 describe('sheets on one edge', () => {
   const css = src('styles/sheets.css');
-  it('the model in use is a flat pill; the chat\'s own models carry no mark, another agent\'s its mark once', () => {
+  // cook r11 (CLAUDE.md, phone 2.18, as the desktop's panel): every model leads with its agent's mark, the names on one edge
+  it("the model in use is a flat pill; every model leads with its agent's mark", () => {
     expect(rule(css, ".mp-row[data-on]")).toContain('box-shadow: var(--press-up);');
     const tsx = src('screens/Setup.tsx');
-    expect(tsx).toContain('<PanelRow key={m.id} on={m.id === s.model} onPick={() => s.onModel(m.id)}>');
-    expect(tsx).toMatch(/<h4 className="mp-away-head">\s*<ProviderMark provider=\{o\.provider\} size=\{15\} \/>/);
+    expect(tsx).toContain('<PanelRow key={m.id} mark={s.agent} on={m.id === s.model} onPick={() => s.onModel(m.id)}>');
+    expect(tsx).toContain('<h4 className="mp-away-head">{PROVIDER_NAME[o.provider]}</h4>');
+    expect(tsx).toMatch(/<ProviderMark provider=\{o\.provider\} size=\{18\} \/>\s*<span className="mp-name">\{m\.name\}<\/span>/);
   });
   it('the foot\'s hairline runs on the gutter', () => {
     const line = rule(css, '.mp-foot::before');
