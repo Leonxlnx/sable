@@ -167,6 +167,22 @@ export function keysInPhoneRow(grants: string[], denials: string[], width: numbe
 }
 
 /**
+ * cook r10, the sheet's keys, one rule written once (Prompts.tsx lays it out, sheets.css draws it):
+ * - the ivory key is the main answer (the first grant), the only filled thing;
+ * - standing grants ("Allow all edits this session", Codex's "Allow for this session" and "Always allow …") are quiet
+ *   words in ONE row under it, in the text's ink;
+ * - refusals (Deny, Decline, Decline and stop) are quiet words in the second tone on the sheet's two edges;
+ * - Skip and Later stand in the sheet's head at its two ends.
+ * How many rows the words under the ivory key take: 1 when one standing grant and one refusal (or less) fit a line
+ * (the refusal on the left edge, the grant on the right), else 2 (the grants' row, then the refusals' row, each from
+ * edge to edge). The layout is the safety: a row that does not fit after all wraps (sheets.css).
+ */
+export function sheetRows(grants: string[], denials: string[], width: number): 1 | 2 {
+  if (grants.length > 1 || denials.length > 1) return 2;
+  return keysInPhoneRow(grants, denials, width) ? 1 : 2;
+}
+
+/**
  * r08: a tablet's own rule (the sheet there is a card as wide as the prompt bar, `WIDE_ROW` px of keys): whether
  * the ivory key and every quieter answer stand in ONE row, each key as wide as its words. Reckoned from the words
  * (about 8 px a character on the ivory key, 7.6 on a quiet one, the keys' own padding, 8 px between, and a gap

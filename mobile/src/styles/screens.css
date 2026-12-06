@@ -1186,7 +1186,8 @@ button.set-row:active {
   position: absolute;
   top: 0;
   left: var(--s-4);
-  right: var(--s-3);
+  /* cook r10: it ends where the row's content ends (the chevron's own right edge), as far in as it starts */
+  right: var(--s-4);
   height: 1px;
   background: var(--line);
 }
@@ -1623,7 +1624,8 @@ button.set-row:active {
 
 .ac-more {
   height: 44px;
-  padding: 0 0 0 26px;
+  /* cook r10: on the chat titles' edge (the 22 px mark's box, 4 px out, and its 12 px gap) */
+  padding: 0 0 0 30px;
   font-size: var(--t-small);
   color: var(--text-3);
   transition: color 100ms;

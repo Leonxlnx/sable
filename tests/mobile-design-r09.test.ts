@@ -38,22 +38,20 @@ describe('one sheet spec', () => {
     expect(asks.keysInPhoneRow(['Allow for this session'], ['Decline'], 520)).toBe(true);
   });
 
-  it('the refusals are quiet text keys in a row of their own, at the row’s far end beside the grants', () => {
+  it('the refusals are quiet text keys (cook r10: every answer under the ivory key is a word, lib/asks.ts `sheetRows`)', () => {
     const tsx = src('screens/Prompts.tsx');
-    expect(tsx).toContain('keysInPhoneRow(grants.slice(1).map((o) => o.label), denials.map((o) => o.label)');
+    expect(tsx).toContain('sheetRows(more.map((o) => o.label), denials.map((o) => o.label)');
     expect(tsx).toContain('<div className="ask-denials">');
     const css = src('styles/sheets.css');
-    const deny = rule(css, '.ask-denials > .ask-deny');
-    expect(deny).toContain('box-shadow: none;');
-    expect(deny).toContain('color: var(--text-2);');
-    const row = rule(css, '.ask-actions > .ask-split:not([data-stack])');
+    const word = rule(css, '.ask-word');
+    expect(word).toContain('box-shadow: none;');
+    expect(word).toContain('max-width: 100%;');
+    expect(word).toContain('text-overflow: ellipsis;');
+    expect(rule(css, '.ask-word.ask-deny')).toContain('color: var(--text-2);');
+    const row = rule(css, '.ask-split[data-one]');
     expect(row).toContain('flex-direction: row-reverse;');
     // r09 review #6: the layout is the safety: the row wraps, a key wider than it ends in an ellipsis
     expect(row).toContain('flex-wrap: wrap;');
-    const safe = rule(css, '.ask-actions > .ask-split:not([data-stack]) > .ask-denials > .btn');
-    expect(safe).toContain('max-width: 100%;');
-    expect(safe).toContain('text-overflow: ellipsis;');
-    expect(rule(css, '.ask-actions > .ask-split:not([data-stack]) > .ask-denials')).toContain('margin-right: auto;');
     // the note form keeps its two equal keys in their own order
     expect(rule(css, '.ask-note > .ask-split > .btn')).toContain('flex: 1 1 0;');
   });
@@ -65,18 +63,20 @@ describe('one sheet spec', () => {
     expect(css).toMatch(/\.q-skip,\n\.q-later \{[^}]*font-size: var\(--t-body\);/);
   });
 
-  it("a question's Skip is a bare word at the foot, apart from Later (it cannot be undone), and the count is gone", () => {
+  it("a question's Skip and Later stand at the head's two ends (cook r10), never side by side, and the count is gone", () => {
     const tsx = src('screens/Prompts.tsx');
     const body = tsx.slice(tsx.indexOf('export function QuestionBody('));
     const head = body.slice(body.indexOf('<div className="q-head">'), body.indexOf('<AutoHeight className="q-pane">'));
-    expect(head).not.toContain('q-skip');
+    expect(head).toContain('className="q-skip"');
     expect(head).toContain('className="q-later"');
-    const foot = body.slice(body.indexOf('<div className="ask-actions q-actions">'));
-    expect(foot).toContain('<button type="button" className="q-skip"');
+    // the bars stand between them
+    expect(head.indexOf('q-skip')).toBeLessThan(head.indexOf('q-steps'));
+    expect(head.indexOf('q-steps')).toBeLessThan(head.indexOf('q-later'));
     expect(tsx).not.toContain('btn ask-btn ask-more q-skip');
     expect(tsx).not.toContain('{at + 1} of {n}');
     const css = src('styles/sheets.css');
-    expect(rule(css, '.q-skip')).toContain('margin: 0 auto 0 -12px;');
+    expect(rule(css, '.q-skip')).toContain('margin: 0 0 0 -12px;');
+    expect(css).toContain('.q-later {' + (css.includes(String.fromCharCode(13)) ? String.fromCharCode(13) : '') + String.fromCharCode(10) + '  margin: 0 -12px 0 auto;');
     expect(css).not.toContain('.q-count {');
   });
 

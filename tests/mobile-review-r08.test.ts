@@ -101,7 +101,6 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 /** A permission as Prompts.tsx lays it out: the ivory key, then the rest in a row or stacked, with the tablet's marks. */
 function permission(first: string | undefined, more: string[], denials: string[], field = false) {
   const rest = [...more, ...denials];
-  const row = asks.keysInRow(rest);
   const wide = asks.keysInWideRow(first, rest, denials.length);
   const k = (l: string, cls: string) => `<button type="button" class="btn ask-btn ${cls}" data-k="${esc(l)}">${esc(l)}</button>`;
   return (
@@ -111,7 +110,8 @@ function permission(first: string | undefined, more: string[], denials: string[]
     (field ? `<form class="ask-note"><textarea id="ta" class="ask-note-input" rows="1" placeholder="Tell the agent what to do instead"></textarea><div class="ask-split"><button class="btn ask-btn btn-ghost ask-later" type="button">Back</button><button class="btn ask-btn ask-deny">Deny</button></div></form>` : '') +
     (!field && first ? k(first, 'btn-block btn-primary') : '') +
     (!field && rest.length
-      ? `<div class="ask-split"${row ? '' : ' data-stack'}${wide ? ' data-wide' : ''}>${more.map((l) => k(l, 'ask-more')).join('')}${denials.length ? '<i class="ask-break"></i>' : ''}${denials.map((l, i) => k(l, `ask-deny ask-more${i === 0 ? ' ask-deny-first' : ''}${denials.length > 1 && i === denials.length - 1 ? ' ask-quiet' : ''}`)).join('')}</div>`
+      ? // cook r10: the grants' words and the refusals' words, each in its own group (Prompts.tsx)
+        `<div class="ask-split"${wide ? ' data-wide' : ''}>${more.length ? `<div class="ask-grants">${more.map((l) => k(l, 'ask-more ask-word')).join('')}</div>` : ''}${denials.length ? '<i class="ask-break"></i>' : ''}${denials.length ? `<div class="ask-denials">${denials.map((l, i) => k(l, `ask-deny ask-more ask-word${i === 0 ? ' ask-deny-first' : ''}`)).join('')}</div>` : ''}</div>`
       : '') +
     `</div></div></div></div></div></div>`
   );
@@ -188,8 +188,6 @@ describe.skipIf(!EDGE)('laid out with the phone\'s own stylesheets (review r08)'
   it('#4 the stacked sheet keys and the "Something else" key are 48 px to the finger', async () => {
     for (const [first, more, den] of [CODEX('npm test'), ['Allow once', ['Always allow Bash(npm run test:*)'], ['Deny']] as [string, string[], string[]], ['Approve, ask before edits', ['Approve and accept edits'], ['Keep planning']] as [string, string[], string[]]]) {
       const page = await open(412, 915, chatUnder + permission(first, more, den));
-      const stacked = await page.evaluate(() => !!document.querySelector('.ask-split[data-stack]'));
-      expect(stacked, more.join()).toBe(true);
       const r = await reaches(page);
       for (const l of [...more, ...den]) expect(r[l].h, l).toBeGreaterThanOrEqual(48);
       await page.close();
