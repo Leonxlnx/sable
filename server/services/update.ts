@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
+import { pipeline } from 'node:stream/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { App } from '../app';
@@ -97,7 +98,13 @@ interface UpdaterOptions {
   waits?: () => UpdateWait[];
   /** No timers (tests call check() themselves). */
   manual?: boolean;
+  /** How long the installer's download may go without an answer or a byte (`DOWNLOAD_STALL_MS`; tests shorten it). */
+  stallMs?: number;
 }
+
+/** A download that gets no byte for this long has stopped: it is given up and the next check tries again. */
+export const DOWNLOAD_STALL_MS = 60_000;
+const STALLED = 'The download stopped. Sable tries again later.';
 
 export class Updater {
   state: UpdateState;
@@ -220,30 +227,65 @@ export class Updater {
     const file = path.join(this.dir, rel.name);
     if (existsSync(file) && statSync(file).size === rel.size && (await this.verified(file, rel))) return file;
     progress?.(0);
-    const res = await this.fetcher(rel.url, { headers: { 'user-agent': 'Sable' }, redirect: 'follow' });
-    if (!res.ok || !res.body) throw new Error(`The download failed (${res.status}).`);
+    // A connection that stops delivering ends the download (a half-open one held the check, and every
+    // check after it, until a restart): no answer or no bytes for `stallMs` aborts it.
+    const stall = new AbortController();
+    const stallMs = this.opts.stallMs ?? DOWNLOAD_STALL_MS;
+    let timer: NodeJS.Timeout | undefined;
+    let cancel = () => {};
+    const arm = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        stall.abort(new Error(STALLED));
+        cancel();
+      }, stallMs);
+      timer.unref?.();
+    };
     const part = `${file}.part`;
-    const out = createWriteStream(part);
     const hash = createHash('sha256');
     let got = 0;
     let shown = 0;
+    arm();
     try {
-      for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
-        got += chunk.length;
-        if (got > rel.size) throw new Error('The download is larger than GitHub said.');
-        hash.update(chunk);
-        if (!out.write(chunk)) await new Promise<void>((r) => out.once('drain', () => r()));
-        const p = got / rel.size;
-        if (p - shown >= 0.02) {
-          shown = p;
-          progress?.(Math.min(0.99, p));
+      const res = await this.fetcher(rel.url, { headers: { 'user-agent': 'Sable' }, redirect: 'follow', signal: stall.signal });
+      if (!res.ok || !res.body) throw new Error(`The download failed (${res.status}).`);
+      const reader = (res.body as ReadableStream<Uint8Array>).getReader();
+      cancel = () => void reader.cancel().catch(() => {});
+      arm();
+      async function* chunks() {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (stall.signal.aborted) throw new Error(STALLED);
+          if (done) return;
+          arm();
+          got += value.length;
+          if (got > rel.size) throw new Error('The download is larger than GitHub said.');
+          hash.update(value);
+          const p = got / rel.size;
+          if (p - shown >= 0.02) {
+            shown = p;
+            progress?.(Math.min(0.99, p));
+          }
+          yield value;
         }
       }
-      await new Promise<void>((resolve, reject) => out.end((err?: Error | null) => (err ? reject(err) : resolve())));
+      // One pipeline: an error of the file (a full disk, a folder it cannot write) rejects the download
+      // like an error of the network, and both reach the clean-up below (it once waited for a `drain`
+      // that never came, with nobody listening for the error).
+      const out = createWriteStream(part);
+      out.once('error', cancel);
+      try {
+        await pipeline(chunks(), out);
+      } catch (err) {
+        if (!out.closed) await new Promise<void>((r) => out.once('close', () => r()));
+        throw err;
+      }
     } catch (err) {
-      out.destroy();
+      cancel();
       rmSync(part, { force: true });
-      throw err;
+      throw stall.signal.aborted ? new Error(STALLED) : err;
+    } finally {
+      clearTimeout(timer);
     }
     if (got !== rel.size || (rel.sha256 && hash.digest('hex') !== rel.sha256)) {
       rmSync(part, { force: true });
