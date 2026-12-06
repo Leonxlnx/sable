@@ -184,7 +184,7 @@ button.chat-work {
 }
 
 button.chat-work:active .chat-work-text {
-  color: var(--text-2);
+  color: var(--text-3);
 }
 
 .chat-work-words {
@@ -195,7 +195,8 @@ button.chat-work:active .chat-work-text {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: var(--text);
+  /* cook r09: a step under the title (in ivory it competed with it; the arc round the mark carries the state) */
+  color: var(--text-2);
   animation: work-text-in 160ms var(--ease-out) both;
 }
 
@@ -689,6 +690,20 @@ button.chat-work:active .chat-work-text {
   display: none;
 }
 
+/* cook r09: what the agent said along the way, opened inside a finished turn, is one step quieter than the answer
+   (the desktop's --text-2), its inline code with it, so the answer under the opened checkpoints leads */
+.tp[data-nest] .md,
+.tp[data-nest] .md :is(code, strong, a) {
+  color: var(--text-2);
+}
+
+/* a checkpoint opened inside the turn: its line, then its card, one level in together */
+.tp-in[data-nest] {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
 /* the answer after the opened checkpoints: a little more air */
 .tp[data-nest] + .tp:not([data-nest])[data-k='text'] {
   margin-top: 4px;
@@ -913,6 +928,7 @@ button.bg-line:active .bg-line-text {
 
 .work[data-live] .work-title {
   flex: 0 1 auto;
+  max-width: 100%;
   /* 2.35: what the agent does now is the one line of the turn in full ink, at the body's size; its
      clock and steps stay quiet after it. r08: in regular weight (medium, it outweighed the answers over it: the
      mark carries the life), and a long title takes a second line instead of ending in dots beside its figures */
@@ -931,7 +947,28 @@ button.bg-line:active .bg-line-text {
   height: auto;
   min-height: 44px;
   padding-block: 4px;
-  gap: 10px;
+  /* cook r09: the title on the text edge, its figures led by the working mark after it; when they do not fit beside
+     the title they go under it as one piece (wrapped, a row of 22 px), never an orphan dot */
+  flex-wrap: wrap;
+  column-gap: 12px;
+  row-gap: 2px;
+}
+
+.work-tail {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 7px;
+  min-height: 22px;
+}
+
+/* the mark leads the figures: the first one after it needs no dot */
+.work-tail > .work-ind + .work-meta::before {
+  content: none;
+}
+
+.work-tail > .work-ind + .work-meta {
+  margin-left: 1px;
 }
 
 .work[data-live] .work-ind {

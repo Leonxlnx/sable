@@ -102,11 +102,13 @@ export function followFrame(f: FollowPace, left: number, grew: number, dt: numbe
 
 /**
  * The room the reveal is given (smooth.ts `waitForRoom`): how far under its place the newest line may stand when the
- * next line or block opens. A line (30 px by the reveal's own reckoning) opens while the follow owes up to 22 px, a
- * block (64) or a code fence (80) only once it has caught up: the reveal waits at that break for a frame or a few
- * (never longer than smooth.ts allows), so a heading never lands 60 px under the reading place.
+ * next line or block opens. A word or a line (30 px by the reveal's own reckoning) opens while the follow owes up to
+ * 46 px, more than the lag it holds under way, so words never wait (at 40 each word waited a frame: the text came
+ * every other frame); a block (64) opens once the follow owes 12 px or less, a code fence (80) once it has caught up:
+ * the reveal waits at that break for a few frames at the most (smooth.ts bounds it), so a heading does not land
+ * 60 px under the reading place.
  */
-export const FOLLOW_ROOM = 40;
+export const FOLLOW_ROOM = 64;
 
 /** How long the follow takes to owe no more than `x` px when it owes `left` (ms), at its fastest. */
 export function followUntil(left: number, x: number): number {

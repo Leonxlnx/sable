@@ -508,24 +508,30 @@ const RunPiece = memo(function RunPiece({ sid, p, fold, settled, open, multi, ne
   return (
     <div className="seg-work" ref={ref}>
       {!(bare && nest) && <WorkHead sid={sid} mode={mode} run={p.run} from={p.from} until={p.until} cap={p.cap} seg={p.seg} turn={turn} open={total ? open : stepsOpen} onToggle={total ? toggleTurn : p.run ? toggleRun : undefined} />}
-      {total && p.run && open && multi && (
+      {total && p.run && open && multi ? (
+        // cook r09: the checkpoint's card stands under the line that opens it, one level in with it (it stood at the
+        // turn's own edge, wider than its owner)
         <div className="tp-in" data-nest>
           <WorkHead sid={sid} mode="run" run={p.run} from={p.from} until={p.until} cap={p.cap} open={stepsOpen} onToggle={toggleRun} />
+          <Run sid={sid} ids={p.run.ids} open={stepsOpen} />
         </div>
+      ) : (
+        p.run && <Run sid={sid} ids={p.run.ids} open={stepsOpen} skip={mode === 'live' ? p.seg : undefined} />
       )}
-      {p.run && <Run sid={sid} ids={p.run.ids} open={stepsOpen} />}
     </div>
   );
 });
 
 /** A run of steps between two texts: nothing while folded (not even mounted), a card of rows when opened. */
-const Run = memo(function Run({ sid, ids, open }: { sid: string; ids: string[]; open: boolean }) {
+const Run = memo(function Run({ sid, ids, open, skip }: { sid: string; ids: string[]; open: boolean; /** The live checkpoint's segment: the lead-in its line is titled after is not said again as a row (cook r09). */ skip?: Segment }) {
+  const lead = useStore((s) => (skip && open ? currentLeadId(sessionData(s, sid).items, skip, ids) : ''));
+  const shown = useMemo(() => (lead ? ids.filter((id) => id !== lead) : ids), [ids, lead]);
   return (
     <AnimatePresence initial={false}>
       {open && (
         <motion.div className="run" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={REVEAL}>
           <div className="run-card">
-            {ids.map((id) => (
+            {shown.map((id) => (
               <StepRow key={id} sid={sid} id={id} />
             ))}
           </div>
@@ -726,8 +732,8 @@ const RECENT_MS = 2000;
 const QUIET_LINGER_MS = 450;
 const NO_IDS: string[] = [];
 
-/** The newest lead-in since the last piece in view, while the steps it announced run; else ''. */
-function currentLead(items: Record<string, TimelineItem>, seg: Segment, work: string[]): string {
+/** The newest lead-in since the last piece in view, while the steps it announced run: its id, else ''. */
+function currentLeadId(items: Record<string, TimelineItem>, seg: Segment, work: string[]): string {
   const id = seg.narr[seg.narr.length - 1];
   const it = id ? items[id] : undefined;
   if (it?.type !== 'text' || it.streaming) return '';
@@ -740,7 +746,13 @@ function currentLead(items: Record<string, TimelineItem>, seg: Segment, work: st
     if (step.type !== 'tool' || step.ts > ended) return '';
     if (step.endedAt) ended = Math.min(ended, step.endedAt);
   }
-  return leadTitle(it.text);
+  return leadTitle((it as TextItem).text) ? id : '';
+}
+
+/** The newest lead-in since the last piece in view, while the steps it announced run, as the live line's title; else ''. */
+function currentLead(items: Record<string, TimelineItem>, seg: Segment, work: string[]): string {
+  const id = currentLeadId(items, seg, work);
+  return id ? leadTitle((items[id] as TextItem).text) : '';
 }
 
 /**
@@ -836,15 +848,19 @@ function LiveLine({ sid, seg, run, from, open, onToggle }: { sid: string; seg: S
       <i className="work-pin" aria-hidden />
       <div className="work" data-live data-waiting={waiting || undefined} data-quiet={(quiet && !waiting) || undefined} data-open={open || undefined} role="status" aria-live="off">
       <button type="button" className="work-line" aria-expanded={onToggle ? open : undefined} onClick={onToggle} disabled={!onToggle || quiet}>
-        <span className="work-ind">{waiting ? <StatusMark tone="awaiting" size={11} /> : tiles}</span>
-        {/* No shimmer: it paints on every frame of the turn; the tiles beside it say it works. */}
+        {/* cook r09: the title on the text edge every other line of the turn starts on (the mark before it set it 26 px
+            in); the mark leads the line's figures after it, and they go under the title as one piece when they do
+            not fit beside it, never a dot left alone at a line's start. No shimmer: it paints on every frame. */}
         <span key={waiting ? '\u0000' : title} className="work-title">
           {waiting ? 'Waiting for you' : title}
         </span>
-        {/* 2.36: the checkpoint's time is what the line counts (from its first second); its steps only once there are several. */}
-        {since !== undefined && <span className="work-meta num">{shortDuration(Math.max(1000, elapsed))}</span>}
-        {steps > 1 && <span className="work-meta num">{plural(steps, noun)}</span>}
-        {onToggle && <Icon name="caretDown" size={12} weight="bold" className="work-caret" />}
+        <span className="work-tail">
+          <span className="work-ind">{waiting ? <StatusMark tone="awaiting" size={11} /> : tiles}</span>
+          {/* 2.36: the checkpoint's time is what the line counts (from its first second); its steps only once there are several. */}
+          {since !== undefined && <span className="work-meta num">{shortDuration(Math.max(1000, elapsed))}</span>}
+          {steps > 1 && <span className="work-meta num">{plural(steps, noun)}</span>}
+          {onToggle && <Icon name="caretDown" size={12} weight="bold" className="work-caret" />}
+        </span>
       </button>
       </div>
     </>
@@ -887,8 +903,10 @@ export function StandIn({ text, images }: { text: string; images: { id: string; 
         <div className="seg-work">
           <div className="work" data-live role="status" aria-live="off">
             <button type="button" className="work-line" disabled>
-              <span className="work-ind">{tiles}</span>
               <span className="work-title">Starting</span>
+              <span className="work-tail">
+                <span className="work-ind">{tiles}</span>
+              </span>
             </button>
           </div>
         </div>
