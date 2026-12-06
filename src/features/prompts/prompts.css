@@ -128,9 +128,12 @@
 }
 
 .pc-self-head {
-  font-size: var(--t-small);
+  /* What is made or reached (a chat's name in typographic quotes): the part's subject, in full ink. */
+  font-size: 13px;
+  font-weight: var(--w-medium);
   line-height: 1.45;
-  color: var(--text-2);
+  color: var(--text);
+  overflow-wrap: anywhere;
 }
 
 .pc-self-text {
@@ -138,6 +141,8 @@
   max-height: none;
   font-family: var(--font-sans);
   font-size: 13px;
+  /* The message as written, a step under the name it goes to. */
+  color: var(--text-2);
 }
 
 /* Sable's own facts about the request (agent, folder, mode, account): a line of their own under the head,
@@ -148,6 +153,11 @@
   line-height: 1.45;
   color: var(--text-3);
   overflow-wrap: anywhere;
+}
+
+/* The facts every part shares, said once above the parts (shared/self-ask.ts). */
+.pc-self-shared {
+  margin-top: -4px;
 }
 
 /* More below the fold says so: "Show all" stands on the fade and lets the request take the card's height. */

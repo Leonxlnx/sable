@@ -154,6 +154,8 @@ import { ProhibitIcon } from '@phosphor-icons/react/dist/csr/Prohibit';
 import { LightbulbIcon } from '@phosphor-icons/react/dist/csr/Lightbulb';
 import { BroomIcon } from '@phosphor-icons/react/dist/csr/Broom';
 import { ArrowBendUpLeftIcon } from '@phosphor-icons/react/dist/csr/ArrowBendUpLeft';
+import { PaperPlaneTiltIcon } from '@phosphor-icons/react/dist/csr/PaperPlaneTilt';
+import { UserSwitchIcon } from '@phosphor-icons/react/dist/csr/UserSwitch';
 import { ExportIcon } from '@phosphor-icons/react/dist/csr/Export';
 import { HardDrivesIcon } from '@phosphor-icons/react/dist/csr/HardDrives';
 import { KeyIcon } from '@phosphor-icons/react/dist/csr/Key';
@@ -357,6 +359,10 @@ const ICONS = {
   lightbulb: LightbulbIcon,
   broom: BroomIcon,
   reply: ArrowBendUpLeftIcon,
+  /** A message sent on to another chat (Sable's own tools). */
+  'paper-plane': PaperPlaneTiltIcon,
+  /** A chat moved to another account (Sable's own tools). */
+  'user-switch': UserSwitchIcon,
   export: ExportIcon,
   drives: HardDrivesIcon,
   key: KeyIcon,

@@ -36,6 +36,7 @@ import { BACKDROP_PATTERNS, BACKDROP_PRESETS, normalizeBackdrop, settingsSpot } 
 import { labelWord } from '../../shared/account-word';
 import { SYNTHETIC_TAGS, syntheticOf } from '../../shared/synthetic';
 import { workLabel } from '../../shared/work-label';
+import { selfAskShown } from '../../shared/self-ask';
 import { useFirst } from '../../shared/use-first';
 import { isSessionWindow, isAllModelsWeekly } from '../../shared/limit-windows';
 import { windowLine } from '../providers/limits-tool';
@@ -184,6 +185,8 @@ const METHODS: Record<string, readonly string[]> = {
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const quote = (t: string) => `"${oneLine(t, 60)}"`;
+/** A chat's or project's name as the person reads it (a card, a step's line, a notice): in typographic quotes. */
+const named = (t: string) => `“${oneLine(t, 60)}”`;
 const norm = (p: string) => path.resolve(p).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
 const strs = (v: unknown, max = MAX_LIST): string[] | string => {
@@ -253,6 +256,12 @@ export function chatState(s: SessionMeta, own = false): string {
   if (s.limitWait) return 'waiting on a limit';
   if (s.status === 'error') return 'failed';
   return 'at rest';
+}
+
+/** A chat's state as a card says it to the person: plain words ("idle", never Sable's own "at rest"). */
+export function cardState(s: SessionMeta): string {
+  const said = chatState(s);
+  return said === 'at rest' ? 'idle' : said;
 }
 
 export class SelfControl {
@@ -816,7 +825,7 @@ export class SelfControl {
     const s = this.chat(a.chat);
     if (!s || s.custom) return no('No chat has that id: read about "chats" for the ids.');
     this.show1({ kind: 'chat', sessionId: s.id });
-    return { ok: true, text: `Opened ${quote(s.title)} on screen.`, mark: { change: `Opened ${quote(s.title)}`, icon: 'chat', chat: s.id } };
+    return { ok: true, text: `Opened ${quote(s.title)} on screen.`, mark: { change: `Opened ${named(s.title)}`, icon: 'chat', chat: s.id } };
   }
 
   /** One chat to start, read and checked: its agent, folder, model, mode, effort, title and first message. */
@@ -911,7 +920,7 @@ export class SelfControl {
       const model = p.model ? findModel(p.caps?.models, p.model)?.name ?? p.model : undefined;
       const can = this.canWords(p.provider, resolved.options);
       const facts = [this.agentName(p.provider), p.where, model, p.effort && `${p.effort} effort`, this.modeName(p.mode, p.caps), `on ${resolved.name}`, 'standard speed', can.length ? `with ${can.join(', ')}` : 'with no capabilities on'].filter(Boolean).join(' · ');
-      lines.push({ head: p.title ? quote(p.title) : 'A new chat', facts, ...(p.message ? { text: p.message } : {}) });
+      lines.push({ head: p.title ? named(p.title) : 'A new chat', facts, ...(p.message ? { text: p.message } : {}) });
     }
     const asks = plans.some((p) => p.message);
     if (asks && cardWords({ lines }).length > CARD_MAX) return no(`Nothing was started: the messages together are too long for one card (at most ${CARD_MAX} characters). Start fewer chats at once, or shorten them.`);
@@ -926,7 +935,7 @@ export class SelfControl {
     }
     if (asks) {
       const title = plans.length === 1 ? 'Start a chat' : `Start ${plans.length} chats`;
-      const answer = await this.ask(rt, step, title, title, { lines }, signal);
+      const answer = await this.ask(rt, step, title, title, { lines, icon: 'start' }, signal);
       if (!answer.yes) {
         this.giveBack(rt, who, 'started', plans.length);
         return no(`The person did not allow it: nothing was started.${answer.said ? ` They said: ${answer.said}` : ''}`);
@@ -982,8 +991,8 @@ export class SelfControl {
       ok: !failed.length,
       text: `Started ${plural(made.length, 'chat')}: ${list}.${failed.length ? ` Not started: ${failed.join('; ')}.` : ''} To take one back, archive it (sable_chats archive).`,
       mark: {
-        change: made.length === 1 ? `Started ${quote(made[0].title)}` : `Started ${made.length} chats`,
-        icon: 'chat',
+        change: made.length === 1 ? `Started ${named(made[0].title)}` : `Started ${made.length} chats`,
+        icon: 'start',
         chat: made[made.length - 1].id,
         ...(made.some((m) => m.text && m.sent) ? { said: made.filter((m) => m.text && m.sent).map((m) => m.text!) } : {}),
       },
@@ -1034,8 +1043,8 @@ export class SelfControl {
     // An agent's message is never steered into a running turn: it waits behind it, and goes only if the chat still asks first then.
     const busy = this.host.runtime(s.id)?.turnActive || s.status === 'running' || s.status === 'starting';
     const title = s.title;
-    const facts = [this.agentName(s.provider), this.cardFolder(s), this.modeName(s.mode, caps), `on ${before.accountName}`, chatState(s), busy ? 'after its running turn' : ''].filter(Boolean).join(' · ');
-    const answer = await this.ask(rt, step, 'Send a message', 'Send', { lines: [{ head: `To ${quote(title)}`, facts, text: m.text }] }, signal);
+    const facts = [this.agentName(s.provider), this.cardFolder(s), this.modeName(s.mode, caps), `on ${before.accountName}`, cardState(s), busy ? 'after its running turn' : ''].filter(Boolean).join(' · ');
+    const answer = await this.ask(rt, step, 'Send a message', 'Send', { lines: [{ head: `To ${named(title)}`, facts, text: m.text }], icon: 'send' }, signal);
     if (!answer.yes) {
       this.giveBack(rt, who, 'sent');
       return no(`The person did not allow it: nothing was sent.${answer.said ? ` They said: ${answer.said}` : ''}`);
@@ -1054,7 +1063,7 @@ export class SelfControl {
       return no(`It was not sent: ${r.error ?? 'the chat refused it'}.`);
     }
     const how = r.queued ? 'queued behind its running turn (it goes only if that chat still asks first then)' : 'sent';
-    return { ok: true, text: `Message ${how} in ${quote(title)}, under a line saying it came from this chat's agent. Its answer stays in that chat: you do not see it.`, mark: { change: `Sent a message to ${quote(title)}`, icon: 'send', chat: s.id, said: [m.text] } };
+    return { ok: true, text: `Message ${how} in ${quote(title)}, under a line saying it came from this chat's agent. Its answer stays in that chat: you do not see it.`, mark: { change: `Sent a message to ${named(title)}`, icon: 'send', chat: s.id, said: [m.text] } };
   }
 
   /**
@@ -1091,7 +1100,7 @@ export class SelfControl {
     if (!why) return undefined;
     const from = this.carried.get(entry.submitId ?? entry.id) ?? this.carried.get(entry.id);
     const sender = from && from !== rt.id ? this.host.runtime(from) : undefined;
-    sender?.add<NoticeItem>({ type: 'notice', variant: 'error', level: 'warn', text: `A message from this chat's agent to ${quote(rt.meta.title)} was not delivered`, detail: `${why}. Nothing was sent there.` });
+    sender?.add<NoticeItem>({ type: 'notice', variant: 'error', level: 'warn', text: `A message from this chat's agent to ${named(rt.meta.title)} was not delivered`, detail: `${why}. Nothing was sent there.` });
     return why;
   }
 
@@ -1121,7 +1130,8 @@ export class SelfControl {
       for (const k of Object.keys(patch)) expect.push(this.metaExpect(s.id, k as 'pinned'));
     }
     const what = changed.length === 1 ? quote(changed[0].title) : plural(changed.length, 'chat');
-    return { ok: true, text: `${VERB[action]} ${what}. The step's Undo puts it back.`, mark: { change: `${VERB[action]} ${what}`, icon: ICON[action], undo, expect, ...(changed.length === 1 ? { chat: changed[0].id } : {}) } };
+    const shown = changed.length === 1 ? named(changed[0].title) : what;
+    return { ok: true, text: `${VERB[action]} ${what}. The step's Undo puts it back.`, mark: { change: `${VERB[action]} ${shown}`, icon: ICON[action], undo, expect, ...(changed.length === 1 ? { chat: changed[0].id } : {}) } };
   }
 
   private async rename(rt: SessionRuntime, who: Who, a: Record<string, unknown>): Promise<Act> {
@@ -1137,7 +1147,7 @@ export class SelfControl {
     await this.host.call('session.rename', { sessionId: s.id, title });
     // A chat renamed now takes no message from this agent until the person's next message.
     if (s.id !== rt.id) this.tally(rt, who).renamed.add(s.id);
-    return { ok: true, text: `Renamed ${quote(old)} to ${quote(title)}. The step's Undo puts the old title back.`, mark: { change: `Renamed ${quote(old)} to ${quote(title)}`, icon: 'rename', chat: s.id, undo: [{ method: 'session.rename', params: { sessionId: s.id, title: old, titleSource: source } }], expect: [this.metaExpect(s.id, 'title')] } };
+    return { ok: true, text: `Renamed ${quote(old)} to ${quote(title)}. The step's Undo puts the old title back.`, mark: { change: `Renamed ${named(old)} to ${named(title)}`, icon: 'rename', chat: s.id, undo: [{ method: 'session.rename', params: { sessionId: s.id, title: old, titleSource: source } }], expect: [this.metaExpect(s.id, 'title')] } };
   }
 
   private folders(v: unknown): string[] | string {
@@ -1175,7 +1185,7 @@ export class SelfControl {
     return {
       ok: true,
       text: `Made the project ${quote(g.name)} (id ${g.id})${paths.length ? ` with ${plural(paths.length, 'folder')}` : ''}. The step's Undo removes it again (its folders stay).`,
-      mark: { change: `Made the project ${quote(g.name)}`, icon: 'project', undo: [{ method: 'group.remove', params: { id: g.id } }, ...back, ...pins], expect: [{ kind: 'group', id: g.id, name: g.name }, { kind: 'folders', id: g.id, value: this.arrangement().inside[g.id] ?? [] }] },
+      mark: { change: `Made the project ${named(g.name)}`, icon: 'project', undo: [{ method: 'group.remove', params: { id: g.id } }, ...back, ...pins], expect: [{ kind: 'group', id: g.id, name: g.name }, { kind: 'folders', id: g.id, value: this.arrangement().inside[g.id] ?? [] }] },
     };
   }
 
@@ -1188,7 +1198,7 @@ export class SelfControl {
     const old = g.name;
     await this.host.call('group.rename', { id: g.id, name });
     const now = this.host.groups().find((x) => x.id === g.id)?.name ?? name;
-    return { ok: true, text: `Renamed the project ${quote(old)} to ${quote(now)}.`, mark: { change: `Renamed the project ${quote(old)} to ${quote(now)}`, icon: 'project', undo: [{ method: 'group.rename', params: { id: g.id, name: old } }], expect: [{ kind: 'group', id: g.id, name: now }] } };
+    return { ok: true, text: `Renamed the project ${quote(old)} to ${quote(now)}.`, mark: { change: `Renamed the project ${named(old)} to ${named(now)}`, icon: 'project', undo: [{ method: 'group.rename', params: { id: g.id, name: old } }], expect: [{ kind: 'group', id: g.id, name: now }] } };
   }
 
   private async moveFolder(a: Record<string, unknown>): Promise<Act> {
@@ -1215,7 +1225,8 @@ export class SelfControl {
     const name = this.host.projects().find((p) => norm(p.path) === norm(folder))?.name ?? path.basename(folder);
     const change = out ? `Took ${quote(name)} out of its project` : `Moved ${quote(name)} into ${quote(g!.name)}`;
     const now = this.host.projects().find((p) => norm(p.path) === norm(folder));
-    return { ok: true, text: `${change}. The step's Undo puts it back.`, mark: { change, icon: 'project', undo: [this.placeIn(before, folder), ...pins], expect: [{ kind: 'folder', path: folder, value: now?.group ?? null }] } };
+    const shown = out ? `Took ${named(name)} out of its project` : `Moved ${named(name)} into ${named(g!.name)}`;
+    return { ok: true, text: `${change}. The step's Undo puts it back.`, mark: { change: shown, icon: 'project', undo: [this.placeIn(before, folder), ...pins], expect: [{ kind: 'folder', path: folder, value: now?.group ?? null }] } };
   }
 
   private async order(a: Record<string, unknown>): Promise<Act> {
@@ -1262,12 +1273,15 @@ export class SelfControl {
     const self = s.id === rt.id;
     const target = self ? 'this chat' : quote(s.title);
     const target2 = self ? 'This chat' : quote(s.title);
+    // The card and the step's line name the chat as the person reads it.
+    const shown = self ? 'this chat' : named(s.title);
+    const shown2 = self ? 'This chat' : named(s.title);
     const busy = this.host.runtime(s.id)?.turnActive || s.status === 'running' || s.status === 'starting' || self;
     // A switch the person picked for after the turn is theirs: Sable never replaces it.
     if (busy && s.switchDue) return no(`${target2} already has a switch picked for after its turn: Sable leaves it. Tell the person.`);
     const facts = [`${this.agentName(s.provider)} · from ${this.accountName(list, s.accountId)} to ${name}`, to.plan ? oneLine(to.plan, 30) : '', busy ? 'once its turn is over' : ''].filter(Boolean).join(' · ');
     const was = { provider: s.provider, account: s.accountId ?? DEFAULT_ACCOUNT, due: JSON.stringify(s.switchDue ?? null) };
-    const answer = await this.ask(rt, step, `Move ${target} to ${name}`, 'Move', { lines: [{ head: `${target2} moves to another account`, facts }] }, signal);
+    const answer = await this.ask(rt, step, `Move ${shown} to ${name}`, 'Move', { lines: [{ head: `${shown2} moves to another account`, facts }], icon: 'account' }, signal);
     if (!answer.yes) return no(`The person did not allow it: the chat stays where it is.${answer.said ? ` They said: ${answer.said}` : ''}`);
     // The card may have waited: the chat's agent, account and any switch picked meanwhile, and the destination, are read again.
     const fresh = await this.host.accounts(s.provider);
@@ -1280,13 +1294,13 @@ export class SelfControl {
       const r = await this.host.call('session.setSwitchDue', { sessionId: s.id, due: { kind: 'account', accountId: to.id } });
       const now = this.host.sessions().find((x) => x.id === s.id);
       const due = now?.switchDue?.kind === 'account' && now.switchDue.accountId === to.id;
-      if ((now?.accountId ?? DEFAULT_ACCOUNT) === to.id) return { ok: true, text: `Moved ${target} to ${name}.`, mark: { change: `Moved ${target} to ${name}`, icon: 'account', chat: s.id } };
+      if ((now?.accountId ?? DEFAULT_ACCOUNT) === to.id) return { ok: true, text: `Moved ${target} to ${name}.`, mark: { change: `Moved ${shown} to ${name}`, icon: 'account', chat: s.id } };
       if (!r.ok || !due) return no('It will not move: the move was refused.');
-      return { ok: true, text: `${target2} moves to ${name} once its turn is over (yours ends when you stop). To move it back, ask the person or move it again.`, mark: { change: `${target2} moves to ${name} after this turn`, icon: 'account', chat: s.id } };
+      return { ok: true, text: `${target2} moves to ${name} once its turn is over (yours ends when you stop). To move it back, ask the person or move it again.`, mark: { change: `${shown2} moves to ${name} after this turn`, icon: 'account', chat: s.id } };
     }
     const r = await this.host.call('session.switchAccount', { sessionId: s.id, accountId: to.id });
     if (!r.ok) return no(`It did not move: ${r.message ?? 'the move was refused'}.`);
-    return { ok: true, text: `Moved ${target} to ${name}${r.compacting ? ' (it compacts first)' : ''}.`, mark: { change: `Moved ${target} to ${name}`, icon: 'account', chat: s.id } };
+    return { ok: true, text: `Moved ${target} to ${name}${r.compacting ? ' (it compacts first)' : ''}.`, mark: { change: `Moved ${shown} to ${name}`, icon: 'account', chat: s.id } };
   }
 
   private agentOf(rt: SessionRuntime, a: Record<string, unknown>): ProviderId | string {
@@ -1335,7 +1349,7 @@ export class SelfControl {
     if (!s.limitWait) return no('This chat waits on no limit card.');
     const r = await this.host.call('spare.atReset', { sessionId: s.id });
     if (!r.ok) return no(r.error ?? 'It could not wait for the reset.');
-    return { ok: true, text: `${quote(s.title)} carries on by itself when the window resets.`, mark: { change: `${quote(s.title)} continues at the reset`, icon: 'reset', chat: s.id } };
+    return { ok: true, text: `${quote(s.title)} carries on by itself when the window resets.`, mark: { change: `${named(s.title)} continues at the reset`, icon: 'reset', chat: s.id } };
   }
 
   private async spare(rt: SessionRuntime, a: Record<string, unknown>, step: ToolItem, who: Who, signal?: AbortSignal): Promise<Act> {
@@ -1343,11 +1357,11 @@ export class SelfControl {
     if (typeof m === 'string') return no(`Nothing is held: ${m}`);
     const from = this.sender(rt);
     if (typeof from === 'string') return no(from);
-    const answer = await this.ask(rt, step, 'Hold a message for spare quota', 'Hold it', { lines: [{ head: 'Sent to this chat once an account has quota that would expire unused', facts: `${this.agentName(rt.meta.provider)} · from this chat's agent, not from you`, text: m.text }] }, signal);
+    const answer = await this.ask(rt, step, 'Hold a message for spare quota', 'Hold it', { lines: [{ head: 'Sent to this chat once an account has quota that would expire unused', facts: `${this.agentName(rt.meta.provider)} · from this chat's agent, not from you`, text: m.text }], icon: 'spare' }, signal);
     if (!answer.yes) return no(`The person did not allow it: nothing is held.${answer.said ? ` They said: ${answer.said}` : ''}`);
     const r = await this.host.call('spare.send', { sessionId: rt.id, text: agentMessage(from.title, m.text, this.relay(who)) });
     if (!r.ok) return no(r.error ?? 'It could not be held.');
-    return { ok: true, text: 'The message waits in the queue until an account has spare quota; the person can send or cancel it there.', mark: { change: 'Held a message for spare quota', icon: 'send', said: [m.text] } };
+    return { ok: true, text: 'The message waits in the queue until an account has spare quota; the person can send or cancel it there.', mark: { change: 'Held a message for spare quota', icon: 'spare', said: [m.text] } };
   }
 
   private async backdrop(a: Record<string, unknown>): Promise<Act> {
@@ -1475,7 +1489,7 @@ export class SelfControl {
       const info = model?.speeds?.find((x) => x.id === speed);
       if (info?.paid) return no(`${info.name} is billed outside the plan: that speed is the person's own choice in the model menu. Nothing was changed.`);
       const facts = [toModel && `model ${toModel.name}`, effort && `effort ${effort}`, `speed ${info?.name ?? speed}`, info?.note ? oneLine(info.note, 80) : 'costs more than standard', info?.paid ? 'billed outside the plan' : ''].filter(Boolean).join(' · ');
-      const answer = await this.ask(rt, step, `Run this chat at ${info?.name ?? speed}`, 'Allow', { lines: [{ head: `This chat runs at ${info?.name ?? speed} from the person's next message`, facts }] }, signal);
+      const answer = await this.ask(rt, step, `Run this chat at ${info?.name ?? speed}`, 'Allow', { lines: [{ head: `This chat runs at ${info?.name ?? speed} from the person's next message`, facts }], icon: 'speed' }, signal);
       if (!answer.yes) return no(`The person did not allow it: nothing was changed.${answer.said ? ` They said: ${answer.said}` : ''}`);
     }
     const undo: SelfCall[] = [];
@@ -1531,7 +1545,9 @@ export class SelfControl {
 
 /** A card's request in words (its description, which a phone shows): each part's head, Sable's facts, then the message. */
 export function cardWords(ask: SelfAsk): string {
-  return ask.lines.map((l) => [l.head, l.facts, l.text && `\n${l.text}`].filter(Boolean).join('\n')).join('\n\n');
+  // Sable's facts that every part shares are said once, first (shared/self-ask.ts, as the card shows them).
+  const { shared, lines } = selfAskShown(ask);
+  return [shared, ...lines.map((l) => [l.head, l.facts, l.text && `\n${l.text}`].filter(Boolean).join('\n'))].filter(Boolean).join('\n\n');
 }
 
 /** Whether a chat runs at a speed its model bills outside the plan. */
