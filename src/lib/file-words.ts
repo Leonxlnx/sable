@@ -19,7 +19,7 @@ export function fileCandidates(text: string, max = 40): string[] {
 
 /**
  * The file a link's address names, as a path to look up in the chat's folder, or null when it is not
- * a file on this machine (a web address, mail, an anchor, another scheme). A `file:` URL, an absolute
+ * a file or folder on this machine (a web address, mail, an anchor, another scheme). A `file:` URL, an absolute
  * path ("D:\work\a.zip", "/home/x/a.zip") and a relative one ("a.zip", "./out/a.zip") all count; the
  * address is decoded ("%20"). Whether the file may be shown is the bridge's answer (`fs.resolve`:
  * only in the chat's folder).
@@ -49,8 +49,9 @@ export function localTarget(href: string): string | null {
   // A drive letter is a path, not a scheme ("D:\a.zip", "D:/a.zip").
   if (/^[A-Za-z]:[\\/]/.test(h)) return decode(h);
   if (/^[a-z][a-z0-9+.-]*:/i.test(h) || h.startsWith('//')) return null;
+  // A folder ("out/") counts too: the bridge says whether it is one of the chat's.
   const path = decode(h.replace(/[?#].*$/, ''));
-  return path && !/[\\/]$/.test(path) ? path : null;
+  return path && !/^[.\\/]+$/.test(path) ? path : null;
 }
 
 /** The files markdown links in `text` point to (`[name](target)`), as `localTarget` reads them. */

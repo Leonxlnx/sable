@@ -9,7 +9,7 @@ import { useStore } from '@/state/store';
  * (`src/app.ts`, `Rangefinder-Cinematic.mp4`) are checked against the session's folder in one
  * bridge call; the ones that exist render as links (see `components/Markdown.tsx`):
  * - click: a page, image, video, audio file or PDF opens in the Browser tab, anything else in the
- *   side panel's file preview;
+ *   side panel's file preview; a folder (a markdown link to one) is shown in the file manager;
  * - Ctrl/Cmd+click: the system's default app;
  * - Ctrl/Cmd+Shift+click: shown in the file manager.
  */
@@ -68,6 +68,8 @@ export function openFileLink(e: MouseEvent, file: string, cwd: string) {
   e.preventDefault();
   e.stopPropagation();
   const mod = e.ctrlKey || e.metaKey;
+  // A folder (the bridge names one with its closing separator) is shown where it is, whatever the keys.
+  if (/[\\/]$/.test(file)) return void bridge.call('fs.open', { path: file, reveal: true }).catch(fail);
   if (mod) return void bridge.call('fs.open', { path: file, reveal: e.shiftKey }).catch(fail);
   // A script (.js, .py, .sh) is text: the side panel shows it, as any code file.
   if (SYSTEM_OPENS.test(file) || BINARY_PROGRAM.test(file)) return void bridge.call('fs.open', { path: file, reveal: BINARY_PROGRAM.test(file) }).catch(fail);
