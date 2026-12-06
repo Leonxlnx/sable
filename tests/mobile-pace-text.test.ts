@@ -147,11 +147,11 @@ describe('what the reveal paces over', () => {
     expect(tsx).toContain('carried.current = paceNext(carried.current, whole)');
   });
 
-  it('a body cell under way is closed where the reveal stands, never a head row, an empty cell or an open mark', () => {
+  it('a body cell under way is closed where the reveal stands, never a head row or an empty cell', () => {
     const head = lines('| A | B |', '|---|---|');
     expect(openCell(lines(head, '| one | two wor'))).toBe(lines(head, '| one | two wor') + ' |');
     expect(openCell(lines(head, '| one |'))).toBe(lines(head, '| one |'));
-    expect(openCell(lines(head, '| `on'))).toBe(lines(head, '| `on'));
+    expect(openCell(lines(head, '| `on'))).toBe(lines(head, '| `on` |')); // cook r11: an open code span is closed for the moment
     expect(openCell('| A | B')).toBe('| A | B');
     expect(openCell(lines('words', '| A | B'))).toBe(lines('words', '| A | B'));
     expect(openCell('plain words')).toBe('plain words');

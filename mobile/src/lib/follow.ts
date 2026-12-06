@@ -66,12 +66,23 @@ export function followStep(left: number, dt: number): number {
  * rate, so the view still comes to rest exactly at the end.
  */
 export const FOLLOW_STEP_MAX = 7;
-export const FOLLOW_RATE_MS = 350;
-export const FOLLOW_HOLD = 16;
+/**
+ * cook r11: the follow is timed by the clock, never by the frame (critic r16 #2: at 120 Hz the bound of 7 px a
+ * FRAME let it run twice as fast as at 60 Hz, 6 to 7 px in single 8 ms frames). Its speed never passes
+ * `FOLLOW_SPEED_MAX` px per ms (7 px a frame at 60 Hz, 3.5 at 120), and a late frame never steps more than
+ * `FOLLOW_STEP_MAX`, so 60 and 120 Hz show the same motion.
+ */
+export const FOLLOW_SPEED_MAX = 0.42;
+/** cook r11: averaged over a second, the rate is the stream's own, not the last line's: a line is 26 px at once. */
+export const FOLLOW_RATE_MS = 900;
+/** cook r11: the lag held under way covers more of the stream's own pauses (a line every 150 to 350 ms): held at 16 px,
+ *  the view caught up between lines and stood still for 5 to 10 frames before every new one (M06); held higher, the
+ *  newest line sank toward the bar (34 px put it under the bar's top at 120 Hz). */
+export const FOLLOW_HOLD = 22;
 /** How the hold scales with the rate (ms of growth): a slow stream keeps the view nearer its end. */
-export const FOLLOW_HOLD_MS = 150;
-export const FOLLOW_CORRECT_MS = 220;
-export const FOLLOW_ACCEL_MS = 90;
+export const FOLLOW_HOLD_MS = 340;
+export const FOLLOW_CORRECT_MS = 240;
+export const FOLLOW_ACCEL_MS = 110;
 
 /** A follow under way: its speed (px/ms) and the growth rate it has measured (px/ms). */
 export interface FollowPace {
@@ -91,7 +102,7 @@ export const FOLLOW_LAND = 2;
 /**
  * One frame of the paced follow (pure; `f` is updated): `left` px to the end, `grew` px the conversation
  * grew since the last frame, `dt` ms since it. Returns how far the view moves this frame: never past the
- * end, never more than `FOLLOW_STEP_MAX`.
+ * end, never faster than `FOLLOW_SPEED_MAX` and never more than `FOLLOW_STEP_MAX` in one frame.
  */
 export function followFrame(f: FollowPace, left: number, grew: number, dt: number): number {
   const ms = Math.max(1, dt);
@@ -103,8 +114,8 @@ export function followFrame(f: FollowPace, left: number, grew: number, dt: numbe
   const want = Math.max(0, f.rate + (left - hold) / FOLLOW_CORRECT_MS);
   f.v += (want - f.v) * (1 - Math.exp(-ms / FOLLOW_ACCEL_MS));
   if (left <= 0) return 0;
-  const step = Math.min(left, FOLLOW_STEP_MAX, Math.max(0, f.v) * ms);
-  return left - step < 0.5 && left <= FOLLOW_STEP_MAX ? left : step;
+  const step = Math.min(left, FOLLOW_STEP_MAX, FOLLOW_SPEED_MAX * ms, Math.max(0, f.v) * ms);
+  return left - step < 0.5 ? left : step;
 }
 
 /**

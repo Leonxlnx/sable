@@ -56,9 +56,13 @@ export function cutAt(p: PaceText, n: number): number {
 
 /** The same cut, less the marks that OPEN right before the next character (a backtick, stars, a link's bracket): cut after them they stood as bare signs for a frame. */
 export function cutBefore(src: string, p: PaceText, n: number): number {
-  let c = cutAt(p, n);
-  if (c >= p.size) return c;
+  const c0 = cutAt(p, n);
+  if (c0 >= p.size) return c0;
+  let c = c0;
   while (c > 0 && (src[c - 1] === '`' || src[c - 1] === '*' || src[c - 1] === '[')) c--;
+  // cook r11: only marks that OPEN are left out. A run right after a word closes it ("SessionStore`**"): cut before
+  // it, the word stood with its opening marks bare for a frame or three ("**SessionStore"); kept, it is whole.
+  if (c < c0 && c > 0 && src.charCodeAt(c - 1) > 32 && src[c - 1] !== '(') return c0;
   return c;
 }
 
@@ -320,7 +324,12 @@ export function openCell(text: string, code = false): string {
   if (!prev.trimStart().startsWith('|')) return text;
   const cell = tail.slice(tail.lastIndexOf('|') + 1);
   if (!cell.trim()) return text;
-  // (a backtick or star left open would show as a bare sign: the cell waits for its close as before)
-  if ((cell.split('`').length - 1) % 2 || (cell.split('**').length - 1) % 2) return text;
-  return text + ' |';
+  // cook r11: a code span or stars left open in the cell are closed for the moment, so its words come one by one as
+  // any others ("`missing_token` | 401" waited for the span's close and then came as 22 characters at once)
+  const ticks = (cell.split('`').length - 1) % 2 === 1;
+  const plain = (ticks ? cell + '`' : cell).replace(/`[^`]*`/g, '');
+  const stars = (plain.split('**').length - 1) % 2 === 1;
+  if (ticks && /`\s*$/.test(cell)) return text;
+  if (stars && /\*\*\s*$/.test(cell)) return text;
+  return text + (ticks ? '`' : '') + (stars ? '**' : '') + ' |';
 }

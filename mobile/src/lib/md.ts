@@ -15,10 +15,19 @@ const safeHref = (href: string) => (/^(https?:|mailto:)/i.test(href.trim()) ? hr
 /** Extensions that make `name.ext` a file even without a folder in front (`res.status` stays code). */
 const FILE_EXT = new Set('ts tsx js jsx mjs cjs json jsonc md mdx css scss less html htm py rs go java kt kts swift c h cc cpp hpp cs rb php sh ps1 bat yml yaml toml lock txt log sql vue svelte xml gradle apk aab zip tar gz png jpg jpeg gif webp svg pdf env ini cfg conf dart lua csv tsv wasm'.split(' '));
 const FILE_RE = /^((?:[A-Za-z]:)?(?:[\w@.+~-]*[\\/])*)([\w@+~-][\w@.+~-]*\.([A-Za-z][A-Za-z0-9]{0,7}))(:\d+(?:[:-]\d+)?)?$/;
+/** Marks a code span `closeOpenMarks` closed on a path still being written (a private-use character: never in an answer's own text that reaches the chip). */
+const CHIP_SO_FAR = '';
 const FILE_ICON = `<svg viewBox="0 0 256 256" aria-hidden="true">${ICON_DATA.file[0]}</svg>`;
 
 /** `src/server/admin.ts:42` as a chip: the file's name (and line); a tap copies the whole path. */
 function fileChip(text: string): string | null {
+  // cook r11: a path still being written (`closeOpenMarks`) is the chip it becomes, its name so far: shown as
+  // code, "( src/auth/middleware" stood for a frame before the chip took its place
+  if (text.endsWith(CHIP_SO_FAR)) {
+    const t = text.slice(0, -CHIP_SO_FAR.length);
+    const name = t.slice(t.lastIndexOf('/') + 1);
+    return `<span class="md-file" role="button" tabindex="0" data-path="${esc(t)}" aria-label="${esc(name)}, copy path">${FILE_ICON}<span class="md-file-name">${esc(name)}</span></span>`;
+  }
   const t = text.trim();
   if (t.length > 240 || /\s/.test(t)) return null;
   const m = FILE_RE.exec(t);
@@ -213,11 +222,19 @@ export function closeOpenMarks(tail: string): string {
   if (fence) return tail;
   const last = lines[lines.length - 1];
   if (!last.trim() || /^( {4}|\t)/.test(last)) return tail;
-  // Outside code spans: a mark inside `code` is a letter.
+  // Outside code spans: a mark inside `code` is a letter. cook r11: a code span left open is closed AND the marks
+  // round it are read on ("**`SessionStore" showed its stars for three frames: the close returned before them).
   const ticks = (last.match(/`/g) ?? []).length;
-  if (ticks % 2) return tail + '`';
-  const plain = last.replace(/`[^`]*`/g, '');
   let out = tail;
+  let line = last;
+  if (ticks % 2) {
+    // a file's path in progress, "(`src/auth/mi": it shows as the chip it becomes, its name so far (`fileChip`)
+    const open = last.slice(last.lastIndexOf('`') + 1);
+    const chip = /\($/.test(last.slice(0, last.lastIndexOf('`'))) && /^[\w@.+~-]*[\/][\w@.+~\/-]*$/.test(open);
+    out = tail + (chip ? CHIP_SO_FAR : '') + '`';
+    line = last + '`';
+  }
+  const plain = line.replace(/`[^`]*`/g, '');
   const strong = (plain.match(/\*\*/g) ?? []).length;
   const em = (plain.replace(/\*\*/g, '').match(/\*(?=\S)|(?<=\S)\*/g) ?? []).length;
   // A closer needs a letter before it: "**" alone, just written, waits unseen for its first word; a
