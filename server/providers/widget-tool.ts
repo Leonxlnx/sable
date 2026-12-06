@@ -1,4 +1,7 @@
 import type { AppSettings, ToolDetail } from '../../shared/protocol';
+import { EMPTY_WIDGET_TEXT, WIDGET_MAX, tooLargeText } from '../../shared/widget';
+
+export { WIDGET_MAX };
 
 /**
  * Generative UI: the `show_widget` tool every agent gets while the setting is on. The agent sends
@@ -12,8 +15,6 @@ export const WIDGET_TOOL = 'show_widget';
 export const WIDGET_SERVER = 'sable';
 /** The tool's full name inside Claude Code. */
 export const WIDGET_TOOL_ID = `mcp__${WIDGET_SERVER}__${WIDGET_TOOL}`;
-/** The largest widget the tool accepts (characters). */
-export const WIDGET_MAX = 200_000;
 
 /** Absent means on. */
 export const widgetsEnabled = (settings: Pick<AppSettings, 'generativeUi'> | undefined) => settings?.generativeUi !== false;
@@ -25,15 +26,17 @@ export function isWidgetTool(name: string | undefined): boolean {
 }
 
 /** The agent's only guidance: when a visual is worth it, what the frame gives, what it forbids. */
-export const WIDGET_DESCRIPTION = `Show a visual inline in the conversation: a chart, diagram, comparison, small dashboard, interactive explainer, UI mockup, or a form with choices. It appears in place of this call while you write it.
+export const WIDGET_DESCRIPTION = `Show a visual inline in the conversation: a chart, diagram, comparison, dashboard, report, gallery of pictures, UI mockup, or a form with choices. It appears in place of this call while you write it.
 
-Reach for it readily: whenever what you report has a shape, show it and keep the words short. The results of several checks or runs, a comparison of options, figures over time or across items, the state of many things at once (files, tests, tasks, accounts), a before and after, structure (architecture, flows, states), a choice for the user to make, a concept easier to explore than to explain. A report after long work reads best as two or three sentences and one widget that carries the detail, not as a long text. Not for a plain answer, a short list, code to copy, or what one sentence says as well.
+Use it whenever what you report has a shape, and keep your words to the conclusion: results of several checks or runs, a comparison of options, figures over time or across items, the state of many things (files, tests, tasks, accounts), a before and after, structure (architecture, flows, states), pictures you made, a choice for the user. End a long piece of work with two or three sentences and one widget that carries the detail. Not for a plain answer, a short list, or code to copy.
 
-\`code\` is an HTML fragment or one <svg>, not a full page. It lands in a body with 16px padding, a transparent background over dark ink, ivory text in Inter, and styled defaults for headings, text, tables, buttons (class "primary" for the one main action), inputs, selects, checkboxes, radios, ranges and code. Plain HTML already looks right: add CSS for layout only. Stay monochrome and dark: text tones var(--text), var(--text-2), var(--text-3); panels var(--surface), var(--surface-2); hairlines var(--line), var(--line-2); chart tones var(--series-1) to var(--series-4); var(--good), var(--bad), var(--warn) only for meaning; var(--font-mono), var(--r-md). Helpers: .card (inner groups only), .row, .stack, .grid, .stat (.stat-value, .stat-label), .meter (style="--p:.4", one <span> inside), .num for aligned figures, .muted.
+\`code\` is an HTML fragment or one <svg>, not a full page. It lands in a body with 16px padding, a transparent background over dark ink, ivory text in Inter, and styled defaults for headings, text, tables, figures, buttons (class "primary" for the one main action), inputs, selects, checkboxes, radios, ranges and code. Plain HTML already looks right: add CSS for layout only. Stay monochrome and dark: text tones var(--text), var(--text-2), var(--text-3); panels var(--surface), var(--surface-2); hairlines var(--line), var(--line-2); chart tones var(--series-1) to var(--series-4); var(--good), var(--bad), var(--warn) only for meaning; var(--font-mono), var(--r-md). Helpers: .card (inner groups only), .grid (cards in columns, each as tall as its own content), .stats of .stat (.stat-value, .stat-label), .row, .stack, .meter (style="--p:.4", one <span> inside), .num for aligned figures, .muted; .gallery of <figure><img><figcaption> (equal tiles, captions on one line), .strip for small thumbnails.
 
-It already sits in a framed block: no outer card, border or background around the whole thing. About 720px wide, sometimes much narrower: keep layouts fluid and use the full width, never a small drawing in one corner (an <svg> gets a viewBox and width="100%"). The height follows the content. Aim for under 600px (taller is clipped behind "Show all"); never size anything with vh.
+Pictures: point <img src> at the file's path in the chat's folder (relative like renders/a.png, or absolute inside it); Sable draws it at the size it is shown. Never inline pictures as data: URIs: a widget must stay under 200,000 characters.
 
-Inline <script> runs once the code is complete: put the markup first and scripts last. No network at all: no CDN libraries, web fonts, remote images or fetch (draw with SVG or canvas, use data: URIs). No storage, popups, alerts or navigation. sendPrompt(text) sends a message to the chat as the user, for example the option they chose; it works only from a click inside the widget.`;
+It already sits in a framed block: no outer card, border or background around the whole thing. About 720px wide, sometimes much narrower: keep layouts fluid and use the full width (an <svg> gets a viewBox and width="100%"). The height follows the content and nothing in it scrolls. Aim for under 600px (taller is cut behind "Show all"): a table or a compact grid of short cards over tall cards, and nothing the words already say. Never size anything with vh or a fixed height.
+
+Inline <script> runs once the code is complete: put the markup first and scripts last. No network at all: no CDN libraries, web fonts, remote images or fetch (draw with SVG or canvas). No storage, popups, alerts or navigation. sendPrompt(text) sends a message to the chat as the user, for example the option they chose; it works only from a click inside the widget.`;
 
 export const WIDGET_TITLE_DESCRIPTION = 'A short name for the visual, 2 to 6 words.';
 export const WIDGET_CODE_DESCRIPTION = 'The HTML fragment or <svg> to render.';
@@ -61,8 +64,8 @@ export const WIDGET_SHOWN =
 export function widgetResult(input: unknown): { ok: boolean; text: string } {
   const o = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
   const code = typeof o.code === 'string' ? o.code : '';
-  if (!code.trim()) return { ok: false, text: 'Nothing to show: `code` was empty.' };
-  if (code.length > WIDGET_MAX) return { ok: false, text: `The widget is too large (${code.length} characters, at most ${WIDGET_MAX}). Make it smaller.` };
+  if (!code.trim()) return { ok: false, text: EMPTY_WIDGET_TEXT };
+  if (code.length > WIDGET_MAX) return { ok: false, text: tooLargeText(code) };
   return { ok: true, text: WIDGET_SHOWN };
 }
 

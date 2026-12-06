@@ -46,8 +46,9 @@ interface WidgetViewProps {
 }
 
 /**
- * A widget in the conversation: the frame with a hairline, and on hover or focus a small bar with
- * its title and what can be done with it (copy the code, save it, open it larger).
+ * A widget in the conversation: at rest its content alone in its block; on hover or focus the block's
+ * hairline and its head, a row of its own inside that edge above the content (the title, then copy the
+ * code, save it, open it larger), never over the content and never outside the block.
  */
 export const WidgetView = memo(function WidgetView({ cacheKey, title, code, final, sessionId, note, copyText, actions, cap, reveal }: WidgetViewProps) {
   const [report, setReport] = useState<FrameReport | null>(null);
@@ -55,12 +56,13 @@ export const WidgetView = memo(function WidgetView({ cacheKey, title, code, fina
   const name = title || (final ? guessTitle(code) : '');
   const onReport = useCallback((r: FrameReport) => setReport(r), []);
 
-  return (
-    <figure className="gw" data-final={final || undefined}>
-      <WidgetFrame cacheKey={cacheKey} code={code} final={final} title={name} sessionId={sessionId} onReport={onReport} cap={cap} reveal={reveal} />
+  // The head's row is there from the first frame (so nothing moves when the widget completes); its
+  // actions only once the code is whole.
+  const head = (
+    <div className="gw-head" role="toolbar" aria-label={name || 'Widget'}>
+      <span className="gw-title truncate">{name}</span>
       {final ? (
-        <div className="gw-bar" role="toolbar" aria-label={name || 'Widget'}>
-          <span className="gw-title truncate">{name}</span>
+        <>
           <Flags report={report} />
           {actions}
           <CopyButton text={copyText ?? code} label="Copy code" size={14} className="gw-btn" />
@@ -74,8 +76,14 @@ export const WidgetView = memo(function WidgetView({ cacheKey, title, code, fina
               <Icon name="expand" size={14} />
             </button>
           </LazyTip>
-        </div>
+        </>
       ) : null}
+    </div>
+  );
+
+  return (
+    <figure className="gw" data-final={final || undefined}>
+      <WidgetFrame cacheKey={cacheKey} code={code} final={final} title={name} sessionId={sessionId} onReport={onReport} cap={cap} reveal={reveal} head={head} />
       {note && <figcaption className="gw-caption">{note}</figcaption>}
       {large && (
         <Modal open={large} onOpenChange={setLarge} title={name || 'Widget'} bare className="gw-dialog" width="min(1120px, calc(var(--vw) * 100 - 48px))">

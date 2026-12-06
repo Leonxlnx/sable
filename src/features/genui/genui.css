@@ -1,13 +1,14 @@
 /*
  * Generative UI: widgets in the conversation. A widget reads as part of the answer: nothing around
  * it at rest, its content on the text's edges; on hover or focus its extent shows as a hairline and
- * its bar appears. (A widget that draws its own card keeps it, without a second frame around it.)
+ * its head appears, a row of its own inside that edge above the content (never over it, never
+ * outside the block). (A widget that draws its own card keeps it, without a second frame around it.)
  * While it builds, a dither skeleton grows with the code; when it is complete, one band of light
  * travels down over it.
  */
 
 .tl-item[data-k='widget'] {
-  padding-top: 2px;
+  padding-top: 0;
   padding-bottom: 0;
   contain-intrinsic-size: auto 360px;
 }
@@ -29,18 +30,26 @@
   contain: layout paint;
 }
 
-/* In the conversation the frame reaches out by the widget page's own padding (theme.ts: 16px 18px),
-   so what it draws starts on the same edge as the text around it. */
-.gw > .gw-frame > .gw-box {
-  margin-inline: -18px;
+/* In the conversation the block reaches out by the widget page's own padding (theme.ts: 16px 18px),
+   so what it draws starts on the same edge as the text around it; its head takes a little of the air
+   above it, so at rest the content stands about where it stood without one. */
+.gw > .gw-frame > .gw-edge {
+  margin: -6px -18px 0;
+}
+
+/* The widget's edge: its head and its content. */
+.gw-edge {
+  position: relative;
+  border-radius: var(--r-lg);
 }
 
 /* The hairline sits above the frame (the frame would cover an inset shadow on the box). Hidden at
    rest; it shows the widget's extent while the pointer or focus is on it. */
-.gw-box::after {
+.gw-edge::after {
   content: '';
   position: absolute;
   inset: 0;
+  z-index: 1;
   border-radius: inherit;
   box-shadow: inset 0 0 0 1px var(--line);
   pointer-events: none;
@@ -48,10 +57,16 @@
   transition: opacity var(--d-2) var(--ease);
 }
 
-.gw:hover .gw-box::after,
-.gw[data-hover] .gw-box::after,
-.gw:focus-within .gw-box::after {
+.gw:hover .gw-edge::after,
+.gw[data-hover] .gw-edge::after,
+.gw:focus-within .gw-edge::after {
   opacity: 1;
+}
+
+/* With a head, the content's corners are inside the edge: only the bottom ones are round. */
+.gw-edge[data-head] > .gw-box {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
 }
 
 .gw-box[data-anim] {
@@ -215,11 +230,10 @@
   left: 1px;
   right: 1px;
   bottom: 0;
-  height: 28px;
-  /* A short dissolve at the cut alone: every row above it shows whole. "Show all" stands under the
-     frame on clear ink (a 96 px fade with the key inside it took a whole row of a table away and put
-     the key on the next one). */
-  background: linear-gradient(to bottom, transparent, var(--sheet));
+  height: 44px;
+  /* The cut lies between two lines (the frame says where, WidgetFrame `cut`): the last of them fades
+     into the block, whole, and nothing ends mid-line. "Show all" stands under the frame on clear ink. */
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--sheet) 0%, transparent), color-mix(in srgb, var(--sheet) 55%, transparent) 55%, color-mix(in srgb, var(--sheet) 88%, transparent) 82%, var(--sheet));
   pointer-events: none;
 }
 
@@ -285,46 +299,36 @@
   color: var(--text-3);
 }
 
-/* ── the bar: on hover or focus, straddling the top hairline ── */
+/* ── the head: on hover or focus, a row of its own inside the widget's edge, above the content ── */
 
-.gw-bar {
-  position: absolute;
-  top: -14px;
-  right: -8px;
+.gw-head {
+  position: relative;
   z-index: 2;
   display: flex;
   align-items: center;
-  gap: 1px;
+  gap: 2px;
   height: 28px;
-  max-width: calc(100% - 20px);
-  padding: 0 3px 0 11px;
-  border-radius: 99px;
-  border: 1px solid var(--line-2);
-  background: var(--grain) 0 0 / var(--grain-size), var(--glass-strong);
-  box-shadow: var(--shadow-pop);
+  padding: 4px 6px 0 18px;
   opacity: 0;
-  transform: translateY(2px);
   pointer-events: none;
-  transition:
-    opacity var(--d-2) var(--ease),
-    transform var(--d-2) var(--ease-out);
+  transition: opacity var(--d-2) var(--ease);
 }
 
-.gw:hover > .gw-bar,
-.gw[data-hover] > .gw-bar,
-.gw:focus-within > .gw-bar {
+.gw:hover .gw-head,
+.gw[data-hover] .gw-head,
+.gw:focus-within .gw-head {
   opacity: 1;
-  transform: none;
   pointer-events: auto;
 }
 
 .gw-title {
+  flex: 1;
   min-width: 0;
-  max-width: 280px;
-  padding-right: 6px;
+  padding-right: 8px;
   font-size: var(--t-small);
   font-weight: var(--w-medium);
-  color: var(--text-2);
+  /* Chrome, not content: a step quieter than the widget's own heading under it. */
+  color: var(--text-3);
 }
 
 .gw-flag {
@@ -342,9 +346,9 @@
 }
 
 .gw-btn {
-  width: 26px;
-  height: 22px;
-  border-radius: 99px;
+  width: 24px;
+  height: 24px;
+  border-radius: calc(var(--r-sm) - 2px);
 }
 
 /* ── the larger view ── */
@@ -378,7 +382,7 @@
   padding: 14px;
 }
 
-.gw-dialog-body .gw-box::after {
+.gw-dialog-body .gw-edge::after {
   box-shadow: none;
 }
 
@@ -388,11 +392,12 @@
   padding: 0;
 }
 
-.cb-preview .gw-box {
+.cb-preview .gw-box,
+.cb-preview .gw-edge {
   border-radius: 0 0 calc(var(--r-lg) - 1px) calc(var(--r-lg) - 1px);
 }
 
-.cb-preview .gw-box::after {
+.cb-preview .gw-edge::after {
   display: none;
 }
 

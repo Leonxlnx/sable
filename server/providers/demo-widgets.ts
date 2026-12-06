@@ -9,6 +9,7 @@
  * with texture (the house dither) where a chart needs a second tone.
  */
 import type { ScenarioContext, ScenarioResult } from './demo-scenarios';
+import { drawScene, writeRenders } from './demo-pictures';
 
 // ───────────────────────────────────── widgets ─────────────────────────────────────
 
@@ -601,4 +602,152 @@ export const gallery = async ({ s }: ScenarioContext): Promise<ScenarioResult> =
   await s.widget('Latency by route', LATENCY_WIDGET);
   await s.say('Refresh is cheap and reliable; the latency problems are elsewhere.');
   s.finish();
+};
+
+// ───────────────────────────── pictures, tall layouts, a report ─────────────────────────────
+
+/** A gallery of picture files in the chat's folder, pointed at by path, and a strip of earlier passes (one missing). */
+export function picturesWidget(dir: string): string {
+  return `<h3>Three renders, final pass</h3>
+<p class="muted">1920 by 1200, 64 samples, denoised. Each one in its own lighting.</p>
+<div class="gallery">
+  <figure><img src="${dir}/glasswater.png" alt="Glasswater"><figcaption>Glasswater</figcaption></figure>
+  <figure><img src="${dir}/sun-warden.png" alt="The Sun Warden"><figcaption>The Sun Warden at first light</figcaption></figure>
+  <figure><img src="${dir}/lantern-market.png" alt="Lantern Market"><figcaption>Lantern Market at night</figcaption></figure>
+</div>
+<h4>Earlier passes</h4>
+<div class="strip">
+  <figure><img src="${dir}/tide-glass.png" alt=""><figcaption>Tide glass, first light pass</figcaption></figure>
+  <figure><img src="${dir}/ember-pass.png" alt=""><figcaption>Ember pass with the warm grade</figcaption></figure>
+  <figure><img src="${dir}/glasswater.png" alt=""><figcaption>Glasswater before the water fix</figcaption></figure>
+  <figure><img src="${dir}/sun-warden-v1.png" alt="The Sun Warden, v1"><figcaption>The Sun Warden, first pass</figcaption></figure>
+  <figure><img src="${dir}/lantern-market.png" alt=""><figcaption>Lantern Market, lights only</figcaption></figure>
+</div>`;
+}
+
+/** The same gallery with every picture inlined as a data: URI, as agents did before they could point at files. */
+export function inlinedPicturesWidget(pictures: { name: string; data: string }[]): string {
+  return `<h3>Three renders, final pass</h3>
+<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px">
+${pictures.map((p) => `  <figure style="margin:0"><img src="data:image/png;base64,${p.data}" alt="${p.name}" style="width:100%;display:block;border-radius:8px"><figcaption>${p.name}</figcaption></figure>`).join('\n')}
+</div>`;
+}
+
+/** Eight step cards in a 4 by 2 grid and two more below, written the way agents often write them: taller than the frame's rest. */
+export const STEP_CARDS_WIDGET = `<style>
+html,body{overflow-x:hidden}
+.sc h2{margin:0 0 4px}
+.sc-sub{color:var(--text-3);font-size:12px;margin:0 0 14px}
+.sc-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.sc-card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px}
+.sc-n{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:6px;background:var(--fill-2);font-size:11px;font-weight:600;color:var(--text-2);margin-bottom:10px}
+.sc-card h4{margin:0 0 6px;color:var(--text);font-size:13px}
+.sc-card p{margin:0;color:var(--text-2);font-size:12.5px}
+.sc-done{margin-top:10px;font-size:11.5px;color:var(--good)}
+.sc-two{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:16px}
+</style>
+<div class="sc">
+  <h2>Release pipeline, step by step</h2>
+  <p class="sc-sub">What runs between a merge to main and a build on the update server.</p>
+  <div class="sc-grid">
+    <div class="sc-card"><span class="sc-n">1</span><h4>Type-check</h4><p>Both configs and the phone's, so a fresh clone builds the desktop app on its own.</p><div class="sc-done">Passed in 41 s</div></div>
+    <div class="sc-card"><span class="sc-n">2</span><h4>Tests</h4><p>The whole suite through the lock. Timing tests that fail under load run again alone.</p><div class="sc-done">2,431 passed</div></div>
+    <div class="sc-card"><span class="sc-n">3</span><h4>Build</h4><p>Vite for the window, esbuild for the bridge and the shell.</p><div class="sc-done">Built in 2 m 08 s</div></div>
+    <div class="sc-card"><span class="sc-n">4</span><h4>Package</h4><p>electron-builder into a folder of its own, never the one the owner runs his copy from. The installer is checked for size before it is signed.</p><div class="sc-done">212 MB</div></div>
+    <div class="sc-card"><span class="sc-n">5</span><h4>Smoke</h4><p>The packaged app started off screen with a Demo bridge: home, a chat, a send.</p><div class="sc-done">3 of 3</div></div>
+    <div class="sc-card"><span class="sc-n">6</span><h4>Phone</h4><p>The APK built and started in the emulator; pairing by QR from a test bridge.</p><div class="sc-done">Paired</div></div>
+    <div class="sc-card"><span class="sc-n">7</span><h4>Release notes</h4><p>Drafted from the commits since the last tag, then read by a person.</p><div class="sc-done">Ready</div></div>
+    <div class="sc-card"><span class="sc-n">8</span><h4>Publish</h4><p>The release and its assets, each with its SHA-256; the updater picks it up within the hour.</p><div class="sc-done">Waiting for you</div></div>
+  </div>
+  <div class="sc-two">
+    <div class="sc-card"><h4>What can stop it</h4><p>A red test that is not a known timing test, a build larger than the last by more than 10%, or a smoke that does not reach a reply. Each stops the run and says where.</p></div>
+    <div class="sc-card"><h4>What it never does</h4><p>Touch the running copy, sign with another identity, or publish without the green run of the same commit.</p></div>
+  </div>
+</div>`;
+
+/** A report after a long piece of work: the checks, the figures, the files, in one view. */
+export const REPORT_WIDGET = `<style>
+.rw{display:grid;gap:16px}
+.rw-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.rw-head h2{margin:0}
+.rw-head span{color:var(--text-3);font-size:12px}
+.rw-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.rw-checks{display:grid;gap:0;margin:0;padding:0;list-style:none}
+.rw-checks li{display:grid;grid-template-columns:16px 1fr auto;align-items:center;gap:10px;margin:0;padding:7px 0;border-top:1px solid var(--line);font-size:13px}
+.rw-checks li:first-child{border-top:0}
+.rw-checks i{width:7px;height:7px;border-radius:50%;background:var(--good);justify-self:center}
+.rw-checks i.warn{background:var(--warn)}
+.rw-checks em{font-style:normal;color:var(--text-3);font-size:12px;font-variant-numeric:tabular-nums}
+@media (max-width:560px){.rw-stats{grid-template-columns:repeat(2,1fr)}}
+</style>
+<div class="rw">
+  <div class="rw-head"><h2>Error bodies, unified</h2><span>18 minutes · 23 steps</span></div>
+  <div class="rw-stats">
+    <div class="card stat"><span class="stat-label">Routes changed</span><span class="stat-value">7</span></div>
+    <div class="card stat"><span class="stat-label">Bodies by hand</span><span class="stat-value">0</span></div>
+    <div class="card stat"><span class="stat-label">Tests</span><span class="stat-value">148</span></div>
+    <div class="card stat"><span class="stat-label">Lines</span><span class="stat-value">+212 −340</span></div>
+  </div>
+  <ul class="rw-checks">
+    <li><i></i><span>Every error leaves through <code>errorHandler</code></span><em>7 of 7 routes</em></li>
+    <li><i></i><span>Test suite</span><em>148 passed</em></li>
+    <li><i></i><span>Type check</span><em>clean</em></li>
+    <li><i class="warn"></i><span>Webhooks keep their own retry body for Stripe</span><em>by design</em></li>
+  </ul>
+  <table>
+    <thead><tr><th>File</th><th>Change</th><th class="num">Lines</th></tr></thead>
+    <tbody>
+      <tr><td>src/server/admin.ts</td><td>Throws HttpError(403)</td><td class="num">+4 −11</td></tr>
+      <tr><td>src/server/errors.ts</td><td>One body shape, codes typed</td><td class="num">+38 −22</td></tr>
+      <tr><td>src/server/routes.ts</td><td>Five handlers stop writing bodies</td><td class="num">+18 −64</td></tr>
+    </tbody>
+  </table>
+</div>`;
+
+export const pictures = async ({ s }: ScenarioContext): Promise<ScenarioResult> => {
+  const dir = writeRenders(s.cwd);
+  await s.think('The renders are written. Show them as they are: the three finals large, the earlier passes as a strip, each by its path in the folder.');
+  await s.say('The three renders are done. Here they are with the earlier passes:');
+  await s.widget('Renders', picturesWidget(dir));
+  await s.say('The Sun Warden is the strongest; Glasswater needs a touch more contrast on the water.');
+  s.finish({ suggestion: 'Raise the contrast on the Glasswater water' });
+};
+
+/** The owner's case: a first call with the pictures inlined is too large and folds into the steps; the second points at the files. */
+export const oversize = async ({ s }: ScenarioContext): Promise<ScenarioResult> => {
+  const dir = writeRenders(s.cwd);
+  await s.think('Three finished renders to show. Inline them so the widget is self-contained.');
+  await s.say('The three renders are done:');
+  // Smaller copies than the files, as an agent would inline them: still over the limit together.
+  const data = ['glasswater', 'sun-warden', 'lantern-market'].map((n) => ({ name: n, data: drawScene(n, 560, 350).toString('base64') }));
+  await s.widget('Renders', inlinedPicturesWidget(data), { whole: true });
+  await s.pause(600, 900);
+  await s.widget('Renders', picturesWidget(dir), { whole: true });
+  await s.say('The Sun Warden is the strongest of the three.');
+  s.finish();
+};
+
+export const stepCards = async ({ s }: ScenarioContext): Promise<ScenarioResult> => {
+  await s.say('Here is the release pipeline as it runs now:');
+  await s.widget('Release pipeline', STEP_CARDS_WIDGET, { whole: true });
+  await s.say('Step 8 waits for you: the run is green and the notes are ready.');
+  s.finish();
+};
+
+/** A long piece of work that ends in a report widget, as the standing instruction asks. */
+export const wrapUp = async ({ s }: ScenarioContext): Promise<ScenarioResult> => {
+  await s.think('Every error should leave through errorHandler. Find the routes that write a body by hand, change them, run the checks, then report in one view.');
+  await s.say("I'll find every route that writes an error body by hand, move them onto errorHandler, and check the result.");
+  await s.grep('res\\.status\\(\\d+\\)\\.json', [
+    "src/server/admin.ts:14:    return res.status(403).json({ message: 'Forbidden' });",
+    "src/server/routes.ts:41:  res.status(404).json({ message: 'Not found' });",
+    "src/server/routes.ts:77:  res.status(409).json({ message: 'Conflict' });",
+  ]);
+  await s.pause(900, 1300);
+  await s.bash('npm test', { description: 'Run the test suite', lines: ['', ' Test Files  31 passed (31)', '      Tests  148 passed (148)', '   Duration  9.84s'], activity: 'Running the test suite' });
+  await s.bash('npx tsc --noEmit', { description: 'Type-check the project', lines: [['', 1200]], activity: 'Type-checking' });
+  await s.say('Done: no route writes its own error body any more, and every check passes.');
+  await s.widget('Error bodies, unified', REPORT_WIDGET);
+  await s.say('The Stripe webhook keeps its own retry body on purpose; everything else goes through one shape.');
+  s.finish({ suggestion: 'Add a test for the webhook retry body' });
 };

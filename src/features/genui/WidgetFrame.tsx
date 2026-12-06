@@ -1,9 +1,10 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Icon } from '@/icons';
 import { markHolder } from '@/lib/holder-mark';
 import { Flood, HeightGuard } from './guard';
 import { handlePrompt, linkFrame, postToFrame, type FrameLink } from './host';
 import { trackFrame } from './frames';
+import { FramePictures, pictureFor, readPictureAsk } from './pictures';
 import { cachedHeight, rememberHeight, useNear } from './near';
 import { hasVisibleMarkup, prepareCode } from './partial';
 import { baseCss, fontCss } from './theme';
@@ -47,6 +48,8 @@ export interface WidgetFrameProps {
   reveal?: boolean;
   onReport?: (r: FrameReport) => void;
   className?: string;
+  /** The widget's head (WidgetBlock): a row of its own inside the widget's edge, above the content. */
+  head?: ReactNode;
 }
 
 type Phase = 'wait' | 'partial' | 'final';
@@ -65,12 +68,15 @@ interface LinkState {
  * While the code streams: a dither skeleton that grows with the code, then the markup drawn as
  * it arrives (running nothing), then one reveal when the code is complete.
  */
-export const WidgetFrame = memo(function WidgetFrame({ cacheKey, code, final, title, sessionId, cap = WIDGET_CAP, building, reveal: revealProp, onReport, className }: WidgetFrameProps) {
+export const WidgetFrame = memo(function WidgetFrame({ cacheKey, code, final, title, sessionId, cap = WIDGET_CAP, building, reveal: revealProp, onReport, className, head }: WidgetFrameProps) {
   const box = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const near = useNear(box);
   const remembered = useMemo(() => cachedHeight(cacheKey), [cacheKey]);
   const [h, setH] = useState<number | null>(null);
+  /** Where the frame says a cut at rest crosses no line of text (at or above `cap`; null: not said). */
+  const [cut, setCut] = useState<number | null>(null);
+  const hasHead = !!head;
   /**
    * A height measured after the final render. The frame reports its empty page's height before the
    * code is drawn, so until then `h` is not the widget's: a widget opened again with the chat (its
@@ -170,6 +176,8 @@ export const WidgetFrame = memo(function WidgetFrame({ cacheKey, code, final, ti
     let pendingDrawn = false;
     let lastV: number | null = null;
     let sizeWait = 0;
+    let pendingCut: unknown = null;
+    const budget = new FramePictures();
     const link: FrameLink = {
       outer,
       flood: new Flood(),
@@ -188,7 +196,7 @@ export const WidgetFrame = memo(function WidgetFrame({ cacheKey, code, final, ti
             ready = true;
             void fontCss().then((fonts) => {
               if (!alive) return;
-              postToFrame(link, { type: 'init', css: baseCss(), fonts });
+              postToFrame(link, { type: 'init', css: baseCss(), fonts, ...(Number.isFinite(cap) ? { cap } : {}), ...(hasHead ? { head: true } : {}) });
               state.inited = true;
               push();
             });
@@ -196,6 +204,7 @@ export const WidgetFrame = memo(function WidgetFrame({ cacheKey, code, final, ti
           case 'size':
             // Coalesced: at most one height per animation frame, however many arrive.
             pendingH = m.h;
+            pendingCut = m.cut;
             pendingDrawn = drawn;
             sizeRaf ||= requestAnimationFrame(() => {
               sizeRaf = 0;
@@ -203,16 +212,25 @@ export const WidgetFrame = memo(function WidgetFrame({ cacheKey, code, final, ti
               if (v !== null) lastV = v;
               if (!alive) return;
               if (v !== null) setH(v);
+              // A cut is believed only near the rest height: a few lines above it at most.
+              const c = typeof pendingCut === 'number' && Number.isFinite(pendingCut) && pendingCut <= cap && pendingCut >= cap - 240 ? Math.round(pendingCut) : null;
+              setCut(c);
               if (pendingDrawn) {
                 window.clearTimeout(sizeWait);
                 setSized(true);
               }
             });
             return;
-          case 'hover':
-            // The bar shows while the pointer is over the frame (the app's :hover cannot see into it).
-            box.current?.closest('.gw')?.toggleAttribute('data-hover', m.on === true);
+          case 'hover': {
+            // The head shows while the pointer is over the frame (the app's :hover cannot see into it).
+            const gw = box.current?.closest('.gw');
+            gw?.toggleAttribute('data-hover', m.on === true);
+            // The frame may never hear the pointer leave (a fast move out of it): the first move the app
+            // itself sees is outside the frame, and ends it (the block's own :hover covers the head).
+            if (m.on === true && gw)
+              document.addEventListener('pointermove', () => gw.removeAttribute('data-hover'), { capture: true, passive: true, once: true });
             return;
+          }
           case 'rendered':
             if (m.final) {
               guard.settle();
@@ -230,6 +248,17 @@ export const WidgetFrame = memo(function WidgetFrame({ cacheKey, code, final, ti
           case 'prompt':
             if (handlePrompt(outer, sessionId, m.text)) bump({ refused: report.current.refused + 1 });
             return;
+          case 'picture': {
+            // A picture by path: the bridge decides what may be read; the answer goes to this frame only.
+            const ask = readPictureAsk(m as { id?: unknown; src?: unknown; w?: unknown });
+            if (!ask) return;
+            const answer = (data: string | null) => {
+              if (alive && st.current === state) postToFrame(link, { type: 'picture', id: ask.id, data });
+            };
+            if (!sessionId || !budget.allow(ask.src)) return answer(null);
+            void pictureFor(sessionId, ask.src, ask.size).then(answer);
+            return;
+          }
           case 'error':
             bump({ errors: report.current.errors + 1, lastError: String(m.message ?? '').slice(0, 200) });
             return;
@@ -256,7 +285,7 @@ export const WidgetFrame = memo(function WidgetFrame({ cacheKey, code, final, ti
       setSized(false);
       setHeld(null);
     };
-  }, [mounted, push, sessionId, bump, left]);
+  }, [mounted, push, sessionId, bump, left, cap, hasHead]);
 
   useEffect(() => {
     if (left >= 2) setStopped('left');
@@ -311,13 +340,16 @@ export const WidgetFrame = memo(function WidgetFrame({ cacheKey, code, final, ti
   }, [settled, holding, h, final, cacheKey]);
   const clippable = Number.isFinite(cap) && content > cap + 48 && !stopped;
   const clipped = clippable && !expanded;
-  const boxH = clipped ? cap : content;
+  // At rest a tall widget stops where no line of text is cut (the frame says where), else at the cap.
+  const boxH = clipped ? (cut ?? cap) : content;
   const frameH = Math.max(content, 40);
   const skeleton = !stopped && !empty && phase === 'wait' && (!final || building);
   const len = code.length;
 
   return (
     <div className={`gw-frame ${className ?? ''}`}>
+      <div className="gw-edge" data-head={hasHead || undefined}>
+      {head}
       <div
         ref={box}
         className="gw-box"
@@ -345,7 +377,9 @@ export const WidgetFrame = memo(function WidgetFrame({ cacheKey, code, final, ti
         {skeleton && <Skeleton title={title} len={len} />}
         {stopped && <p className="gw-note">{stopped === 'left' ? 'Stopped: this widget kept trying to open another page.' : 'Stopped: this widget sent too many messages.'}</p>}
         {empty && <p className="gw-note">This widget is empty.</p>}
-        {reveal && <span className="gw-sweep" aria-hidden />}        {clipped && <span className="gw-fade" aria-hidden />}
+        {reveal && <span className="gw-sweep" aria-hidden />}
+        {clipped && <span className="gw-fade" aria-hidden />}
+      </div>
       </div>
       {clippable && (
         <button type="button" className="gw-more" aria-expanded={expanded} onClick={() => setExpanded((e) => !e)}>

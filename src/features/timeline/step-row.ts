@@ -1,5 +1,6 @@
 import type { Attachment, ThinkingItem, ToolItem } from '@shared/protocol';
 import { relPath } from '@/lib/format';
+import { WIDGET_NOT_SHOWN, widgetFailed } from '@shared/widget';
 
 /**
  * What the row says: the verb, then its target. A file is a path in the interface face (folder dim,
@@ -35,6 +36,9 @@ export function rowText(item: ToolItem, cwd: string, home: string): { verb: stri
       return { verb: item.title, sub: d.description };
     case 'mcp':
       return { verb: item.title, sub: d.server && d.tool && !item.title.includes(d.tool) ? `${d.server} · ${d.tool}` : undefined };
+    // A widget call that showed nothing (too large, empty): a quiet step that says so, the widget's name after.
+    case 'widget':
+      return widgetFailed(item) ? { verb: WIDGET_NOT_SHOWN, sub: item.title !== 'Widget' ? item.title : undefined } : { verb: item.title };
     default:
       return { verb: item.title };
   }
@@ -58,6 +62,9 @@ export function hasDetails(item: ToolItem): boolean {
       return !!d.questions?.length;
     case 'skill':
       return !!r?.text || !!d.skill;
+    // What the tool told the agent; never the code (it may be hundreds of kilobytes).
+    case 'widget':
+      return !!r?.text;
     default:
       return !!r || item.input !== undefined || (!!item.more && item.inputText === '…') || !!d.pattern || !!d.query || !!d.url;
   }
@@ -65,7 +72,8 @@ export function hasDetails(item: ToolItem): boolean {
 
 /** First lines of what went wrong, shown under the row without opening it. */
 export function errorText(item: ToolItem): string | null {
-  if (item.status !== 'error' || item.kind === 'bash') return null;
+  // A failed widget says so in its words; the reason is in its details.
+  if (item.status !== 'error' || item.kind === 'bash' || item.kind === 'widget') return null;
   const text = (item.result?.stderr || item.result?.text || '').trim();
   if (!text) return null;
   const lines = text.split('\n');

@@ -146,7 +146,8 @@ describe('cards that ask', () => {
 describe('widgets, the side panel and the sidebar’s foot', () => {
   it('"Show all" stands under the frame; the cut is a short dissolve', () => {
     const css = read('src/features/genui/genui.css');
-    expect(rule(css, '.gw-fade')).toContain('height: 28px');
+    // Since genui-r01 the cut lies between two lines (the frame says where): the dissolve takes the last one whole.
+    expect(rule(css, '.gw-fade')).toContain('height: 44px');
     expect(rule(css, '.gw-more')).toContain('bottom: -36px');
     expect(rule(css, '.gw-frame:has(> .gw-more)')).toContain('margin-bottom: 40px');
   });

@@ -71,7 +71,8 @@ function ToolMeta({ item }: { item: ToolItem }) {
     }
     // A command's failure stands right after the command (ToolRow), not at the row's far end.
   }
-  if (s === 'error' && item.kind !== 'bash') parts.unshift(<span className="tool-fail">Failed</span>);
+  // A widget that showed nothing says so in its own words, quietly: no red mark.
+  if (s === 'error' && item.kind !== 'bash' && item.kind !== 'widget') parts.unshift(<span className="tool-fail">Failed</span>);
   const d = duration(item, item.kind === 'bash' ? 100 : 1000);
   if (d && item.kind !== 'todo' && item.kind !== 'question') parts.push(d);
   if (!parts.length) return null;

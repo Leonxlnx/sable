@@ -37,6 +37,7 @@ import { useChanges } from '@m/lib/changes';
 import { checkpointStart, runSpan, turnSpan, type Segment, type StepsChunk, type TurnGroup } from '@m/lib/turns';
 import { hasWork, waited } from '@shared/work-label';
 import { stepNoun, thoughtFor } from '@shared/step-word';
+import { WIDGET_NOT_SHOWN, widgetFailed } from '@shared/widget';
 import { Icon, TOOL_ICON, type IconName } from '@m/ui/icons';
 import { FileGlyph, kindName } from '@m/ui/FileGlyph';
 import { PROVIDER_NAME, ProviderMark, Ring, StatusMark, Tiles } from '@m/ui/marks';
@@ -1193,6 +1194,8 @@ const Step = memo(function Step({ sid, id, quiet }: { sid: string; id: string; q
   const more = !!(it as PhoneItem).more;
   const detail = toolDetail(full ?? it);
   const status = it.status;
+  // A widget call that showed nothing (too large, empty): a quiet step that says so, as on the desktop.
+  const noWidget = widgetFailed(it);
   const toggle = () => {
     if (quiet || !(detail || more)) return;
     haptic('select');
@@ -1202,11 +1205,11 @@ const Step = memo(function Step({ sid, id, quiet }: { sid: string; id: string; q
     <div className="step" data-id={id} data-status={status} data-open={open || undefined}>
       <button type="button" className="step-line" onClick={toggle} disabled={quiet || !(detail || more)}>
         <span className="step-icon">{status === 'running' || status === 'pending' ? <Ring size={13} /> : <Icon name={TOOL_ICON[it.kind] ?? 'tool'} size={16} />}</span>
-        <span className="step-title">{it.title}</span>
+        <span className="step-title">{noWidget ? (it.title && it.title !== 'Widget' ? `${WIDGET_NOT_SHOWN} · ${it.title}` : WIDGET_NOT_SHOWN) : it.title}</span>
         {it.result?.diff && <DiffStat diff={it.result.diff} />}
-        {(status === 'error' || status === 'denied') && <span className="step-flag">{status === 'denied' ? 'Denied' : 'Failed'}</span>}
+        {!noWidget && (status === 'error' || status === 'denied') && <span className="step-flag">{status === 'denied' ? 'Denied' : 'Failed'}</span>}
       </button>
-      {!!(it as PhoneItem).pics && <Pics sid={sid} id={id} n={(it as PhoneItem).pics!} />}
+      {!noWidget && !!(it as PhoneItem).pics && <Pics sid={sid} id={id} n={(it as PhoneItem).pics!} />}
       <AnimatePresence initial={false}>
         {open && (detail || more) && (
           <motion.div className="step-detail-wrap" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={REVEAL}>

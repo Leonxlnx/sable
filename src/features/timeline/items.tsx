@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { TimelineItem, ToolItem } from '@shared/protocol';
 import { syntheticOf } from '@shared/synthetic';
+import { widgetFailed } from '@shared/widget';
 import { Collapse } from '@/components/Collapse';
 import { Markdown } from '@/components/Markdown';
 import { Sweep } from '@/components/Sweep';
@@ -123,7 +124,7 @@ export function estimate(item: TimelineItem | undefined): number {
     case 'text':
       return item.text ? 20 + Math.ceil(item.text.length / 95) * 27 + (item.text.match(/\n\n/g)?.length ?? 0) * 12 : 0;
     case 'tool':
-      if (item.kind === 'widget') return (cachedHeight(item.id) ?? 340) + 24;
+      if (item.kind === 'widget' && !widgetFailed(item)) return (cachedHeight(item.id) ?? 340) + 24;
       if (item.kind === 'share') return 20 + Math.ceil((item.detail.files?.length || 1) / 3) * 200 + (item.detail.caption ? 36 : 0);
       return item.kind === 'agent' || item.kind === 'plan' ? 72 : 28;
     case undefined:
@@ -216,8 +217,9 @@ export const ItemRow = memo(function ItemRow({ id, nested = false, answer = fals
       body = <Thinking item={item} />;
       break;
     case 'tool':
-      // Generative UI: the call is the widget itself, not a step; files handed over are their cards.
-      body = item.kind === 'widget' ? <WidgetBlock item={item} sessionId={sessionId} /> : item.kind === 'share' ? <FileShare item={item} /> : <ToolView item={item} />;
+      // Generative UI: the call is the widget itself, not a step (one that showed nothing is a quiet step);
+      // files handed over are their cards.
+      body = item.kind === 'widget' && !widgetFailed(item) ? <WidgetBlock item={item} sessionId={sessionId} /> : item.kind === 'share' ? <FileShare item={item} /> : <ToolView item={item} />;
       break;
     case 'notice':
       body = item.until ? <UntilEnd item={item} /> : <Notice item={item} />;

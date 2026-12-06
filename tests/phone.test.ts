@@ -26,6 +26,8 @@ import { registerFs } from '../server/services/fs';
 import { IMAGE_MAX, LIMITS, phoneDetail, phoneEvent, phonePage, REACH, registerPhone, SEARCH, type PhoneService } from '../server/services/phone';
 import { qrMatrix } from '../server/services/qr';
 import { registerThumbs } from '../server/services/thumbs';
+import { registerWidgetPictures } from '../server/services/widget-pictures';
+import { encodePng } from '../server/providers/demo-pictures';
 import { mergeHosts } from '../mobile/src/lib/hosts';
 import { pskOfKey } from '../mobile/src/lib/secure';
 import { beside, fetchSecure, fingerprintIn, handshake, helloSecure, keyOf, pairSecure, wireClient } from './phone-wire';
@@ -567,6 +569,29 @@ describe('pictures of a step', () => {
       expect(((await c.call('phone.image', params)) as { ok: boolean }).ok, JSON.stringify(params)).toBe(false);
     // `phone.item` counts them too.
     expect(((await c.call('phone.item', { sessionId: id, itemId: 'pics' })) as { result: { item: { pics?: number } } }).result.item.pics).toBe(3);
+    c.ws.close();
+  });
+
+  it("a widget's picture files named by path: counted, given by the desktop's rule, nothing outside the chat's folder (genui-r01)", async () => {
+    const { app, port, home } = await setup();
+    registerWidgetPictures(app, registerThumbs(app, { pdf: null }));
+    const { c } = await pairPhone(app, port);
+    const cwd = path.join(home, 'chat');
+    mkdirSync(path.join(cwd, 'renders'), { recursive: true });
+    mkdirSync(path.join(home, 'elsewhere'), { recursive: true });
+    const picture = encodePng(6, 4, new Uint8Array(6 * 4 * 3).fill(120));
+    writeFileSync(path.join(cwd, 'renders', 'a.png'), picture);
+    writeFileSync(path.join(home, 'elsewhere', 'secret.png'), picture);
+    const id = (await app.call('session.create', { provider: 'demo', cwd })).session.id;
+    const rt = app.sessions.get(id)!;
+    rt.add({ id: 'u1', type: 'user', text: 'show the renders' } as never);
+    const code = '<div class="gallery"><figure><img src="renders/a.png"></figure><figure><img src="../elsewhere/secret.png"></figure></div>';
+    rt.add({ id: 'pics', type: 'tool', name: 'mcp__sable__show_widget', kind: 'widget', title: 'Renders', status: 'done', detail: {}, input: { title: 'Renders', code } } as never);
+    const tail = (await c.call('phone.tail', { sessionId: id })) as { result: PhoneTail };
+    expect(tail.result.items.find((i) => i.id === 'pics')!.pics).toBe(2);
+    expect(((await c.call('phone.image', { sessionId: id, itemId: 'pics', index: 0 })) as { result: { data: string } }).result.data).toBe(`data:image/png;base64,${picture.toString('base64')}`);
+    // Named by the widget but outside the chat's folder: the phone gets nothing.
+    expect(((await c.call('phone.image', { sessionId: id, itemId: 'pics', index: 1 })) as { ok: boolean }).ok).toBe(false);
     c.ws.close();
   });
 
