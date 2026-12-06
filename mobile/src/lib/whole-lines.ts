@@ -70,3 +70,23 @@ export function lineAt(scroller: HTMLElement, xs: number[], y: number): Line | n
 
 /** Where to look for a line across a column from `left`, `width` wide: its text edge, a list's indent, the middle, the far side. */
 export const probeXs = (left: number, width: number, gutter = 20) => [left + gutter + 4, left + gutter + 44, left + width / 2, left + width - gutter - 24];
+
+/**
+ * The ink over the bar while the view moves (pure; review r10 M3): its plain zone, known without looking at a line.
+ * Nothing at the conversation's end or while the view keeps it (`following`): the newest line stands clear of the
+ * bar. The key's zone while the jump key shows, from the key's first frame, so it never stands on words. Else the
+ * short zone. The line-by-line extension is added at rest only (`footCover`).
+ */
+export function plainZone(s: { gap: number; jump: boolean; following: boolean }): number {
+  if (s.following || s.gap < 2) return 0;
+  return s.jump ? FOOT_ZONE : FOOT_NEAR;
+}
+
+/** The cover's height for `up` px of ink over the pane, `base` being the pane's top above the screen's end. */
+export const coverHeight = (base: number, up: number) => (up > 0 ? Math.round(base + up + GAP_FADE) : 0);
+
+/**
+ * Whether the head's whole-line edge may be laid (review r10 M2): never while a turn streams under a view that
+ * follows it, where a line passes every moment and "rest" between two lines laid it and dropped it again.
+ */
+export const headMayLay = (s: { busy: boolean; following: boolean }) => !(s.busy && s.following);

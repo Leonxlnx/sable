@@ -15,6 +15,9 @@ const w = (await import(/* @vite-ignore */ WHOLE)) as {
   headCover: (edge: number, line: { top: number; bottom: number } | null) => { cover: number; fade: number };
   footCover: (pane: number, zone: number, line: { top: number; bottom: number } | null) => number;
   probeXs: (left: number, width: number, gutter?: number) => number[];
+  plainZone: (s: { gap: number; jump: boolean; following: boolean }) => number;
+  coverHeight: (base: number, up: number) => number;
+  headMayLay: (s: { busy: boolean; following: boolean }) => boolean;
 };
 const src = (rel: string) => readFileSync(new URL(`../mobile/src/${rel}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
@@ -67,18 +70,55 @@ describe('the ink ends on a whole line', () => {
     expect(src('styles/base.css')).toContain('right: max(20px, calc(var(--col-pad) + 20px));');
   });
 
-  it('Chat.tsx measures at rest and writes to the head and the cover themselves', () => {
+  it('while the view moves the ink over the bar is its plain zone: gone at the end, the key\'s from the key\'s first frame (review r10 M3, S2)', () => {
+    // at the end, or while the view keeps it, nothing: the newest line stands clear of the bar
+    expect(w.plainZone({ gap: 0, jump: false, following: true })).toBe(0);
+    expect(w.plainZone({ gap: 30, jump: false, following: true })).toBe(0);
+    expect(w.plainZone({ gap: 1, jump: true, following: false })).toBe(0);
+    // the jump key showing: its whole zone, whatever the view does
+    expect(w.plainZone({ gap: 900, jump: true, following: false })).toBe(w.FOOT_ZONE);
+    // scrolled up a little, no key: the short zone
+    expect(w.plainZone({ gap: 200, jump: false, following: false })).toBe(w.FOOT_NEAR);
+    // a jump to the end, frame by frame: the key's zone, then the short one once the key goes, then nothing
+    const seen: number[] = [];
+    for (let gap = 2000; gap >= 0; gap -= 100) seen.push(w.plainZone({ gap, jump: gap > 600, following: gap < 48 }));
+    expect(seen[0]).toBe(w.FOOT_ZONE);
+    expect(seen.at(-1)).toBe(0);
+    for (let i = 1; i < seen.length; i++) expect(seen[i]).toBeLessThanOrEqual(seen[i - 1]);
+    // the newest line ends 67 px over the bar at the end: no zone written while moving there reaches it
+    expect(w.FOOT_NEAR + w.GAP_FADE).toBeLessThan(67);
+    expect(w.coverHeight(120, 0)).toBe(0);
+    expect(w.coverHeight(120, w.FOOT_ZONE)).toBe(120 + w.FOOT_ZONE + w.GAP_FADE);
+  });
+
+  it('the head\'s edge is never laid while a turn streams under a following view (review r10 M2)', () => {
+    expect(w.headMayLay({ busy: true, following: true })).toBe(false);
+    expect(w.headMayLay({ busy: true, following: false })).toBe(true);
+    expect(w.headMayLay({ busy: false, following: true })).toBe(true);
+  });
+
+  it('Chat.tsx measures at rest, writes to the head and the cover themselves, and keeps the cover current while moving', () => {
     const chat = src('screens/Chat.tsx');
-    expect(chat).toContain('lines.current = window.setTimeout(wholeLines, 180);');
-    const fn = chat.slice(chat.indexOf('const wholeLines = () => {'), chat.indexOf('const settleLines = () => {'));
+    expect(chat).toContain('lines.current = window.setTimeout(wholeLines, ms);');
+    const fn = chat.slice(chat.indexOf('const wholeLines = () => {'), chat.indexOf('const restLines = '));
     expect(fn).toContain("head.style.setProperty('--head-cover'");
-    expect(fn).toContain('cover.current.style.height =');
-    // at the conversation's end nothing is covered; the tall zone only while the key shows
-    expect(fn).toContain('const zone = gap < 2 ? 0 : jumpShown.current ? FOOT_ZONE : FOOT_NEAR;');
-    // while it moves the head keeps its soft fade: the whole-line edge is laid at rest only
-    expect(chat).toMatch(/const settleLines = \(\) => \{[\s\S]{0,420}laid\.current\.removeAttribute\('data-lines'\);/);
+    expect(fn).toContain('if (head && !headMayLay({ busy: busyRef.current, following: atBottom.current })) dropHead();');
+    expect(fn).toContain('const zone = plainZone({ gap, jump: jumpShown.current, following: atBottom.current });');
     // never an inherited value on the conversation
     expect(fn).not.toMatch(/chat\.style\.setProperty|documentElement/);
+    // M3: once a frame while the view moves, with no probe and no layout read
+    const move = chat.slice(chat.indexOf('const moveCover = (gap: number) => {'), chat.indexOf('const linesApi = useRef('));
+    expect(move).toContain('putCover(coverHeight(footBase.current, plainZone({ gap, jump: jumpShown.current, following: atBottom.current })));');
+    expect(move).not.toMatch(/getBoundingClientRect|lineAt|offsetHeight|scrollHeight/);
+    const measure = chat.slice(chat.indexOf('const measure = () => {'));
+    expect(measure.indexOf('moveCover(gap);')).toBeGreaterThan(measure.indexOf('jumpShown.current = gap > 600 || !newest;'));
+    expect(measure.indexOf('moveCover(gap);')).toBeLessThan(900);
+    // M2: a line arriving under a reader scrolled up drops nothing: only a follow (the view will move) does
+    expect(chat).toMatch(/if \(atBottom\.current\) \{\s+followEnd\(\);\s+linesApi\.current\.settle\(\);\s+\} else linesApi\.current\.rest\(\);/);
+    const rest = chat.slice(chat.indexOf('const restLines = '), chat.indexOf('const settleLines = () => {'));
+    expect(rest).not.toContain('dropHead');
+    // S3: measured again once the keyboard's glide has ended
+    expect(chat).toContain('linesApi.current.after(ms + 40);');
     const css = src('styles/chat.css');
     expect(css).toMatch(/\.thread-cover \{[^}]*pointer-events: none;/);
     expect(css).toMatch(/\.chat-head\[data-lines\]::after \{[^}]*var\(--head-cover, 0px\)/);
