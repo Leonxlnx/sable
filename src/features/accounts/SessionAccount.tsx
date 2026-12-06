@@ -11,6 +11,7 @@ import { Spinner, Tip } from '@/ui';
 import { AccountUsed, planOf } from './ManyAccounts';
 import { planBeside } from '@/features/connect/plan';
 import { dueCrumb } from './move-pick';
+import { useModelInUse } from './Figures';
 
 /**
  * The account a session runs under, quietly in the session's header, only when its agent has more
@@ -29,7 +30,9 @@ export function SessionAccount({ sessionId }: { sessionId: string }) {
   // after the pick was answered); the pick itself shows until that word comes.
   const movingNow = useStore((s) => !!s.sessions[sessionId]?.moving);
   const moving = picked ?? (movingNow ? accountId : null);
-  const lim = useSessionLimits(sessionId);
+  // The chat's model as the footer and the switcher resolve it (its own, else the agent's default): one figure for
+  // the account in both places, also for a chat whose model field is empty (0.3.3 review #5).
+  const lim = useSessionLimits(sessionId, useModelInUse(provider, sessionId));
   // A move picked "After this turn" (the bridge's `switchDue`): said here until it is made or dropped.
   const dueId = useStore((s) => (s.sessions[sessionId]?.switchDue?.kind === 'account' ? s.sessions[sessionId]!.switchDue!.accountId : undefined));
   if (!provider || !accounts || accounts.length < 2) return null;

@@ -36,15 +36,18 @@ export function useWindows(provider: ProviderId, accountId: string): RateLimit[]
 /**
  * The model whose week counts for an agent's rows: the open chat's own when it is this agent's,
  * else the agent's default model for new chats. Undefined when neither is known (then only the week
- * of every model counts).
+ * of every model counts). `sessionId` names the chat (the session header's account menu, which must
+ * read the figure the footer and the switcher read: 0.3.3 review #5); without it, the open chat.
  */
-export function useModelInUse(provider: ProviderId): { id?: string; name?: string } | undefined {
-  const sid = useStore((s) => s.ui.activeSessionId);
-  const chatModel = useStore((s) => (sid && s.sessions[sid]?.provider === provider ? s.sessions[sid]?.model || undefined : undefined));
-  const defaultModel = useStore((s) => s.settings.defaultModels?.[provider]);
+export function useModelInUse(provider: ProviderId | undefined, sessionId?: string): { id?: string; name?: string } | undefined {
+  const active = useStore((s) => s.ui.activeSessionId);
+  const sid = sessionId ?? active;
+  const chatModel = useStore((s) => (provider && sid && s.sessions[sid]?.provider === provider ? s.sessions[sid]?.model || undefined : undefined));
+  const defaultModel = useStore((s) => (provider ? s.settings.defaultModels?.[provider] : undefined));
   const sessionModels = useStore((s) => (sid ? s.data[sid]?.caps?.models : undefined));
   const caps = useStore((s) => s.providerCaps);
   return useMemo(() => {
+    if (!provider) return undefined;
     let models: ModelInfo[] | undefined = chatModel ? sessionModels : undefined;
     if (!models) for (const [key, c] of Object.entries(caps)) if (key.startsWith(`${provider}`) && c?.models?.length) { models = c.models; break; }
     return modelInUse(chatModel, defaultModel, models);

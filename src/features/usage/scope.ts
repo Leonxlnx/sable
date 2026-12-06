@@ -61,12 +61,21 @@ export function limitLine(l: Pick<RateLimit, 'id' | 'label' | 'percent' | 'reset
 
 const NO_LIMITS: RateLimit[] = [];
 
-/** One session's account and model with the limits that matter to it. Re-renders only when they change. */
-export function useSessionLimits(sessionId: string | undefined): (ModelLimits & { provider?: ProviderId; accountId: string; model?: string; modelId?: string; now: number }) | undefined {
+/**
+ * One session's account and model with the limits that matter to it. Re-renders only when they change.
+ * `inUse`: the model as the account's figures resolve it (accounts/Figures.tsx `useModelInUse`: the chat's own,
+ * else the agent's default), so the session header's account menu reads the figure the footer and the switcher
+ * read for a chat whose model field is empty (0.3.3 review #5); without it, the chat's own model field.
+ */
+export function useSessionLimits(
+  sessionId: string | undefined,
+  inUse?: { id?: string; name?: string },
+): (ModelLimits & { provider?: ProviderId; accountId: string; model?: string; modelId?: string; now: number }) | undefined {
   const now = useNow();
   const provider = useStore((s) => (sessionId ? s.sessions[sessionId]?.provider : undefined));
   const accountId = useStore((s) => (sessionId ? s.sessions[sessionId]?.accountId : undefined)) ?? DEFAULT_ACCOUNT;
-  const modelId = useStore((s) => (sessionId ? s.sessions[sessionId]?.model : undefined));
+  const own = useStore((s) => (sessionId ? s.sessions[sessionId]?.model : undefined));
+  const modelId = inUse ? inUse.id : own;
   const models = useStore((s) => (sessionId ? s.data[sessionId]?.caps?.models : undefined));
   const limits = useStore((s) => {
     if (!provider) return NO_LIMITS;
@@ -74,9 +83,10 @@ export function useSessionLimits(sessionId: string | undefined): (ModelLimits & 
     const known = s.limitReports[key]?.limits;
     return known?.length ? known : (s.limits[key] ?? NO_LIMITS);
   });
+  const inUseName = inUse?.name;
   return useMemo(() => {
     if (!provider) return undefined;
-    const name = modelNameById(modelId, models);
+    const name = inUseName ?? modelNameById(modelId, models);
     return { ...modelLimits(limits, { id: modelId, name }, now), provider, accountId, model: name, modelId, now };
-  }, [provider, accountId, modelId, models, limits, now]);
+  }, [provider, accountId, modelId, inUseName, models, limits, now]);
 }
