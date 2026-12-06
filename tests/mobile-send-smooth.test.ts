@@ -110,9 +110,11 @@ describe('the view travels to the newest line', () => {
 
   it('the thread follows only while a turn works (or a follow is still under way), and gives way to a touch', () => {
     const chat = src('mobile/src/screens/Chat.tsx');
-    expect(chat).toMatch(/if \(atBottom\.current\) followEnd\(\);/);
+    // (review r10 M2: the same branch also drops the head's laid edge, since the view will move)
+    expect(chat).toMatch(/if \(atBottom\.current\) \{\s+followEnd\(\);/);
     expect(chat).toMatch(/\(!busyRef\.current && !tr\.raf\) \|\| left > FOLLOW_JUMP \|\| reduced\(\)/);
-    expect(chat).toMatch(/!atBottom\.current \|\| touch\.current\.down\) return;/);
+    // (0.3.2 review #1: a finger down or an upward drag's momentum, lib/follow.ts `gestureHolds`)
+    expect(chat).toContain('!atBottom.current || gestureHolds(touch.current)) return;');
     expect(chat).toMatch(/followTick\(tr\.run, sc\.scrollHeight - sc\.clientHeight, sc\.scrollTop, grew, dt\)/);
   });
 });

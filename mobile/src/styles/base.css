@@ -956,8 +956,6 @@ html[data-saver] .shimmer {
 .now-answer,
 .pair-go,
 .pair-scan-link,
-.ask-split[data-stack] > .btn,
-.ask-split[data-stack] > .ask-denials > .btn,
 .q-other-go {
   position: relative;
 }
@@ -987,8 +985,6 @@ html[data-saver] .shimmer {
 .now-answer::after,
 .pair-go::after,
 .pair-scan-link::after,
-.ask-split[data-stack] > .btn::after,
-.ask-split[data-stack] > .ask-denials > .btn::after,
 .q-other-go::after {
   content: '';
   position: absolute;
@@ -1124,8 +1120,9 @@ html[data-saver] .shimmer {
 
   /* r07: in the gutter right of the column, 12 px clear of the words' edge (over the text it hid a line's end) */
   :root .jump {
-    left: auto;
-    right: max(20px, calc(var(--col-pad) - 28px));
+    /* cook r10: on the column's right text edge, in the ink over the bar (in the margin it stood alone, 18 px outside
+       the column) */
+    right: max(20px, calc(var(--col-pad) + 20px));
   }
 
   /* r07: the keys 360 px at the most (510 px keys under a 330 px block of words) */
@@ -1228,45 +1225,42 @@ html[data-saver] .shimmer {
     padding-inline: 22px;
   }
 
-  /* review r08 #6: a key wider than the row (a long rule's grant) is cut at its own end, with an ellipsis, never at
-     the card's edge (under row-reverse it went out at the left, "Always allow" with it) */
-  :root .ask-actions:not(.q-actions):not(:has(> .ask-note)) > .btn-block,
-  :root .ask-actions:not(.q-actions) > .ask-split > .btn,
-  :root .ask-actions:not(.q-actions) > .ask-split > .ask-denials > .btn {
-    display: block;
-    max-width: 100%;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
+  /* cook r10, the same rule as the phone's (lib/asks.ts `sheetRows`), in a tablet's row: the ivory key at the row's
+     right end, the standing grants as quiet words, the refusals as quiet words on the card's edges. One row
+     (`data-wide`): the refusals from the left text edge, the grants beside the ivory key. Two rows: the grants from
+     the left text edge with the ivory key at the right, then the refusals from edge to edge, as on the phone.
+     A word wider than its row is cut at its own end with an ellipsis (review r08 #6). */
+  :root .ask-actions:not(.q-actions):not(:has(> .ask-note)) > .btn-block {
     line-height: 48px;
-    text-align: center;
   }
 
-  :root .ask-actions:not(.q-actions) > .ask-split,
-  :root .ask-actions:not(.q-actions) > .ask-split > .ask-denials {
+  :root .ask-actions:not(.q-actions) > .ask-split {
     display: contents;
   }
 
-  :root .ask-actions:not(.q-actions) > .ask-split > .btn,
-  :root .ask-actions:not(.q-actions) > .ask-split > .ask-denials > .btn {
+  :root .ask-actions:not(.q-actions) > .ask-split > .ask-grants,
+  :root .ask-actions:not(.q-actions) > .ask-split > .ask-denials {
     flex: none;
-    padding-inline: 18px;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    max-width: 100%;
+    margin-inline: 0;
   }
 
-  /* one row: the first denial takes the free room on its grants' side, so the two groups stand apart */
-  :root .ask-actions:not(.q-actions) > .ask-split[data-wide] > .ask-denials > .ask-deny-first {
+  :root .ask-actions:not(.q-actions) > .ask-split[data-wide] > .ask-denials,
+  :root .ask-actions:not(.q-actions) > .ask-split:not([data-wide]) > .ask-grants {
     margin-right: auto;
+    margin-left: -12px;
   }
 
-  /* (the phone's stack has its own height and gap: in a tablet's row every key is 48 px on one line) */
-  :root .ask-actions:not(.q-actions) > .ask-split > .btn,
-  :root .ask-actions:not(.q-actions) > .ask-split > .ask-denials > .btn {
-    height: 48px;
-    margin-top: 0;
+  :root .ask-actions:not(.q-actions) > .ask-split:not([data-wide]) > .ask-denials {
+    flex-basis: calc(100% + 24px);
+    max-width: calc(100% + 24px);
+    justify-content: space-between;
+    margin-inline: -12px;
   }
 
-  /* a question's keys the same way, a dialog's row at the card's right end: Answer as wide as its word, Skip beside
-     it (a 620 px Skip under a 620 px Answer was the phone's stack at a card's width) */
+  /* a question's key, a dialog's key at the card's right end, as wide as its word (Skip and Later are in the head) */
   :root .ask-actions.q-actions {
     flex-direction: row-reverse;
     align-items: center;
@@ -1279,17 +1273,8 @@ html[data-saver] .shimmer {
     padding-inline: 22px;
   }
 
-  /* (the phone's key takes the row; a tablet's is as wide as its word at the right end, Skip at the left) */
   :root .q-actions > .q-go {
     flex: none;
-  }
-
-
-  /* two rows: the row of grants ends before the denials */
-  :root .ask-actions:not(.q-actions) > .ask-split:not([data-wide]) > .ask-break {
-    display: block;
-    flex-basis: 100%;
-    height: 0;
   }
 
   :root .sheet-grip {

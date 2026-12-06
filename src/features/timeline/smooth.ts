@@ -60,6 +60,10 @@ const HOLD_GAP_MS = 600;
  */
 const CUT_OK = 12;
 
+/** With a lag (`useSmoothLength`'s `lagMs`): the share of the arrival rate the reveal never goes under, and how many characters leave at the rate itself. */
+const LAG_FLOOR = 0.45;
+const LAG_LEAD = 48;
+
 /** What the reveal asks before it opens a line: how far the conversation still owes its follow, its room, and when its path is down to a way (none: no wait). */
 export type RoomOf = () => { owed: number; room: number; until?: (x: number) => number } | null;
 /** Each conversation's own room, by the follow flag its texts are given (Timeline.tsx `stuck`). */
@@ -83,9 +87,10 @@ export function waitForRoom(key: object, of: RoomOf | null): void {
  * (about one interval, 50 to 420 ms) and works any difference from it off gently; it never falls
  * more than about a second behind. Whole words at a time. When the stream ends the remainder
  * drains quickly rather than snapping in; when the reader has scrolled away (`follow.current`
- * false) it catches up at once. Returns how many characters of `text` to show.
+ * false) it catches up at once. Returns how many characters of `text` to show. `lagMs` (the phone gives it;
+ * 0, the default, is the desktop's pace unchanged) paces by the backlog instead: see where it is read.
  */
-export function useSmoothLength(text: string, streaming: boolean, follow: { current: boolean }, id?: string, arriving = true): number {
+export function useSmoothLength(text: string, streaming: boolean, follow: { current: boolean }, id?: string, arriving = true, lagMs = 0): number {
   // Mounting mid-stream (opening a running session) shows what is there; only new text is paced.
   // A text that moves to another place in the turn while it is still being revealed (a step arrived
   // and it became part of the story) carries its reveal over instead of completing at once.
@@ -178,7 +183,13 @@ export function useSmoothLength(text: string, streaming: boolean, follow: { curr
         backlog = behind;
       }
       let want: number;
-      if (live.current) {
+      if (live.current && lagMs > 0) {
+        // The phone's pace (cook r10): proportional to what is owed, so the reveal settles about `lagMs` behind the
+        // stream and a pause of the stream only eases it (after 180 ms with nothing new it still runs at 0.6 of its
+        // pace). The buffer above is a few words deep: in a sentence's pause the reveal fell to its floor and showed
+        // a word every 80 to 130 ms. Never under `LAG_FLOOR` of the rate; the first words leave at the rate itself.
+        want = Math.max(backlog / lagMs, rate * (pos.current < LAG_LEAD ? 1 : LAG_FLOOR));
+      } else if (live.current) {
         // Flow at the arrival rate, and drift toward a buffer of about one arrival interval or the
         // stream's own pauses, whichever is longer; never slower than a share of the rate while owed.
         const buffer = rate * Math.min(MAX_BUFFER_MS, Math.max(MIN_BUFFER_MS, s.interval * BUFFER_INTERVALS, s.pause * PAUSE_SHARE));

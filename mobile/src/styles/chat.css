@@ -67,6 +67,17 @@
   transition: opacity 160ms var(--ease-out);
 }
 
+/* cook r10: in a chat the fade ends on a whole line (lib/whole-lines.ts, measured at rest): whole ink down to the
+   lower edge of the line the head cuts (`--head-cover`), then a few px of fade in the gap before the next line; with
+   no line cut, a clean edge and no fade at all. The values are set on the head itself. */
+.chat-head[data-lines]::after {
+  /* (from 1 px inside the head: its lower edge falls between two device pixels at some densities, and the tops of a
+     covered line's glyphs showed in that row) */
+  top: calc(100% - 1px);
+  height: 64px;
+  background: linear-gradient(var(--bg) calc(var(--head-cover, 0px) + 1px), rgb(7 7 8 / 0) calc(var(--head-cover, 0px) + var(--head-fade, 0px) + 1px));
+}
+
 .screen[data-scrolled] > .chat-head::after,
 .screen[data-scrolled] > .sub-head::after {
   opacity: 1;
@@ -2167,8 +2178,9 @@ button.bg-line:active .bg-line-text {
   /* r07: 12 px over the bar, where the band's ink is nine tenths or more. r08: over the bar's middle (on the column's
      right edge it stood on a line's last word and across a card's round edge; in the middle it is inside any card,
      in the ink of its own shade) */
-  left: calc(50% - 18px);
-  bottom: calc(var(--foot-h, 0px) + 12px);
+  /* cook r10: on the right text edge, inside the ink over the bar (10 px over the pane, 10 under the ink's edge) */
+  right: var(--gutter);
+  bottom: calc(var(--foot-h, 0px) + 10px);
   translate: 0 calc(-1 * var(--pane-lift));
   display: grid;
   place-items: center;
@@ -2180,12 +2192,21 @@ button.bg-line:active .bg-line-text {
   color: var(--text);
 }
 
-/* r05: a darker zone behind the key, as the desktop's jump shade: the words under it go into ink, so the key
-   never stands on a line being read (the last shadow, under the glass's own: static paint, never animated) */
-.jump.glass-liquid {
-  /* r08: the ink is whole for 8 px round the key before it thins (at nine tenths a word's end still read under the
-     key's edge) */
-  box-shadow: var(--rim-ring), var(--rim-inner), var(--shadow-glass), 0 0 0 8px var(--bg), 0 0 18px 20px rgb(7 7 8 / 0.94);
+/* cook r10: the key stands in the ink over the bar (`.thread-cover`, 56 px of it while the key shows), so it needs no
+   dark zone of its own and never stands on a line being read */
+
+/* cook r10: the ink over the prompt bar, from the upper edge of the line it would cut down to the screen's end, with a
+   few px of fade in the gap over that line (lib/whole-lines.ts sets its height at rest; 0 at the conversation's end).
+   Over the conversation, under the field (whose light stays on the ink), the foot and the key. */
+.thread-cover {
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 0;
+  background: linear-gradient(rgb(7 7 8 / 0), var(--bg) 6px);
+  pointer-events: none;
 }
 
 /* ── the foot: what waits, the queue, the prompt bar ── */

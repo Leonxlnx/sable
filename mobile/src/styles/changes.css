@@ -875,9 +875,12 @@ button.chg-row:active {
 
 .chg-peek {
   display: block;
-  flex-basis: 100%;
+  /* cook r10: a card stands on the card edge at both sides (12 px from the screen: 8 px out from the row's words on
+     the left, 4 px out from the chevron's column on the right; with a basis of 100% the negative margins only moved it,
+     and its right edge stood 25 px in) */
+  flex-basis: calc(100% + 12px);
   order: 5;
-  margin: 0 calc(var(--s-4) * -1 + 4px) 2px -8px;
+  margin: 0 -4px 2px -8px;
   padding: 4px 0;
   border-radius: var(--r-sm);
   background: rgb(0 0 0 / 0.22);

@@ -7,7 +7,7 @@ import { fromRoot } from '@m/lib/from-root';
 import { questionHop } from '@m/lib/question-hop';
 import { conn } from '@m/lib/conn';
 import { diffRows, renderMarkdown } from '@m/lib/md';
-import { answerCall, changeLabels, fileLabel, keysInPhoneRow, keysInWideRow, optionKey, patchLines, peekLines, permissionKeys, questionKey, questionsDesktopOnly, readWholeFirst, scopeOf } from '@m/lib/asks';
+import { answerCall, changeLabels, fileLabel, keysInWideRow, optionKey, patchLines, peekLines, permissionKeys, questionKey, questionsDesktopOnly, readWholeFirst, scopeOf, sheetRows } from '@m/lib/asks';
 import { haptic } from '@m/lib/native';
 import { sessionData, setState, useStore } from '@m/lib/store';
 import { permissionShown } from '@m/lib/shown';
@@ -359,28 +359,26 @@ export function PermissionBody({ sid, req, more, onLater, laterLabel = 'Later' }
                     )}
                   </button>
                 );
-                // One ivory key; every other answer in one compact row under it (2.35), stacked only when their words do not fit a row.
-                // cook r09: the refusals are quiet text keys at the row's far end, the grants as wide as their words
-                // (lib/asks.ts `keysInPhoneRow`, the sheet's own width); stacked, the refusals keep one row of their own.
-                const rest = [...grants.slice(1), ...denials.map((o) => ({ ...o, deny: true }))];
-                const row = keysInPhoneRow(grants.slice(1).map((o) => o.label), denials.map((o) => o.label), Math.min(typeof window === 'undefined' ? 372 : window.innerWidth, 560) - 40);
-                // r08: a tablet's card has its own rule: every key in one row when their words fit it, else the
-                // grants in one row and the denials in the next (base.css; the phone's stacking is not asked there).
-                const wide = keysInWideRow(grants[0]?.label, rest.map((o) => o.label), denials.length);
+                // cook r10, the sheet's keys, one rule (lib/asks.ts `sheetRows`): the ivory key is the main answer; the
+                // standing grants are quiet words in one row; the refusals are quiet words on the sheet's two edges. One
+                // standing grant and one refusal share a line (the refusal on the left edge, the grant on the right).
                 const more = grants.slice(1);
+                const rest = [...more, ...denials];
+                const one = sheetRows(more.map((o) => o.label), denials.map((o) => o.label), Math.min(typeof window === 'undefined' ? 372 : window.innerWidth, 560) - 40) === 1;
+                // r08: a tablet's card has its own rule: every key in one row when their words fit it, else the
+                // grants beside the ivory key and the denials in the next row (base.css).
+                const wide = keysInWideRow(grants[0]?.label, rest.map((o) => o.label), denials.length);
                 return (
                   <>
                     {grants[0] && key(grants[0], 'btn-block btn-primary')}
                     {rest.length > 0 && (
-                      <div className="ask-split" data-stack={!row || undefined} data-wide={wide || undefined}>
-                        {more.map((o) => key(o, 'ask-more'))}
+                      <div className="ask-split" data-one={one || undefined} data-wide={wide || undefined}>
+                        {more.length > 0 && <div className="ask-grants">{more.map((o) => key(o, 'ask-more ask-word'))}</div>}
                         {/* (a tablet's row ends here when the keys take two) */}
                         {denials.length > 0 && <i className="ask-break" aria-hidden />}
-                        {/* the refusals: quiet text keys, one row of their own (cook r09); the last of several is the heavier act
-                            ("Decline and stop"), a step quieter still */}
                         {denials.length > 0 && (
                           <div className="ask-denials">
-                            {denials.map((o, i) => key(o, `ask-deny ask-more${i === 0 ? ' ask-deny-first' : ''}${denials.length > 1 && i === denials.length - 1 ? ' ask-quiet' : ''}`))}
+                            {denials.map((o, i) => key(o, `ask-deny ask-more ask-word${i === 0 ? ' ask-deny-first' : ''}`))}
                           </div>
                         )}
                       </div>
@@ -471,10 +469,16 @@ export function QuestionBody({ sid, req, onLater, deck = false }: { sid: string;
 
   return (
     <div className="ask ask-q">
-      {/* 2.36: where it stands, said once: a bar per question (lit up to this one; a tap goes there; cook r09: no
-          figure beside them, the bars and the tabs' names say it). No numbered tabs. Later alone at the head's far
-          end: Skip, which cannot be undone, stands apart at the foot (review r07, again in r09). */}
+      {/* cook r10, the sheet's head: Skip at its left end and Later at its right, the question's bars between them
+          (2.36: a bar per question, lit up to this one, a tap goes there). The two ways out are a sheet's width apart:
+          8 px apart they read as one choice said twice (review r07, r09), and at the foot Skip was an orphan word. */}
       <div className="q-head">
+        {/* Skip answers with none and cannot be undone: in the chat's own sheet only (the deck goes on by Later) */}
+        {!deck && (
+          <button type="button" className="q-skip" disabled={busy} onClick={() => void submit(true)}>
+            Skip
+          </button>
+        )}
         {n > 1 && (
           <div className="q-steps no-drag" role="tablist" aria-label="Questions">
             {req.questions.map((qq, i) => (
@@ -567,13 +571,6 @@ export function QuestionBody({ sid, req, onLater, deck = false }: { sid: string;
               </motion.div>
             )}
           </AnimatePresence>
-        )}
-        {/* Skip answers with none and cannot be undone: in the chat's own sheet only, a bare word at the foot's left end, apart
-            from Later (review r07; cook r09 had put it beside Later for a moment) and from the key at the right */}
-        {!deck && (
-          <button type="button" className="q-skip" disabled={busy} onClick={() => void submit(true)}>
-            Skip
-          </button>
         )}
       </div>
     </div>

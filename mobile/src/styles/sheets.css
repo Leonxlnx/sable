@@ -1201,36 +1201,92 @@
   font-weight: var(--w-strong);
 }
 
+/* cook r10, the sheet's keys, one rule (lib/asks.ts `sheetRows`): under the ivory key the standing grants are quiet
+   words in one row and the refusals quiet words on the sheet's two edges. A word is a text key: no edge, no fill at
+   rest, the press fill only; 12 px of padding that its row takes back at both ends, so the first word starts on the
+   sheet's text edge and the last one ends on it. */
 .ask-split {
   display: flex;
-  gap: 8px;
-}
-
-.ask-split[data-stack] {
   flex-direction: column;
+  gap: 0;
 }
 
-.ask-split > .btn {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-/* cook r09, one sheet spec: under the ivory key one row where it fits (lib/asks.ts `keysInPhoneRow`): the refusals as
-   text keys at its left end, the other grants as quiet keys as wide as their words at its right, the plain allow
-   last; stacked only when they do not fit */
-.ask-actions > .ask-split:not([data-stack]) {
+/* one standing grant and one refusal share a line: the refusal on the left edge, the grant on the right (the grant
+   comes first for a screen reader). The layout is the safety (r09 review #6): a line that does not fit wraps, and a
+   word wider than the sheet ends in an ellipsis, never outside it. */
+.ask-split[data-one] {
   flex-direction: row-reverse;
-  /* r09 review #6: the estimate picks the nicer of two layouts; the layout is the safety: a row that does not fit (a
-     large system font, one long key) wraps, and a key wider than the row ends in an ellipsis, never outside the sheet.
-     (The refusals stand at the row's left though they come last for a screen reader: the plain allow ends the row.) */
   flex-wrap: wrap;
+  justify-content: space-between;
   align-items: center;
 }
 
-/* (the stacked keys keep their reach past their edge, base.css --hit, which a clip would cut: they are the row's width) */
-.ask-actions > .btn-block,
-.ask-actions > .ask-split:not([data-stack]) > .btn,
-.ask-actions > .ask-split:not([data-stack]) > .ask-denials > .btn {
+.ask-grants,
+.ask-denials {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 8px;
+  min-width: 0;
+  max-width: calc(100% + 24px);
+  margin-inline: -12px;
+}
+
+/* a standing grant alone on its row ends on the right edge, under the ivory key's end */
+.ask-grants:has(> :only-child) {
+  justify-content: flex-end;
+}
+
+.ask-split[data-one] > .ask-grants {
+  margin-left: 0;
+  max-width: calc(100% + 12px);
+}
+
+/* a refusal always stands on the LEFT text edge: alone (a plain Allow / Deny sheet), beside a standing grant, or
+   wrapped onto a line of its own. Under row-reverse a lone item stands at the right, where the next sheet puts a
+   standing grant: the same tap would have granted for good (review r10 M1). The auto margin wins over the spacing. */
+.ask-split[data-one] > .ask-denials {
+  margin-right: auto;
+  max-width: calc(100% + 12px);
+}
+
+.ask-word {
+  display: block;
+  flex: none;
+  max-width: 100%;
+  min-width: 0;
+  /* 48 px drawn, as every key of a sheet: its ellipsis clips, so it has no reach past its own box */
+  height: 48px;
+  padding: 0 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 48px;
+  text-align: center;
+  background-color: transparent;
+  box-shadow: none;
+  /* cook r09: one label size for every key in a sheet (the ivory key speaks by its fill and weight alone) */
+  font-size: var(--t-body);
+  color: var(--text);
+}
+
+.ask-word:active {
+  background-color: var(--fill-2);
+}
+
+/* every answer but the first (cook r09: one label size for every key in a sheet; the ivory key speaks by its fill and
+   weight alone) */
+.ask-more {
+  font-size: var(--t-body);
+}
+
+/* a refusal: the second tone, every refusal the same (two tones in one pair read as one of them switched off) */
+.ask-word.ask-deny {
+  color: var(--text-2);
+}
+
+/* the ivory key keeps its words inside itself */
+.ask-actions > .btn-block {
   display: block;
   max-width: 100%;
   min-width: 0;
@@ -1241,76 +1297,20 @@
   text-align: center;
 }
 
-.ask-actions > .ask-split:not([data-stack]) > .btn {
-  flex: none;
+/* deny with a note: Back and the refusal stay two equal parts of one row */
+.ask-note > .ask-split {
+  flex-direction: row;
+  gap: 8px;
 }
 
-/* deny with a note: Back and the refusal stay two equal parts */
 .ask-note > .ask-split > .btn {
   flex: 1 1 0;
-}
-
-.ask-denials {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  max-width: 100%;
   min-width: 0;
-}
-
-.ask-actions > .ask-split:not([data-stack]) > .ask-denials {
-  margin-right: auto;
-  /* the first refusal's word starts on the sheet's text edge */
-  margin-left: -12px;
-}
-
-/* a refusal is a quiet text key: no edge, no fill at rest, the hover and press fill only */
-.ask-denials > .ask-deny {
-  flex: none;
-  padding: 0 12px;
-  box-shadow: none;
-  color: var(--text-2);
-}
-
-/* stacked, the refusals stand in one row of their own under the grants, centred on the keys' words */
-.ask-split[data-stack] > .ask-denials {
-  justify-content: center;
-}
-
-.ask-split[data-stack] > .ask-denials > .ask-deny {
-  height: 44px;
-  --hit: -2px 0;
-}
-
-/* every answer but the first: a compact key, one row of them (2.35). r05: quiet, a hairline and no fill, so
-   the ivory key is the one that speaks (two filled levels under it crowded the foot) */
-.ask-more {
-  padding: 0 16px;
-  background-color: transparent;
-  box-shadow: inset 0 0 0 1px var(--line-3);
-  /* cook r09: one label size for every key in a sheet (the ivory key speaks by its fill and weight alone) */
-  font-size: var(--t-body);
-}
-
-.ask-more:active {
-  background-color: var(--fill-2);
 }
 
 /* a tablet's row break between the grants and the denials (base.css); nothing on a phone */
 .ask-break {
   display: none;
-}
-
-/* r08: the last of several denials ("Decline and stop"): a step quieter than the other text keys */
-.ask-denials > .ask-quiet {
-  color: var(--text-3);
-}
-
-/* r08: stacked under the ivory key, the quieter answers are 44 px (three equal 48 px pills were 160 px of keys with
-   Deny as heavy as a grant); their reach stays 48 (base.css's touch lists read the --hit) */
-.ask-split[data-stack] > .btn {
-  height: 44px;
-  --hit: -2px 0;
 }
 
 
@@ -1390,26 +1390,18 @@
   transition: background-color 100ms, color 100ms;
 }
 
-/* Later at the head's far end, its one quiet word */
+/* cook r10: the head's two ends: Skip (answered with none, no way back) on the sheet's text edge at the left, Later
+   (put aside, harmless) on it at the right, the question's bars between them */
 .q-later {
   margin: 0 -12px 0 auto;
 }
 
-/* cook r09: Skip, the question's own way out (answered with none, no way back), a bare word at the foot's left end,
-   its word on the sheet's text edge; the key, when there is one, takes the rest of the row (a full-width outlined key
-   weighed as much as an answer) */
-.q-actions {
-  flex-direction: row-reverse;
-  align-items: center;
-}
-
-.q-actions > .q-go {
-  flex: 1;
-  min-width: 0;
-}
-
 .q-skip {
-  margin: 0 auto 0 -12px;
+  margin: 0 0 0 -12px;
+}
+
+.q-head > .q-steps {
+  margin-inline: auto;
 }
 
 .q-skip:active {

@@ -6,6 +6,7 @@ import { baseName } from '@desk/lib/format';
 import { useComments } from '@m/lib/comments';
 import { conn } from '@m/lib/conn';
 import { onKeyboard } from '@m/lib/keyboard';
+import { coverHeight, footCover, headCover, headMayLay, lineAt, plainZone, probeXs } from '@m/lib/whole-lines';
 import { haptic, openExternal } from '@m/lib/native';
 import { nav } from '@m/lib/nav';
 import { homeFolder, openRace, swapTo } from '@m/lib/race';
@@ -14,7 +15,7 @@ import { around, growDown, growUp, MOUNT_MAX, rangeOf, SpacerSums, trimTop, type
 import { matchRanges, searchWords } from '@m/lib/find';
 import { canStop, followSent, limitWaitWords, limitWaits, newestSent, waitsOnYou, wholeForFind, worksNow } from '@m/lib/chat-rules';
 import { useCovered } from '@m/ui/covered';
-import { FOLLOW_JUMP, followPace, followTick, keepsEnd, takeSentHere } from '@m/lib/follow';
+import { FOLLOW_JUMP, followPace, followTick, gesture, gestureHolds, keepsEnd, liftWaits, momentumSettled, takeSentHere } from '@m/lib/follow';
 import { groupTurns, stabilize, startingTurn } from '@m/lib/turns';
 import { onOutgoing, outgoing } from '@m/lib/phone-send';
 import { standingEntry, standInOf } from '@m/lib/stand-in';
@@ -466,6 +467,13 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
     const c = content.current;
     if (!el || !c) return;
     const tr = travel.current;
+    // 0.3.2 review #1: a finger down, or an upward drag's momentum, holds every write of the follow's, the immediate
+    // one too (under reduced motion each new line snapped the view back under the finger); it goes on at the lift
+    // (`cut`).
+    if (gestureHolds(touch.current)) {
+      tr.cut = true;
+      return;
+    }
     const left = el.scrollHeight - el.clientHeight - el.scrollTop;
     if ((!busyRef.current && !tr.raf) || left > FOLLOW_JUMP || reduced()) {
       cancelAnimationFrame(tr.raf);
@@ -481,8 +489,8 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
       tr.raf = 0;
       const sc = scroller.current;
       const cc = content.current;
-      travel.current.cut = touch.current.down;
-      if (!sc || !cc || !atBottom.current || touch.current.down) return;
+      travel.current.cut = gestureHolds(touch.current);
+      if (!sc || !cc || !atBottom.current || gestureHolds(touch.current)) return;
       const dt = Math.min(48, Math.max(1, t - tr.last));
       tr.last = t;
       const h = cc.offsetHeight;
@@ -503,12 +511,18 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
     toBottom();
     const ro = new ResizeObserver(() => {
       if (anchor.current && scroller.current) {
+        // (an older page came in above: this write keeps the reader's place, it is no follow and holds under a finger too)
         const sc = scroller.current;
         put(sc, anchor.current.top + (sc.scrollHeight - anchor.current.h));
         anchor.current = null;
         return;
       }
-      if (atBottom.current) followEnd();
+      // review r10 M2: the laid edge under the head is dropped only when the view will move (the follow); a reader
+      // scrolled up sees nothing move when a line arrives below, so the measure is only asked for again
+      if (atBottom.current) {
+        followEnd();
+        linesApi.current.settle();
+      } else linesApi.current.rest();
       // A short page that does not fill the screen: the one before it (or after it, opened far back) comes at once.
       const sc = scroller.current;
       if (sc && sc.scrollHeight < sc.clientHeight + 400) {
@@ -529,7 +543,11 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
         const c = content.current;
         if (!sc || !c) return;
         c.style.paddingBottom = lift ? `${lift + 28}px` : '';
-        if (!atBottom.current) return;
+        // review r10 S3: the bar rides the keyboard for `ms`; the ink over it and the head's edge are measured again
+        // once that glide has ended (read mid-glide they stayed off by the rest of the lift until the next scroll)
+        linesApi.current.after(ms + 40);
+        // (never under a finger or a flick's momentum: 0.3.2 review #1)
+        if (!atBottom.current || gestureHolds(touch.current)) return;
         const before = sc.scrollTop;
         put(sc, sc.scrollHeight);
         const d = sc.scrollTop - before;
@@ -551,15 +569,129 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
 
   // Only your own scrolling lets go of the newest line (a smooth jump, the travel or a growing answer never
   // does: lib/follow.ts `keepsEnd`).
-  const touch = useRef({ down: false, at: 0 });
+  const touch = useRef(gesture());
   const lastTop = useRef(0);
-  const lifted = () => {
-    touch.current = { down: false, at: performance.now() };
-    // A travel a finger held goes on once it lifts (after this frame's measure: a drag upward let go there).
-    if (!travel.current.cut) return;
-    travel.current.cut = false;
-    requestAnimationFrame(() => atBottom.current && !touch.current.down && followEnd());
+  const settle = useRef(0);
+  const pressed = () => {
+    cancelAnimationFrame(settle.current);
+    touch.current = { ...touch.current, down: true, settling: false, from: scroller.current?.scrollTop ?? 0 };
   };
+  const lifted = () => {
+    const now = performance.now();
+    const g = touch.current;
+    // An upward drag let go: its momentum is the reader's own scroll. Nothing of the follow's is written until it has
+    // settled (0.3.2 review #1: restarted a frame after the lift, the follow could win against a flick's first frames).
+    const waits = liftWaits(g.from, scroller.current?.scrollTop ?? g.from);
+    touch.current = { ...g, down: false, at: now, settling: waits, moved: now };
+    cancelAnimationFrame(settle.current);
+    const resume = () => {
+      // A travel a finger held goes on once it lifts (after this frame's measure: a drag upward let go there).
+      if (!travel.current.cut) return;
+      travel.current.cut = false;
+      if (atBottom.current && !gestureHolds(touch.current)) followEnd();
+    };
+    if (!waits) return void (settle.current = requestAnimationFrame(resume));
+    const wait = () => {
+      if (touch.current.down) return;
+      if (!momentumSettled(touch.current, performance.now())) return void (settle.current = requestAnimationFrame(wait));
+      touch.current = { ...touch.current, settling: false };
+      resume();
+    };
+    settle.current = requestAnimationFrame(wait);
+  };
+  useEffect(() => () => cancelAnimationFrame(settle.current), []);
+  // cook r10: at rest the fades end on whole lines (lib/whole-lines.ts): the line the head's edge cuts is covered
+  // whole, and so is the line the ink over the bar would cut; while the jump key shows that ink is tall enough to
+  // hold it. Read once the conversation has stood still, written to the head and the cover themselves (no inherited
+  // value on the conversation).
+  const cover = useRef<HTMLElement>(null);
+  const jumpShown = useRef(false);
+  const lines = useRef(0);
+  const late = useRef(0);
+  // The pane's top above the screen's end, as last read at rest (null: not read yet), and the cover's height as written.
+  const footBase = useRef<number | null>(null);
+  const covered = useRef(0);
+  const putCover = (h: number) => {
+    if (h === covered.current || !cover.current) return;
+    covered.current = h;
+    cover.current.style.height = `${h}px`;
+  };
+  const laid = useRef<HTMLElement | null>(null);
+  const dropHead = () => {
+    if (!laid.current) return;
+    laid.current.removeAttribute('data-lines');
+    laid.current = null;
+  };
+  const wholeLines = () => {
+    lines.current = 0;
+    const sc = scroller.current;
+    const chat = sc?.parentElement;
+    if (!sc || !chat) return;
+    const box = chat.getBoundingClientRect();
+    // (the column of words: the content's box less its own gutters, which on a tablet hold the column's margins)
+    const c = content.current ?? sc;
+    const cr = c.getBoundingClientRect();
+    const pad = parseFloat(getComputedStyle(c).paddingLeft) || 20;
+    const xs = probeXs(cr.left + pad - 20, cr.width - 2 * (pad - 20));
+    const head = chat.querySelector<HTMLElement>('.chat-head');
+    // review r10 M2: never while a turn streams under a following view: a line passes every moment there, and the
+    // stillness between two lines laid the edge and dropped it again; the soft fade stays until the turn rests
+    if (head && !headMayLay({ busy: busyRef.current, following: atBottom.current })) dropHead();
+    else if (head) {
+      const edge = head.getBoundingClientRect().bottom;
+      const h = headCover(edge, sc.scrollTop > 2 ? lineAt(sc, xs, edge + 1) : null);
+      head.style.setProperty('--head-cover', `${h.cover}px`);
+      head.style.setProperty('--head-fade', `${h.fade}px`);
+      head.toggleAttribute('data-lines', true);
+      laid.current = head;
+    }
+    const foot = chat.querySelector<HTMLElement>('.chat-foot');
+    if (foot && cover.current) {
+      const pane = foot.getBoundingClientRect().top;
+      footBase.current = box.bottom - pane;
+      const gap = sc.scrollHeight - sc.scrollTop - sc.clientHeight;
+      // at the end nothing passes under the bar: the last line stands clear of it
+      const zone = plainZone({ gap, jump: jumpShown.current, following: atBottom.current });
+      putCover(coverHeight(footBase.current, zone ? footCover(pane, zone, lineAt(sc, xs, pane - zone)) : 0));
+    }
+  };
+  /** The measure, asked for again: the laid edge stays as it is meanwhile. */
+  const restLines = (ms = 180) => {
+    window.clearTimeout(lines.current);
+    lines.current = window.setTimeout(wholeLines, ms);
+  };
+  const settleLines = () => {
+    // While the conversation moves (a scroll, a stream's follow) no line stands still to end on: the head keeps its
+    // soft fade, under which a passing line dims whole (a clean edge there sliced glyphs in two as they passed).
+    dropHead();
+    restLines();
+  };
+  /**
+   * review r10 M3: while the view moves the ink over the bar is its plain zone, written here once a frame with no
+   * probe and no layout read: gone at the end (after the jump key it cut the newest line until the view had stood
+   * still), the key's zone from the key's first frame (S2: the key never stands on words). The extension to a line's
+   * edge is the at-rest measure's alone.
+   */
+  const moveCover = (gap: number) => {
+    if (footBase.current === null) return;
+    putCover(coverHeight(footBase.current, plainZone({ gap, jump: jumpShown.current, following: atBottom.current })));
+  };
+  const linesApi = useRef({ settle: settleLines, rest: () => restLines(), after: (_ms: number) => {} });
+  linesApi.current = {
+    settle: settleLines,
+    rest: () => restLines(),
+    after: (ms: number) => {
+      // (the pane's place is stale until then)
+      window.clearTimeout(late.current);
+      late.current = window.setTimeout(wholeLines, ms);
+    },
+  };
+  useEffect(() => () => window.clearTimeout(late.current), []);
+  // (a turn that ended under a following view: the edge it was not given while it streamed is laid now)
+  useEffect(() => {
+    if (!busy) linesApi.current.rest();
+  }, [busy]);
+  useEffect(() => () => window.clearTimeout(lines.current), []);
   const frame = useRef(0);
   // While the person moves the conversation, the prompt bar drops its blur (drawn again every frame otherwise); at rest it is
   // glass again. The follow's own scroll never sheds it (cook r09): only the field lies under the bar then, so the pane
@@ -567,10 +699,13 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
   const moving = useRef(0);
   const onScroll = () => {
     if (!frame.current) frame.current = requestAnimationFrame(measure);
+    settleLines();
     const chat = scroller.current?.parentElement;
     if (!chat) return;
     // (r09 review #1: whatever `moving` says: after a touch the follow's own scroll kept the bar opaque for the stream)
     if (Math.abs((scroller.current?.scrollTop ?? 0) - travel.current.wrote) < 1) return;
+    // (the reader's own scroll, a momentum's too: when it last moved the view)
+    touch.current.moved = performance.now();
     if (!moving.current) chat.setAttribute('data-moving', '');
     clearTimeout(moving.current);
     moving.current = window.setTimeout(() => {
@@ -593,7 +728,9 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
     const newest = r.hi >= ks.length && !gappedRef.current;
     atBottom.current = keepsEnd(atBottom.current, { gap, newest, byHand, top: el.scrollTop, lastTop: lastTop.current });
     lastTop.current = el.scrollTop;
-    setShowJump(gap > 600 || !newest);
+    jumpShown.current = gap > 600 || !newest;
+    setShowJump(jumpShown.current);
+    moveCover(gap);
     if (el.scrollTop - sp.top < 600 && !anchor.current) {
       if (r.lo > 0) {
         anchor.current = { h: el.scrollHeight, top: el.scrollTop };
@@ -818,7 +955,7 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
       data-head-scroller
       ref={scroller}
       onScroll={onScroll}
-      onTouchStart={() => (touch.current.down = true)}
+      onTouchStart={pressed}
       onTouchEnd={lifted}
       onTouchCancel={lifted}
     >
@@ -862,6 +999,8 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
         <div className="thread-foot" aria-hidden />
       </div>
     </div>
+      {/* cook r10: the ink over the bar, laid to a whole line's edge at rest (lib/whole-lines.ts) */}
+      <i className="thread-cover" ref={cover} aria-hidden />
       {/* The jump key has its own lane: over the foot's light, above the prompt bar's right end (2.35). */}
       <AnimatePresence>
         {showJump && (
