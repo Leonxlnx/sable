@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { STANDARD_SPEED, type Effort, type ModeInfo, type ModeTone, type ProviderId } from '@shared/protocol';
 import { effortName } from '@desk/lib/models';
 import { haptic } from '@m/lib/native';
+import { onKeyboard } from '@m/lib/keyboard';
 import { sheetModelName } from '@m/lib/chat-rules';
 import { Icon, type IconName } from '@m/ui/icons';
 import { PROVIDER_NAME, ProviderMark } from '@m/ui/marks';
@@ -107,6 +108,9 @@ export function ModelPhrase({ model, effort, levels, open, onOpen }: { model?: s
     </button>
   );
 }
+
+/** Where a tablet's model panel stands: its foot 8 px over the top of the pane that opened it (px from the window's lower edge). */
+export const mpFoot = (innerHeight: number, paneTop: number) => Math.round(innerHeight - paneTop + 8);
 
 /**
  * The phrase's words, which change as the desktop's chip does (Chip.tsx, reel.ts): the layout takes the
@@ -251,12 +255,36 @@ export function ModelSheet({ open, onClose, s }: { open: boolean; onClose: () =>
   const name = sheetModelName(s.modelName, s.models, s.model);
   // cook r09: where the panel stands on a tablet, 8 px over the pane that opened it (base.css `.mp-sheet`): read from
   // the pane when it opens, never reckoned from a height the pane may not have.
+  // 0.3.2 review #4: measured again when the keyboard's lift or the viewport changes. Opened while typing, the pane
+  // was read lifted over the keyboard; the sheet takes the focus, the keyboard goes, and the panel stood a keyboard's
+  // height over its chip. (The pane rides the keyboard on a transition: read at the change and once it has ended.)
   useLayoutEffect(() => {
     if (!open) return;
-    const pane = document.querySelector('.composer');
     const root = document.documentElement;
-    if (pane) root.style.setProperty('--mp-foot', `${Math.round(window.innerHeight - pane.getBoundingClientRect().top + 8)}px`);
-    return () => void root.style.removeProperty('--mp-foot');
+    let late = 0;
+    const measure = () => {
+      // (the screen on top is the last in the page: a covered screen may keep its pane mounted)
+      const panes = document.querySelectorAll('.composer');
+      const pane = panes[panes.length - 1];
+      if (pane) root.style.setProperty('--mp-foot', `${mpFoot(window.innerHeight, pane.getBoundingClientRect().top)}px`);
+    };
+    const again = (ms = 0) => {
+      measure();
+      window.clearTimeout(late);
+      late = window.setTimeout(measure, ms + 40);
+    };
+    measure();
+    const offKeyboard = onKeyboard((_lift, _prev, ms) => again(ms));
+    const onSize = () => again(0);
+    window.addEventListener('resize', onSize);
+    window.visualViewport?.addEventListener('resize', onSize);
+    return () => {
+      window.clearTimeout(late);
+      offKeyboard();
+      window.removeEventListener('resize', onSize);
+      window.visualViewport?.removeEventListener('resize', onSize);
+      root.style.removeProperty('--mp-foot');
+    };
   }, [open]);
   return (
     <Sheet

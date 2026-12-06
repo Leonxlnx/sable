@@ -20,6 +20,7 @@ import { closeOpenMarks, closesNext, diffLines, renderMarkdown, settledCut } fro
 import { writeHead } from '@m/lib/write-head';
 import { steadyTail, useSmoothLength } from '@desk/features/timeline/smooth';
 import { cutBefore, openCell, paceText } from '@m/lib/pace-text';
+import { liveKey, setLiveShown, useLiveShown } from '@m/lib/live-shown';
 import { haptic, openExternal, shareText } from '@m/lib/native';
 import { turnFiles, turnSummary } from '@m/lib/turn-summary';
 import { wholeText } from '@m/lib/whole-text';
@@ -527,16 +528,18 @@ const RunPiece = memo(function RunPiece({ sid, p, fold, settled, open, multi, ne
 /** A run of steps between two texts: nothing while folded (not even mounted), a card of rows when opened. */
 const Run = memo(function Run({ sid, ids, open, skip }: { sid: string; ids: string[]; open: boolean; /** The live checkpoint's segment: the lead-in its line is titled after is not said again as a row (cook r09). */ skip?: Segment }) {
   // r09 review #4: hidden only while the live line says it (waiting on you, several sub-agents or a title held while
-  // the agent writes, the line says something else, and the sentence stands here)
-  const [held] = useState(() => ({ title: '' }));
-  const line = useMemo(() => (skip ? liveSelector(sid, skip, ids, held) : null), [sid, skip, ids, held]);
+  // the agent writes, the line says something else, and the sentence stands here). 0.3.2 review #7: "says" is the
+  // title the line DRAWS (it holds each for a moment, lib/live-shown.ts), never the selector's value this instant:
+  // the lead-in whose words the line shows is the one left out, whether or not it is still the current one.
+  const said = useLiveShown(skip ? liveKey(sid, skip.key) : '');
   const lead = useStore((s) => {
-    if (!line || !open || !skip) return '';
+    if (!said || !open || !skip) return '';
     const items = sessionData(s, sid).items;
-    const id = currentLeadId(items, skip, ids);
-    if (!id) return '';
-    const [waiting, , ...title] = line(s).split('|');
-    return waiting === '0' && title.join('|') === leadTitle((items[id] as TextItem).text) ? id : '';
+    for (let i = ids.length - 1; i >= 0; i--) {
+      const it = items[ids[i]];
+      if (it?.type === 'text' && leadTitle((it as TextItem).text) === said) return ids[i];
+    }
+    return '';
   });
   const shown = useMemo(() => (lead ? ids.filter((id) => id !== lead) : ids), [ids, lead]);
   return (
@@ -847,6 +850,10 @@ function LiveLine({ sid, seg, run, from, open, onToggle }: { sid: string; seg: S
   const waiting = w === '1';
   const quiet = useLinger(q === '1', QUIET_LINGER_MS);
   const title = useHeld(rest.join('|'), TITLE_HOLD_MS);
+  // (the opened steps leave out the lead-in this line draws: lib/live-shown.ts)
+  const lineKey = liveKey(sid, seg.key);
+  useLayoutEffect(() => setLiveShown(lineKey, waiting ? '' : title), [lineKey, waiting, title]);
+  useLayoutEffect(() => () => setLiveShown(lineKey, null), [lineKey]);
   const elapsed = since === undefined ? 0 : now - since;
   const steps = run?.count ?? 0;
   // A step joins the run as a new run object: the word is read again only then (the desktop's live line).

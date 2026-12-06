@@ -261,7 +261,10 @@ export function Field({
     // The stage is seen whole, so its cells are finer; it draws only the rows its light reaches (`lit`).
     // cook r09: a cell at the phone's own scale on a wide screen too (a tablet, the split layout): 2 CSS px there read
     // as static noise beside a column of words, one more px keeps the grain of the phone's dither (`fieldCell`).
-    const CELL = fieldCell(!!(live.current.stage || live.current.band || live.current.fine || live.current.ridge), window.innerWidth || 0);
+    // 0.3.2 review #8: read again at every resize (`cellNow`): a mounted screen that crossed 700 px (a rotation, a
+    // split window) kept the grain of the width it was made at until it was mounted again.
+    const cellNow = () => fieldCell(!!(live.current.stage || live.current.band || live.current.fine || live.current.ridge), window.innerWidth || 0);
+    let CELL = cellNow();
     // Rows that can show light, as [from, to) ranges: the rest of the canvas is never touched.
     let lit: [number, number][] = [];
     // The whole image goes to the canvas once after the shape changed (rows that went dark are cleared).
@@ -536,6 +539,7 @@ export function Field({
 
     const resize = () => {
       const r = canvas.getBoundingClientRect();
+      CELL = cellNow();
       box = { left: r.left, top: r.top, width: Math.max(1, r.width), height: Math.max(1, r.height) };
       cols = Math.max(1, Math.ceil(r.width / CELL));
       rows = Math.max(1, Math.ceil(r.height / CELL));
@@ -871,7 +875,7 @@ export function Field({
     // Its first report is the size just drawn (a second shaping and drawing in the chat's opening task): only a new size draws again.
     const ro = new ResizeObserver(() => {
       const r = canvas.getBoundingClientRect();
-      if (Math.ceil(r.width / CELL) === cols && Math.ceil(r.height / CELL) === rows) {
+      if (cellNow() === CELL && Math.ceil(r.width / CELL) === cols && Math.ceil(r.height / CELL) === rows) {
         box = { left: r.left, top: r.top, width: Math.max(1, r.width), height: Math.max(1, r.height) };
         return;
       }
