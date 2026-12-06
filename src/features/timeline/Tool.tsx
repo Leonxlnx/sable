@@ -15,7 +15,8 @@ import { planTitle } from './plan-title';
 import { useTimeline, useWholeAhead, useWholeOpen } from './ctx';
 import { ToolDetails } from './ToolDetails';
 import { errorText, hasDetails, rowText } from './step-row';
-import { widgetFailed } from '@shared/widget';
+import { widgetFailed, widgetRedrawn } from '@shared/widget';
+import { useStore } from '@/state/store';
 import { isActive, partialJsonString, shortDuration, useTick } from './util';
 
 /** Live seconds for a running call. Hidden for the first two seconds: most calls are done by then. */
@@ -121,7 +122,16 @@ function useDevServer(item: ToolItem) {
 }
 
 function ToolRow({ item }: { item: ToolItem }) {
-  const { cwd, home } = useTimeline();
+  const { cwd, home, sessionId } = useTimeline();
+  // A widget call that showed nothing, drawn again by a later call of the same title in its turn: its step
+  // says so (one scan of the turn after it, and only for such a rare row; every other row reads false).
+  const failedWidget = item.kind === 'widget' && widgetFailed(item);
+  const redrawn = useStore((s) => {
+    if (!failedWidget) return false;
+    const d = s.data[sessionId];
+    const list = d && (item.parentId ? d.children[item.parentId] : d.roots);
+    return !!list && widgetRedrawn(list, d.items, item.id);
+  });
   const [choice, setChoice] = useState<boolean | null>(null);
   const expandable = hasDetails(item);
   const open = expandable && (choice ?? autoOpen(item));
@@ -132,7 +142,7 @@ function ToolRow({ item }: { item: ToolItem }) {
   useJumpOpen((r) => stepOf(r.scope) === item.id, () => setChoice(true), item.kind === 'edit' || item.kind === 'write');
   const active = isActive(item);
   const icon = TOOL_ICON[item.kind] ?? TOOL_ICON.other;
-  const t = rowText(item, cwd, home);
+  const t = rowText(item, cwd, home, redrawn);
   const error = errorText(item);
   // Only a command that runs a while opens its window (with the seconds, after 2 s): a quick one
   // never flashes it open and shut under the reader.
@@ -143,7 +153,7 @@ function ToolRow({ item }: { item: ToolItem }) {
 
   return (
     // A widget call that showed nothing is a quiet step (shared/widget.ts): never the red mark of a failure.
-    <div className="tool" data-status={item.kind === 'widget' && widgetFailed(item) ? 'done' : item.status} data-open={open || undefined} data-server={server ? '' : undefined}>
+    <div className="tool" data-status={failedWidget ? 'done' : item.status} data-open={open || undefined} data-server={server ? '' : undefined}>
       <button type="button" className="row-btn tool-row" aria-expanded={expandable ? open : undefined} data-static={!expandable || undefined} tabIndex={expandable ? undefined : -1} onPointerDown={expandable && !open ? ahead : undefined} onClick={() => expandable && setChoice(!open)}>
         <span className="tool-icon">
           <Icon name={icon.icon} size={14} />
