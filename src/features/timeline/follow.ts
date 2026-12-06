@@ -54,7 +54,7 @@ export function glideFrame(g: Glide, top: number, target: number, w: number, dt:
  * rows built above), the end and what stands at it keep their place as before. More than half a view
  * is no growth to follow (a whole block of history).
  */
-export function endFollow(moved: number, prevAt: number | null, nowAt: number | null, view: number): number {
+export function endFollow(moved: number, prevAt: number | null, nowAt: number | null, view: number, exact = false): number {
   if (prevAt === null || nowAt === null) return 0;
   const shift = nowAt - prevAt;
   if (Math.abs(shift) > SHIFT_FOLD) return 0;
@@ -69,11 +69,11 @@ export function endFollow(moved: number, prevAt: number | null, nowAt: number | 
   // growth, an older turn above the view that got 28.6 px shorter was followed by 0.6 px and the text in
   // view slid by a device pixel and back, again and again while it settled (150%, measured).
   // So with the words where they were (a change above the view of 0.5 to 1 px whose effect on their whole-pixel
-  // offset rounded to nothing was followed by that fraction: the same slide and back). A whole pixel at the
-  // end is growth, though it reads a few hundredths short (the room above the conversation takes a fraction
-  // with every change): the conversation's last line closing a pixel a frame was no longer followed at a
-  // threshold of 1 and stepped the text down, 0.3 to 0.96 px in each of 2 to 7 frames (measured, sequence 2A).
-  if (Math.abs(grew) < ROUNDING || Math.abs(grew) > view * 0.5) return 0;
+  // offset rounded to nothing was followed by that fraction: the same slide and back). Where both places
+  // were read as fractions (`exact`, `wordsPlace`) nothing is rounded: what is left is growth, also under a
+  // pixel. A threshold of a pixel there let the last line closing a pixel a frame at a turn's end step the
+  // settled text down, one device pixel in each of 1 to 7 frames (measured, sequence 2A).
+  if (Math.abs(grew) < (exact ? EXACT : ROUNDING) || Math.abs(grew) > view * 0.5) return 0;
   return grew;
 }
 
@@ -183,8 +183,21 @@ export function endStiffness(from: number): number {
   return Math.min(END_W_MAX, END_W * (a / END_EASY));
 }
 
-/** Under this (px) a difference between how far the view moved and how far the words did is rounding, in both directions and whether the words moved or not. */
+/** Under this (px) a difference between how far the view moved and how far the words did is rounding, where a place was read in whole pixels. */
 const ROUNDING = 0.9;
+/** The same where both places were read as fractions: a few layout units (1/64 px) of two box reads. */
+const EXACT = 0.1;
+
+/**
+ * Where some words stand in the conversation's own layout, as a fraction where that can be read
+ * (Timeline.tsx `placeOf`): `whole` from offsets (whole pixels, no transform), `drawn` their box's top
+ * less the conversation's (fractions; a glide on the conversation itself cancels out, one on a row
+ * between them does not). Within a pixel of each other nothing between them is drawn off its place, and
+ * the fraction is the layout's own; else the offsets stand, marked as rounded.
+ */
+export function wordsPlace(whole: number, drawn: number): { at: number; exact: boolean } {
+  return Math.abs(drawn - whole) < 1 ? { at: drawn, exact: true } : { at: whole, exact: false };
+}
 
 /** How far (px) they may have moved for what grew below them to be followed still: a frame of a fold gathering above, not a block changed above. */
 const SHIFT_FOLD = 32;

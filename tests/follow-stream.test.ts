@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { drawnY, followY, glideY, springAt, springPath } from '../src/features/composer/stack-glide';
-import { END_W, END_W_MAX, endFollow, endMoved, endStiffness, pinTarget, travelledInSight } from '../src/features/timeline/follow';
+import { END_W, END_W_MAX, endFollow, endMoved, endStiffness, pinTarget, travelledInSight, wordsPlace } from '../src/features/timeline/follow';
 import { steadyTail } from '../src/features/timeline/smooth';
 
 /** An element whose animations are recorded; each runs on the given start time. */
@@ -303,4 +303,30 @@ describe('the review of the follow (cook r03, findings 1, 2, 6, 7)', () => {
     expect(src).toContain('if (stuck.current) { if (resized) pin();');
   });
 
+});
+
+describe('the words’ place read as a fraction (follow.ts wordsPlace, endFollow exact; the 2A residual)', () => {
+  it('takes the box’s fraction where nothing is drawn off its place, the offsets where a row glides', () => {
+    expect(wordsPlace(2933, 2933.37)).toEqual({ at: 2933.37, exact: true });
+    expect(wordsPlace(2933, 2932.52)).toEqual({ at: 2932.52, exact: true });
+    // A steered row gliding 60 px from where its card stood: its box says nothing of the layout.
+    expect(wordsPlace(2933, 2993.4)).toEqual({ at: 2933, exact: false });
+  });
+  it('a change under a pixel above the words is never growth: what the view moved is what the words moved', () => {
+    // 0.6, 0.8 and 28.615 px above the view; the scroll and the room above the conversation followed exactly.
+    for (const f of [0.6, 0.8, -0.67, -28.615]) expect(endFollow(f, 3000.25, 3000.25 + f, 700, true)).toBe(0);
+    // In whole pixels the same 0.8 px read as growth unless the threshold swallowed a pixel.
+    expect(endFollow(0.8, 3000, 3000, 700)).toBe(0);
+  });
+  it('growth under a pixel at the end is growth: the last line closing 0.8 px a frame is followed, not stepped', () => {
+    // 125%: the scroll goes down a device pixel (0.8 px) a frame, the words stand where they stood.
+    expect(endFollow(-0.8, 3000.25, 3000.25, 700, true)).toBe(-0.8);
+    expect(endFollow(-0.667, 3000.25, 3000.25, 700, true)).toBeCloseTo(-0.667, 6);
+    expect(endFollow(endMoved(11803, 0.53, { scroll: 11804, snap: 0.5 }), 2933.4, 2933.4, 700, true)).toBeCloseTo(-1.03, 6);
+    // Two box reads differ by a layout unit or two: that is not growth.
+    expect(endFollow(0.03, 3000.25, 3000.25, 700, true)).toBe(0);
+    expect(endFollow(22, 3000.25, 3000.266, 700, true)).toBeCloseTo(21.984, 6);
+    // One place rounded (a glide ran): the rounded rule.
+    expect(endFollow(-0.8, 3000, 3000, 700, false)).toBe(0);
+  });
 });

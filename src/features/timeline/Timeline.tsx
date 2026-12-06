@@ -19,7 +19,7 @@ import { keptAt } from './build-window';
 import { DOCK_GLIDE_EASE, takeCardLeft, takeTrayMoved } from '@/features/session/dock-glide';
 import { cardTop } from '@/features/session/dock-top';
 import { drawnY, followOwed, followY, frameTime, glideMs, glideY, RISE, riseMs, type FollowLimit } from '@/features/composer/stack-glide';
-import { END_EASY, INTENT_MS, endFollow, endMoved, endSnap, endStiffness, followsByGlide, frameWheel, glideFrame, openHold, sendFollower, pinTarget, tailGlide, tailPlace, travelledInSight, unheardReader } from './follow';
+import { END_EASY, INTENT_MS, endFollow, endMoved, endSnap, endStiffness, followsByGlide, frameWheel, glideFrame, openHold, sendFollower, pinTarget, tailGlide, tailPlace, travelledInSight, unheardReader, wordsPlace } from './follow';
 import { waitForRoom } from './smooth';
 import { drawnOff } from './gather';
 import { useStaged } from '@/features/session/staged';
@@ -52,8 +52,18 @@ function lastWords(tg: Element): HTMLElement {
   return all[all.length - 1] ?? (tg as HTMLElement);
 }
 
-/** Where some words stood in the conversation's own layout. */
-type Mark = { el: HTMLElement; at: number };
+/** Where some words stood in the conversation's own layout (`exact`: read as a fraction, follow.ts `wordsPlace`). */
+type Mark = { el: HTMLElement; at: number; exact: boolean };
+
+/**
+ * `el`'s place in the conversation's layout for the follow's comparison: its offsets, and where nothing
+ * between it and the conversation is drawn off its place, the fraction its box gives (two box reads after
+ * the layout, in the conversation's own pixels). Whole pixels alone could not tell a change under a pixel
+ * above the words from growth below them. Reads only.
+ */
+function placeOf(el: HTMLElement, inner: HTMLElement): { at: number; exact: boolean } {
+  return wordsPlace(layoutTop(el, inner), (el.getBoundingClientRect().top - inner.getBoundingClientRect().top) / uiZoom());
+}
 
 /** The conversation's last turn (`.tg`), or null. Reads only. */
 function lastTurn(inner: HTMLElement): Element | null {
@@ -78,7 +88,7 @@ function newestWords(inner: HTMLElement): Mark[] {
   const head = tg.querySelector<HTMLElement>('.user-card');
   return [last, before && lastWords(before), head !== last && head]
     .filter((el): el is HTMLElement => !!el)
-    .map((el) => ({ el, at: layoutTop(el, inner) }));
+    .map((el) => ({ el, ...placeOf(el, inner) }));
 }
 
 /**
@@ -581,7 +591,8 @@ export function Timeline({ sessionId }: { sessionId: string }) {
           mark = prevWords.slice(1).find((m) => m.el.isConnected && !take.row.contains(m.el)) ?? null;
         }
       }
-      const d = endFollow(endMoved(el.scrollTop, snap, prevView), mark?.at ?? null, mark ? layoutTop(mark.el, inner) : null, el.clientHeight);
+      const now = mark ? placeOf(mark.el, inner) : null;
+      const d = endFollow(endMoved(el.scrollTop, snap, prevView), mark?.at ?? null, now?.at ?? null, el.clientHeight, !!mark?.exact && !!now?.exact);
       const stands = d ? standsAtEnd(inner) : null;
       if (stands !== 'tail' && followsByGlide({ d, live: live.current, opening: opening.quiet(), reduced: reducedMotion() }) && !heldLive(inner, el)) {
         // The live line keeps its place on screen while what grew above it rises (r02: the conversation
