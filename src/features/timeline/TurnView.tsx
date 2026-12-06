@@ -19,6 +19,7 @@ import { REVEAL_EVENT, rootOf, type RevealDetail } from './reveal';
 import { foldedTurn } from './changes';
 import { Tail } from './Tail';
 import { TurnFoot } from './Turn';
+import { groupMarks, QuietStamps } from './group-marks';
 import { checkpointStart, earlyWords, liveBelowCards, runSpan, shapeIndex, startingTurn, turnsIndex, type Group, type Segment, type StepsChunk, type TurnGroup } from './turns';
 import { stabilize, type Kept } from './stabilize';
 import { leadTitle } from './lead-in';
@@ -139,6 +140,9 @@ export const TurnList = memo(function TurnList({ ids }: { ids: string[] }) {
     return stabilize(startingTurn(grouping(ids, shape, busy, checkOf), ids, shape, busy), cache, kept);
   }, [grouping, cache, kept, ids, shape, busy, sessionId]);
   const groups = layout.groups;
+  // One row of acts and one time per group: the person's turn and the turns the agent began by itself after
+  // it (group-marks.ts). Read once per grouping, as the turns are.
+  const marks = useMemo(() => groupMarks(useStore.getState().data[sessionId]?.items ?? emptyIndex, groups), [groups, sessionId]);
   const running = busy && groups.some((g) => g.kind === 'turn' && g.state === 'running');
   // A sent message's stand-in stands at the end with its own live line (StandIn.tsx): the conversation's
   // last line would say the same above it. From home it stood there for the first frames, "Starting"
@@ -406,7 +410,7 @@ export const TurnList = memo(function TurnList({ ids }: { ids: string[] }) {
       continue;
     }
     const g = groups[i];
-    rows.push(g.kind === 'item' ? <ItemRow key={g.key} id={g.id} /> : <TurnView key={g.key} turn={g} />);
+    rows.push(g.kind === 'item' ? <ItemRow key={g.key} id={g.id} /> : <TurnView key={g.key} turn={g} handsOn={marks.handed.has(g.key)} />);
   }
 
   return (
@@ -416,7 +420,7 @@ export const TurnList = memo(function TurnList({ ids }: { ids: string[] }) {
           {SKELETON}
         </div>
       )}
-      {rows}
+      <QuietStamps.Provider value={marks.quiet}>{rows}</QuietStamps.Provider>
       {layout.queued.map((id) => (
         <ItemRow key={id} id={id} />
       ))}
@@ -465,7 +469,7 @@ const SKELETON = (
  * turns into the summary): a piece folds by closing a wrapper of its own, so nothing is made again
  * when a checkpoint closes or the turn ends.
  */
-const TurnView = memo(function TurnView({ turn }: { turn: TurnGroup }) {
+const TurnView = memo(function TurnView({ turn, handsOn = false }: { turn: TurnGroup; handsOn?: boolean }) {
   const { sessionId, live, stuck } = useTimeline();
   const last = turn.segments.length - 1;
   const running = turn.state === 'running';
@@ -553,7 +557,7 @@ const TurnView = memo(function TurnView({ turn }: { turn: TurnGroup }) {
     <section ref={box} className="tg" data-state={turn.state} data-turn={turn.key} data-open={open || undefined} style={standIn ? { containIntrinsicSize: `auto ${standIn}px` } : undefined}>
       {rows}
       {turn.early && <EndedEarly turn={turn} />}
-      <TurnFoot turn={turn} />
+      <TurnFoot turn={turn} handsOn={handsOn} />
       {turn.checks?.map((id) => (
         <ItemRow key={id} id={id} />
       ))}

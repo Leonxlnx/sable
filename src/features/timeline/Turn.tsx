@@ -23,6 +23,7 @@ import { responseText, turnShows, type TurnGroup } from './turns';
 import { endedParts } from './util';
 import { useDay } from '@/lib/day';
 import { goneAddresses, previewGone, servingSteps } from './preview-live';
+import { commandOnly } from './group-marks';
 
 const textOf = (it: TimelineItem | undefined) => (it?.type === 'text' ? it.text.trim() : '');
 
@@ -61,21 +62,15 @@ function previewsOf(items: Record<string, TimelineItem>, turn: TurnGroup) {
   return previewTargets(texts);
 }
 
-/**
- * A turn that is only a command the person ran in the agent's own terminal (a slash command, `!` output)
- * with nothing the agent wrote: its output stands, with no Copy and Fork of its own under it.
- */
-export function commandOnly(items: Record<string, TimelineItem | undefined>, turn: TurnGroup): boolean {
-  const head = items[turn.key];
-  if (head?.type !== 'user' || syntheticOf(head)?.role !== 'command') return false;
-  return !turn.ids.some((id) => items[id]?.type === 'text');
-}
+/** A turn that is only a command the person ran in the agent's own terminal (group-marks.ts, where the group rules live). */
+export { commandOnly };
 
 /**
  * Under a turn's answer: Preview controls for local pages it started or mentioned, "Try again"
- * after a failure, and on hover what the turn cost and a copy of the response.
+ * after a failure, and on hover what the turn cost and a copy of the response. `handsOn`: a later turn
+ * of its group (a notification the agent took up) holds Copy and Fork (group-marks.ts).
  */
-export const TurnFoot = memo(function TurnFoot({ turn }: { turn: TurnGroup }) {
+export const TurnFoot = memo(function TurnFoot({ turn, handsOn = false }: { turn: TurnGroup; handsOn?: boolean }) {
   const { sessionId } = useTimeline();
   const end = useItem<TurnItem>(turn.end ?? '');
   const settled = turn.state !== 'running';
@@ -123,10 +118,11 @@ export const TurnFoot = memo(function TurnFoot({ turn }: { turn: TurnGroup }) {
   const items = () => useStore.getState().data[sessionId]?.items ?? emptyIndex;
   const failed = turn.state === 'failed';
   const errorShown = turn.segments.some((s) => s.errors.length > 0);
-  // Every answer keeps its own Copy and Fork (0.2.31), a notification's too: only a command's output with
-  // nothing the agent wrote (a slash command, `!` output) has none.
+  // Copy and Fork stand once per group, under its newest settled answer (group-marks.ts): a turn whose
+  // group goes on in a notification the agent took up hands them on; a command's output with nothing the
+  // agent wrote (a slash command, `!` output) has none.
   const ranOnly = commandOnly(items(), turn);
-  const hasAnswer = answered && !ranOnly;
+  const hasAnswer = answered && !ranOnly && !handsOn;
 
   // What "Try again" sends: the turn's message, or a slash command as it was typed. A turn a
   // notification opened (a background task finished) has nothing of the person's to send again.
@@ -157,8 +153,9 @@ export const TurnFoot = memo(function TurnFoot({ turn }: { turn: TurnGroup }) {
   // booked only a cost) shows no figures either: "$0.10" alone under a message reads as a fault.
   const shown = answered || turnShows(turn);
   if (!previews.length && !retryShown && !errorShownHere && (!shown || !parts.length) && !answered && !compareShown && turn.state !== 'interrupted') return null;
-  // A command's output alone (no Copy and Fork): no empty line of hover figures under it either.
-  if (ranOnly && !previews.length && !retryShown && !errorShownHere && !canCheck && !compareShown && turn.state !== 'interrupted') return null;
+  // A command's output alone, or a turn that handed its Copy and Fork on: no bare line of hover figures
+  // between an answer and the next notification either.
+  if ((ranOnly || handsOn) && !previews.length && !retryShown && !errorShownHere && !canCheck && !compareShown && turn.state !== 'interrupted') return null;
   // When the turn ended: with its facts in its foot, inside the column, at every width. A text carries
   // no time of its own (out in the margin it hung outside the column's edge); a running turn has none yet.
   const when = end?.type === 'turn' && end.ts ? endedParts(end.ts) : null;
