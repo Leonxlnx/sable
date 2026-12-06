@@ -75,6 +75,8 @@ describe('the ink ends on a whole line', () => {
     expect(fn).toContain('cover.current.style.height =');
     // at the conversation's end nothing is covered; the tall zone only while the key shows
     expect(fn).toContain('const zone = gap < 2 ? 0 : jumpShown.current ? FOOT_ZONE : FOOT_NEAR;');
+    // while it moves the head keeps its soft fade: the whole-line edge is laid at rest only
+    expect(chat).toMatch(/const settleLines = \(\) => \{[\s\S]{0,420}laid\.current\.removeAttribute\('data-lines'\);/);
     // never an inherited value on the conversation
     expect(fn).not.toMatch(/chat\.style\.setProperty|documentElement/);
     const css = src('styles/chat.css');

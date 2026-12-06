@@ -618,6 +618,7 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
       head.style.setProperty('--head-cover', `${h.cover}px`);
       head.style.setProperty('--head-fade', `${h.fade}px`);
       head.toggleAttribute('data-lines', true);
+      laid.current = head;
     }
     const foot = chat.querySelector<HTMLElement>('.chat-foot');
     if (foot && cover.current) {
@@ -629,7 +630,14 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
       cover.current.style.height = up ? `${Math.round(box.bottom - pane + up + GAP_FADE)}px` : '0px';
     }
   };
+  const laid = useRef<HTMLElement | null>(null);
   const settleLines = () => {
+    // While the conversation moves (a scroll, a stream's follow) no line stands still to end on: the head keeps its
+    // soft fade, under which a passing line dims whole (a clean edge there sliced glyphs in two as they passed).
+    if (laid.current) {
+      laid.current.removeAttribute('data-lines');
+      laid.current = null;
+    }
     window.clearTimeout(lines.current);
     lines.current = window.setTimeout(wholeLines, 180);
   };
