@@ -322,6 +322,23 @@ describe('touch, the keyboard and the drawer', () => {
     expect(css).toMatch(/calc\(var\(--gap\) \+ var\(--web-sab, 0px\)\)/);
     expect(css).not.toMatch(/\b\d+vh\b/);
     const vp = readFileSync('src/web/viewport.ts', 'utf8');
-    expect(vp).toMatch(/keyboardUp\(h, window\.innerHeight\) \? '0px' : 'env\(safe-area-inset-bottom, 0px\)'/);
+    expect(vp).toMatch(/const up = keyboardUp\(h, window\.innerHeight\);/);
+    expect(vp).toMatch(/up \? '0px' : 'env\(safe-area-inset-bottom, 0px\)'/);
+  });
+
+  // Round 9 (T03k): with the keys up a wide tablet kept the sidebar beside a chat 500 px tall.
+  it('folds the sidebar while the keyboard is up and brings it back only if the keyboard folded it', async () => {
+    const { keysSidebar } = await import('../src/web/viewport');
+    // Up with the sidebar open: it folds, and the keys going brings it back.
+    const up = keysSidebar(true, false, true, false);
+    expect(up).toEqual({ open: false, folded: true });
+    expect(keysSidebar(false, true, up.open, up.folded)).toEqual({ open: true, folded: false });
+    // Up with the sidebar closed: nothing changes either way.
+    expect(keysSidebar(true, false, false, false)).toEqual({ open: false, folded: false });
+    expect(keysSidebar(false, true, false, false)).toEqual({ open: false, folded: false });
+    // Opened by the person while the keys are up: theirs, it stays when the keys go.
+    const mine = keysSidebar(true, true, true, true);
+    expect(mine).toEqual({ open: true, folded: false });
+    expect(keysSidebar(false, true, true, mine.folded)).toEqual({ open: true, folded: false });
   });
 });
