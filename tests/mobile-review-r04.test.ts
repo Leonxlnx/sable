@@ -127,7 +127,7 @@ describe('#2 following the newest line: only the person\'s own scroll lets go', 
   it('a finger that held the travel lets it go on once it lifts', () => {
     const chat = src('screens/Chat.tsx');
     expect(chat).toContain('onTouchEnd={lifted}');
-    expect(chat).toContain('travel.current.cut = touch.current.down;');
+    expect(chat).toContain('travel.current.cut = gestureHolds(touch.current);');
   });
 });
 

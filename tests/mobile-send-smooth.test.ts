@@ -112,7 +112,8 @@ describe('the view travels to the newest line', () => {
     const chat = src('mobile/src/screens/Chat.tsx');
     expect(chat).toMatch(/if \(atBottom\.current\) followEnd\(\);/);
     expect(chat).toMatch(/\(!busyRef\.current && !tr\.raf\) \|\| left > FOLLOW_JUMP \|\| reduced\(\)/);
-    expect(chat).toMatch(/!atBottom\.current \|\| touch\.current\.down\) return;/);
+    // (0.3.2 review #1: a finger down or an upward drag's momentum, lib/follow.ts `gestureHolds`)
+    expect(chat).toContain('!atBottom.current || gestureHolds(touch.current)) return;');
     expect(chat).toMatch(/followTick\(tr\.run, sc\.scrollHeight - sc\.clientHeight, sc\.scrollTop, grew, dt\)/);
   });
 });

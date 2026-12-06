@@ -157,3 +157,37 @@ export function keepsEnd(was: boolean, s: { gap: number; newest: boolean; byHand
   if (s.byHand && (!s.newest || s.top < s.lastTop - 0.5)) return false;
   return was;
 }
+
+/**
+ * The reader's own gesture (0.3.2 review #1): while a finger is down, and after an upward drag while its momentum
+ * still runs, the conversation writes no offset of its own. Before, the immediate branch (reduced motion, a jump)
+ * wrote before it looked for a finger, and a flick lost to the follow that restarted a frame after the lift.
+ */
+export interface Gesture {
+  /** A finger is on the conversation. */
+  down: boolean;
+  /** When the last one lifted (ms, `performance.now()`). */
+  at: number;
+  /** The scroll offset when it went down. */
+  from: number;
+  /** After an upward drag: its momentum has not settled yet. */
+  settling: boolean;
+  /** When the reader's scroll last moved the view (ms). */
+  moved: number;
+}
+
+export const gesture = (): Gesture => ({ down: false, at: 0, from: 0, settling: false, moved: 0 });
+
+/** Whether a gesture holds the view: nothing but the reader moves it. */
+export const gestureHolds = (g: Gesture) => g.down || g.settling;
+
+/** A lift after the view went up under the finger (toward older lines): its momentum is the reader's, wait for it. */
+export const liftWaits = (from: number, top: number) => top < from - 0.5;
+
+/** No scroll of the reader's for this long after a lift: the momentum is over (ms). */
+export const SETTLE_MS = 120;
+/** A momentum is never waited for longer than this (ms). */
+export const SETTLE_MAX_MS = 3000;
+
+/** Whether the momentum after a lift has settled at `now`. */
+export const momentumSettled = (g: Gesture, now: number) => now - g.at >= SETTLE_MAX_MS || (now - g.at >= SETTLE_MS && now - g.moved >= SETTLE_MS);

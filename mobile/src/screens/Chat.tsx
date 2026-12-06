@@ -14,7 +14,7 @@ import { around, growDown, growUp, MOUNT_MAX, rangeOf, SpacerSums, trimTop, type
 import { matchRanges, searchWords } from '@m/lib/find';
 import { canStop, followSent, limitWaitWords, limitWaits, newestSent, waitsOnYou, wholeForFind, worksNow } from '@m/lib/chat-rules';
 import { useCovered } from '@m/ui/covered';
-import { FOLLOW_JUMP, followPace, followTick, keepsEnd, takeSentHere } from '@m/lib/follow';
+import { FOLLOW_JUMP, followPace, followTick, gesture, gestureHolds, keepsEnd, liftWaits, momentumSettled, takeSentHere } from '@m/lib/follow';
 import { groupTurns, stabilize, startingTurn } from '@m/lib/turns';
 import { onOutgoing, outgoing } from '@m/lib/phone-send';
 import { standingEntry, standInOf } from '@m/lib/stand-in';
@@ -466,6 +466,13 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
     const c = content.current;
     if (!el || !c) return;
     const tr = travel.current;
+    // 0.3.2 review #1: a finger down, or an upward drag's momentum, holds every write of the follow's, the immediate
+    // one too (under reduced motion each new line snapped the view back under the finger); it goes on at the lift
+    // (`cut`).
+    if (gestureHolds(touch.current)) {
+      tr.cut = true;
+      return;
+    }
     const left = el.scrollHeight - el.clientHeight - el.scrollTop;
     if ((!busyRef.current && !tr.raf) || left > FOLLOW_JUMP || reduced()) {
       cancelAnimationFrame(tr.raf);
@@ -481,8 +488,8 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
       tr.raf = 0;
       const sc = scroller.current;
       const cc = content.current;
-      travel.current.cut = touch.current.down;
-      if (!sc || !cc || !atBottom.current || touch.current.down) return;
+      travel.current.cut = gestureHolds(touch.current);
+      if (!sc || !cc || !atBottom.current || gestureHolds(touch.current)) return;
       const dt = Math.min(48, Math.max(1, t - tr.last));
       tr.last = t;
       const h = cc.offsetHeight;
@@ -503,6 +510,7 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
     toBottom();
     const ro = new ResizeObserver(() => {
       if (anchor.current && scroller.current) {
+        // (an older page came in above: this write keeps the reader's place, it is no follow and holds under a finger too)
         const sc = scroller.current;
         put(sc, anchor.current.top + (sc.scrollHeight - anchor.current.h));
         anchor.current = null;
@@ -529,7 +537,8 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
         const c = content.current;
         if (!sc || !c) return;
         c.style.paddingBottom = lift ? `${lift + 28}px` : '';
-        if (!atBottom.current) return;
+        // (never under a finger or a flick's momentum: 0.3.2 review #1)
+        if (!atBottom.current || gestureHolds(touch.current)) return;
         const before = sc.scrollTop;
         put(sc, sc.scrollHeight);
         const d = sc.scrollTop - before;
@@ -551,15 +560,37 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
 
   // Only your own scrolling lets go of the newest line (a smooth jump, the travel or a growing answer never
   // does: lib/follow.ts `keepsEnd`).
-  const touch = useRef({ down: false, at: 0 });
+  const touch = useRef(gesture());
   const lastTop = useRef(0);
-  const lifted = () => {
-    touch.current = { down: false, at: performance.now() };
-    // A travel a finger held goes on once it lifts (after this frame's measure: a drag upward let go there).
-    if (!travel.current.cut) return;
-    travel.current.cut = false;
-    requestAnimationFrame(() => atBottom.current && !touch.current.down && followEnd());
+  const settle = useRef(0);
+  const pressed = () => {
+    cancelAnimationFrame(settle.current);
+    touch.current = { ...touch.current, down: true, settling: false, from: scroller.current?.scrollTop ?? 0 };
   };
+  const lifted = () => {
+    const now = performance.now();
+    const g = touch.current;
+    // An upward drag let go: its momentum is the reader's own scroll. Nothing of the follow's is written until it has
+    // settled (0.3.2 review #1: restarted a frame after the lift, the follow could win against a flick's first frames).
+    const waits = liftWaits(g.from, scroller.current?.scrollTop ?? g.from);
+    touch.current = { ...g, down: false, at: now, settling: waits, moved: now };
+    cancelAnimationFrame(settle.current);
+    const resume = () => {
+      // A travel a finger held goes on once it lifts (after this frame's measure: a drag upward let go there).
+      if (!travel.current.cut) return;
+      travel.current.cut = false;
+      if (atBottom.current && !gestureHolds(touch.current)) followEnd();
+    };
+    if (!waits) return void (settle.current = requestAnimationFrame(resume));
+    const wait = () => {
+      if (touch.current.down) return;
+      if (!momentumSettled(touch.current, performance.now())) return void (settle.current = requestAnimationFrame(wait));
+      touch.current = { ...touch.current, settling: false };
+      resume();
+    };
+    settle.current = requestAnimationFrame(wait);
+  };
+  useEffect(() => () => cancelAnimationFrame(settle.current), []);
   const frame = useRef(0);
   // While the person moves the conversation, the prompt bar drops its blur (drawn again every frame otherwise); at rest it is
   // glass again. The follow's own scroll never sheds it (cook r09): only the field lies under the bar then, so the pane
@@ -571,6 +602,8 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
     if (!chat) return;
     // (r09 review #1: whatever `moving` says: after a touch the follow's own scroll kept the bar opaque for the stream)
     if (Math.abs((scroller.current?.scrollTop ?? 0) - travel.current.wrote) < 1) return;
+    // (the reader's own scroll, a momentum's too: when it last moved the view)
+    touch.current.moved = performance.now();
     if (!moving.current) chat.setAttribute('data-moving', '');
     clearTimeout(moving.current);
     moving.current = window.setTimeout(() => {
@@ -818,7 +851,7 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
       data-head-scroller
       ref={scroller}
       onScroll={onScroll}
-      onTouchStart={() => (touch.current.down = true)}
+      onTouchStart={pressed}
       onTouchEnd={lifted}
       onTouchCancel={lifted}
     >
