@@ -142,6 +142,17 @@ class FakeRO {
   fire() {
     if (this.seen.size) this.cb();
   }
+  /** As the browser does: only when an observed box's size changed since it was last reported (a new one reports once). */
+  sizes = new Map<unknown, number>();
+  fireChanged() {
+    let changed = false;
+    for (const el of this.seen) {
+      const h = (el as Fake).offsetHeight;
+      if (this.sizes.get(el) !== h) changed = true;
+      this.sizes.set(el, h);
+    }
+    if (changed) this.cb();
+  }
 }
 class FakeMO {
   on = false;
@@ -301,5 +312,72 @@ describe('a seated card holds still while the queue tray changes', () => {
     expect(tray).toContain('glideY(el, trayGlide(el, share), t, { ms, ease, hold })');
     expect(tray).toContain('glideY(el, trayGlide(el, -share), t, { ms, ease: RISE, hold })');
     expect(tray).not.toMatch(/glideY\(el, -?share,/);
+  });
+});
+
+describe('the seat follows the rows while a short conversation fits', () => {
+  // The content stands at its min-height (the view's 800 px) while the rows inside it change: only the rows report.
+  const changed = () => {
+    for (let i = 0; i < 4; i++) {
+      watchers.forEach((w) => w.fire());
+      observers.forEach((o) => o.fireChanged());
+    }
+  };
+
+  it('a fold opened above a seated card moves the card down with the last row', () => {
+    const { host, seat } = stage(600);
+    const b = view(host, 'B', 300);
+    seatCard(asEl(seat), 'B');
+    changed();
+    expect(seat.style.translate).toBe('0 -260px');
+    // A checkpoint above opens 120 px: the first row grows, the last moves down, the content keeps 800 px.
+    const [first, last] = b.content.children;
+    first.offsetHeight += 120;
+    last.offsetTop += 120;
+    changed();
+    expect(seat.style.translate).toBe(`0 ${-(600 - 420 - SEAT_GAP)}px`);
+    // And closes again.
+    first.offsetHeight -= 120;
+    last.offsetTop -= 120;
+    changed();
+    expect(seat.style.translate).toBe('0 -260px');
+  });
+
+  it('a row that comes is observed and seats the card under it; a row that goes is let go', () => {
+    const { host, seat } = stage(600);
+    const b = view(host, 'B', 300);
+    seatCard(asEl(seat), 'B');
+    changed();
+    const row = box('tl-row', b.content, 300, 50);
+    row.offsetParent = b.scroller;
+    changed();
+    expect(seat.style.translate).toBe(`0 ${-(600 - 350 - SEAT_GAP)}px`);
+    expect(observers[0].seen.has(row)).toBe(true);
+    // It goes: its box reports no size, the card sits under the row before it.
+    b.content.children.splice(b.content.children.indexOf(row), 1);
+    row.connected = false;
+    row.offsetHeight = 0;
+    changed();
+    expect(seat.style.translate).toBe('0 -260px');
+    expect(observers[0].seen.has(row)).toBe(false);
+  });
+
+  it('once the conversation scrolls, its rows are let go and the content alone is observed', () => {
+    const { host, seat } = stage(600);
+    const b = view(host, 'B', 300);
+    const stop = seatCard(asEl(seat), 'B');
+    changed();
+    const ro = observers[0];
+    expect(b.content.children.every((r) => ro.seen.has(r))).toBe(true);
+    // A long answer: the content follows its rows past the view, which now scrolls.
+    b.content.children[1].offsetHeight += 900;
+    b.content.offsetHeight = 1700;
+    b.scroller.scrollHeight = 1700;
+    changed();
+    expect(seat.style.translate).toBe('');
+    expect(b.content.children.some((r) => ro.seen.has(r))).toBe(false);
+    expect(ro.seen.has(b.content)).toBe(true);
+    stop();
+    expect(watchers.every((w) => !w.on)).toBe(true);
   });
 });

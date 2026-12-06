@@ -97,6 +97,12 @@ export function conversationOf(host: ParentNode, sessionId: string): HTMLElement
  * as one translate. The conversation is looked up again when the one observed leaves the page (a card
  * already waiting when its chat opens mounts while the chat that leaves is still drawn) and watched for
  * while it is not there yet; nothing of a removed view is kept. Returns the cleanup.
+ *
+ * While the conversation fits, `.tl-content` stands at its `min-height: 100%` and keeps its size when a
+ * row above the card grows (a fold opened on what led to the question): the last row moves and the
+ * content does not. So while it fits, the rows themselves are observed (and the content's list of rows,
+ * for a row that comes or goes); once it scrolls, the content's own height follows its rows again and
+ * the rows are let go (a long chat's hundreds of turns are never observed).
  */
 export function seatCard(seat: HTMLElement, sessionId: string): () => void {
   const dock = seat.closest<HTMLElement>('.dock');
@@ -109,10 +115,29 @@ export function seatCard(seat: HTMLElement, sessionId: string): () => void {
   let room = -1;
   let band = 0;
   let watch: MutationObserver | null = null;
+  // The rows observed while the conversation fits, and the watcher of the content's list of rows.
+  let rows: Element[] = [];
+  let kids: MutationObserver | null = null;
   const ro = new ResizeObserver(() => read());
+  // While it fits: every row observed (a new one reports its first size, which reads); else none. The
+  // list's watcher only adds: a row that goes is let go by the read its own last size (none) brings.
+  const track = (on: boolean, drop = true) => {
+    const next = on && content ? Array.from(content.children) : [];
+    if (drop) for (const r of rows) if (!next.includes(r)) ro.unobserve(r);
+    for (const r of next) if (!rows.includes(r)) ro.observe(r);
+    rows = drop ? next : [...rows.filter((r) => !next.includes(r)), ...next];
+    if (on && content && !kids && typeof MutationObserver === 'function') {
+      kids = new MutationObserver(() => track(true, false));
+      kids.observe(content, { childList: true });
+    } else if (!on && kids) {
+      kids.disconnect();
+      kids = null;
+    }
+  };
   // The conversation, looked up again once the one observed is out of the page.
   const find = (): boolean => {
     if (scroller?.isConnected && content?.isConnected) return true;
+    track(false);
     if (scroller) ro.unobserve(scroller);
     if (content) ro.unobserve(content);
     scroller = content = null;
@@ -141,6 +166,7 @@ export function seatCard(seat: HTMLElement, sessionId: string): () => void {
     const fits = found && !!scroller && scroller.scrollHeight <= scroller.clientHeight + 1;
     const top = layoutY(seat, host);
     const end = found && content ? rowsEnd(content, host) : 0;
+    track(fits);
     const next = seatLift(top, end, fits);
     if (slot) {
       if (fits && end > 0) seated.set(slot, Math.round(top - end - SEAT_GAP));
@@ -164,6 +190,9 @@ export function seatCard(seat: HTMLElement, sessionId: string): () => void {
     ro.disconnect();
     watch?.disconnect();
     watch = null;
+    kids?.disconnect();
+    kids = null;
+    rows = [];
     scroller = content = null;
     if (slot) seated.delete(slot);
     cancelAnimationFrame(band);
