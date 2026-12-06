@@ -20,11 +20,15 @@ export function keyboardUp(viewportHeight: number, windowHeight: number): boolea
  * edited there raised the keys, and folding would hide the field being typed in), and never without touch
  * (`touch`: a desktop browser's pinch zoom also shrinks the visible page). Pure; a change the person makes
  * while the keys stay up clears `folded` (startViewport's subscription), so it is never undone.
+ * The restore is owed until it can be paid: with the keys down below the drawer's width (`drawer`: the tablet
+ * turned to portrait meanwhile) the sidebar is a drawer that stays closed, so `folded` is kept and the sidebar
+ * comes back once the page is wide again (a resize runs this too). The person's own toggle cancels it.
  */
-export function keysSidebar(up: boolean, wasUp: boolean, open: boolean, folded: boolean, inside = false, touch = true): { open: boolean; folded: boolean } {
-  if (up && !wasUp) return open && touch && !inside ? { open: false, folded: true } : { open, folded: false };
-  if (!up && wasUp) return folded && !open ? { open: true, folded: false } : { open, folded: false };
-  return { open, folded: folded && !open };
+export function keysSidebar(up: boolean, wasUp: boolean, open: boolean, folded: boolean, inside = false, touch = true, drawer = false): { open: boolean; folded: boolean } {
+  if (up && !wasUp && open && touch && !inside && !drawer) return { open: false, folded: true };
+  if (up) return { open, folded: folded && !open };
+  if (folded && !open) return drawer ? { open: false, folded: true } : { open: true, folded: false };
+  return { open, folded: false };
 }
 
 export function startViewport() {
@@ -49,13 +53,13 @@ export function startViewport() {
     root.style.setProperty('--web-sab', up ? '0px' : 'env(safe-area-inset-bottom, 0px)');
     if (up) root.dataset.keys = '';
     else delete root.dataset.keys;
-    // Below the drawer's width the sidebar is a drawer that is closed anyway (web/drawer.ts).
+    // Below the drawer's width the sidebar is a drawer that is closed anyway (web/drawer.ts): a restore waits.
     const s = useStore.getState();
     const inside = !!document.activeElement?.closest?.('.app-side');
-    const next = keysSidebar(up, wasUp, s.ui.sidebarOpen, folded, inside, 'touch' in root.dataset);
+    const next = keysSidebar(up, wasUp, s.ui.sidebarOpen, folded, inside, 'touch' in root.dataset, isDrawer());
     wasUp = up;
     folded = next.folded;
-    if (next.open !== s.ui.sidebarOpen && !isDrawer()) {
+    if (next.open !== s.ui.sidebarOpen) {
       ours = next.open;
       s.setUi({ sidebarOpen: next.open });
     } else if (!folded) ours = null;
