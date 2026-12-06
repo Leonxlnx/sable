@@ -12,16 +12,19 @@ export function capPercent(v: number | undefined): number {
   return Number.isFinite(n) && n >= 1 && n < 100 ? n : 100;
 }
 
-/** The weekly window across all models (Claude's `seven_day`, Codex's own weekly), never a per-model one. */
+/** The weekly window across all models (Claude's `seven_day`, Codex's own weekly, OpenCode Go's week), never a per-model one. */
 export function isAllModelsWeekly(l: RateLimit): boolean {
-  if (l.id === 'seven_day') return true;
+  if (l.id === 'seven_day' || l.id === 'go-weekly') return true;
   if (l.id.startsWith('codex:')) return l.windowMins ? l.windowMins >= 10_080 : l.id === 'codex:secondary';
   return false;
 }
 
-/** The 5-hour window (Claude's `five_hour`, Codex's own short window). */
+/**
+ * The 5-hour window (Claude's `five_hour`, Codex's own short window, OpenCode Go's rolling window). OpenCode Go's
+ * month (`go-monthly`, server/providers/opencode-map.ts `mapGoLimits`) is neither this nor the week.
+ */
 export function isSessionWindow(l: RateLimit): boolean {
-  if (l.id === 'five_hour') return true;
+  if (l.id === 'five_hour' || l.id === 'go-rolling') return true;
   if (l.id.startsWith('codex:')) return l.windowMins ? l.windowMins === 300 : l.id === 'codex:primary';
   return false;
 }

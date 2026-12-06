@@ -44,8 +44,18 @@ export interface Columns {
   ends?: number;
 }
 
-/** A week (not the 5-hour window): seven days or more, or a week by its id when the agent gave no length. */
+/**
+ * A window longer than a week (OpenCode Go's month, `go-monthly`): two weeks or more by the length the agent gave,
+ * else by its id. It is no week: never the Week cell, never when the week ends (with 15% of the week and 45% of the
+ * month used, the row read 45% under Week and the week's reset beside it), and no 5-hour cell either.
+ */
+export function isBeyondWeek(l: RateLimit): boolean {
+  return l.windowMins !== undefined ? l.windowMins >= 20_160 : l.id === 'go-monthly';
+}
+
+/** A week (not the 5-hour window, not a month): a day to under two weeks, or a week by its id when the agent gave no length. */
 export function isWeekWindow(l: RateLimit): boolean {
+  if (isBeyondWeek(l)) return false;
   if (l.windowMins !== undefined) return l.windowMins >= 1440;
   return isAllModelsWeekly(l) || /^(?:seven_day|model_)/.test(l.id);
 }
@@ -77,7 +87,7 @@ type ModelRef = { id?: string; name?: string } | string | undefined;
  * Undefined cells were never read.
  */
 export function accountColumns(limits: readonly RateLimit[] | undefined, model: ModelRef, now: number): Columns {
-  const list = (limits ?? []).filter((l) => windowForModel(l, model));
+  const list = (limits ?? []).filter((l) => windowForModel(l, model) && !isBeyondWeek(l));
   const weeks = list.filter(isWeekWindow);
   const shorts = list.filter((l) => !isWeekWindow(l));
   // The 5-hour window of every model leads its column; a model's own short limit only when used more.
