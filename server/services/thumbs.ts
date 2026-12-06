@@ -389,11 +389,12 @@ $read.CopyTo($ms)
 /** Page 1 of a PDF as a PNG, drawn by Windows (Windows.Data.Pdf); null where that is not there or fails. */
 export function windowsPdfPage(file: string, px: number): Promise<ThumbImage | null> {
   if (process.platform !== 'win32') return Promise.resolve(null);
-  const encoded = Buffer.from(PDF_SCRIPT, 'utf16le').toString('base64');
+  // The script goes in on stdin behind a short constant command line, as `windowsScaledPicture`'s:
+  // as `-EncodedCommand` the first start held the main thread for seconds inside `spawn`.
   return new Promise((resolve) => {
-    execFile(
+    const child = execFile(
       'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded],
+      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', '& ([scriptblock]::Create([Console]::In.ReadToEnd()))'],
       {
         env: { ...process.env, SABLE_THUMB_SRC: file, SABLE_THUMB_PX: String(px), SABLE_THUMB_TALL: String(THUMB.pageTall), SABLE_THUMB_BYTES: String(THUMB.png) },
         timeout: THUMB.pdfMs,
@@ -408,6 +409,8 @@ export function windowsPdfPage(file: string, px: number): Promise<ThumbImage | n
         resolve(at && at.w * at.h <= THUMB.pixels && data.length <= THUMB.png ? { mime: 'image/png', data } : null);
       },
     );
+    child.stdin?.on('error', () => {});
+    child.stdin?.end(PDF_SCRIPT);
   });
 }
 

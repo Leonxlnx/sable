@@ -15,6 +15,7 @@ import { planTitle } from './plan-title';
 import { useTimeline, useWholeAhead, useWholeOpen } from './ctx';
 import { ToolDetails } from './ToolDetails';
 import { errorText, hasDetails, rowText } from './step-row';
+import { widgetFailed } from '@shared/widget';
 import { isActive, partialJsonString, shortDuration, useTick } from './util';
 
 /** Live seconds for a running call. Hidden for the first two seconds: most calls are done by then. */
@@ -141,7 +142,8 @@ function ToolRow({ item }: { item: ToolItem }) {
   const exit = item.kind === 'bash' && item.status !== 'pending' && item.status !== 'running' && item.status !== 'awaiting' && item.status !== 'denied' && item.status !== 'cancelled' ? item.result?.exitCode : 0;
 
   return (
-    <div className="tool" data-status={item.status} data-open={open || undefined} data-server={server ? '' : undefined}>
+    // A widget call that showed nothing is a quiet step (shared/widget.ts): never the red mark of a failure.
+    <div className="tool" data-status={item.kind === 'widget' && widgetFailed(item) ? 'done' : item.status} data-open={open || undefined} data-server={server ? '' : undefined}>
       <button type="button" className="row-btn tool-row" aria-expanded={expandable ? open : undefined} data-static={!expandable || undefined} tabIndex={expandable ? undefined : -1} onPointerDown={expandable && !open ? ahead : undefined} onClick={() => expandable && setChoice(!open)}>
         <span className="tool-icon">
           <Icon name={icon.icon} size={14} />
