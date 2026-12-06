@@ -66,7 +66,10 @@ describe('a view built ahead of its click', () => {
     // Inert while it waits: no Tab, no pointer, nothing read out.
     expect(views).toContain('aria-hidden={isAhead || undefined} inert={isAhead}');
     // Inertness is inherited: it comes off in the row's press, ahead of the click's commit.
-    expect(read('src/app/ahead.ts')).toContain("document.querySelector('.stage-view[data-ahead][inert]')?.removeAttribute('inert');");
+    // (and back on when the press opens nothing: review-0277-ui.test.ts)
+    const ahead = read('src/app/ahead.ts');
+    expect(ahead).toContain("const view = document.querySelector('.stage-view[data-ahead][inert]');");
+    expect(ahead).toContain("view.removeAttribute('inert');");
     const css = read('src/app/app.css');
     const rule = css.slice(css.indexOf('.stage-view[data-ahead] {'), css.indexOf('}', css.indexOf('.stage-view[data-ahead] {')));
     expect(rule).toContain('opacity: 0 !important;');
