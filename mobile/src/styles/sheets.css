@@ -22,9 +22,11 @@
 .sheet-scrim {
   position: absolute;
   inset: 0;
-  /* 2.35: the screen behind a sheet steps far back (to about a third), so the sheet is the one thing lit; r07: less
-     so over the foot, where the field's light (amber while it waits) still shows round a sheet that floats */
-  background: linear-gradient(rgb(0 0 0 / 0.74), rgb(0 0 0 / 0.74) calc(100% - 300px), rgb(0 0 0 / 0.5));
+  /* 2.35: the screen behind a sheet steps far back, so the sheet is the one thing lit; r07: less so over the foot,
+     where the field's light (amber while it waits) still shows round a sheet that floats. cook r09: one strength for
+     every sheet, words behind it at about a sixth (at a quarter, a short sheet left a code block or a paragraph
+     readable over its edge, and the screens read as three different scrims) */
+  background: linear-gradient(rgb(0 0 0 / 0.84), rgb(0 0 0 / 0.84) calc(100% - 240px), rgb(0 0 0 / 0.62));
   will-change: opacity;
 }
 
@@ -1213,9 +1215,45 @@
   min-width: 0;
 }
 
-/* r07: a row of quiet keys is equal parts (68% and 30% read as one key and a leftover) */
+/* cook r09, one sheet spec: under the ivory key one row where it fits (lib/asks.ts `keysInPhoneRow`): the refusals as
+   text keys at its left end, the other grants as quiet keys as wide as their words at its right, the plain allow
+   last; stacked only when they do not fit */
+.ask-split:not([data-stack]) {
+  flex-direction: row-reverse;
+  align-items: center;
+}
+
 .ask-split:not([data-stack]) > .btn {
-  flex: 1 1 0;
+  flex: none;
+}
+
+.ask-denials {
+  display: flex;
+  gap: 8px;
+}
+
+.ask-split:not([data-stack]) > .ask-denials {
+  margin-right: auto;
+  /* the first refusal's word starts on the sheet's text edge */
+  margin-left: -12px;
+}
+
+/* a refusal is a quiet text key: no edge, no fill at rest, the hover and press fill only */
+.ask-denials > .ask-deny {
+  flex: none;
+  padding: 0 12px;
+  box-shadow: none;
+  color: var(--text-2);
+}
+
+/* stacked, the refusals stand in one row of their own under the grants, centred on the keys' words */
+.ask-split[data-stack] > .ask-denials {
+  justify-content: center;
+}
+
+.ask-split[data-stack] > .ask-denials > .ask-deny {
+  height: 44px;
+  --hit: -2px 0;
 }
 
 /* every answer but the first: a compact key, one row of them (2.35). r05: quiet, a hairline and no fill, so
@@ -1224,7 +1262,8 @@
   padding: 0 16px;
   background-color: transparent;
   box-shadow: inset 0 0 0 1px var(--line-3);
-  font-size: var(--t-small);
+  /* cook r09: one label size for every key in a sheet (the ivory key speaks by its fill and weight alone) */
+  font-size: var(--t-body);
 }
 
 .ask-more:active {
@@ -1236,10 +1275,8 @@
   display: none;
 }
 
-/* r08: the last of several denials ("Decline and stop"): a quiet word with no key's edge, so five answers are not
-   five equal pills */
-.ask-quiet {
-  box-shadow: none;
+/* r08: the last of several denials ("Decline and stop"): a step quieter than the other text keys */
+.ask-denials > .ask-quiet {
   color: var(--text-3);
 }
 
@@ -1250,14 +1287,6 @@
   --hit: -2px 0;
 }
 
-.ask-split[data-stack] > .ask-deny {
-  color: var(--text-2);
-}
-
-/* the denials stand a little apart from the grants over them */
-.ask-split[data-stack] > .ask-deny-first:not(:first-child) {
-  margin-top: 6px;
-}
 
 /* Later at the head's far end (r05), on the title's first line. Its reach is 48 px tall upward only: the
    description runs under it on the next row (review r06 #10: a tap on its first line put the sheet aside) */
@@ -1329,30 +1358,29 @@
   height: 44px;
   padding: 0 12px;
   border-radius: var(--r-pill);
-  font-size: var(--t-small);
+  font-size: var(--t-body);
   font-weight: var(--w-medium);
   color: var(--text-2);
   transition: background-color 100ms, color 100ms;
 }
 
-/* Later at the far end, the head's one quiet word (r07: Skip left the head for the foot, two "not now" words side
-   by side read as one choice said twice) */
+/* Later at the far end; cook r09: Skip, the question's own way out (answered with none), stands before it as the
+   head's other quiet word (a full-width key at the foot weighed as much as an answer and took 60 px) */
 .q-later {
   margin: 0 -12px 0 auto;
 }
 
-/* Skip: the question's own way out (answered with none). r08: one of the sheet's keys, the quiet one under the
-   ivory key as a permission's Deny is (a ghost word alone at the foot's left read as an orphan, and as a second
-   "Later"); 16 px over the inset */
 .q-skip {
-  width: 100%;
-  height: 44px;
-  margin: 0 0 6px;
-  padding: 0 16px;
-  font-size: var(--t-small);
-  font-weight: var(--w-medium);
-  color: var(--text-2);
-  --hit: -2px 0;
+  margin-left: auto;
+}
+
+.q-skip + .q-later {
+  margin-left: 0;
+}
+
+.q-skip:active {
+  background: var(--fill-2);
+  color: var(--text);
 }
 
 .q-later:active {
@@ -1492,9 +1520,11 @@
   /* its edges on the column's text edge (the answers' pills reach 8 past it), so it never runs past the sheet */
   /* r08: 48 px as every key and field of a sheet (at 64 it was the tallest control of the app), its ivory key the
      prompt bar's 40 px, 4 px in from its end (concentric with the round end) */
+  /* cook r09: the well reaches as far as the answers' own pills, so its pencil stands in the radios' column and its
+     words start where the answers' words start (they stood 14 px right of them) */
   width: auto;
-  margin: 16px 8px 0;
-  padding: 4px 4px 4px 14px !important;
+  margin: 16px 0 0;
+  padding: 4px 4px 4px 16px !important;
   min-height: 48px;
   border-radius: var(--r-pill) !important;
   background: rgb(0 0 0 / 0.34);

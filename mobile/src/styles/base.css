@@ -957,6 +957,7 @@ html[data-saver] .shimmer {
 .pair-go,
 .pair-scan-link,
 .ask-split[data-stack] > .btn,
+.ask-split[data-stack] > .ask-denials > .btn,
 .q-other-go {
   position: relative;
 }
@@ -987,6 +988,7 @@ html[data-saver] .shimmer {
 .pair-go::after,
 .pair-scan-link::after,
 .ask-split[data-stack] > .btn::after,
+.ask-split[data-stack] > .ask-denials > .btn::after,
 .q-other-go::after {
   content: '';
   position: absolute;
@@ -1169,9 +1171,16 @@ html[data-saver] .shimmer {
   :root:not([data-split]) .sheet.mp-sheet {
     width: 380px;
     margin-inline: auto max(10px, calc((100% - var(--col)) / 2 + 10px));
-    /* r07: its foot 8 px over the pane's top (the pane at rest is 96 px tall: at 56 it hid half the draft) */
-    margin-bottom: calc(var(--pane-foot) + 104px);
+    /* r07: its foot 8 px over the pane's top (the pane at rest is 96 px tall: at 56 it hid half the draft); cook r09:
+       measured from the pane itself when it opens (Setup.tsx `--mp-foot`): the reckoning left 3 px */
+    margin-bottom: var(--mp-foot, calc(var(--pane-foot) + 104px));
     transform-origin: 100% 100%;
+  }
+
+  /* cook r09: a menu takes no scrim: the pane and the chip that opened it stay lit under it (its scrim is still there
+     to take a tap outside) */
+  :root:not([data-split]) .sheet-layer:has(> .mp-sheet) > .sheet-scrim {
+    background: none;
   }
 
   /* r07: what floats is glass: the even rim all round (over the dimmed screen the ink and a shadow alone read as a
@@ -1222,7 +1231,8 @@ html[data-saver] .shimmer {
   /* review r08 #6: a key wider than the row (a long rule's grant) is cut at its own end, with an ellipsis, never at
      the card's edge (under row-reverse it went out at the left, "Always allow" with it) */
   :root .ask-actions:not(.q-actions):not(:has(> .ask-note)) > .btn-block,
-  :root .ask-actions:not(.q-actions) > .ask-split > .btn {
+  :root .ask-actions:not(.q-actions) > .ask-split > .btn,
+  :root .ask-actions:not(.q-actions) > .ask-split > .ask-denials > .btn {
     display: block;
     max-width: 100%;
     min-width: 0;
@@ -1232,22 +1242,25 @@ html[data-saver] .shimmer {
     text-align: center;
   }
 
-  :root .ask-actions:not(.q-actions) > .ask-split {
+  :root .ask-actions:not(.q-actions) > .ask-split,
+  :root .ask-actions:not(.q-actions) > .ask-split > .ask-denials {
     display: contents;
   }
 
-  :root .ask-actions:not(.q-actions) > .ask-split > .btn {
+  :root .ask-actions:not(.q-actions) > .ask-split > .btn,
+  :root .ask-actions:not(.q-actions) > .ask-split > .ask-denials > .btn {
     flex: none;
     padding-inline: 18px;
   }
 
   /* one row: the first denial takes the free room on its grants' side, so the two groups stand apart */
-  :root .ask-actions:not(.q-actions) > .ask-split[data-wide] > .ask-deny-first {
+  :root .ask-actions:not(.q-actions) > .ask-split[data-wide] > .ask-denials > .ask-deny-first {
     margin-right: auto;
   }
 
   /* (the phone's stack has its own height and gap: in a tablet's row every key is 48 px on one line) */
-  :root .ask-actions:not(.q-actions) > .ask-split > .btn {
+  :root .ask-actions:not(.q-actions) > .ask-split > .btn,
+  :root .ask-actions:not(.q-actions) > .ask-split > .ask-denials > .btn {
     height: 48px;
     margin-top: 0;
   }
@@ -1266,12 +1279,6 @@ html[data-saver] .shimmer {
     padding-inline: 22px;
   }
 
-  :root .q-actions > .q-skip {
-    width: auto;
-    height: 48px;
-    margin: 0;
-    padding-inline: 18px;
-  }
 
   /* two rows: the row of grants ends before the denials */
   :root .ask-actions:not(.q-actions) > .ask-split:not([data-wide]) > .ask-break {

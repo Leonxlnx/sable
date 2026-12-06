@@ -66,6 +66,9 @@ export function Chat({ id, at, seq, find }: { id: string; at?: string; seq?: num
     const rival = r ? st.sessions[r.rival] : undefined;
     return !!rival && !rival.archived;
   });
+  // cook r09: a prompt in the chat (a permission or a question) is the waiting state whatever the status says yet: the
+  // field is amber under every sheet that asks, never the agent's colour.
+  const asks = useStore((st) => (st.data[id]?.permissions.length ?? 0) + (st.data[id]?.questions.length ?? 0) > 0);
   const [error, setError] = useState<string>();
   const [remote, setRemote] = useState(false);
   // The account it runs on, named under the title when its agent has more than one (2.21).
@@ -105,7 +108,7 @@ export function Chat({ id, at, seq, find }: { id: string; at?: string; seq?: num
   }
   const live = s.status === 'running' || s.status === 'starting';
   // A prompt, or a limit card that owes a decision (desktop 0.2.53): the field stills amber either way.
-  const waiting = waitsOnYou(s);
+  const waiting = waitsOnYou(s) || asks;
   const remoteOn = !!s.options?.remoteControl || !!s.remote;
 
   return (

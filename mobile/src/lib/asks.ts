@@ -152,6 +152,21 @@ export function keysInRow(labels: string[]): boolean {
 }
 
 /**
+ * cook r09, one sheet spec on a phone: under the ivory key every other answer stands in ONE row when it fits the
+ * sheet's width (`width`, CSS px): the other grants as quiet keys as wide as their words, the refusals as text keys
+ * at the row's other end. Reckoned from the words at the keys' one label size (16 px: about 8.2 px a character), a
+ * quiet key's 32 px of padding, a text key's 24, 8 px between keys and 16 between the two groups, generously. When
+ * it does not fit, the grants stack (44 px each) and the refusals stand as text keys in one row under them.
+ */
+export const KEY_CHAR = 8.2;
+export function keysInPhoneRow(grants: string[], denials: string[], width: number): boolean {
+  const n = grants.length + denials.length;
+  if (n <= 1) return true;
+  const w = grants.reduce((a, l) => a + l.length * KEY_CHAR + 32, 0) + denials.reduce((a, l) => a + l.length * KEY_CHAR + 24, 0);
+  return w + (n - 1) * 8 + (grants.length && denials.length ? 16 : 0) <= width;
+}
+
+/**
  * r08: a tablet's own rule (the sheet there is a card as wide as the prompt bar, `WIDE_ROW` px of keys): whether
  * the ivory key and every quieter answer stand in ONE row, each key as wide as its words. Reckoned from the words
  * (about 8 px a character on the ivory key, 7.6 on a quiet one, the keys' own padding, 8 px between, and a gap

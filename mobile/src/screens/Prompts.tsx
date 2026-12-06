@@ -7,7 +7,7 @@ import { fromRoot } from '@m/lib/from-root';
 import { questionHop } from '@m/lib/question-hop';
 import { conn } from '@m/lib/conn';
 import { diffRows, renderMarkdown } from '@m/lib/md';
-import { answerCall, changeLabels, fileLabel, keysInRow, keysInWideRow, optionKey, patchLines, peekLines, permissionKeys, questionKey, questionsDesktopOnly, readWholeFirst, scopeOf } from '@m/lib/asks';
+import { answerCall, changeLabels, fileLabel, keysInPhoneRow, keysInWideRow, optionKey, patchLines, peekLines, permissionKeys, questionKey, questionsDesktopOnly, readWholeFirst, scopeOf } from '@m/lib/asks';
 import { haptic } from '@m/lib/native';
 import { sessionData, setState, useStore } from '@m/lib/store';
 import { permissionShown } from '@m/lib/shown';
@@ -355,9 +355,10 @@ export function PermissionBody({ sid, req, more, onLater, laterLabel = 'Later' }
                   </button>
                 );
                 // One ivory key; every other answer in one compact row under it (2.35), stacked only when their words do not fit a row.
-                // r07: the row is equal parts, so each answer's words must fit its part (lib/asks.ts `keysInRow`).
+                // cook r09: the refusals are quiet text keys at the row's far end, the grants as wide as their words
+                // (lib/asks.ts `keysInPhoneRow`, the sheet's own width); stacked, the refusals keep one row of their own.
                 const rest = [...grants.slice(1), ...denials.map((o) => ({ ...o, deny: true }))];
-                const row = keysInRow(rest.map((o) => o.label));
+                const row = keysInPhoneRow(grants.slice(1).map((o) => o.label), denials.map((o) => o.label), Math.min(typeof window === 'undefined' ? 372 : window.innerWidth, 560) - 40);
                 // r08: a tablet's card has its own rule: every key in one row when their words fit it, else the
                 // grants in one row and the denials in the next (base.css; the phone's stacking is not asked there).
                 const wide = keysInWideRow(grants[0]?.label, rest.map((o) => o.label), denials.length);
@@ -370,8 +371,13 @@ export function PermissionBody({ sid, req, more, onLater, laterLabel = 'Later' }
                         {more.map((o) => key(o, 'ask-more'))}
                         {/* (a tablet's row ends here when the keys take two) */}
                         {denials.length > 0 && <i className="ask-break" aria-hidden />}
-                        {/* the last of several denials is the heavier act ("Decline and stop"): a quiet word, no key's edge */}
-                        {denials.map((o, i) => key(o, `ask-deny ask-more${i === 0 ? ' ask-deny-first' : ''}${denials.length > 1 && i === denials.length - 1 ? ' ask-quiet' : ''}`))}
+                        {/* the refusals: quiet text keys, one row of their own (cook r09); the last of several is the heavier act
+                            ("Decline and stop"), a step quieter still */}
+                        {denials.length > 0 && (
+                          <div className="ask-denials">
+                            {denials.map((o, i) => key(o, `ask-deny ask-more${i === 0 ? ' ask-deny-first' : ''}${denials.length > 1 && i === denials.length - 1 ? ' ask-quiet' : ''}`))}
+                          </div>
+                        )}
                       </div>
                     )}
                   </>
@@ -471,10 +477,14 @@ export function QuestionBody({ sid, req, onLater, deck = false }: { sid: string;
                 <i />
               </button>
             ))}
-            <span className="q-count num">
-              {at + 1} of {n}
-            </span>
           </div>
+        )}
+        {/* cook r09: Skip is the question's own quiet word at the head, before Later (a full-width key at the foot weighed as
+            much as an answer); in the deck there is no Skip */}
+        {!deck && (
+          <button type="button" className="q-skip" disabled={busy} onClick={() => void submit(true)}>
+            Skip
+          </button>
         )}
         {/* review r06 #2: each word does what it says. Later puts the question aside (it keeps waiting, the line
             above the composer brings it back), in the deck and in the chat's own sheet alike. r07: Skip (answered
@@ -560,13 +570,6 @@ export function QuestionBody({ sid, req, onLater, deck = false }: { sid: string;
               </motion.div>
             )}
           </AnimatePresence>
-        )}
-        {/* review r07 #6: Skip in the chat's own sheet whatever the phone can show: a question only the desktop can
-            answer is still dismissed from here (answered with none) */}
-        {!deck && (
-          <button type="button" className="btn ask-btn ask-more q-skip" disabled={busy} onClick={() => void submit(true)}>
-            Skip
-          </button>
         )}
       </div>
     </div>

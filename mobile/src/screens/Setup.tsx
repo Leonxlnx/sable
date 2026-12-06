@@ -249,6 +249,15 @@ export function ModelSheet({ open, onClose, s }: { open: boolean; onClose: () =>
   // account lists only its plain row) is now said by the row in use: it reads as the bar names the model.
   const setPreview = (_: string | null) => {};
   const name = sheetModelName(s.modelName, s.models, s.model);
+  // cook r09: where the panel stands on a tablet, 8 px over the pane that opened it (base.css `.mp-sheet`): read from
+  // the pane when it opens, never reckoned from a height the pane may not have.
+  useLayoutEffect(() => {
+    if (!open) return;
+    const pane = document.querySelector('.composer');
+    const root = document.documentElement;
+    if (pane) root.style.setProperty('--mp-foot', `${Math.round(window.innerHeight - pane.getBoundingClientRect().top + 8)}px`);
+    return () => void root.style.removeProperty('--mp-foot');
+  }, [open]);
   return (
     <Sheet
       open={open}

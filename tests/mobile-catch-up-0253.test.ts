@@ -80,7 +80,7 @@ describe('a chat at a limit card', () => {
     expect(home).toContain("s.status !== 'awaiting' && limitWaits(s) ? limitWaitWords(s) : 'Waiting for you'");
     const chat = read('mobile/src/screens/Chat.tsx');
     expect(chat).toContain("wait={connState === 'open' && limitWaits(s) ? limitWaitWords(s) : undefined}");
-    expect(chat).toContain('const waiting = waitsOnYou(s);');
+    expect(chat).toContain('const waiting = waitsOnYou(s) || asks;');
     expect(read('mobile/src/styles/chat.css')).toMatch(/\.chat-wait \{[^}]*color: var\(--amber\);/);
     const app = read('mobile/src/App.tsx');
     expect(app).toContain('const change = waitChange(prior, s, limitSaid.get(s.id));');

@@ -189,7 +189,7 @@ describe('2.35: small pure pieces', () => {
   it('a sheet\'s rim lies over what it holds, and the screen behind steps far back', () => {
     const css = src('styles/sheets.css');
     expect(/\.sheet::before \{[^}]*\}/.exec(css)![0]).toContain('box-shadow: none;'); // r05: no rim, the ink and shadow make the edge
-    expect(/\.sheet-scrim \{[^}]*\}/.exec(css)![0]).toContain('background: linear-gradient(rgb(0 0 0 / 0.74), rgb(0 0 0 / 0.74) calc(100% - 300px), rgb(0 0 0 / 0.5));');
+    expect(/\.sheet-scrim \{[^}]*\}/.exec(css)![0]).toContain('background: linear-gradient(rgb(0 0 0 / 0.84), rgb(0 0 0 / 0.84) calc(100% - 240px), rgb(0 0 0 / 0.62));');
     expect(/\.slider-fill \{[^}]*\}/.exec(css)![0]).toContain('width: calc(var(--u) * 100%);');
     expect(css).not.toMatch(/\.slider-fill::after/);
   });
@@ -226,7 +226,8 @@ describe('2.36: one system', () => {
   });
   it('a question: hairline steps and "1 of 2", the key only once there is something to send, one quiet action', () => {
     const tsx = src('screens/Prompts.tsx');
-    expect(tsx).toContain('{at + 1} of {n}');
+    // cook r09: the bars say where it stands; the count beside them said it twice
+    expect(tsx).not.toContain('{at + 1} of {n}');
     expect(tsx).not.toContain('q-step-n');
     expect(tsx).toContain('{keyShown && (');
     expect(tsx).not.toContain('q-links');
