@@ -64,6 +64,7 @@ vi.mock('@m/lib/ridge', async () => await import('../mobile/src/lib/ridge'));
 vi.mock('@m/lib/keyboard', () => ({
   keyboardLift: () => R.kb,
   onKeyboard: (fn: (l: number) => void) => (R.kbFns.add(fn), () => R.kbFns.delete(fn)),
+  onEdges: () => () => {},
 }));
 /** The keyboard comes (`lift` px) or goes (0), as lib/keyboard.ts tells its listeners. */
 const keyboard = (lift: number) => {

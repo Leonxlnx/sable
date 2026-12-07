@@ -68,6 +68,7 @@ export const editable = (el: Element | null | undefined) => {
 };
 
 let edgesKey = '';
+
 function setEdges(edges: Edges, nav?: number) {
   const navKey = typeof nav === 'number' && Number.isFinite(nav) && nav >= 0 ? edgePx(nav) : '';
   const key = edges.map(edgePx).join(' ') + '|' + navKey;
@@ -86,6 +87,17 @@ function setEdges(edges: Edges, nav?: number) {
     root.removeAttribute('data-nav');
   }
   root.setAttribute('data-insets', '');
+  edgeSubs.forEach((f) => f());
+}
+
+/**
+ * cook r14: the system's insets changed (they arrive after the page's first layout on a phone: a bar that stands on
+ * `--pane-foot` then moves without changing size, which no ResizeObserver hears). The field's band follows its bar.
+ */
+const edgeSubs = new Set<() => void>();
+export function onEdges(f: () => void) {
+  edgeSubs.add(f);
+  return () => void edgeSubs.delete(f);
 }
 
 /** The page's own height for this orientation with no keyboard: the tallest seen since it last turned. */

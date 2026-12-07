@@ -150,6 +150,23 @@ describe('pairing: the light under the content\'s axis, its controls on calm gro
   });
 });
 
+describe('the band follows a bar that moved without changing size', () => {
+  it('the insets tell their listeners, and the Field shapes again only when its bar stands elsewhere', () => {
+    const kb = src('lib/keyboard.ts');
+    expect(kb).toContain('edgeSubs.forEach((f) => f());');
+    expect(kb).toContain('export function onEdges(f: () => void) {');
+    const f = src('ui/Field.tsx');
+    expect(f).toMatch(/onEdges\(\(\) => \{\s+if \(edgeRaf\) return;\s+edgeRaf = requestAnimationFrame\(\(\) => \{\s+edgeRaf = 0;\s+if \(cutOf\(\) === cutRow\) return;\s+shape\(\);/);
+    expect(f).toContain('offEdges();');
+  });
+
+  it('offline, the stage\'s light is low but the foot\'s band keeps its ink whole (a list\'s rows never read over its cells)', () => {
+    const css = src('styles/home.css');
+    expect(css).toContain('.home[data-offline] > .field:not(.foot-field) {\n  opacity: 0.38;');
+    expect(css).not.toContain('.home[data-offline] > .field {');
+  });
+});
+
 describe('the field\'s cost while a chat streams', () => {
   it('no draw sooner than FIELD_FRAME_MS after the last, but one that takes cells from under words', () => {
     const f = src('ui/Field.tsx');

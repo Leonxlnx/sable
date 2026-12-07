@@ -4,7 +4,7 @@ import { onScreen, onScreenChange } from '@m/lib/screen';
 import { onSaver, saver } from '@m/lib/saver';
 import { across, acrossTint, BEAT_OVER_WORDS, hazeAt, hazeRise, hazeRiseUp, reach, SHEET_CELLS_UP, SHEET_LIGHT_UP, sheetCells, sheetTint, side } from '@m/lib/haze';
 import { axisLight, bandCell, bandInk, bandLight, barGlow, beatCell, calmRow, featherGain, footFade, footGain, gutter, hill, freeCell, freeReach, freeTint, freeVisible, FREE_GAP, rimCell, rimReach, groundCover, groundMix, inkRows, litRows, paneCells, underlight, type PaneBox } from '@m/lib/band';
-import { keyboardLift, onKeyboard } from '@m/lib/keyboard';
+import { keyboardLift, onEdges, onKeyboard } from '@m/lib/keyboard';
 import { ridgeFree, ridgeImage, ridgeStep, ridgeThreshold, seedOf, type RidgeImage } from '@m/lib/ridge';
 
 /** The field's cell (CSS px): 2 for the fine fields on a phone (3 for the coarse), a px more from a tablet's width on (cook r09). */
@@ -1186,6 +1186,21 @@ export function Field({
           kick();
         })
       : () => {};
+    // cook r14: the system's insets arrived or changed: the bar moved without changing size (seen on the emulator: the
+    // band, shaped before them, stood 24 px under its bar, and a list's last row was read over the cells). Looked at in
+    // the next frame, where the layout is made anyway; only a bar that moved shapes again.
+    let edgeRaf = 0;
+    const offEdges = live.current.under
+      ? onEdges(() => {
+          if (edgeRaf) return;
+          edgeRaf = requestAnimationFrame(() => {
+            edgeRaf = 0;
+            if (cutOf() === cutRow) return;
+            shape();
+            kick();
+          });
+        })
+      : () => {};
     // The saver switched on: a beat under way ends on the still frame; switched off: the drift resumes.
     const offSaver = onSaver((on) => {
       if (on && beat) {
@@ -1197,6 +1212,8 @@ export function Field({
     });
     return () => {
       offSaver();
+      offEdges();
+      cancelAnimationFrame(edgeRaf);
       offKb();
       ro.disconnect();
       barRo?.disconnect();

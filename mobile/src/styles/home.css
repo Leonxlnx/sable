@@ -1442,7 +1442,9 @@ html[data-away] .live-text {
 }
 
 /* the computer cannot be reached: the stage's light is low until it is back */
-.home[data-offline] > .field {
+/* cook r14: not the foot's band: its canvas carries the ink a list's rows go into, and at 0.38 the rows stood readable
+   over its cells right down to the bar (seen on the emulator, unpaired) */
+.home[data-offline] > .field:not(.foot-field) {
   opacity: 0.38;
 }
 
