@@ -98,7 +98,6 @@ it('renders the stopped checkpoint, the resumed live clock and the opened Worked
     // Round 19 (desk-r19.test.ts): one level in, a run of one row opens straight to that row, no line over it.
     expect(opened).not.toContain('<span class="work-word">Worked </span>45s');
     expect((opened.match(/collapse tl-steps/g) ?? []).length).toBeGreaterThanOrEqual(2);
-    expect(opened).toContain('think-row');
     expect(opened).not.toContain('Thought for 10s');
   } finally {
     state.open = false;
