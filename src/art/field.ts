@@ -1361,7 +1361,7 @@ export class Field {
       // keeps a floor of its light everywhere (SPOT_PICTURE_FLOOR), so no row is culled: home over a picture with a
       // moving effect and a short Reach shades the whole canvas every frame. That is bounded (the canvas is the
       // window's cells, as with even light) and is what the governor sheds first under load.
-      if (this.spotOn && this.spEven <= 0 && this.spFloor <= 0) {
+      if (this.spotOn && this.spEven <= 0 && this.floorNow <= 0) {
         const dy = py - this.spY;
         const r2 = this.spR * this.spR - dy * dy;
         if (r2 <= 0) {
@@ -1548,8 +1548,18 @@ export class Field {
       const ft = qt * qt;
       if (ft > f) f += (ft - f) * this.rise;
     }
-    const even = this.spEven > this.spFloor ? this.spEven : this.spFloor;
+    const floor = this.floorNow;
+    const even = this.spEven > floor ? this.spEven : floor;
     return f + (1 - f) * even;
+  }
+
+  /**
+   * The spot's floor now: none under even light (`flat`: Soft's mask, and the Dither style's picture, which
+   * takes Soft's mask, round 13). Kept a picture's ASCII and halftone off black at home's edges; over a picture
+   * in the Dither style it lifted the whole stage into a fog half again as bright as the picture.
+   */
+  private get floorNow() {
+    return this.flat ? 0 : this.spFloor;
   }
 
   /**
@@ -1676,9 +1686,15 @@ export class Field {
     };
     // The colour follows the light read here (blurred behind the column, evened at the sides).
     const k = sharp > 0.02 ? Math.min(3, lum / sharp) : 1;
-    let r = mix(0) * k;
-    let g = mix(1) * k;
-    let bl = mix(2) * k;
+    let r = mix(0);
+    let g = mix(1);
+    let bl = mix(2);
+    // The picture's own colours as Soft draws them, not the quarter quieter ones sampled (IMAGE_CALM toward the
+    // colour's own luminance, so the calm is undone exactly: its luminance is unchanged).
+    const lc = r * 0.2126 + g * 0.7152 + bl * 0.0722;
+    r = ((r - lc * IMAGE_CALM) / (1 - IMAGE_CALM)) * k;
+    g = ((g - lc * IMAGE_CALM) / (1 - IMAGE_CALM)) * k;
+    bl = ((bl - lc * IMAGE_CALM) / (1 - IMAGE_CALM)) * k;
     if (!this.imgColour) {
       // Soft's tint: the light stop's hue and saturation over the picture's luminosity (W3C SetLum, ClipColor).
       const lut = this.lut;
@@ -2506,21 +2522,19 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
   let tones = new Float32Array(0);
   /** The buffer holds a whole frame of this size (see `Field.bloomSpan`). */
   let whole = false;
-  /** Drawing a picture: each cell takes the picture's own colour under the field's light (`shadeAt`). */
+  /** Drawing a picture: the field's light is even (`Field.flat`) and each cell takes the picture's colour under it (`shadeAt`). */
   let picture = false;
   /**
-   * The colour a cell asks for. A picture is the plain picture style's colour (`Field.pictureAt`) under the
-   * field's light at Soft's strength (Soft's mask is 1.25 of the even light, 0.62: here the field's light over
-   * the picture's own level, so the field's floor still takes the darkest parts to the ground), so the dither
-   * keeps the picture's hue, its dark parts dark and its light parts light; the dither's steps (below) scale a
-   * cell's colour as a whole, so no cell turns another hue.
+   * The colour a cell asks for. A picture is exactly what the plain picture style (Soft) shows there: the
+   * picture's own colour (`Field.pictureAt`) under Soft's mask, 1.25 of the field's even light with no floor
+   * (`floorNow`), so every region of the dithered picture has Soft's mean colour; the dither's steps (below)
+   * scale a cell's colour as a whole between two neighbouring levels of it, so no cell turns another hue.
    */
   const shadeAt = (field: Field, px: number, py: number, out: Float32Array) => {
     field.shade(px, py, out);
     if (!picture) return;
     const lut = field.lut;
-    const lv = field.imgLevel;
-    const a = out[3] > 0 ? (out[3] * 1.25 * 0.62) / (lv > 0.03 ? lv : 0.03) : 0;
+    const a = out[3] * 1.25;
     if (!(a > 0)) {
       out[0] = lut[0];
       out[1] = lut[1];
@@ -2608,6 +2622,7 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
       const wait = byX ? field.waitK : 0;
       // A picture (not the Soft texture of a pattern): the picture's colour under the field's light (`shadeAt`).
       picture = !soft && field.hasImage;
+      if (picture) field.flat = true;
       if (smooth) {
         const cw = (w >> 1) + 2;
         const ch = (h >> 1) + 2;
@@ -2724,6 +2739,15 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
           const inv = 255 / s;
           let q = ((s + n) | 0) * inv;
           if (pic) {
+            // A picture is dithered between two neighbouring levels of each cell's own colour, the levels even in the
+            // square root of the light (IMAGE_LEVELS of them): dense where the picture is dark, so a dark sky is dark
+            // cells a little apart, never lit dots over ink, which is the field's look and lost the picture (round 13;
+            // even steps of the full light lit a dark region's cells a whole eighth of the light at a time).
+            const g = Math.sqrt(m) * lv;
+            const k0 = g | 0;
+            const lo = (k0 * k0) / (lv * lv);
+            const hi = ((k0 + 1) * (k0 + 1)) / (lv * lv);
+            q = ((n < (m - lo) / (hi - lo) ? hi : lo) * 255) / m;
             // A picture's dither gives way to its tone (the column's GROUND_IMAGE_LEVELS) across the reading column's
             // feather and in its darkest light: each cell's step eases from the dither's toward the tone's, so the
             // cells fade into the tone evenly and the light stays the light. Choosing cells for dither or tone by an
@@ -2742,6 +2766,7 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
           data[o + 3] = 255;
         }
       }
+      if (picture) field.flat = false;
       picture = false;
       const y0 = span ? ya : 0;
       const n = span ? yb - ya + 1 : h;

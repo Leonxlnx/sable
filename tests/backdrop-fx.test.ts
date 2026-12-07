@@ -143,10 +143,11 @@ describe('a picture in the Dither style is dithered', () => {
   const pc = new Float32Array(3);
   /** What the Dither style asks of a picture's cell: the plain picture style's colour (Soft's mask, 1.25 of the even light). */
   const pictureTarget = (field: Field, px: number, py: number, c: Float32Array) => {
+    field.flat = true;
     field.shade(px, py, c);
+    field.flat = false;
     const lut = field.lut;
-    const lv = field.imgLevel;
-    const a = c[3] > 0 ? Math.min(1, (c[3] * 1.25 * 0.62) / (lv > 0.03 ? lv : 0.03)) : 0;
+    const a = Math.min(1, c[3] * 1.25);
     field.pictureAt(px, py, pc);
     for (let j = 0; j < 3; j++) c[j] = a > 0 ? lut[j] + (pc[j] - lut[j]) * a : lut[j];
   };
