@@ -125,3 +125,14 @@ describe('lineAt reads the glyphs’ box at a point', () => {
     expect(lineAt(scroller({}), [10], 108)).toBeNull();
   });
 });
+
+describe('the covers keep the wheel on the compositor', () => {
+  it('each cover is a layer of its own that takes no pointer (a squashed head cover failed the compositor’s hit test)', async () => {
+    const { readFileSync } = await import('node:fs');
+    const css = readFileSync(new URL('../src/features/timeline/timeline.css', import.meta.url), 'utf8');
+    const rule = /\.tl-covers::before,\s*\.tl-covers::after \{([^}]*)\}/.exec(css)?.[1] ?? '';
+    expect(rule).toContain('pointer-events: none;');
+    expect(rule).toContain('will-change: opacity;');
+    expect(rule).not.toMatch(/animation:/);
+  });
+});

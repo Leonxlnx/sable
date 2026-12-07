@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { asciiLayout, Field, fieldLayout, halftoneLayout, IMAGE_LEVELS, makeRenderer, type Look } from '../src/art/field';
+import { asciiLayout, Field, fieldLayout, halftoneLayout, IMAGE_DOT_FLOOR, IMAGE_LEVELS, makeRenderer, type Look } from '../src/art/field';
+import { groundColumn, READING_COLUMN } from '../src/art/ground';
 
 /**
  * Two of the owner's reports of 7 Dec, as behaviour.
@@ -11,6 +12,12 @@ import { asciiLayout, Field, fieldLayout, halftoneLayout, IMAGE_LEVELS, makeRend
  * - "Dither on image effect doesn't work": a picture in the Dither style was tone in 128 levels, smoothed: no
  *   dither to see. Run through the real renderer on a fake canvas, an even picture comes out as an ordered
  *   pattern of a few levels, and the cells beside it differ by a visible step.
+ *
+ * And what that fix left: in a chat the dithered flank stopped on a hard vertical seam where the column's tone
+ * began (the levels rose from 8 to 32 across the feather, and dark light at a few levels is a sparse binary
+ * dither, so its grain fell in a couple of columns), and the darkest light was lone lit cells far apart. The
+ * dither now fades into the tone across the feather and in the darkest light, and the light drawn stays the
+ * light asked for.
  */
 
 describe('every texture covers its box', () => {
@@ -61,10 +68,11 @@ describe('every texture covers its box', () => {
 
 describe('a picture in the Dither style is dithered', () => {
   // A picture of one even grey (the fake canvas): whatever differs between neighbouring cells is the dither.
+  let grey = 150;
   class FakeCanvas {
     constructor(public width: number, public height: number) {}
     getContext() {
-      return { imageSmoothingQuality: 'low', drawImage() {}, getImageData: (_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4).fill(150) }) };
+      return { imageSmoothingQuality: 'low', drawImage() {}, getImageData: (_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4).fill(grey) }) };
     }
   }
   const had = (globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas;
@@ -75,8 +83,15 @@ describe('a picture in the Dither style is dithered', () => {
     (globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas = had;
   });
 
-  /** Draws a picture through the real renderer of `texture` and returns the frame's cells (RGBA) and size. */
-  const draw = (column: boolean) => {
+  /** The field the last `draw` rendered, as it stood for that frame. */
+  let drawn: Field | null = null;
+  /**
+   * Draws a picture through the real renderer of `texture` and returns the frame's cells (RGBA) and size. In a chat
+   * the column is the app's own for a window `W` wide (the stage is the window less the sidebar and its margin):
+   * the reading column with its air, and the feather that stage's flank gets (40 px at 1280, 190 at 1920).
+   */
+  const draw = (column: boolean, W = 1440, H = 900) => {
+    const col = groundColumn(READING_COLUMN, true, false, W - 293);
     let frame: { data: Uint8ClampedArray; width: number; height: number } | null = null;
     const ctx = {
       createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4), width: w, height: h }),
@@ -85,8 +100,6 @@ describe('a picture in the Dither style is dithered', () => {
       },
     };
     const surface = { width: 0, height: 0, getContext: () => ctx } as unknown as HTMLCanvasElement;
-    const W = 1440;
-    const H = 900;
     const aspect = W / H;
     const look: Look = {
       variant: 'streaks',
@@ -99,7 +112,7 @@ describe('a picture in the Dither style is dithered', () => {
       react: 0,
       spot: null,
       imageColour: true,
-      ...(column ? { column: [800 / 2 / H, 190 / H, 0.55, 190 / H, 0.5] as [number, number, number, number, number] } : null),
+      ...(column ? { column: [col[0] / 2 / H, col[1] / H, col[2], col[3] / H, col[4]] as [number, number, number, number, number] } : null),
     };
     const field = new Field(look);
     field.setImage({ width: 1600, height: 900 } as unknown as CanvasImageSource & { width: number; height: number });
@@ -107,6 +120,7 @@ describe('a picture in the Dither style is dithered', () => {
     const r = makeRenderer(surface, 'dither', true)!;
     r.resize({ width: W, height: H, dpr: 1, cell: 6 });
     r.draw(field, look, 3000);
+    drawn = field;
     return frame!;
   };
   const sum = (d: Uint8ClampedArray, i: number) => d[i] + d[i + 1] + d[i + 2];
@@ -138,5 +152,97 @@ describe('a picture in the Dither style is dithered', () => {
     const column = texture(f, 0.4, 0.6);
     expect(flank.steps).toBeGreaterThan(0.1);
     expect(column.steps).toBeLessThan(flank.steps);
+  });
+
+  /** Per column of cells over the middle rows: the share of cells a visible step from the cell under them. */
+  const grain = (f: { data: Uint8ClampedArray; width: number; height: number }) => {
+    const out: number[] = [];
+    for (let x = 0; x < f.width; x++) {
+      let n = 0;
+      let k = 0;
+      for (let y = Math.floor(f.height * 0.2); y < f.height * 0.8; y++, k++) {
+        const i = (y * f.width + x) * 4;
+        if (Math.abs(sum(f.data, i) - sum(f.data, i + f.width * 4)) >= 12) n++;
+      }
+      out.push(n / k);
+    }
+    return out;
+  };
+
+  it('in a chat the dither thins out across the feather into the column’s tone, never stopping on a line', () => {
+    for (const [W, H] of [[1280, 800], [1440, 900], [1503, 877], [1920, 1080]]) {
+      const raw = grain(draw(true, W, H));
+      // Over eight columns (the ordered pattern's period): one column's grain differs from the next by the pattern.
+      const g = raw.map((_, x) => raw.slice(Math.max(0, x - 4), x + 4).reduce((a, v) => a + v, 0) / (Math.min(raw.length, x + 4) - Math.max(0, x - 4)));
+      const half = g.slice(4, Math.floor(g.length / 2));
+      if (process.env.FX_LOG) console.log(W, half.map((v) => v.toFixed(2)).join(' '));
+      const flank = Math.max(...half.slice(0, 6));
+      expect(flank, `${W}`).toBeGreaterThan(0.15);
+      // From the flank to the column no step between two neighbouring columns of cells takes more than a quarter
+      // of the flank's grain: the change is spread over several columns.
+      let worst = 0;
+      for (let x = 1; x < half.length; x++) worst = Math.max(worst, Math.abs(half[x] - half[x - 1]));
+      expect(worst / flank, `${W}`).toBeLessThan(0.25);
+    }
+  });
+
+  it('across the feather the light is the picture’s own: the change from dither to tone darkens no band', () => {
+    // Per eight columns of cells (one period of the ordered pattern) over the middle rows: the light drawn against
+    // the light asked for (the field's own, unquantized). Cells chosen for dither by an ordered pattern on the
+    // threshold's grid rounded down more often: a band 11% darker down the middle of the feather.
+    for (const g of [150, 40]) {
+      grey = g;
+      try {
+        for (const [W, H] of [[1280, 800], [1440, 900], [1920, 1080]]) {
+          const f = draw(true, W, H);
+          const field = drawn!;
+          const lut = field.lut;
+          const c = new Float32Array(4);
+          const aspect = f.width / f.height;
+          const base = (lut[0] + lut[1] + lut[2]) * 255;
+          let worst = 0;
+          for (let x0 = 0; x0 + 8 <= f.width / 2; x0 += 8) {
+            let got = 0;
+            let want = 0;
+            for (let y = Math.floor(f.height * 0.25); y < Math.floor(f.height * 0.25) + 64; y++)
+              for (let x = x0; x < x0 + 8; x++) {
+                got += sum(f.data, (y * f.width + x) * 4) - base;
+                field.shade(((x + 0.5) / f.width) * aspect, (y + 0.5) / f.height, c);
+                const l = Math.max(0, c[0] - lut[0]) + Math.max(0, c[1] - lut[1]) + Math.max(0, c[2] - lut[2]);
+                const m = Math.max(c[0] - lut[0], c[1] - lut[1], c[2] - lut[2]);
+                want += m < 0.002 ? 0 : l * 255;
+              }
+            if (want < 64 * 8 * 3) continue;
+            worst = Math.max(worst, Math.abs(got / want - 1));
+          }
+          expect(worst, `grey ${g} at ${W}`).toBeLessThan(0.08);
+        }
+      } finally {
+        grey = 150;
+      }
+    }
+  });
+
+  it('the darkest light is tone, not lone lit cells far apart', () => {
+    expect(IMAGE_DOT_FLOOR[0]).toBeGreaterThan(0);
+    grey = 6;
+    try {
+      const f = draw(false);
+      let lit = 0;
+      let lone = 0;
+      const base = sum(f.data, 0);
+      for (let y = 1; y < f.height - 1; y++)
+        for (let x = 1; x < f.width - 1; x++) {
+          const i = (y * f.width + x) * 4;
+          const v = sum(f.data, i);
+          if (v - base < 12) continue;
+          lit++;
+          const near = [i - 4, i + 4, i - f.width * 4, i + f.width * 4].some((j) => Math.abs(sum(f.data, j) - v) < 12);
+          if (!near) lone++;
+        }
+      expect(lone).toBeLessThanOrEqual(lit * 0.05);
+    } finally {
+      grey = 150;
+    }
   });
 });
