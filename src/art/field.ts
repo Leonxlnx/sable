@@ -400,12 +400,12 @@ export function overGlass(by: number): number {
  * the margins as the picture has it and is a quiet tone behind the words. Over `CALM_KNEE` of the picture's own
  * luminance the light rises at `CALM_SLOPE` of its pace; the framing is never changed (0.3.14). `Field.calmAt` says
  * where: from `CALM_FROM` of the column's hold to whole at `CALM_WHOLE` (with the wash's feather, about 20 px
- * outside the text's edge to 90 px inside it).
+ * outside the text's edge to 50 px inside it).
  */
-export const CALM_KNEE = 0.26;
-export const CALM_SLOPE = 0.3;
-export const CALM_FROM = 0.3;
-export const CALM_WHOLE = 0.9;
+export const CALM_KNEE = 0.18;
+export const CALM_SLOPE = 0.2;
+export const CALM_FROM = 0.2;
+export const CALM_WHOLE = 0.75;
 /** The calmed luminance of a picture's colour of luminance `l` (0..1). Pure, for the tests. */
 export function pictureCalm(l: number): number {
   return l <= CALM_KNEE ? l : CALM_KNEE + (l - CALM_KNEE) * CALM_SLOPE;
@@ -1870,6 +1870,17 @@ export class Field {
         bl = l + (bl - l) * f;
       }
     }
+    // Behind the text a bright part of the picture is calmed, its hue kept (`pictureCalm`, `calmAt`), for Soft and Dither alike.
+    const calm = this.calmAt(px, py);
+    if (calm > 0) {
+      const l = r * 0.2126 + g * 0.7152 + bl * 0.0722;
+      if (l > CALM_KNEE) {
+        const f = 1 - calm * (1 - pictureCalm(l) / l);
+        r *= f;
+        g *= f;
+        bl *= f;
+      }
+    }
     out[0] = r < 0 ? 0 : r > 1 ? 1 : r;
     out[1] = g < 0 ? 0 : g > 1 ? 1 : g;
     out[2] = bl < 0 ? 0 : bl > 1 ? 1 : bl;
@@ -2239,6 +2250,8 @@ export class Field {
     const dist = full ? 0 : Math.sqrt(dx * dx + dy * dy);
     // The reading column's share of the light here (Look.column), or -1 without one.
     let colK = -1;
+    // The column's share before the bloom opens it (a beat lifts what the column lets through without it, below).
+    let colBeat = -1;
     if (full) {
       // Even light edge to edge. A long, slow sweep crosses the stage (tubes carry their own wave),
       // and a soft, wide hollow behind the centre column keeps the headline and composer on calm ground.
@@ -2321,6 +2334,7 @@ export class Field {
           const kq = 1 - kx * kx - ky * ky;
           if (kq > 0) colK *= 1 - KEY_DEPTH * kq * kq;
         }
+        colBeat = colK;
         if (open > 0) colK += (1 - colK) * open;
       }
       if (colK >= 0) {
@@ -2351,8 +2365,10 @@ export class Field {
       }
       // A beat lifts what it passes, lit cells most (and may push past the knee for its moment), or dims it.
       if (this.fn !== 0) {
-        // Not through the composer's glass: the column's foot under the dock's top keeps no beat (Field.glassAt).
-        const k = this.wadd * this.react * (colK >= 0 ? colK : 1) * (this.colD > 0 ? 1 - this.glassAt(px, py) : 1);
+        // Not through the composer's glass: the column's foot under the dock's top keeps no beat (Field.glassAt). Nor
+        // through the bloom's opening (round 18): the done crest lit the whole bloom as it passed, a glowing bar in mid-air
+        // over the dock (r31 S03b); the void keeps its resting light and the crest shows beside the column and round the pane.
+        const k = this.wadd * this.react * (colK >= 0 ? (colBeat >= 0 ? colBeat : colK) : 1) * (this.colD > 0 ? 1 - this.glassAt(px, py) : 1);
         if (k !== 0) v += k * (0.18 + 0.6 * v);
         if (v < 0) v = 0;
         // Past the light stop the crest bends over, so it never goes white.
@@ -2724,17 +2740,6 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
       r = l + (r - l) * c;
       g = l + (g - l) * c;
       b = l + (b - l) * c;
-    }
-    // Behind the text a bright part of the picture is calmed, its hue kept (`pictureCalm`, `Field.calmAt`).
-    const calm = field.calmAt(px, py);
-    if (calm > 0) {
-      const l = pc[0] * 0.2126 + pc[1] * 0.7152 + pc[2] * 0.0722;
-      if (l > CALM_KNEE) {
-        const f = 1 - calm * (1 - pictureCalm(l) / l);
-        r *= f;
-        g *= f;
-        b *= f;
-      }
     }
     out[0] = lut[0] + r;
     out[1] = lut[1] + g;
