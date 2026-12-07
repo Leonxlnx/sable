@@ -3,7 +3,7 @@ import { useState } from 'react';
 import type { SessionMeta } from '@shared/protocol';
 import { conn } from '@m/lib/conn';
 import { canStop, worksNow } from '@m/lib/chat-rules';
-import { clockOf, liveWords, useSecond } from '@m/lib/live-words';
+import { clockOf, liveWords, moreThanLine, useSecond } from '@m/lib/live-words';
 import { haptic } from '@m/lib/native';
 import { nav } from '@m/lib/nav';
 import { veilFirst } from '@m/ui/screen-veil';
@@ -96,7 +96,7 @@ function NowCard({ id, now, first: lead }: { id: string; now: number; /** The fi
           <span className="now-words">{waiting ? 'Waiting for you' : w.line}</span>
           {!waiting && w.steps > 0 && <span className="now-steps num">{w.steps} {w.steps === 1 ? 'step' : 'steps'}</span>}
         </span>
-        {!waiting && own && s.activity && <span className="now-last">{s.activity}</span>}
+        {!waiting && own && moreThanLine(s.activity, w.line) && <span className="now-last">{s.activity}</span>}
         {!waiting && w.steps > 0 && (
           <span className="now-cps" aria-hidden>
             {/* r08: a meter on its track, with a solid head before the dithered end (home's, Home.tsx Checkpoints) */}

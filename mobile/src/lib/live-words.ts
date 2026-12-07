@@ -39,6 +39,17 @@ export function liveWords(s: Pick<SessionMeta, 'status' | 'activity' | 'live' | 
   return { line: doingLine(doingOf(l)), since: l.startedAt, steps: l.steps, done: l.checkpoints, open: l.checkpointSteps };
 }
 
+/**
+ * cook r13: the activity under a live line (Now's cards) only when it says more than the line: "Thinking" under
+ * "Thinking · 5 steps" said it twice (critic r20 X02-now). Case, a trailing ellipsis or full stop do not count.
+ */
+export function moreThanLine(activity: string | undefined, line: string): string | undefined {
+  const a = activity?.trim();
+  if (!a) return undefined;
+  const norm = (t: string) => t.toLowerCase().replace(/[.…\s]+$/, '');
+  return norm(a) === norm(line) ? undefined : a;
+}
+
 /** "4 steps", or "Checkpoint 3 · 2 steps" once one closed: how far the turn has come. */
 export function stepsWords(w: LiveWords): string {
   if (!w.steps) return '';

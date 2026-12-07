@@ -661,15 +661,15 @@ button.set-row:active {
   color: var(--text);
 }
 
-/* r07: with a link written, scanning instead is a quiet text link under the field */
+/* r07: with a link written, scanning instead is a quiet text link under the field. cook r13: a bare text key (r08's pill
+   of ink read as a hole in the field: critic r20 P07k); the field's light is centred low, under the keys, so the words
+   stand on ink. 48 px to the finger. */
 .pair-scan-link {
   align-self: center;
-  height: 44px;
-  /* r08: the field is cleared behind it (the page's ink, a pill as wide as its words): over the cells the dim words
-     could not be read at arm's length */
-  padding: 0 18px;
+  height: 48px;
+  padding: 0 16px;
   border-radius: var(--r-pill);
-  background: rgb(7 7 8 / 0.86);
+  background: none;
   font-size: var(--t-small);
   color: var(--text-2);
 }
@@ -898,9 +898,10 @@ button.set-row:active {
   top: 4px;
   bottom: 4px;
   left: 44px;
-  /* r07: 16 px */
-  width: 16px;
-  background: linear-gradient(90deg, rgb(10 10 12), rgb(10 10 12 / 0));
+  /* r07: 16 px; cook r13: whole ink for its first 8 px and out over 30, so a glyph the field's edge cuts never shows half
+     (critic r20 P07k: a clipped ":" and a half-faded "j" after the link mark) */
+  width: 30px;
+  background: linear-gradient(90deg, rgb(10 10 12) 8px, rgb(10 10 12 / 0));
   pointer-events: none;
 }
 

@@ -1411,6 +1411,13 @@
   }
 }
 
+/* cook r13: off screen every animation is paused (lib/screen.ts AWAY_CSS), and a line that changed there stood paused
+   in its first frame, invisible: back on screen the row read "· 25 steps" with nothing before the dot for a moment
+   (seen in the notification shots). Off screen the new words simply stand. */
+html[data-away] .live-text {
+  animation: none;
+}
+
 /* scrolled, the horizon steps back: ink over the top of the stage, under the list, faded in by the scroll (opacity only) */
 .home-shade {
   position: absolute;

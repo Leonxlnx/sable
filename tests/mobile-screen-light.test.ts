@@ -77,7 +77,7 @@ describe('the chat', () => {
     expect(rule).toContain('position: absolute;');
     // cook r10: on the right text edge, in the ink over the bar (lib/whole-lines.ts lays 56 px of it while the key
     // shows): never on a line being read
-    expect(rule).toContain('bottom: calc(var(--foot-h, 0px) + 10px);');
+    expect(rule).toContain('bottom: calc(var(--foot-h, 0px) + 18px);');
     expect(rule).toContain('right: var(--gutter);');
     expect(rule).not.toContain('left:');
     // Outside the scroller: the conversation's ink at the foot does not cover it.
