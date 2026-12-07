@@ -26,7 +26,20 @@ import { uiZoom } from '@/lib/motion';
 export interface Line {
   top: number;
   bottom: number;
+  /**
+   * The line is part of a block (code, a diff, a table, a widget, a picture, a card: `BLOCKS`), or the probe
+   * stood on such a block where it has no text line. A cover never hides any of it (round 13: a cover laid
+   * over a diff's label left the block an empty rim over a dead band 70 to 100 px tall above the pane); the
+   * block shows its own top and goes under the fade.
+   */
+  block?: boolean;
 }
+
+/**
+ * What a cover may never hide: a block a cut line belongs to. Only a line of running text (a paragraph, a
+ * heading, a list item, a step's line) is covered whole, and at most one.
+ */
+export const BLOCKS = '.cb, .dv-body, .md-tablewrap, table, .gw, figure, img, .md-img, .fcard, .notice-error, .plan, .user-card, .term';
 
 /** A cover: solid ink to `solid` px from its edge (under the bar, or from the pane's top up), then `fade` px of dissolve. */
 export interface Cover {
@@ -51,9 +64,11 @@ export const REST_MS = 180;
 export const COVER_MS = 140;
 /**
  * The ink above the dock (px above the pane's top): solid up to `solid`, a fade up to `top`. Away from the end
- * (`.tl::after`) solid 50 and gone at 90; short of it (`.tl-jump-pair::before`) solid 3 and gone at 28.
+ * (`.tl::after`) solid 50 (the pill stands on ink) and gone at 74; short of it (`.tl-jump-pair::before`) solid 3
+ * and gone at 28. Round 13: gone at 90 the fade, with a line covered above it, stood as a band of nothing
+ * 70 to 100 px tall between the last words read and the pane.
  */
-export const FOOT_AWAY = { solid: 50, top: 90 } as const;
+export const FOOT_AWAY = { solid: 50, top: 74 } as const;
 export const FOOT_NEAR = { solid: 3, top: 28 } as const;
 /** The pane's top stands this far under the dock's height (timeline.css: `bottom: calc(var(--dock-h) - 34px)`). */
 export const PANE_INSET = 34;
@@ -77,7 +92,7 @@ const up = (v: number) => Math.ceil(v - 0.01);
  * null). Null: the fade cuts no line.
  */
 export function headCover(line: Line | null, next: number | null = null): Cover | null {
-  if (!line || line.bottom - line.top > LINE_MAX) return null;
+  if (!line || line.block || line.bottom - line.top > LINE_MAX) return null;
   // A line that the fade reaches but that ends above its solid part, or begins below the fade, is no ghost.
   if (line.bottom <= 2.5 || line.top >= HEAD_FADE - 0.5) return null;
   const { air, fade } = fitGap(next == null ? null : next - line.bottom);
@@ -90,7 +105,7 @@ export function headCover(line: Line | null, next: number | null = null): Cover 
  * above it (or null). Null: no line in the fade.
  */
 export function footCover(pane: number, zone: { solid: number; top: number }, line: Line | null, prev: number | null = null): Cover | null {
-  if (!line || line.bottom - line.top > LINE_MAX) return null;
+  if (!line || line.block || line.bottom - line.top > LINE_MAX) return null;
   const solidTop = pane - zone.solid;
   const fadeTop = pane - zone.top;
   // Wholly in the solid ink, or wholly above the fade: whole either way.
@@ -121,7 +136,7 @@ export function measureCovers(v: View): { head: Cover | null; foot: Cover | null
   const at = (y: number) => v.top + y * z;
   const line = (y: number): Line | null => {
     const l = v.probe(at(y));
-    return l ? { top: (l.top - v.top) / z, bottom: (l.bottom - v.top) / z } : null;
+    return l ? { top: (l.top - v.top) / z, bottom: (l.bottom - v.top) / z, ...(l.block ? { block: true } : null) } : null;
   };
   const first = (ys: number[]) => {
     for (const y of ys) {
@@ -147,7 +162,15 @@ export function measureCovers(v: View): { head: Cover | null; foot: Cover | null
     const pane = (v.bottom - v.top) / z - (v.dock - PANE_INSET);
     const ys: number[] = [];
     for (let y = pane - v.zone.top + 2; y < pane - v.zone.solid; y += 6) ys.push(y);
-    const l = first(ys);
+    // The cover reaches from the pane's top up to the line it covers, so it hides whatever stands below that
+    // line too: only a text line with no block under it in the fade is covered (a lead-in over a diff is not).
+    let l: Line | null = null;
+    for (const y of ys) {
+      const at = line(y);
+      if (!at) continue;
+      if (at.block) l = null;
+      else if (!l) l = at;
+    }
     let prev: number | null = null;
     if (l) {
       for (let d = 1; d <= reach && prev == null; d++) {
@@ -170,22 +193,36 @@ export function lineAt(scroller: HTMLElement, xs: number[], y: number): Line | n
   const doc = scroller.ownerDocument as CaretDoc;
   if (!doc.caretRangeFromPoint) return null;
   let line: Line | null = null;
+  let block = false;
   for (const x of xs) {
     const r = doc.caretRangeFromPoint(x, y);
     const node = r?.startContainer;
-    if (!r || !node || node.nodeType !== 3 || !scroller.contains(node)) continue;
-    const len = (node as Text).length;
-    if (!len) continue;
-    // A caret has no box of its own at a line's end: the character beside it has the line's.
-    const at = Math.min(r.startOffset, len - 1);
-    r.setStart(node, at);
-    r.setEnd(node, at + 1);
-    for (const b of r.getClientRects()) {
-      if (b.height <= 0 || b.top > y || b.bottom < y) continue;
-      line = line ? { top: Math.min(line.top, b.top), bottom: Math.max(line.bottom, b.bottom) } : { top: b.top, bottom: b.bottom };
+    let crossed = false;
+    if (r && node && node.nodeType === 3 && scroller.contains(node)) {
+      const len = (node as Text).length;
+      if (len) {
+        // A caret has no box of its own at a line's end: the character beside it has the line's.
+        const at = Math.min(r.startOffset, len - 1);
+        r.setStart(node, at);
+        r.setEnd(node, at + 1);
+        for (const b of r.getClientRects()) {
+          if (b.height <= 0 || b.top > y || b.bottom < y) continue;
+          crossed = true;
+          line = line ? { top: Math.min(line.top, b.top), bottom: Math.max(line.bottom, b.bottom) } : { top: b.top, bottom: b.bottom };
+        }
+      }
+      if (crossed) {
+        if (node.parentElement?.closest(BLOCKS)) block = true;
+        continue;
+      }
     }
+    // No line crosses y here (a caret in a gap lands on the nearest line, maybe another block's): what stands at
+    // the point itself. A picture, a widget's frame, a block's padding or rim is a block the cover must leave.
+    const el = doc.elementFromPoint?.(x, y);
+    if (el && scroller.contains(el) && el.closest(BLOCKS)) block = true;
   }
-  return line;
+  if (!block) return line;
+  return line ? { ...line, block: true } : { top: y, bottom: y, block: true };
 }
 
 /** Where to look for a line across the reading column (viewport px): its text edge, a list's indent, the middle, the far side. */

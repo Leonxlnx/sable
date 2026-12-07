@@ -73,11 +73,12 @@ describe('fades', () => {
     expect(shade).toContain('opacity: 0');
     expect(shade).toMatch(/transition:\s*opacity 140ms var\(--ease\),\s*visibility 0s linear 140ms;/);
     // The same fade across the whole column (a radial one was weak at the column's edges, where lines begin):
-    // solid from the pane to 4 px over the pill's top (the pill stands 16 to 46 px up), gone 90 px up, so no
-    // line stands half lit at the pill's height and no ring of ink lies round the pill.
+    // solid from the pane to 4 px over the pill's top (the pill stands 16 to 46 px up), gone 74 px up (round 13:
+    // at 90 the column ended in a band of nothing above the pane), so no line stands half lit at the pill's
+    // height and no ring of ink lies round the pill.
     const solid = Number(/linear-gradient\(to top, var\(--sheet\) (\d+)px/.exec(shade)?.[1]);
     expect(solid).toBeGreaterThanOrEqual(46 + 4);
-    expect(shade).toContain('transparent 90px) 50% 100% / min(var(--column), calc(100% - 240px)) 92px no-repeat');
+    expect(shade).toContain('transparent 74px) 50% 100% / min(var(--column), calc(100% - 240px)) 76px no-repeat');
     expect(shade).not.toMatch(/ellipse \d+px \d+px at 50%/);
     // Only away from the end, and no element with an animation of its own over the scroller.
     expect(rule(css, '.tl[data-away]::after')).toContain('visibility: visible');

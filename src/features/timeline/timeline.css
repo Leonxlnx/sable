@@ -3343,18 +3343,20 @@ button:hover > .row-caret {
   bottom: calc(var(--dock-h, 150px) - 34px);
   z-index: 1;
   width: min(calc(var(--column) + 240px), 100%);
-  height: 92px;
+  height: 76px;
   translate: -50% 0;
   /* The pill (16 to 46 px up from here) stands on ink: across the whole column the conversation has
-     faded out wholly up to 4 px above the pill's top, and it fades in over the 40 px above that, so no
+     faded out wholly up to 4 px above the pill's top, and it fades in over the 24 px above that, so no
      line stands half lit at the pill's height (a heading at 40% ink beside it read as a ghost) and
      nothing darker rings the pill itself (an ellipse of ink round it lay as a smudge across a diff's
-     red rows). The sides fall off over 120 px with the same profile (a quarter ellipse whose edge on
-     the column's side is the column's own fade). */
+     red rows). At rest a text line the fade cuts is covered whole (whole-edges.ts), a block never: it
+     shows its top and rim and goes under this short fade (round 13: over 40 px, with a line covered
+     above it, the column ended in a band of nothing 70 to 100 px tall). The sides fall off over 120 px
+     with the same profile (a quarter ellipse whose edge on the column's side is the column's own fade). */
   background:
-    radial-gradient(120px 92px at 100% 100%, var(--sheet) 54%, color-mix(in srgb, var(--sheet) 82%, transparent) 67%, color-mix(in srgb, var(--sheet) 45%, transparent) 83%, transparent 98%) 0 100% / 120px 92px no-repeat,
-    linear-gradient(to top, var(--sheet) 50px, color-mix(in srgb, var(--sheet) 82%, transparent) 62px, color-mix(in srgb, var(--sheet) 45%, transparent) 76px, transparent 90px) 50% 100% / min(var(--column), calc(100% - 240px)) 92px no-repeat,
-    radial-gradient(120px 92px at 0% 100%, var(--sheet) 54%, color-mix(in srgb, var(--sheet) 82%, transparent) 67%, color-mix(in srgb, var(--sheet) 45%, transparent) 83%, transparent 98%) 100% 100% / 120px 92px no-repeat;
+    radial-gradient(120px 76px at 100% 100%, var(--sheet) 66%, color-mix(in srgb, var(--sheet) 82%, transparent) 75%, color-mix(in srgb, var(--sheet) 45%, transparent) 86%, transparent 97%) 0 100% / 120px 76px no-repeat,
+    linear-gradient(to top, var(--sheet) 50px, color-mix(in srgb, var(--sheet) 82%, transparent) 57px, color-mix(in srgb, var(--sheet) 45%, transparent) 65px, transparent 74px) 50% 100% / min(var(--column), calc(100% - 240px)) 76px no-repeat,
+    radial-gradient(120px 76px at 0% 100%, var(--sheet) 66%, color-mix(in srgb, var(--sheet) 82%, transparent) 75%, color-mix(in srgb, var(--sheet) 45%, transparent) 86%, transparent 97%) 100% 100% / 120px 76px no-repeat;
   pointer-events: none;
   opacity: 0;
   visibility: hidden;

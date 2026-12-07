@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FOOT_AWAY, FOOT_NEAR, GAP_FADE, HEAD_FADE, LINE_AIR, lineAt, measureCovers, PANE_INSET, type Cover, type Line } from '../src/features/timeline/whole-edges';
+import { BLOCKS, FOOT_AWAY, FOOT_NEAR, GAP_FADE, HEAD_FADE, LINE_AIR, lineAt, measureCovers, PANE_INSET, type Cover, type Line } from '../src/features/timeline/whole-edges';
 
 /**
  * The review of desk round 11 (S1, S3, S6), as behaviour: the whole-line covers measured over a page of known
@@ -12,7 +12,7 @@ import { FOOT_AWAY, FOOT_NEAR, GAP_FADE, HEAD_FADE, LINE_AIR, lineAt, measureCov
 const page = (lines: Line[], zoom: number, top = 40) => (y: number): Line | null => {
   const ly = (y - top) / zoom;
   const l = lines.find((l) => l.top <= ly && l.bottom >= ly);
-  return l ? { top: top + l.top * zoom, bottom: top + l.bottom * zoom } : null;
+  return l ? { top: top + l.top * zoom, bottom: top + l.bottom * zoom, ...(l.block ? { block: true } : null) } : null;
 };
 
 /** What a cover leaves of a line in a fade, as the stylesheet draws it (layout px). */
@@ -92,6 +92,55 @@ describe('above the dock', () => {
   });
 });
 
+/**
+ * Round 13 (the r20 critic, D02c and wide D02c): a cover laid over a diff's label left the block an empty rim over
+ * a band of nothing 70 to 100 px tall above the pane. A cover hides at most one line of running text, never a
+ * block (code, diff, table, widget, picture, card): a block shows its own top and goes under the fade.
+ */
+describe('a cover never hides a block', () => {
+  const dock = 160;
+  const height = 760;
+  const pane = height - (dock - PANE_INSET);
+  for (const zoom of ZOOMS) {
+    it(`under the bar a block's cut line stays at ${zoom * 100}%`, () => {
+      const lines = [{ top: -6, bottom: 9, block: true }, { top: 13, bottom: 28, block: true }];
+      expect(measureCovers({ top: 40, bottom: 840, zoom, dock: 150, zone: null, probe: page(lines, zoom) }).head).toBeNull();
+    });
+
+    it(`above the dock a block's line in the fade stays, and so does the lead-in above it, at ${zoom * 100}%`, () => {
+      const zone = FOOT_AWAY;
+      // "The change that centralized expiry, in short:" then the diff's label and its first row in the fade.
+      const lead = { top: pane - zone.top - 4, bottom: pane - zone.top + 14 };
+      const label = { top: lead.bottom + 8, bottom: lead.bottom + 22, block: true };
+      const top = 40;
+      const { foot } = measureCovers({ top, bottom: top + height * zoom, zoom, dock, zone, probe: page([lead, label], zoom, top) });
+      expect(foot).toBeNull();
+    });
+
+    it(`a text line under a block in the fade is still covered, and the cover leaves the block, at ${zoom * 100}%`, () => {
+      const zone = FOOT_AWAY;
+      // A code block's last row high in the fade, then a paragraph's line crossing the fade's lower part.
+      const row = { top: pane - zone.top - 10, bottom: pane - zone.top + 4, block: true };
+      const text = { top: pane - zone.top + 10, bottom: pane - zone.top + 27 };
+      const top = 40;
+      const { foot } = measureCovers({ top, bottom: top + height * zoom, zoom, dock, zone, probe: page([row, text], zoom, top) });
+      expect(foot).not.toBeNull();
+      // Solid up past the text line's top, and its dissolve ends before the block's row.
+      expect(pane - foot!.solid).toBeLessThanOrEqual(text.top);
+      expect(pane - foot!.solid - foot!.fade).toBeGreaterThanOrEqual(row.bottom);
+    });
+  }
+
+  it('the away fade is short: solid where the pill stands, gone 74 px over the pane', () => {
+    expect(FOOT_AWAY.solid).toBe(50);
+    expect(FOOT_AWAY.top).toBeLessThanOrEqual(74);
+  });
+
+  it('the blocks are code, diffs, tables, widgets, pictures, file cards, error cards, plans, messages and terminals', () => {
+    for (const sel of ['.cb', '.dv-body', '.md-tablewrap', 'table', '.gw', 'figure', 'img', '.fcard', '.notice-error', '.plan', '.user-card', '.term']) expect(BLOCKS.split(', ')).toContain(sel);
+  });
+});
+
 describe('lineAt reads the glyphs’ box at a point', () => {
   // A fake page: text nodes whose characters stand in known boxes (viewport px).
   const text = (top: number, bottom: number) => ({ nodeType: 3, length: 10, top, bottom });
@@ -117,6 +166,18 @@ describe('lineAt reads the glyphs’ box at a point', () => {
     expect(lineAt(scroller(d), [10, 20, 30, 40], 108)).toEqual({ top: 99, bottom: 118 });
     // In the gap between lines a caret still lands on the nearest line; its box does not cross y.
     expect(lineAt(scroller(d), [30], 120)).toBeNull();
+  });
+
+  it('a line inside a block is marked as one, and a block with no text at the point too', () => {
+    const inCode = { ...text(100, 117), parentElement: { closest: (sel: string) => (sel === BLOCKS ? {} : null) } };
+    const d = doc({ 10: inCode as Node });
+    expect(lineAt(scroller(d), [10], 108)).toEqual({ top: 100, bottom: 117, block: true });
+    // A picture: no caret, but the element at the point is a block.
+    const pic = { caretRangeFromPoint: () => null, elementFromPoint: () => ({ closest: (sel: string) => (sel === BLOCKS ? {} : null) }) };
+    expect(lineAt(scroller(pic), [10], 108)).toEqual({ top: 108, bottom: 108, block: true });
+    // Plain text with no block round it stays a plain line.
+    const plain = { ...text(100, 117), parentElement: { closest: () => null } };
+    expect(lineAt(scroller(doc({ 10: plain as Node })), [10], 108)).toEqual({ top: 100, bottom: 117 });
   });
 
   it('nothing outside the conversation, and nothing where the page has no caret lookup', () => {
