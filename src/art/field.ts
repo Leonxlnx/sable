@@ -2680,9 +2680,11 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
           // Dither the light above the ground colour, so unlit cells are exactly the stage colour.
           // The cell's brightness is quantized, not each channel on its own, so a cell keeps its
           // hue at every level instead of scattering off-colour specks through dark areas.
-          const lr = r > r0 ? r - r0 : 0;
-          const lg = g > g0 ? g - g0 : 0;
-          const lb = b > b0 ? b - b0 : 0;
+          // A picture's colour may lie under the ground in a channel (a tint's dark end, ClipColor): kept signed, so
+          // a lit cell keeps the picture's hue; clipped at the ground, a tinted picture lost a quarter of its chroma.
+          const lr = r > r0 || picture ? r - r0 : 0;
+          const lg = g > g0 || picture ? g - g0 : 0;
+          const lb = b > b0 || picture ? b - b0 : 0;
           const m = lr > lg ? (lr > lb ? lr : lb) : lg > lb ? lg : lb;
           if (m < 0.002) {
             data[o] = R0;
