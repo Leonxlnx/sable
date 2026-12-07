@@ -1648,8 +1648,31 @@ button.set-row:active {
   color: var(--red);
 }
 
-.ac-pick[aria-busy='true'] {
+.ac-pick[aria-busy='true'],
+.ac-cancel[aria-busy='true'] {
   opacity: 0.6;
+}
+
+/* cook r12: under the accounts a move that waits can be cancelled (the desktop's "Cancel the move"), apart from the picks
+   by a hairline; its glyph in the row's own tone, on the marks' edge */
+.ac-cancel {
+  position: relative;
+  margin-top: 9px;
+}
+
+.ac-cancel::before {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: -5px;
+  height: 1px;
+  background: var(--line);
+}
+
+.ac-cancel > svg {
+  flex-shrink: 0;
+  color: var(--text-3);
 }
 
 /* ── now (2.21): everything at work across chats, a card each ── */

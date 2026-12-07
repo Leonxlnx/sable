@@ -1,6 +1,6 @@
 import { ScreenFootLight } from '@m/ui/ScreenLight';
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
-import type { AccountInfo, ProviderId, RateLimit, SessionMeta } from '@shared/protocol';
+import type { AccountInfo, HeldMove, ProviderId, RateLimit, SessionMeta } from '@shared/protocol';
 import { planLabel } from '@desk/features/connect/plan';
 import { conn } from '@m/lib/conn';
 import { haptic } from '@m/lib/native';
@@ -15,7 +15,7 @@ import { Pull } from '@m/ui/Pull';
 import { Sheet } from '@m/ui/Sheet';
 import { readAll } from './Limits';
 import { meterWindow, phoneModelInUse } from '@m/lib/account-order';
-import { moveOffer, moveReadOnly } from '@m/lib/chat-rules';
+import { heldWhen, mayCancelMove, moveOffer, moveReadOnly, waitingMove } from '@m/lib/chat-rules';
 
 const AGENTS: ProviderId[] = ['claude', 'codex', 'opencode', 'demo'];
 /** How many of an account's chats are listed under it before "and N more". */
@@ -192,14 +192,7 @@ export function AccountsScreen() {
                                 <span className="ac-chat-title">{s.title}</span>
                               </button>
                               {several && moveOffer(s) && (
-                                <button
-                                  type="button"
-                                  className="ac-move"
-                                  aria-label={moveOffer(s) === 'due' ? `${s.title} moves after this turn` : `Move ${s.title} to another account`}
-                                  onClick={() => (haptic('tap'), setMoving(s.id))}
-                                >
-                                  {moveOffer(s) === 'due' ? 'After this turn' : 'Move'}
-                                </button>
+                                <MoveKey s={s} accounts={accounts} now={now} onOpen={() => (haptic('tap'), setMoving(s.id))} />
                               )}
                             </li>
                           ))}
@@ -228,6 +221,19 @@ export function AccountsScreen() {
 const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 /**
+ * A chat's row key in Accounts: Move, or the move that waits in the desktop's words (cook r12): "After this turn", or
+ * "At 04:14" for a move Sable holds until the account's window resets (0.3.5, `SwitchDue.held`).
+ */
+function MoveKey({ s, accounts, now, onOpen }: { s: SessionMeta; accounts: AccountInfo[]; now: number; onOpen: () => void }) {
+  const due = moveOffer(s) === 'due' ? waitingMove(s, accounts, now) : undefined;
+  return (
+    <button type="button" className="ac-move" data-due={due ? '' : undefined} aria-label={due ? `${s.title}: ${due.says}` : `Move ${s.title} to another account`} onClick={onOpen}>
+      {due ? due.row : moveOffer(s) === 'due' ? 'After this turn' : 'Move'}
+    </button>
+  );
+}
+
+/**
  * Move a chat to another account of its agent: each of the agent's signed-in accounts with its meter,
  * the one the chat is on checked. The desktop moves it as it does on the computer (the conversation
  * goes with it, or a summary of it) and refuses while the chat works; its words say why.
@@ -247,6 +253,24 @@ function MoveSheet({ chat, onClose }: { chat?: SessionMeta; onClose: () => void 
   const chatModels = useStore((st) => (s ? st.data[s.id]?.caps?.models : undefined));
   // The chat moves with its own model: each account's meter reads the windows that hold that model back.
   const model = s ? phoneModelInUse(s.provider, settings, caps, { model: s.model, models: chatModels }) : undefined;
+  // cook r12: the move that waits, in the desktop's words, and its Cancel where the phone can make it (lib/chat-rules.ts)
+  const due = waitingMove(s, accounts, now);
+  const cancel = () => {
+    if (!s || busy) return;
+    haptic('select');
+    setBusy('cancel');
+    // (a move to the account the chat is on: the bridge drops the pick made before, `session.setSwitchDue` being the desktop's)
+    void conn
+      .call('session.switchAccount', { sessionId: s.id, accountId: on })
+      .then(
+        () => {
+          toast(`Stays on ${accounts.find((a) => a.id === on)?.label ?? 'this account'}`, 'success');
+          onClose();
+        },
+        (err) => (haptic('deny'), toast((err as Error).message, 'error')),
+      )
+      .finally(() => setBusy(null));
+  };
   return (
     <Sheet open={!!chat} onClose={onClose} label="Move to another account" title={<span className="mp-title">Move to</span>}>
       <div className="mp">
@@ -274,13 +298,15 @@ function MoveSheet({ chat, onClose }: { chat?: SessionMeta; onClose: () => void 
                     .call('session.switchAccount', { sessionId: s.id, accountId: a.id })
                     .then(
                       (r) => {
-                        const res = r as { ok?: boolean; message?: string; compacting?: boolean };
+                        const res = r as { ok?: boolean; message?: string; compacting?: boolean; held?: HeldMove };
                         if (res.ok === false) {
                           haptic('deny');
                           toast(res.message ?? 'The chat stays where it is.', 'error');
                           return;
                         }
-                        toast(res.compacting ? `Moving to ${a.label} once it has compacted` : `Moved to ${a.label}`, 'success');
+                        // cook r12: the account's window is full: Sable holds the move and makes it once it resets (0.3.5)
+                        if (res.held) toast(`Moves to ${a.label} ${heldWhen(res.held)}`);
+                        else toast(res.compacting ? `Moving to ${a.label} once it has compacted` : `Moved to ${a.label}`, 'success');
                         onClose();
                       },
                       (err) => (haptic('deny'), toast((err as Error).message, 'error')),
@@ -290,9 +316,9 @@ function MoveSheet({ chat, onClose }: { chat?: SessionMeta; onClose: () => void 
               >
                 <ProviderMark provider={s!.provider} size={18} />
                 <span className="mp-name">{a.label}</span>
-                {s?.switchDue?.kind === 'account' && s.switchDue.accountId === a.id ? (
-                  // A move picked "after this turn" (on the desktop): the bridge makes it once the chat rests.
-                  <span className="ac-pick-use">After this turn</span>
+                {due?.to === a.id ? (
+                  // A move picked "after this turn", or held until this account's window resets ("At 04:14"): the bridge makes it.
+                  <span className="ac-pick-use num" data-due="">{due.row}</span>
                 ) : (
                   pct !== undefined && <span className="ac-pick-use num" data-level={top ? windowLevel(top, now) : undefined}>{usedWords(pct)}</span>
                 )}
@@ -301,6 +327,12 @@ function MoveSheet({ chat, onClose }: { chat?: SessionMeta; onClose: () => void 
             );
           })}
         </div>
+        {s && due && mayCancelMove(s) && (
+          <button type="button" className="mp-row ac-cancel" aria-busy={busy === 'cancel' || undefined} onClick={cancel}>
+            <Icon name="x" size={18} />
+            <span className="mp-name">Cancel the move</span>
+          </button>
+        )}
       </div>
     </Sheet>
   );

@@ -220,6 +220,20 @@ describe('a move held until the account has room', () => {
     expect(b.meta.accountId).toBe(work.id);
   });
 
+  it('from a phone, whose list has no session.setSwitchDue: a move to the account the chat is on cancels it (cook r12)', async () => {
+    const { app, chat } = await start();
+    const ultra = await fullAccount(app, 'Ultra4', 1200);
+    const c = await chat('Cancelled on the phone');
+    await app.call('session.switchAccount', { sessionId: c.id, accountId: ultra.id });
+    expect(c.meta.switchDue).toMatchObject({ kind: 'account', accountId: ultra.id, held: { window: '5-hour window' } });
+    const r = await app.call('session.switchAccount', { sessionId: c.id, accountId: 'default' });
+    expect(r).toMatchObject({ ok: true, carried: 'none' });
+    expect(r.held).toBeUndefined();
+    expect(c.meta.switchDue).toBeUndefined();
+    await new Promise((r) => setTimeout(r, 2400));
+    expect(c.meta.accountId).toBeUndefined();
+  });
+
   it('is saved with the chat and made after a restart', async () => {
     const { app, home, userHome, chat } = await start();
     const ultra = await fullAccount(app, 'Ultra4', 2500);
