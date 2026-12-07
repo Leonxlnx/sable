@@ -322,13 +322,14 @@ export const WAIT_FLOOR = 0.2;
 
 /**
  * The two levels a picture's cell of light `m` (0..1) is dithered between at `lv` levels even in the square root
- * of the light (the renderer's picture branch), the top step taken in two halves (round 14). Pure, for the tests.
+ * of the light (the renderer's picture branch), a step wider than 1/lv of the light taken in two halves (round 14:
+ * the upper steps, where a bright region dithers). Pure, for the tests.
  */
 export function pictureStep(m: number, lv: number): [number, number] {
   const k0 = (Math.sqrt(m) * lv) | 0;
   let lo = (k0 * k0) / (lv * lv);
   let hi = ((k0 + 1) * (k0 + 1)) / (lv * lv);
-  if (k0 >= lv - 1) {
+  if (2 * k0 + 1 > lv) {
     const mid = (lo + hi) * 0.5;
     if (m < mid) hi = mid;
     else lo = mid;
@@ -2781,10 +2782,11 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
             const k0 = g | 0;
             let lo = (k0 * k0) / (lv * lv);
             let hi = ((k0 + 1) * (k0 + 1)) / (lv * lv);
-            // The top step is the widest (even in the square root: from 49/64 to all of it at eight levels), and in a
-            // bright region (the owner's moon, r21b) its cells stood as a checker a third brighter than their
-            // neighbours: it is taken in two halves (`pictureStep`), the same mean light.
-            if (k0 >= lv - 1) {
+            // Steps even in the square root widen toward the light: in a bright region (the owner's moon, r21b, which
+            // dithers between 25/64 and 36/64) the cells stood as a checker a third brighter than their neighbours. A
+            // step wider than an even share of the light (1/lv) is taken in two halves (`pictureStep`), the same mean
+            // light; the dark steps, where the picture's dither is, keep theirs.
+            if (2 * k0 + 1 > lv) {
               const mid = (lo + hi) * 0.5;
               if (m < mid) hi = mid;
               else lo = mid;

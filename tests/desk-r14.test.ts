@@ -103,30 +103,34 @@ describe('Settings › Usage keeps every name whole', () => {
   });
 });
 
-describe('a picture in the Dither style softens only its top step', () => {
-  it('takes the widest step, at the light’s top, in two halves and leaves the others as they were', async () => {
+describe('a picture in the Dither style softens its wide upper steps', () => {
+  it('takes a step wider than an even share of the light in two halves and leaves the dark steps as they were', async () => {
     const { pictureStep, IMAGE_LEVELS: lv } = await import('../src/art/field');
-    const top = ((lv - 1) * (lv - 1)) / (lv * lv);
-    // In the top step: the two levels a cell is dithered between are half as far apart, and hold its light.
-    for (const m of [top + 0.01, (top + 1) / 2 - 0.01, (top + 1) / 2 + 0.01, 0.99]) {
-      const [lo, hi] = pictureStep(m, lv);
-      expect(hi - lo).toBeCloseTo((1 - top) / 2, 9);
-      expect(lo).toBeLessThanOrEqual(m);
-      expect(hi).toBeGreaterThanOrEqual(m);
+    const at = (k: number) => (k * k) / (lv * lv);
+    for (let k = 0; k < lv; k++) {
+      const wide = (2 * k + 1) / (lv * lv) > 1 / lv;
+      for (const f of [0.1, 0.45, 0.55, 0.9]) {
+        const m = at(k) + (at(k + 1) - at(k)) * f;
+        const [lo, hi] = pictureStep(m, lv);
+        // The same mean light: the cell's light lies between the two levels it is dithered between.
+        expect(lo).toBeLessThanOrEqual(m + 1e-12);
+        expect(hi).toBeGreaterThanOrEqual(m - 1e-12);
+        expect(hi - lo).toBeCloseTo(wide ? (at(k + 1) - at(k)) / 2 : at(k + 1) - at(k), 9);
+      }
     }
-    // Below it, the steps even in the square root as before.
-    for (const m of [0.05, 0.3, top - 0.01]) {
-      const [lo, hi] = pictureStep(m, lv);
-      const k = (Math.sqrt(m) * lv) | 0;
-      expect(lo).toBeCloseTo((k * k) / (lv * lv), 9);
-      expect(hi).toBeCloseTo(((k + 1) * (k + 1)) / (lv * lv), 9);
-    }
+    // At eight levels: the dark half keeps its steps (the owner's dark sky), the upper half is halved (the moon
+    // dithers between 25/64 and 36/64).
+    expect(lv).toBe(8);
+    const [lo, hi] = pictureStep(0.47, lv);
+    expect(hi - lo).toBeCloseTo(11 / 128, 9);
+    const [dlo, dhi] = pictureStep(0.1, lv);
+    expect(dhi - dlo).toBeCloseTo(5 / 64, 9);
   });
 
   it('is what the renderer draws', () => {
     const src = readFileSync(new URL('../src/art/field.ts', import.meta.url), 'utf8');
     const branch = src.slice(src.indexOf('const g = Math.sqrt(m) * lv;'), src.indexOf('q = ((n < (m - lo) / (hi - lo) ? hi : lo) * 255) / m;'));
-    expect(branch).toContain('if (k0 >= lv - 1) {');
+    expect(branch).toContain('if (2 * k0 + 1 > lv) {');
     expect(branch).toContain('const mid = (lo + hi) * 0.5;');
   });
 });
