@@ -276,36 +276,85 @@ describe.skipIf(!EDGE)('edges, measured with the phone\'s own stylesheets (cook 
     await deck.close();
   });
 
-  it('a table fits its card on a phone: its cells wrap, a code word after its underscores (cook r16, critic r31 M06-end)', async () => {
-    // the Demo's table as lib/md.ts gives it (`tableBreaks`: a <wbr> after a code word's underscores)
-    const code = (w: string) => `<code>${w.replace(/_(?=.)/g, '_<wbr>')}</code>`;
-    const rows = [
-      ['missing_token', '401', 'No cookie or bearer header', 'Redirect to login'],
-      ['invalid_session', '401', 'Unknown token', 'Redirect to login'],
-      ['session_expired', '401', 'TTL elapsed with no activity', 'Re-authenticate, keep the draft'],
-      ['session_revoked', '401', 'Logged out elsewhere', 'Redirect to login'],
-      ['too_many_attempts', '429', 'Login rate limit hit', 'Wait for <code>Retry-After</code>'],
+  it('a table has its final layout from its first row: no word or figure broken, a wide one scrolls in its well (cook r17, critic r35 M06)', async () => {
+    // the Demo's table as lib/md.ts gives it (`tablePlan`: a prose cell in a box of its own; tests/mobile-r17.test.ts)
+    const prose = (c: string) => (c.replace(/<[^>]*>/g, '').length > 28 && /\s/.test(c) ? `<span class="md-prose">${c}</span>` : c);
+    const demo = [
+      ['<code>missing_token</code>', '401', 'No cookie or bearer header', 'Redirect to login'],
+      ['<code>invalid_session</code>', '401', 'Unknown token', 'Redirect to login'],
+      ['<code>session_expired</code>', '401', 'TTL elapsed with no activity', 'Re-authenticate, keep the draft'],
+      ['<code>session_revoked</code>', '401', 'Logged out elsewhere', 'Redirect to login'],
+      ['<code>too_many_attempts</code>', '429', 'Login rate limit hit', 'Wait for <code>Retry-After</code>'],
     ];
-    const table =
-      '<div class="md-table"><div class="md-table-in no-drag"><table><thead><tr><th>Code</th><th style="text-align:center">Status</th><th>Meaning</th><th>Client should</th></tr></thead><tbody>' +
-      rows.map((r) => `<tr><td>${code(r[0])}</td><td style="text-align:center">${r[1]}</td><td>${r[2]}</td><td>${r[3]}</td></tr>`).join('') +
+    const figures = [
+      ['p50', '401', '12.5 ms'],
+      ['p95', '1,429', '48 ms'],
+      ['p99', '12,004', '310.25 ms'],
+    ];
+    const table = (head: string[], rows: string[][]) =>
+      `<div class="md-table"><div class="md-table-in no-drag"><table><thead><tr>${head.map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>` +
+      rows.map((r) => `<tr>${r.map((c) => `<td>${prose(c)}</td>`).join('')}</tr>`).join('') +
       '</tbody></table></div></div>';
-    const page = await open(412, 915, `<div class="md" style="margin:0 ${TEXT}px">${table}</div>`);
-    const m = await page.evaluate(() => {
-      const s = document.querySelector('.md-table-in')!;
-      // no cell's words stand past the card's inner edge
-      const edge = s.getBoundingClientRect().right;
-      let past = 0;
-      for (const td of document.querySelectorAll('td, th')) {
-        const rg = document.createRange();
-        rg.selectNodeContents(td);
-        for (const r of rg.getClientRects()) if (r.right > edge + 0.5) past++;
-      }
-      return { sw: s.scrollWidth, cw: s.clientWidth, past };
-    });
-    expect(m.sw).toBeLessThanOrEqual(m.cw + 1);
-    expect(m.past).toBe(0);
-    await page.close();
+    const measure = async (head: string[], rows: string[][]) => {
+      const page = await open(412, 915, `<div class="md" style="margin:0 ${TEXT}px">${table(head, rows)}</div>`);
+      // (a scroll timeline has its first time a frame after the layout)
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null)))));
+      const m = await page.evaluate(() => {
+        const s = document.querySelector('.md-table-in')!;
+        // every word (a run without a space) stands on one line
+        let broken = 0;
+        const lines: number[][] = [];
+        const heights: number[] = [];
+        for (const tr of document.querySelectorAll('tr')) {
+          heights.push(tr.getBoundingClientRect().height);
+          const row: number[] = [];
+          for (const cell of tr.children) {
+            const tops = new Set<number>();
+            const walk = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+            for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+              const text = n.textContent ?? '';
+              for (const w of text.matchAll(/\S+/g)) {
+                const rg = document.createRange();
+                rg.setStart(n, w.index);
+                rg.setEnd(n, w.index + w[0].length);
+                const rs = [...rg.getClientRects()];
+                if (new Set(rs.map((r) => Math.round(r.top))).size > 1) broken++;
+                // (a code chip's words stand a pixel or two off the line's own: a line is 10 px or more)
+                if (rs[0]) tops.add(Math.round(rs[0].top / 10));
+              }
+            }
+            row.push(tops.size);
+          }
+          lines.push(row);
+        }
+        const card = document.querySelector('.md-table')!;
+        return { sw: s.scrollWidth, cw: s.clientWidth, broken, lines, heights, after: getComputedStyle(card, '::after').opacity, before: getComputedStyle(card, '::before').opacity };
+      });
+      await page.close();
+      return m;
+    };
+    const head = ['Code', 'Status', 'Meaning', 'Client should'];
+    const first = await measure(head, demo.slice(0, 1));
+    const all = await measure(head, demo);
+    expect(all.broken).toBe(0);
+    expect(first.broken).toBe(0);
+    // wider than its card: it scrolls sideways, the edge that has more under its fade, the start's edge clear
+    expect(all.sw).toBeGreaterThan(all.cw + 40);
+    expect(all.after).toBe('1');
+    expect(all.before).toBe('0');
+    // the head and the first row stand as they stood before the other rows came: the same height
+    expect(all.heights.slice(0, 2)).toEqual(first.heights);
+    // only the one prose cell is two lines, every other row is one line tall
+    expect(all.heights[3]).toBeGreaterThan(all.heights[1] + 10);
+    for (const i of [2, 4, 5]) expect(all.heights[i]).toBeCloseTo(all.heights[1], 0);
+    // a narrow table of figures: it fits, nothing broken, no fade over it
+    const few = await measure(['Measure', 'Requests', 'Time'], figures);
+    expect(few.broken).toBe(0);
+    expect(few.sw).toBeLessThanOrEqual(few.cw + 1);
+    expect(few.after).toBe('0');
+    const one = await measure(['Measure', 'Requests', 'Time'], figures.slice(0, 1));
+    expect(few.heights.slice(0, 2)).toEqual(one.heights);
+    for (const i of [2, 3]) expect(few.heights[i]).toBeCloseTo(few.heights[1], 0);
   });
 
   it('a tablet\'s card: refusals from its text edge, the ivory key ending on it; one row or two', async () => {

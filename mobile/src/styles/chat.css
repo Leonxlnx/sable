@@ -2177,6 +2177,21 @@ button.bg-line:active .bg-line-text {
   -webkit-overflow-scrolling: touch;
 }
 
+/* cook r17: the left edge has its own, shown only once the table is scrolled from its start (below) */
+.md-table::before {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  top: 1px;
+  left: 1px;
+  bottom: 1px;
+  width: 36px;
+  border-radius: var(--r-md) 0 0 var(--r-md);
+  background: linear-gradient(to left, rgb(9 9 10 / 0), rgb(9 9 10 / 0.7) 55%, rgb(9 9 10 / 0.95));
+  pointer-events: none;
+  opacity: 0;
+}
+
 .md-table::after {
   content: '';
   position: absolute;
@@ -2210,6 +2225,22 @@ button.bg-line:active .bg-line-text {
     animation: md-edge linear both;
     animation-timeline: --md-x;
   }
+
+  .md-table::before {
+    animation: md-edge-start linear both;
+    animation-timeline: --md-x;
+  }
+}
+
+@keyframes md-edge-start {
+  0% {
+    opacity: 0;
+  }
+
+  12%,
+  100% {
+    opacity: 1;
+  }
 }
 
 @keyframes md-edge {
@@ -2235,15 +2266,25 @@ button.bg-line:active .bg-line-text {
   padding: 10px;
   border-bottom: 1px solid var(--line);
   text-align: left;
-  /* cook r16: a cell wraps at its words (and a code word after its underscores and slashes, lib/md.ts
-     `tableBreaks`), so a table fits its card on a phone and no word is cut at its edge (critic r31 M06-end: "No
-     cookie or bearer t" under the card's fade). Only a table whose narrowest columns still pass the card scrolls. */
-  white-space: normal;
+  /* cook r17: a cell never wraps, so a figure, a short word and a code name stand whole and a table has its final
+     layout from its first row; a table wider than its card scrolls sideways in this well. Round 16's wrapping cells
+     squeezed a streaming table ("40" over "1", "invalid_" over "session") and re-laid its rows under the reader. */
+  white-space: nowrap;
   vertical-align: top;
 }
 
 .md-table code {
+  white-space: nowrap;
+}
+
+/* a prose cell (lib/md.ts `tablePlan`: longer than PROSE_CHARS, with a space): a box of one fixed width that wraps at
+   its spaces only, so how it wraps is its own words' matter and no later row changes it */
+.md-prose {
+  display: inline-block;
+  width: 22ch;
   white-space: normal;
+  overflow-wrap: normal;
+  vertical-align: top;
 }
 
 .md-table th {
@@ -2261,8 +2302,9 @@ button.bg-line:active .bg-line-text {
   color: var(--text);
 }
 
+/* (cook r17: the line stays, unseen, so a row is as tall while it is the last as once the next has come) */
 .md-table tr:last-child td {
-  border-bottom: 0;
+  border-bottom-color: transparent;
 }
 
 .md hr {

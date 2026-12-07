@@ -183,15 +183,29 @@ export function closesNext(text: string, at: number): boolean {
   return CLOSES_NEXT.test(text);
 }
 
+/** A cell with more characters than this, and a space among them, is prose: it wraps at its spaces in a box of `PROSE_BOX`. */
+export const PROSE_CHARS = 28;
+/** A prose cell's box in `ch` (about as wide as `PROSE_CHARS` characters of the table's text). */
+export const PROSE_BOX = 22;
+
 /**
- * cook r16: a code word in a table's cell may break after its underscores, slashes and dots (a `<wbr>`: no character
- * is added, so copy and the reveal's counts are the same), so a narrow column wraps it ("too_many_" over "attempts")
- * and a table fits its card on a phone: never a word cut at the card's edge (critic r31 M06-end; chat.css lets its
- * cells wrap). Only inside a table, never at a code word's end.
+ * cook r17: a table's plan, cell by cell (pure). Round 16 let every cell wrap so a table fitted its card: while it
+ * streamed the columns were squeezed, figures broke mid-number ("40" over "1"), a code name after its underscore, and
+ * the rows changed height under the reader as columns found their widths (critic r35 M06-sheet, m120__M06-end). Now a
+ * cell never wraps (chat.css: `nowrap`), so a figure and a short word are whole and a table wider than its card
+ * scrolls sideways in its well; only a prose cell (more than `PROSE_CHARS` characters with a space among them) wraps,
+ * at its spaces, in a box of a fixed width (`md-prose`). A cell's layout depends on its own words alone: no row that
+ * arrives later changes how an earlier row wraps or how tall it stands. A head's cell is never prose.
  */
-export function tableBreaks(html: string): string {
+export function tablePlan(html: string): string {
   if (!html.includes('<table')) return html;
-  return html.replace(/<table>[\s\S]*?(?:<\/table>|$)/g, (t) => t.replace(/<code([^>]*)>([^<]*)<\/code>/g, (_m, a: string, c: string) => `<code${a}>${c.replace(/([_/.])(?=[^_/.\s])/g, '$1<wbr>')}</code>`));
+  return html.replace(/<table>[\s\S]*?(?:<\/table>|$)/g, (t) =>
+    t.replace(/<td([^>]*)>([\s\S]*?)<\/td>/g, (m, a: string, inner: string) => {
+      const words = inner.replace(/<[^>]*>/g, '').replace(/&[a-z#0-9]+;/gi, 'x').trim();
+      if (words.length <= PROSE_CHARS || !/\s/.test(words)) return m;
+      return `<td${a}><span class="md-prose">${inner}</span></td>`;
+    }),
+  );
 }
 
 /**
@@ -207,7 +221,7 @@ export function renderMarkdown(text: string, streaming = false, closing = false)
   let html: string;
   try {
     // Tables scroll sideways inside a card of their own.
-    html = unbracketFiles(tableBreaks((md.parse(text, { async: false }) as string)).replace(/<table>/g, '<div class="md-table"><div class="md-table-in no-drag"><table>').replace(/<\/table>/g, '</table></div></div>'));
+    html = unbracketFiles(tablePlan(md.parse(text, { async: false }) as string).replace(/<table>/g, '<div class="md-table"><div class="md-table-in no-drag"><table>').replace(/<\/table>/g, '</table></div></div>'));
     if (streaming && closing) html = unbracketOpenFile(html);
   } catch {
     html = `<p>${esc(text)}</p>`;

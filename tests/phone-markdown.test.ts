@@ -13,7 +13,7 @@ const MD = '../mobile/src/lib/md';
 const { renderMarkdown, diffLines } = (await import(/* @vite-ignore */ MD)) as { renderMarkdown: (t: string) => string; diffLines: (t: string) => string };
 
 /** Tags the renderer may produce; anything else in the output came from the answer. */
-const ALLOWED = new Set(['p', 'code', 'pre', 'a', 'span', 'strong', 'em', 'del', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li', 'blockquote', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'div', 'button', 'svg', 'path', 'br', 'hr', 'input', 'wbr']); // (cook r16: `wbr` only from lib/md.ts `tableBreaks`, never an attribute)
+const ALLOWED = new Set(['p', 'code', 'pre', 'a', 'span', 'strong', 'em', 'del', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li', 'blockquote', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'div', 'button', 'svg', 'path', 'br', 'hr', 'input']);
 const tags = (html: string) => [...html.matchAll(/<\/?([a-zA-Z][\w-]*)([^>]*)>/g)].map((m) => ({ name: m[1].toLowerCase(), attrs: m[2] }));
 
 describe("the phone's markdown", () => {
