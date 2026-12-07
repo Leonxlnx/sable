@@ -216,9 +216,19 @@ export function renderMarkdown(text: string, streaming = false, closing = false)
  * a line that is itself code, nothing is touched. Only what is shown changes, never the text.
  */
 export function closeOpenMarks(tail: string): string {
-  let fence = false;
+  // cook r11: a fence closes only on a run of its own character at least as long, alone on its line (as
+  // `settledCut` reads it): a ``` inside a ```` block is code, and flipping on it closed marks in code still open
+  let fence = '';
   const lines = tail.split('\n');
-  for (const line of lines) if (/^ {0,3}(`{3,}|~{3,})/.test(line)) fence = !fence;
+  for (const line of lines) {
+    const t = line.trim();
+    if (fence) {
+      if (t[0] === fence[0] && t.length >= fence.length && /^(`+|~+)$/.test(t)) fence = '';
+    } else {
+      const f = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+      if (f) fence = f[1];
+    }
+  }
   if (fence) return tail;
   const last = lines[lines.length - 1];
   if (!last.trim() || /^( {4}|\t)/.test(last)) return tail;

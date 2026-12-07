@@ -132,6 +132,16 @@ describe('the reveal never shows an unclosed inline mark', () => {
     expect(src.slice(0, cutBefore(src, p, 0))).toBe('- ');
   });
 
+  it('inside a nested fence nothing is closed: a ``` in a ```` block is code, not the block\'s end', () => {
+    const outer = '````md\n```js\nconst a = `x';
+    expect(closeOpenMarks(outer)).toBe(outer);
+    expect(closeOpenMarks('````md\n```js\nconst a = 1;\n```\n**still code')).toBe('````md\n```js\nconst a = 1;\n```\n**still code');
+    // the outer block closed by its own run: prose again, marks closed
+    expect(closeOpenMarks('````md\n```js\n```\n````\nNow **bold')).toBe('````md\n```js\n```\n````\nNow **bold**');
+    // a tilde fence is not closed by backticks
+    expect(closeOpenMarks('~~~\n```\n**x')).toBe('~~~\n```\n**x');
+  });
+
   it('a code span left open is closed with the stars round it', () => {
     expect(closeOpenMarks('- **`SessionSt')).toBe('- **`SessionSt`**');
     expect(renderMarkdown(closeOpenMarks('- **`SessionSt'), true)).not.toContain('**');
