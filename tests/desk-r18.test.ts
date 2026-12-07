@@ -15,14 +15,14 @@ const rule = (css: string, sel: string) => {
 describe('away from the end the cover lies over the column alone', () => {
   const css = read('src/features/timeline/timeline.css');
 
-  it('ends 24 px past the column with straight sides, no capsule over the band (r31 D02c, G-gallery)', () => {
+  it('ends just past the column with straight sides, no capsule over the band (r31 D02c, G-gallery)', () => {
     for (const sel of ['.tl::after', '.tl-jump-pair::before']) {
       const r = rule(css, sel);
-      expect(r).toContain('width: min(calc(var(--column) + 48px), 100%)');
-      expect(r).toContain('calc(100% - 48px)');
-      // The sides are quarter ellipses 24 px wide, never the 60 or 120 px reach of the old rounded ends.
+      // 6 px since round 19 (desk-r19.test.ts): at 24 px its shoulders still showed past the pane at 1920.
+      expect(r).toContain('width: min(calc(var(--column) + 12px), 100%)');
+      // The sides are quarter ellipses, never the 60 or 120 px reach of the old rounded ends.
       expect(r).not.toMatch(/radial-gradient\((60|120)px/);
-      expect(r.match(/radial-gradient\(24px \d+px at (0|100)% 100%/g)).toHaveLength(2);
+      expect(r.match(/radial-gradient\(6px \d+px at (0|100)% 100%/g)).toHaveLength(2);
       expect(r).not.toMatch(/mask|animation/);
     }
   });
