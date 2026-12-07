@@ -1,6 +1,5 @@
 import type { AuthState, LimitPace, RateLimit } from '@shared/protocol';
 import { planLabel } from '@/features/connect/plan';
-import { livePercent } from './room';
 import { clockTime } from '@/lib/clock';
 
 /**
@@ -89,23 +88,22 @@ export function money(usd: number): string {
   return usd.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: usd >= 100 ? 0 : 2, minimumFractionDigits: usd >= 100 ? 0 : 2 });
 }
 
-/** One sentence about where the pace leads, or nothing. */
-export function paceText(l: RateLimit, p: LimitPace | undefined, now: number): { text: string; warn: boolean } | undefined {
-  if (!p || l.percent >= 100 || (l.resetsAt && l.resetsAt <= now)) return undefined;
-  if (p.fullAt) return { text: `On pace to run out at ${clock(p.fullAt, now)}`, warn: true };
-  if (p.perHour <= 0.01) return l.resetsAt ? { text: 'Steady until the reset', warn: false } : undefined;
-  if (p.atReset !== undefined) return { text: `On pace for ${p.atReset}% at the reset`, warn: false };
-  return undefined;
+/** "at 17:44" today, "Tue 03:40" or "17 Nov, 09:00" on another day: a moment inside a line. */
+function atClock(ts: number, now: number): string {
+  return sameDay(ts, now) ? `at ${timeOf(ts)}` : clock(ts, now);
 }
 
 /**
- * The quiet line under a window: where the pace leads, a reset that has passed (the agent has not
- * reported the new window yet), or a window that has not started (no reset time, nothing used).
+ * The one line a window may carry, wherever a window is shown (the pane beside the account menu,
+ * Settings › Usage, the footer's tooltip, the Usage table): only what its meter, figure and reset do
+ * not say. A window on pace to run out before its reset says when (`warn`: the amber mark); a window
+ * used up says when it is free again. Nothing otherwise: the window is its name, meter, figure and
+ * reset alone: where a calm pace leads, or how far it is from the even one, restates the meter.
  */
-export function windowNote(l: RateLimit, p: LimitPace | undefined, now: number): { text: string; warn: boolean } | undefined {
-  const pace = paceText(l, p, now);
-  if (pace) return pace;
-  if (l.resetsAt && l.resetsAt <= now) return { text: `Reset at ${clock(l.resetsAt, now)}`, warn: false };
-  if (!l.resetsAt && Math.round(livePercent(l, now)) === 0) return { text: 'Starts with your next message', warn: false };
+export function windowLine(l: RateLimit, p: LimitPace | undefined, now: number): { text: string; warn: boolean } | undefined {
+  // A reset that has passed reads 0% on the meter until the agent reports the new window.
+  if (l.resetsAt && l.resetsAt <= now) return undefined;
+  if (l.percent >= 100) return l.resetsAt ? { text: `Free again ${atClock(l.resetsAt, now)}`, warn: false } : undefined;
+  if (p?.fullAt && p.fullAt > now && (!l.resetsAt || p.fullAt < l.resetsAt)) return { text: `On pace to run out ${atClock(p.fullAt, now)}`, warn: true };
   return undefined;
 }

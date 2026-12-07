@@ -172,9 +172,17 @@
   white-space: nowrap;
 }
 
-/* A window's pace stands right under its row; the next window keeps a little more air above it. */
+/* A window's one line stands right under its row (format.ts windowLine); the next window keeps a
+   little more air above it. Running out before its reset: the amber mark and the second tone. */
 .acs-tip-pace {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   margin-top: -2px;
+}
+
+.acs-tip-pace[data-warn] {
+  color: var(--text-2);
 }
 
 .acs-tip-pace + .acs-tip-row {

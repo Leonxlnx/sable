@@ -5,7 +5,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { DEFAULT_ACCOUNT, type AccountInfo, type ProviderId, type ProviderInfo, type RateLimit } from '@shared/protocol';
 import { ProviderMark, PROVIDER_NAME } from '@/art/Logo';
 import { LimitsGlance } from '@/features/usage';
-import { isApiKey, orderWindows, windowLevel } from '@/features/usage/format';
+import { isApiKey, orderWindows, windowLevel, windowLine } from '@/features/usage/format';
 import { useAccountWindows } from '@/features/usage/Limits';
 import { useNow } from '@/lib/useNow';
 import { Tip } from '@/ui';
@@ -18,7 +18,6 @@ import { useAccountOrder } from './order';
 import { Figures, FiguresHead, figuresWords, useModelInUse, useWindows } from './Figures';
 import { chatBusy, heldMove, pendingMove, pickForChat, rowAct, type ChatPick } from './move-pick';
 import { planBeside } from '@/features/connect/plan';
-import { evenPaceLine } from '@/features/usage/even-pace';
 import { resetsText, usedText } from '@/features/usage/words';
 import { accountFigure, tipRows } from '@/features/usage/columns';
 import { accountAgents, accountInUse, accountMark, accountsOf, markWords, openAddAccount, planWord } from './model';
@@ -58,7 +57,7 @@ const FOCUS_IN_USE = {
  * the account's one figure as a short meter and figure (`accountFigure`, usage/columns.ts: the more
  * used of the two windows its row in the menu shows, for the model in use). The tooltip says that
  * account in full and only that account: its plan, every window with its figure and reset (the
- * figure's window leads in full ink) and the pace; the agent's total over all its accounts belongs to
+ * figure's window leads in full ink) and a window's one line; the agent's total over all its accounts belongs to
  * the long list's group head, never to one account. It opens every
  * agent's accounts as rows with the plan and how full each is, the account in use checked (the open
  * chat's own; `accountMark` in model.ts). Pointing at a row (or
@@ -359,12 +358,13 @@ function LimitMeter({ provider, accountId, model }: { provider: ProviderId; acco
 
 /**
  * The trigger's tooltip: who it is (agent, account, plan), then every window of that account with
- * how much of it is used and when it resets, and its pace under it. The window the footer's figure is
- * leads in full ink; another model's week, which holds back nothing in use, is quieter. One account
- * only: no total across the agent's accounts.
+ * how much of it is used and when it resets, and under a window its one line where it has one
+ * (`windowLine`: running out before its reset, or when a used-up window is free again). The window
+ * the footer's figure is leads in full ink; another model's week, which holds back nothing in use,
+ * is quieter. One account only: no total across the agent's accounts.
  */
 function TriggerTip({ provider, account, several, plan, model }: { provider: ProviderId; account: AccountInfo | undefined; several: boolean; plan: string | undefined; model: { id?: string; name?: string } | undefined }) {
-  const { limits } = useAccountWindows(provider, account?.id ?? DEFAULT_ACCOUNT);
+  const { report, limits } = useAccountWindows(provider, account?.id ?? DEFAULT_ACCOUNT);
   const now = useNow();
   const on = !!account?.auth.loggedIn;
   const head = [PROVIDER_NAME[provider], account && several ? accountName(account) : undefined, on ? (plan ? `${plan} plan` : undefined) : account?.auth.checking ? undefined : 'Not signed in'].filter(Boolean).join(' · ');
@@ -373,7 +373,7 @@ function TriggerTip({ provider, account, several, plan, model }: { provider: Pro
     <span className="acs-tip">
       <span className="acs-tip-head">{head}</span>
       {rows.map(({ limit: l, pct, lead, counts }) => {
-        const even = evenPaceLine(l, now);
+        const line = windowLine(l, report?.pace[l.id], now);
         return (
           <Fragment key={l.id}>
             <span className="acs-tip-row" data-lead={lead || undefined} data-other={!counts || undefined}>
@@ -383,8 +383,12 @@ function TriggerTip({ provider, account, several, plan, model }: { provider: Pro
               </span>
               <span className="acs-tip-reset num">{resetsText(l.resetsAt, now) ?? ''}</span>
             </span>
-            {/* Against an even pace to its reset (usage/even-pace.ts), under the window it belongs to. */}
-            {even && <span className="acs-tip-pace num">{even}</span>}
+            {line && (
+              <span className="acs-tip-pace num" data-warn={line.warn || undefined}>
+                {line.warn && <span className="ul-pace-mark" aria-hidden />}
+                {line.text}
+              </span>
+            )}
           </Fragment>
         );
       })}

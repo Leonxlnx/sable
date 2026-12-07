@@ -10,7 +10,7 @@ import { planBeside } from '@/features/connect/plan';
 import { shortUntil, useAccountOrder } from '@/features/accounts/order';
 import { atLimitLine } from './at-limit';
 import { modelWeekColumns, tableCells, type Cell } from './columns';
-import { exactTime, isApiKey, paceText, windowLevel } from './format';
+import { exactTime, isApiKey, windowLevel, windowLine } from './format';
 import { AccountLimits, type AccountRef } from './Limits';
 import { planMix, planShort, poolTotals, poolWeeksText, type PoolPart } from './plans';
 import { useRoomInputs } from './Overview';
@@ -148,7 +148,7 @@ const AccountRow = memo(function AccountRow({ refs, multi, models, pending, open
   // The one pace that warns (the window on course to run out before its reset), as a quiet second line.
   const warn = useMemo(() => {
     for (const l of limits ?? []) {
-      const t = paceText(l, report?.pace[l.id], now);
+      const t = windowLine(l, report?.pace[l.id], now);
       if (t?.warn) return `${l.label}: ${t.text.charAt(0).toLowerCase()}${t.text.slice(1)}`;
     }
     return undefined;

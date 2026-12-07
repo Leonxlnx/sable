@@ -164,7 +164,7 @@
   outline-offset: var(--focus-offset);
 }
 
-/* Where the pace leads: one quiet line under the meter, from where the meter starts. */
+/* The window's one line (format.ts windowLine): under the meter, from where the meter starts. */
 .ulw-note {
   grid-column: 3 / 6;
   display: flex;
@@ -179,11 +179,6 @@
 
 .ulw-note[data-warn] {
   color: var(--text-2);
-}
-
-/* Against an even pace: a line of its own in the same quiet tone, close under where the pace leads. */
-.ulw-even[data-after] {
-  margin-top: -9px;
 }
 
 /* A reset to use, extra usage, the credits switch: under the line they belong to. */
@@ -347,14 +342,6 @@
   grid-column: 1 / -1;
   margin-top: 4px;
   padding: 0;
-}
-
-.ulw-list[data-compact] .ulw-even {
-  grid-row: 4;
-}
-
-.ulw-list[data-compact] .ulw-even[data-after] {
-  margin-top: 2px;
 }
 
 .ulw-list[data-compact] .ulw-skel-label {

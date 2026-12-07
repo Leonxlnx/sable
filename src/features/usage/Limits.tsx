@@ -6,8 +6,7 @@ import { openSettings, readLimitsNow, readStaleFullLimits, refreshLimits, setSet
 import { accountName, useLimitsReport } from '@/state/hooks';
 import { accountKey, useStore } from '@/state/store';
 import { cx, IconButton, Switch, Tip } from '@/ui';
-import { clock, duration, exactTime, isApiKey, NUMBER_LOCALE, orderWindows, STALE_MS, windowLevel, windowNote } from './format';
-import { evenPaceLine } from './even-pace';
+import { clock, duration, exactTime, isApiKey, NUMBER_LOCALE, orderWindows, STALE_MS, windowLevel, windowLine } from './format';
 import { LimitsTable } from './LimitsTable';
 import { planShort } from './plans';
 import { planBeside } from '@/features/connect/plan';
@@ -23,16 +22,16 @@ const AGED_MS = 10 * 60_000;
 
 /**
  * One plan-limit window as a line: its name, a thin meter with the percent used, the time to its
- * reset, and where the pace leads on a quiet line under the meter. On the Usage page it sits in the
- * page's columns; in a compact list (`WindowList compact`: popovers, the side panel) the same line
- * puts its name above the meter and keeps the figures in their two columns.
+ * reset, and at most one quiet line under it (`windowLine`: when it runs out before its reset, or
+ * when a used-up window is free again). On the Usage page it sits in the page's columns; in a
+ * compact list (`WindowList compact`: the side panel) the same line puts its name above the meter
+ * and keeps the figures in their two columns; beside the account menu it is one row of the menu's.
  */
 export const WindowLine = memo(function WindowLine({ limit, pace, now }: { limit: RateLimit; pace?: LimitPace; now: number }) {
   const past = !!limit.resetsAt && limit.resetsAt <= now;
   const pct = usedPercent(limit, now);
   const level = windowLevel(limit, now);
-  const note = windowNote(limit, pace, now);
-  const even = evenPaceLine(limit, now);
+  const note = windowLine(limit, pace, now);
   return (
     <div className="ulw" data-level={level} data-past={past || undefined}>
       <span className="ulw-label truncate">{limit.label}</span>
@@ -47,12 +46,6 @@ export const WindowLine = memo(function WindowLine({ limit, pace, now }: { limit
         <span className="ulw-note" data-warn={note.warn || undefined}>
           {note.warn && <span className="ul-pace-mark" aria-hidden />}
           {note.text}
-        </span>
-      )}
-      {/* Against an even pace to the reset (even-pace.ts): a line of its own, from where the meter starts. */}
-      {even && (
-        <span className="ulw-note ulw-even num" data-after={note ? '' : undefined}>
-          {even}
         </span>
       )}
     </div>
