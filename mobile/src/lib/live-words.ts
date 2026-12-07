@@ -36,7 +36,11 @@ export function liveWords(s: Pick<SessionMeta, 'status' | 'activity' | 'live' | 
   if (s.status === 'starting') return { line: 'Starting', steps: 0, done: 0, open: 0 };
   const l = s.live;
   if (!l) return { line: activityLine(s.activity), steps: 0, done: 0, open: 0 };
-  return { line: doingLine(doingOf(l)), since: l.startedAt, steps: l.steps, done: l.checkpoints, open: l.checkpointSteps };
+  // cook r16: between two steps the bridge's reading names no kind (its newest row is a finished step or a lead-in:
+  // `doing` 'other'), and the card said "Working · 6 steps" while the chat's own activity line still knew the kind
+  // (critic r31 X02-now, X04-newchat). The kind is named whenever either says it; "Working" only when neither does.
+  const d = doingOf(l);
+  return { line: d.kind === 'working' ? activityLine(s.activity) : doingLine(d), since: l.startedAt, steps: l.steps, done: l.checkpoints, open: l.checkpointSteps };
 }
 
 /**
