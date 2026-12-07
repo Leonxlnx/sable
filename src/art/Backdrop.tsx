@@ -4,7 +4,7 @@ import { backdropCell, DIRECTIONAL } from '@shared/backdrop';
 import { backdropImageBlob, selectBackdrop } from '@/state/actions';
 import { useStore } from '@/state/store';
 import { DitherField, type DitherPalette } from './DitherField';
-import { GROUND_BAND, GROUND_CELLS, GROUND_IMAGE_BLOOM, GROUND_IMAGE_CALM, GROUND_IMAGE_DEPTH, GROUND_IMAGE_LEVEL, groundImageGain, PICTURE_WASH_LEVEL, PICTURE_WASH_LIFT, PICTURE_WASH_TONE, pictureWash, GROUND_PACE, GROUND_PACE_WORKING, GROUND_UPPER, GROUND_UPPER_WAITING, GROUND_WAITING, GROUND_WAITING_CLEAR, groundAmount, groundColumn, groundReach, HOME_IMAGE_TOP, PICTURE_HORIZON_CHAT, PICTURE_HORIZON_HOME, READING_COLUMN } from './ground';
+import { GROUND_BAND, GROUND_CELLS, GROUND_IMAGE_BLOOM, GROUND_IMAGE_CALM, GROUND_IMAGE_DEPTH, GROUND_IMAGE_LEVEL, groundImageGain, PICTURE_WASH_LEVEL, PICTURE_WASH_LIFT, PICTURE_WASH_TONE, pictureWash, GROUND_PACE, GROUND_PACE_WORKING, GROUND_UPPER, GROUND_UPPER_WAITING, GROUND_WAITING, GROUND_WAITING_CLEAR, groundAmount, groundColumn, groundReach, HOME_IMAGE_TOP, READING_COLUMN } from './ground';
 import { bandHidden, homeDefault, HOME_RISE_DEFAULT, homeSpot, fieldHue2, fieldPalette, fieldStrength, SESSION_PALETTE, SESSION_REFERENCE } from './backdrop-look';
 
 /**
@@ -259,8 +259,6 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
         spot={[wantsImage ? 0.5 : cfg.focus.x, cfg.focus.y, groundReach(cfg.reach, wantsImage) / 100]}
         // Its two sides evened out and its colour a fifth quieter than on home (field.ts IMAGE_SIDES).
         imageSides={wantsImage ? GROUND_IMAGE_CALM : 0}
-        // A picture's horizon lies at the dock's top, never behind a line of the conversation (round 17).
-        imageHorizon={wantsImage && !mini ? PICTURE_HORIZON_CHAT : null}
         angle={DIRECTIONAL.includes(variant) ? cfg.angle : undefined}
         image={wantsImage ? bitmap : null}
         imageColour={wantsImage && cfg.colour === 'image'}
@@ -286,8 +284,6 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
     <DitherField
       {...common}
       {...(homePicture && cfg.style !== 'dither' ? { imageTop: HOME_IMAGE_TOP } : null)}
-      // A picture with a clear horizon has it under the composer's row (round 17; field.ts `horizonOf`).
-      imageHorizon={homePicture ? PICTURE_HORIZON_HOME : null}
       {...(wantsImage && cfg.style === 'dither' ? { grid: false } : null)}
       // A pattern on home reaches up the stage at a low strength (field.ts Look.rise): the upper stage
       // was flat black over the light low on it. A picture has its own light there.

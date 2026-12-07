@@ -2,13 +2,11 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { DiffHunk, FileDiff } from '@shared/protocol';
 import { hiddenRuns, indentOf, INDENT_MAX } from '../src/components/DiffView';
-import { HORIZON_ZOOM_MIN, horizonOf, horizonZoom } from '../src/art/field';
-import { PICTURE_HORIZON_CHAT, PICTURE_HORIZON_HOME } from '../src/art/ground';
 import { REPORT_WIDGET } from '../server/providers/demo-widgets';
 
 /**
  * Desk round 17 (`cook/briefs/desk-r17.md`, the r27 critic): a diff's hidden runs in the gutter's numbers and a
- * wrapped line's hanging step, a picture's horizon under the dock, an opened turn's checkpoints without a second
+ * wrapped line's hanging step, an opened turn's checkpoints without a second
  * "Worked", and a Demo report whose figures agree.
  */
 const read = (p: string) => readFileSync(p, 'utf8');
@@ -71,54 +69,6 @@ describe('a wrapped line in the side panel', () => {
     // A hairline down the continuation read as the code's own `|` (round 17's first try): none.
     expect(code).not.toContain('background');
     expect(read('src/components/DiffView.tsx')).toContain("style={indentStyle(row.text)}");
-  });
-});
-
-/** A picture `h` rows tall whose rows have the light `f(v)` (v 0 at the top, 1 at the foot). */
-const picture = (f: (v: number) => number, w = 8, h = 240) => {
-  const lum = new Float32Array(w * h);
-  for (let y = 0; y < h; y++) lum.fill(f(y / h), y * w, (y + 1) * w);
-  return { w, h, lum };
-};
-
-describe('a picture’s horizon lies under the dock', () => {
-  // The harness's dusk: a dark sky that warms down to a band of light at about 0.62, ridges darker under it.
-  const dusk = (v: number) => (v < 0.4 ? 0.02 + 0.05 * v : v < 0.62 ? 0.04 + ((v - 0.4) / 0.22) ** 2 * 0.36 : Math.max(0.06, 0.4 - (v - 0.62) * 1.6));
-
-  it('finds where the band’s light begins, and nothing in an even picture or a lit sky', () => {
-    const edge = horizonOf(picture(dusk));
-    expect(edge).toBeGreaterThan(0.48);
-    expect(edge).toBeLessThan(0.56);
-    expect(horizonOf(picture(() => 0.2))).toBe(0);
-    // Leaves under a pale sky (the light at the top): no horizon to move.
-    expect(horizonOf(picture((v) => 0.5 - 0.3 * v))).toBe(0);
-    // A faint swell (less than HORIZON_RISE over the sky) is no horizon either.
-    expect(horizonOf(picture((v) => 0.02 + 0.04 * Math.exp(-(((v - 0.6) / 0.05) ** 2))))).toBe(0);
-  });
-
-  it('zooms the picture on its top edge so the edge lies where it is asked, within HORIZON_ZOOM_MIN', () => {
-    // A chat 884 px tall: the dock's top 112 px over the stage's foot.
-    const at = PICTURE_HORIZON_CHAT[0] + PICTURE_HORIZON_CHAT[1] / 884;
-    const edge = 0.5;
-    const z = horizonZoom(edge, at);
-    expect(0.01 + at * z).toBeCloseTo(edge, 6);
-    expect(horizonZoom(0.3, at)).toBe(HORIZON_ZOOM_MIN);
-    // Already as low as asked (or lower): framed as before.
-    expect(horizonZoom(0.9, 0.8)).toBe(0);
-    expect(horizonZoom(0, at)).toBe(0);
-    // Home: under the composer's row, a share of the stage (the same in Settings' preview).
-    expect(PICTURE_HORIZON_HOME[1]).toBe(0);
-    expect(PICTURE_HORIZON_HOME[0]).toBeGreaterThan(0.58);
-  });
-
-  it('is asked for by the chat’s ground and home, and `imageTop` keeps its precedence', () => {
-    const b = read('src/art/Backdrop.tsx');
-    expect(b).toContain('imageHorizon={wantsImage && !mini ? PICTURE_HORIZON_CHAT : null}');
-    expect(b).toContain('imageHorizon={homePicture ? PICTURE_HORIZON_HOME : null}');
-    const f = read('src/art/field.ts');
-    expect(f).toContain('if (!this.imgTop && this.px && s.imageHorizon) this.imgTop = horizonZoom(');
-    // A change of the zoom draws the picture again (the still look's key reads the zoom in use).
-    expect(f).toContain('s.imageColour ?? 0, this.imgTop,');
   });
 });
 

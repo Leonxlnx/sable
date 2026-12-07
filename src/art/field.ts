@@ -84,13 +84,6 @@ export interface Look {
    */
   imageTop?: number;
   /**
-   * Where a picture's horizon lies, in canvas heights from the top (round 17): a picture with a clear horizon
-   * (`horizonOf`: a band of light under a darker sky) is stood on its top edge, zoomed so that the band's upper
-   * edge lies here (`horizonZoom`), under a chat's dock or home's composer row, never behind words. A picture
-   * with no clear horizon, or one that already lies this low, is framed as before. `imageTop` wins.
-   */
-  imageHorizon?: number;
-  /**
    * A picture behind a chat's reading column (the ground): its two sides are evened out (`IMAGE_SIDES`),
    * so its brightest part is never one strip at an edge, and its colour is this much quieter (0..1).
    */
@@ -202,8 +195,6 @@ interface ImagePixels {
   rgb: Float32Array;
   /** The brightness blurred wide (made once, for a chat's reading column: Field.image). */
   soft?: Float32Array;
-  /** `horizonOf`, made once when a field asks for it. */
-  horizon?: number;
 }
 
 /** A box blur of `lum` (w x h) with radius `r`, twice over: about a Gaussian, wide and soft. */
@@ -468,67 +459,6 @@ export function sideGains(P: { w: number; h: number; lum: Float32Array }): [numb
   if (!(hi > 0) || hi <= lo * IMAGE_SIDES) return [1, 1];
   const k = Math.max(0.35, (lo * IMAGE_SIDES) / hi);
   return l > r ? [k, 1] : [1, k];
-}
-
-/** A horizon is a band at least this many times the sky's light above it, and this much brighter (0..1), whose peak is under `HORIZON_LOW`. */
-export const HORIZON_RATIO = 1.6;
-export const HORIZON_RISE = 0.06;
-export const HORIZON_LOW = 0.35;
-/** Its upper edge is where the light has come this share of the way from the sky to the band's peak. */
-export const HORIZON_EDGE = 0.25;
-/** The most a picture is zoomed to bring its horizon down (the share of its height that shows, at least). */
-export const HORIZON_ZOOM_MIN = 0.5;
-/** The share of a picture's height shown when it is centred (`Field.image`): a horizon this low or lower needs no zoom. */
-const HORIZON_NONE = 0.95;
-
-/**
- * A picture's horizon (round 17, r27 D05, D05b, D05h): its rows' mean light, smoothed over a 30th of its height;
- * the brightest row under `HORIZON_LOW` of the height against the mean of the rows above the band (the sky). A clear
- * horizon (`HORIZON_RATIO` times the sky and `HORIZON_RISE` over it) gives where its light begins (`HORIZON_EDGE`
- * of the way up from the sky), as a share of the picture's height from its top; none gives 0. An even picture (a
- * landscape lit all over, a pattern of leaves) has none and is framed as it always was.
- */
-export function horizonOf(P: { w: number; h: number; lum: Float32Array }): number {
-  const { w, h, lum } = P;
-  if (!(w > 0 && h > 8)) return 0;
-  const rows = new Float32Array(h);
-  for (let y = 0; y < h; y++) {
-    let t = 0;
-    for (let x = 0, o = y * w; x < w; x++) t += lum[o + x];
-    rows[y] = t / w;
-  }
-  const r = Math.max(1, Math.round(h / 60));
-  const sm = new Float32Array(h);
-  for (let y = 0; y < h; y++) {
-    let t = 0;
-    let n = 0;
-    for (let k = Math.max(0, y - r); k <= Math.min(h - 1, y + r); k++, n++) t += rows[k];
-    sm[y] = t / n;
-  }
-  let peak = Math.ceil(h * HORIZON_LOW);
-  for (let y = peak; y < h; y++) if (sm[y] > sm[peak]) peak = y;
-  const top = sm[peak];
-  // The sky: the rows above the band's own rise (the upper two thirds of what stands over the peak).
-  const skyEnd = Math.max(1, Math.round((peak * 2) / 3));
-  let sky = 0;
-  for (let y = 0; y < skyEnd; y++) sky += sm[y];
-  sky /= skyEnd;
-  if (top < sky * HORIZON_RATIO || top - sky < HORIZON_RISE) return 0;
-  const edge = sky + (top - sky) * HORIZON_EDGE;
-  let y = peak;
-  while (y > 0 && sm[y - 1] > edge) y--;
-  return y / h;
-}
-
-/**
- * The share of a picture's height that shows (`Look.imageTop`) when it stands on its top edge with its horizon's
- * edge (`horizonOf`) at `at` canvas heights from the top: 0 (framed as before) for no horizon or one already that
- * low, never under `HORIZON_ZOOM_MIN`. `Field.image` maps a row as v = 0.01 + py * z.
- */
-export function horizonZoom(edge: number, at: number): number {
-  if (!(edge > 0) || !(at > 0 && at <= 1)) return 0;
-  const z = (edge - 0.01) / at;
-  return z >= HORIZON_NONE ? 0 : Math.max(HORIZON_ZOOM_MIN, z);
 }
 
 /**
@@ -1253,8 +1183,6 @@ export class Field {
       this.pxAt = now;
     }
     this.stalePicture = !!this.imageSrc && !!this.px && Math.abs(this.px.aspect - aspect) > 0.01;
-    // A picture with a clear horizon stands on its top edge with the horizon where it is asked (Look.imageHorizon).
-    if (!this.imgTop && this.px && s.imageHorizon) this.imgTop = horizonZoom((this.px.horizon ??= horizonOf(this.px)), s.imageHorizon);
     this.sides = this.imageSrc && s.imageSides && s.imageSides > 0 ? Math.min(1, s.imageSides) : 0;
     if (this.sides && this.px && this.sidesOf !== this.px) {
       this.sidesOf = this.px;
@@ -1338,7 +1266,7 @@ export class Field {
     // Nothing but the bloom moved since a frame in which nothing else moved either: its rows alone
     // differ from that frame (where it stood then, and where it stands now).
     const calm = moved - bloomMoved < 2e-4 && this.fn === 0;
-    const only = JSON.stringify([s.variant, s.full, s.column ?? 0, s.angle ?? 0, s.seed, s.imageColour ?? 0, this.imgTop, s.imageSides ?? 0, s.imageLift ?? 0, s.imageTone ?? 0, s.rise ?? 0, s.hue2 ?? 0, s.clear ?? 0, s.upper ?? 0, s.overlay ?? 0, s.react ?? 1, aspect, this.restK, this.lite, this.flat, this.px ? 1 : 0]);
+    const only = JSON.stringify([s.variant, s.full, s.column ?? 0, s.angle ?? 0, s.seed, s.imageColour ?? 0, s.imageTop ?? 0, s.imageSides ?? 0, s.imageLift ?? 0, s.imageTone ?? 0, s.rise ?? 0, s.hue2 ?? 0, s.clear ?? 0, s.upper ?? 0, s.overlay ?? 0, s.react ?? 1, aspect, this.restK, this.lite, this.flat, this.px ? 1 : 0]);
     this.bloomSpan = !fresh && calm && this.calm && only === this.only ? (bloomChanged ? [Math.min(b0 - r0, bl[0] - this.blReach), Math.max(b0 + r0, bl[0] + this.blReach)] : [1, 0]) : null;
     this.calm = calm;
     this.only = only;

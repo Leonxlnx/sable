@@ -145,14 +145,6 @@ export const GROUND_IMAGE_CELL = 4;
 /** Home shows this share of a picture's height from its top (`Look.imageTop`): its horizon stands under the card, not behind it. */
 export const HOME_IMAGE_TOP = 0.86;
 /**
- * Where a picture's horizon lies (round 17, `Look.imageHorizon`, DitherField's `[share, px]`): in a chat at the
- * dock's top, so its light rises behind the composer and beside it and never behind a line of the conversation
- * (r27 D05: an ember band at y 410 to 560 across the column); on home just under the composer's row (a share, so Settings' preview frames it as home does; D05h: behind
- * "Sign in to Claude Code"). A picture with no clear horizon (field.ts `horizonOf`) is framed as before.
- */
-export const PICTURE_HORIZON_CHAT: readonly [number, number] = [1, -112];
-export const PICTURE_HORIZON_HOME: readonly [number, number] = [0.62, 0];
-/**
  * A still picture is drawn once at rest (it follows no pointer, on home either), so it may have many
  * cells; with a moving effect over it, it keeps the pattern's. What does draw it again: a beat (a
  * send, a turn's end), and in a chat the bloom under a short conversation, which draws only its own

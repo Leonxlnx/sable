@@ -344,12 +344,7 @@ interface Port {
   dispose(): void;
 }
 
-interface Props extends Partial<Omit<Look, 'pointer' | 'react' | 'band' | 'column' | 'bloom' | 'imageHorizon'>> {
-  /**
-   * Where a picture's horizon should lie (`Look.imageHorizon`): a share of the host's height from its top and CSS
-   * pixels down from there (a chat: `[1, -110]`, the dock's top; home: under the composer's row).
-   */
-  imageHorizon?: readonly [number, number] | null;
+interface Props extends Partial<Omit<Look, 'pointer' | 'react' | 'band' | 'column' | 'bloom'>> {
   /**
    * A low light in the column's empty part, in CSS pixels: its centre above the host's lower edge, its
    * vertical radius, its strength, its centre right of the host's middle, its horizontal radius and its
@@ -444,7 +439,6 @@ export function DitherField({
   band = false,
   column = null,
   bloom = null,
-  imageHorizon = null,
   cells,
   under,
 }: Props) {
@@ -480,13 +474,7 @@ export function DitherField({
     const H = hostH.current;
     return b && H ? [b[0] / H, b[1] / H, b[2], b[3] / H, b[4] / H, b[5]] : null;
   };
-  const horizonRef = useRef(imageHorizon);
-  horizonRef.current = imageHorizon;
-  const horizonOf = (): number | undefined => {
-    const h = horizonRef.current;
-    return h && hostH.current ? h[0] + h[1] / hostH.current : undefined;
-  };
-  live.current = { ...look, ...(band ? { band: bandRef.current } : null), column: columnOf(), bloom: bloomOf(), imageHorizon: horizonOf() };
+  live.current = { ...look, ...(band ? { band: bandRef.current } : null), column: columnOf(), bloom: bloomOf() };
   // What the running effect reads when it (re)lays out or decides whether to move.
   const capRef = useRef(cells);
   capRef.current = cells;
@@ -652,8 +640,8 @@ export function DitherField({
       const unit = L.top == null ? height : L.cssH;
       if (unit !== hostH.current) {
         hostH.current = unit;
-        if (columnRef.current || horizonRef.current) {
-          live.current = { ...live.current, column: columnOf(), bloom: bloomOf(), imageHorizon: horizonOf() };
+        if (columnRef.current) {
+          live.current = { ...live.current, column: columnOf(), bloom: bloomOf() };
           p.look(live.current);
         }
       }
@@ -852,7 +840,7 @@ export function DitherField({
 
   useEffect(() => {
     port.current?.look(live.current);
-  }, [variant, palette, focus[0], focus[1], gain, speed, seed, full, spot?.[0], spot?.[1], spot?.[2], angle, hue, sat, imageColour, imageTop, imageSides, imageLift, imageTone, rise, hue2, clear, upper, overlay, react, reactGain, column?.[0], column?.[1], column?.[2], column?.[3], column?.[4], bloom?.[0], bloom?.[1], bloom?.[2], bloom?.[3], bloom?.[4], bloom?.[5], imageHorizon?.[0], imageHorizon?.[1]]);
+  }, [variant, palette, focus[0], focus[1], gain, speed, seed, full, spot?.[0], spot?.[1], spot?.[2], angle, hue, sat, imageColour, imageTop, imageSides, imageLift, imageTone, rise, hue2, clear, upper, overlay, react, reactGain, column?.[0], column?.[1], column?.[2], column?.[3], column?.[4], bloom?.[0], bloom?.[1], bloom?.[2], bloom?.[3], bloom?.[4], bloom?.[5]]);
 
   useEffect(() => {
     syncRef.current();
