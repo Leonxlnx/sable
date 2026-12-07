@@ -33,7 +33,6 @@ export const LATENCY_WIDGET = `<style>
 .lw-bar{left:0;border-radius:4px;background:rgb(242 241 238/.78)}
 .lw-over{border-radius:0 4px 4px 0;background:var(--dither-50) 0 0/8px 8px;image-rendering:pixelated;opacity:.55}
 .lw-val{text-align:right;font-size:12.5px;font-variant-numeric:tabular-nums;color:var(--text)}
-.lw-val.is-over::before{content:'';display:inline-block;width:5px;height:5px;margin-right:7px;border-radius:50%;background:var(--warn);vertical-align:2px}
 .lw-budget{position:absolute;top:-6px;bottom:-6px;width:0;border-left:1px dashed rgb(242 241 238/.34);transition:left .55s var(--ease-out),opacity .3s}
 .lw-axis{display:grid;grid-template-columns:minmax(0,200px) minmax(60px,1fr) 62px;gap:14px;font-size:11.5px;color:var(--text-4);font-variant-numeric:tabular-nums}
 .lw-ticks{position:relative;height:14px}
