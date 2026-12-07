@@ -10,8 +10,11 @@
  * the dock's measures (`dockTop`, `--dock-h`) read layout offsets and stay as they were, and the dead
  * copy a leaving card leaves (prompts/leave.ts, lib/dissolve.ts) is laid at the slot's box with the
  * holder's translate inside it, so it leaves from where the card was drawn. The band of light under the
- * dock reaches over the composer's stack only while the card has risen (`--dock-seat`, the card's room in
- * the dock, session.css): measured to the dock's whole height it glowed in mid-air under the card.
+ * dock reaches up to the risen card's foot (`--dock-seat`, the part of the card's room in the dock that its
+ * lift leaves empty, session.css; `seatRoom`), so the waiting light crests just under the card that waits
+ * (round 19; r35 X-question and S03: the amber glowed under the composer, 170 to 280 px below the card on
+ * flat ink). Measured to the dock's whole height it glowed behind the card's middle, or in mid-air under a
+ * card the layout put lower than it is drawn.
  *
  * Everything is read as the layout has it (offsets, `layoutY`): no transform counts (a slot gliding with
  * the queue tray, a row gliding with a fold, the conversation's own glides), and no interface size
@@ -42,6 +45,16 @@ export function seatLift(cardTop: number, rowsEnd: number, fits: boolean, gap = 
  */
 export function seatedShare(raw: number, share: number): number {
   return share + Math.max(0, raw - share) - Math.max(0, raw);
+}
+
+/**
+ * The part of a risen card's room in the dock the band of light leaves out (`--dock-seat`, px): the card's height
+ * less its lift, so the band is measured from the dock's foot up to where the card's foot is drawn (the composer's
+ * stack, the dock's 8 px gap and the lift), never past it: below 0 when a short card rose further than it is tall.
+ * 0 while the card stands where the layout puts it. Pure.
+ */
+export function seatRoom(height: number, lift: number): number {
+  return lift > 0 ? Math.round(height - lift) : 0;
 }
 
 /** Each seated slot's `raw` as last read (`seatedShare`); none while the conversation scrolls. */
@@ -112,7 +125,7 @@ export function seatCard(seat: HTMLElement, sessionId: string): () => void {
   let scroller: HTMLElement | null = null;
   let content: HTMLElement | null = null;
   let lift = -1;
-  let room = -1;
+  let room = Number.NaN;
   let band = 0;
   let watch: MutationObserver | null = null;
   // The rows observed while the conversation fits, and the watcher of the content's list of rows.
@@ -172,8 +185,8 @@ export function seatCard(seat: HTMLElement, sessionId: string): () => void {
       if (fits && end > 0) seated.set(slot, Math.round(top - end - SEAT_GAP));
       else seated.delete(slot);
     }
-    // The card's room in the dock (its holder and the dock's 8 px gap), while it has risen.
-    const nextRoom = next ? seat.offsetHeight + 8 : 0;
+    // What of the card's room the band leaves out while it has risen: the band reaches to the card's foot (seatRoom).
+    const nextRoom = seatRoom(seat.offsetHeight, next);
     if (next !== lift) {
       lift = next;
       seat.style.translate = next ? `0 ${-next}px` : '';
