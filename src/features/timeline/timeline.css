@@ -82,10 +82,16 @@
 }
 
 /* Over a picture the ground behind the column carries a little under half of the picture (art/ground.ts
-   GROUND_IMAGE_DEPTH): an answer's body text is full ivory there (on ink it is a step softer, `--md-fg`), so it
-   keeps at least the contrast it had on ink (tests/picture-atmosphere.test.ts). */
-:root[data-picture] .tl-content .md {
-  --md-fg: var(--text);
+   GROUND_IMAGE_DEPTH): an answer's body text is full ivory there (on ink it is a step softer), so it keeps at
+   least the contrast it had on ink (tests/picture-atmosphere.test.ts). The token the markdown base reads
+   (`--md-body`, markdown.css), never `--md-fg` itself: the quieter bodies (thinking, a step's prose, the nod,
+   a file's caption) set their own `--md-fg` and keep it. The secondary words (step rows, the Worked line, the
+   acts row) step up a little (tokens.css `--text-2-lift`, `--text-3-lift`): on the lifted ground they keep at
+   least the contrast they had in 0.3.4 (review r11 S5: `--text-3` 4.50:1 at the column's brightest spot). */
+:root[data-picture] .tl-content {
+  --md-body: var(--text);
+  --text-2: var(--text-2-lift);
+  --text-3: var(--text-3-lift);
 }
 
 .tl-content[data-empty] {

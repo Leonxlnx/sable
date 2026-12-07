@@ -53,6 +53,12 @@
   /* The dimmest words on the window's body (the sidebar's times and counts): a hair up, so they
      read there as --text-4 does on a sheet. */
   --text-4-shell: #5a5955;
+  /* The conversation's secondary words over a picture (timeline.css): the column's ground carries some of the
+     picture there, so each steps a little toward the next tone up and keeps the contrast it has on ink
+     (tests/picture-atmosphere.test.ts). Mixed here, on the root, so the conversation's own --text-2 and
+     --text-3 can be these without naming themselves. */
+  --text-2-lift: color-mix(in srgb, var(--text-2) 90%, var(--text));
+  --text-3-lift: color-mix(in srgb, var(--text-3) 85%, var(--text-2));
   --text-inverse: #0a0a0b;
 
   /* ── colour: the backdrop and meaningful marks only ──

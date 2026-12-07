@@ -2,8 +2,11 @@
    breath apart, headings that open a section with room above and stay close to what they head,
    quiet structure (dots, hairlines, wells) that never competes with the words. */
 
+/* The body's ink is a token the base reads (`--md-body`): a surface that wants every answer's body in
+   another ink (over a picture, timeline.css) sets the token, and every rule that sets its own `--md-fg`
+   (thinking, a step's prose, the nod, a file's caption) still wins. */
 .md {
-  --md-fg: color-mix(in oklab, var(--text) 86%, var(--text-2));
+  --md-fg: var(--md-body, color-mix(in oklab, var(--text) 86%, var(--text-2)));
   --md-gap: 0.86em;
   /* Half a line: list dots and checks sit on the first line's middle. */
   --md-half: 0.82em;
