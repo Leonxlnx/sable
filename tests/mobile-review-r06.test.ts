@@ -344,8 +344,11 @@ describe('#13 the Field\'s own drawing: no cell over the words above the prompt 
       for (let y = 0; y < 60; y++) for (let x = 0; x < img.width; x++) if (isCell(y * img.width + x)) return y;
       return -1;
     };
+    // (cook r16: under the bar, all of it within the foot's ramp here, a cell is dimmed toward the foot, `footGain`: never
+    // under 0.55 of its colour, where the ground's tint is half of the deepest step at the most, green 54: an opaque
+    // pixel greener than 56 is a cell)
     let below = 0;
-    for (let y = 60; y < img.height; y++) for (let x = 0; x < img.width; x++) if (isCell(y * img.width + x)) below++;
+    for (let y = 60; y < img.height; y++) for (let x = 0; x < img.width; x++) if (isCell(y * img.width + x) || (img.data[(y * img.width + x) * 4 + 3] === 255 && img.data[(y * img.width + x) * 4 + 1] > 56)) below++;
     expect(cellAbove()).toBe(-1);
     expect(below).toBeGreaterThan(0);
     const { fieldBeat } = (await import(/* @vite-ignore */ FIELD)) as { fieldBeat: (k: string, at?: { x: number; y: number }) => void };

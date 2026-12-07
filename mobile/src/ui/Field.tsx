@@ -3,7 +3,7 @@ import type { ProviderId } from '@shared/protocol';
 import { onScreen, onScreenChange } from '@m/lib/screen';
 import { onSaver, saver } from '@m/lib/saver';
 import { across, acrossTint, BEAT_OVER_WORDS, hazeAt, hazeRise, hazeRiseUp, reach, SHEET_CELLS_UP, SHEET_LIGHT_UP, sheetCells, sheetTint, side } from '@m/lib/haze';
-import { axisLight, axisSource, landBand, bandCell, bandInk, bandLight, barGlow, beatCell, calmRow, featherGain, footFade, footGain, gutter, hill, freeCell, freeReach, freeTint, freeVisible, FREE_GAP, rimCell, rimReach, groundCover, groundMix, inkRows, litRows, paneCells, underlight, type PaneBox } from '@m/lib/band';
+import { axisLight, axisSource, AXIS_TOP_STEP, landBand, sourceCap, bandCell, bandInk, bandLight, barGlow, beatCell, calmRow, featherGain, footFade, footGain, gutter, hill, freeCell, freeReach, freeTint, freeVisible, FREE_GAP, rimCell, rimReach, groundCover, groundMix, inkRows, litRows, paneCells, underlight, type PaneBox } from '@m/lib/band';
 import { keyboardLift, onEdges, onKeyboard } from '@m/lib/keyboard';
 import { ridgeFree, ridgeImage, ridgeStep, ridgeThreshold, seedOf, type RidgeImage } from '@m/lib/ridge';
 
@@ -553,6 +553,7 @@ export function Field({
           for (let x = 0; x < cols; x++) paneK[y * cols + x] = calm;
         }
       }
+      let axisPeak = 0;
       for (let y = 0; y < rows; y++) {
         const ny = y / rows;
         for (let x = 0; x < cols; x++) {
@@ -578,7 +579,9 @@ export function Field({
             if (onAxis) {
               const up = 1 - (y + 0.5) / rows;
               if (cols > rows) base[i] = y < cutRow ? 0 : landBand(up);
-              base[i] *= axisLight((x + 0.5) / cols) * axisSource((x + 0.5) / cols, up) * footK[y];
+              // (cook r16: the source is laid on after this loop, capped at the light's own peak, `sourceCap`)
+              base[i] *= axisLight((x + 0.5) / cols) * footK[y];
+              if (base[i] > axisPeak) axisPeak = base[i];
             }
             else if (live.current.indicator) base[i] *= paneCells((x + 0.5) * CELL, (y + 0.5) * CELL, null, box.width, box.height) ** 1.5;
           }
@@ -589,6 +592,13 @@ export function Field({
           flow[i] = 0.68 * noise2(u * 2.6 + 3.1, v * 2.6 + 7.7) + 0.32 * noise2(u * 6.3 + 11.4, v * 6.3 + 1.9);
         }
       }
+      // cook r16: the source a glow, never a flame (critic r31 P07k: a near-ivory cone of cells at the bottom centre,
+      // the brightest thing on the screen): its gain is eased into the light's own peak without it (lib/band.ts `sourceCap`)
+      if (onAxis)
+        for (let y = 0; y < rows; y++) {
+          const up = 1 - (y + 0.5) / rows;
+          for (let x = 0, i = y * cols; x < cols; x++, i++) if (base[i] > 0) base[i] = sourceCap(base[i] * axisSource((x + 0.5) / cols, up), axisPeak);
+        }
       const st = live.current.stage;
       whole = true;
       if (!st) {
@@ -664,6 +674,7 @@ export function Field({
         return;
       }
       const topStops = alert ? PALETTES.amber : stops;
+      const onAxisNow = !live.current.band && !!live.current.axis;
       const now = performance.now();
       // The stage's drift has its own clock (it does not jump after a rest); a turn at work quickens it.
       if (stage && !reduced) phase += Math.min(0.25, (now - (lastDraw || now)) / 1000) * (active ? 2.1 : 1);
@@ -879,7 +890,7 @@ export function Field({
           }
           // cook r13: the light's own cells rising over the bar (lib/band.ts `rimCell`) where its band lit none, and
           // under the bar's top at their fullest, for the same reason
-          if (k <= 0 && cellsUp > 0 && y >= cellRow) k = rimCell(Math.max(0, upBar), cellsUp * hillCols[x], sideCells[i] * paneK[i] * (0.55 + 0.9 * flow[i]), thr);
+          if (k <= 0 && cellsUp > 0 && y >= cellRow) k = rimCell(upBar, cellsUp * hillCols[x], sideCells[i] * paneK[i] * (0.55 + 0.9 * flow[i]), thr);
           if (k <= 0) {
             // No cell here (too dark, or between the streaks): the underlight alone. The same light before its
             // currents, as a tint of the deepest step (dithered per cell: no rings at 8 bits). In a band the
@@ -906,6 +917,8 @@ export function Field({
             data[i * 4 + 3] = a;
             continue;
           }
+          // (cook r16: on an `axis` screen no cell takes the palette's top step, near ivory: `AXIS_TOP_STEP`)
+          if (onAxisNow && k > AXIS_TOP_STEP) k = AXIS_TOP_STEP;
           const c = (top ? topStops : stops)[k - 1];
           // (cook r13: over the bar the light's cells dim as they rise: its top is feathered, never a row of loose cells)
           // (cook r14: and before the edge the canvas ends on, lib/band.ts `footGain`)

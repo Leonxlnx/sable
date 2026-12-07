@@ -26,10 +26,12 @@ describe('the light falls to ink before an edge it cannot pass', () => {
     expect(footFade(60, true)).toBeGreaterThan(0.5);
   });
 
-  it('at the screen\'s foot: a share on the edge, whole FOOT_RAMP px over it; the pane\'s lower edge keeps most of it', () => {
+  it('at the screen\'s foot: a share on the edge, whole FOOT_RAMP px over it; under the pane dimmer than behind its upper part (cook r16)', () => {
     expect(footFade(0)).toBeCloseTo(FOOT_KEEP, 9);
     expect(footFade(FOOT_RAMP)).toBe(1);
-    expect(footFade(32)).toBeGreaterThan(0.75);
+    expect(footFade(32)).toBeLessThan(0.65);
+    expect(footFade(32)).toBeGreaterThan(FOOT_KEEP);
+    expect(footFade(120)).toBe(1);
     expect(FOOT_RAMP).toBeGreaterThanOrEqual(36);
     expect(KEY_RAMP).toBeGreaterThan(FOOT_RAMP);
   });
@@ -71,7 +73,7 @@ describe('the light\'s top is a shaped rise', () => {
   it('the free cells and the light\'s own cells over the bar both stand on it', () => {
     const f = src('ui/Field.tsx');
     expect(f).toContain('freeWander = live.current.free ? hillCols : new Float32Array(0);');
-    expect(f).toContain('rimCell(Math.max(0, upBar), cellsUp * hillCols[x],');
+    expect(f).toContain('rimCell(upBar, cellsUp * hillCols[x],');
   });
 });
 
@@ -95,15 +97,16 @@ describe('a wide screen keeps the cells off the empty margins', () => {
 describe('home: a list goes into ink before the first cell', () => {
   // cook r15: the ink no longer reaches up over rows nothing covers; it is still whole where the first cell stands
   it('the ink is whole over the bar at least as high as the cells rise', () => {
-    expect(HOME_BAND.solid).toBeGreaterThanOrEqual(HOME_BAND.cells);
+    // (cook r16: the cells may rise over the whole ink, sparse and dim, never to a row's foot `rise` px over the bar)
+    expect(HOME_BAND.rise - HOME_BAND.cells).toBeGreaterThanOrEqual(10);
     expect(HOME_BAND.rise).toBe(HOME_BAND.solid + HOME_BAND.ramp);
     const CELL = 2;
     const rows = inkRows(HOME_BAND, CELL);
     expect(rows).toBe(HOME_BAND.ramp / CELL);
-    // at the cells' top row the ink is whole
+    // at the cells' top row the ink is seven tenths and more (cook r16: whole at r15's 12 px)
     const cut = 100;
     const cellsTop = cut + (HOME_BAND.rise - HOME_BAND.cells) / CELL;
-    expect(bandInk(cellsTop, cut, rows)).toBe(1);
+    expect(bandInk(cellsTop, cut, rows)).toBeGreaterThan(0.7);
     // a chat's band is as it was
     expect(inkRows(CHAT_BAND, CELL)).toBe((CHAT_BAND.rise - INK_SOLID) / CELL);
   });
@@ -142,7 +145,8 @@ describe('pairing: the light under the content\'s axis, its controls on calm gro
     const pair = src('screens/Pair.tsx');
     expect(pair.match(/fine indicator axis="\.pair-actions" active=\{busy\} \/>/g)?.length).toBe(2);
     const f = src('ui/Field.tsx');
-    expect(f).toContain('base[i] *= axisLight((x + 0.5) / cols) * axisSource((x + 0.5) / cols, up) * footK[y];');
+    // (cook r16: the source laid on after, capped at the light's own peak: tests/mobile-r16.test.ts)
+    expect(f).toContain('base[i] *= axisLight((x + 0.5) / cols) * footK[y];');
     expect(f).toContain('live.current.band || live.current.axis ? 0.5 - Math.abs(nx - 0.5) : nx');
   });
 });

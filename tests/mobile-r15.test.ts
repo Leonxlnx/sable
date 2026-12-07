@@ -38,7 +38,8 @@ describe('the lower edge: dimmer, never black, never the brightest cells cut', (
 describe('home: the fade belongs where rows meet the bar', () => {
   it('the ink starts 38 px over the bar; the list\'s room after its last row is more than that', () => {
     expect(HOME_BAND.rise).toBeLessThanOrEqual(40);
-    expect(HOME_BAND.cells).toBeLessThanOrEqual(HOME_BAND.solid);
+    // (cook r16: the cells rise higher than the whole ink, sparse and dim, but stay 10 px under a row that ends `rise` over the bar)
+    expect(HOME_BAND.cells).toBeLessThanOrEqual(HOME_BAND.rise - 10);
     const pad = Number(/\.home-pad \{[^}]*\+ (\d+)px\);/.exec(src('styles/home.css'))?.[1]);
     expect(pad).toBeGreaterThanOrEqual(HOME_BAND.rise + 14);
     expect(pad).toBeLessThanOrEqual(72);

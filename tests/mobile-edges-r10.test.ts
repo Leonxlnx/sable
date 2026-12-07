@@ -263,7 +263,17 @@ describe.skipIf(!EDGE)('edges, measured with the phone\'s own stylesheets (cook 
     expect(pencil.l).toBeCloseTo(pick.l, 0);
     expect(pencil.r).toBeCloseTo(pick.r, 0);
     expect((await rect(page, '#other-input')).l).toBeCloseTo((await rect(page, '.q-choices .opt')).l, 0);
+    // cook r16: the bars stand on the sheet's centre, whatever Skip and Later measure (critic r31 P05b: 32 px left of it)
+    const steps = await rect(page, '.q-steps');
+    const sheet = await rect(page, '#sheet');
+    expect((steps.l + steps.r) / 2).toBeCloseTo((sheet.l + sheet.r) / 2, 0);
     await page.close();
+    // in the deck (no Skip) too
+    const deck = await open(412, 915, chatUnder + question().replace('<button type="button" class="q-skip" data-k="Skip">Skip</button>', ''));
+    const s2 = await rect(deck, '.q-steps');
+    expect((s2.l + s2.r) / 2).toBeCloseTo(206, 0);
+    expect((await words(deck))['Later'].r).toBeCloseTo(412 - TEXT, 0);
+    await deck.close();
   });
 
   it('a tablet\'s card: refusals from its text edge, the ivory key ending on it; one row or two', async () => {
@@ -335,7 +345,7 @@ describe('the field ends in ink on a hard edge (cook r14)', () => {
     expect(band.footFade(0)).toBeGreaterThanOrEqual(0.4);
     expect(band.footFade(0)).toBeLessThanOrEqual(0.65);
     expect(band.footFade(200, true)).toBe(1);
-    expect(band.footFade(64)).toBe(1);
+    expect(band.footFade(120)).toBe(1);
     // the strip between the pane and the keys (about 11 px) is no brighter than the edge by a tenth: no bright row there
     expect(band.footFade(12, true) - band.footFade(0, true)).toBeLessThan(0.1);
   });
@@ -343,9 +353,11 @@ describe('the field ends in ink on a hard edge (cook r14)', () => {
     const band = await load();
     expect(band.HOME_BAND.rise).toBeLessThanOrEqual(40);
   });
-  it("home: the ink is whole over the bar higher than any cell stands, and the list's room covers the ink's rise", async () => {
+  // cook r16: the cells rise past the whole ink (a ramp, not a fringe on the pill), sparse and dim, still 10 px under a row
+  // that ends `rise` px over the bar
+  it("home: no cell stands as high as a whole row's foot, and the list's room covers the ink's rise", async () => {
     const band = await load();
-    expect(band.HOME_BAND.solid).toBeGreaterThanOrEqual(band.HOME_BAND.cells);
+    expect(band.HOME_BAND.rise - band.HOME_BAND.cells).toBeGreaterThanOrEqual(10);
     const css = readFileSync(new URL('../mobile/src/styles/home.css', import.meta.url), 'utf8');
     const pad = Number(/\.home-pad \{[^}]*\+ (\d+)px\);/.exec(css)?.[1]);
     expect(pad).toBeGreaterThanOrEqual(band.HOME_BAND.rise - 14);
