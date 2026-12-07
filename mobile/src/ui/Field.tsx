@@ -3,7 +3,7 @@ import type { ProviderId } from '@shared/protocol';
 import { onScreen, onScreenChange } from '@m/lib/screen';
 import { onSaver, saver } from '@m/lib/saver';
 import { across, acrossTint, BEAT_OVER_WORDS, hazeAt, hazeRise, hazeRiseUp, reach, SHEET_CELLS_UP, SHEET_LIGHT_UP, sheetCells, sheetTint, side } from '@m/lib/haze';
-import { axisLight, axisSource, AXIS_TOP_STEP, landBand, sourceCap, bandCell, bandInk, bandLight, barGlow, beatCell, calmRow, featherGain, footFade, footGain, gutter, hill, freeCell, freeReach, freeTint, freeVisible, FREE_GAP, rimCell, rimReach, groundCover, groundMix, inkRows, litRows, paneCells, underlight, type PaneBox } from '@m/lib/band';
+import { axisLight, axisSource, AXIS_TOP_STEP, landBand, sourceCap, bandCell, bandInk, bandLight, barGlow, beatCell, calmRow, featherGain, footFade, footGain, gutter, hill, freeCell, freeReach, freeTint, freeVisible, FREE_GAP, rimCell, rimHill, rimReach, groundCover, groundMix, inkRows, litRows, paneCells, underlight, type PaneBox } from '@m/lib/band';
 import { keyboardLift, onEdges, onKeyboard } from '@m/lib/keyboard';
 import { halfRows, WARM_AFTER_MS, WARM_RING, WARM_WAVE, warmDone } from '@m/lib/field-press';
 import { ridgeFree, ridgeImage, ridgeStep, ridgeThreshold, seedOf, type RidgeImage } from '@m/lib/ridge';
@@ -808,7 +808,7 @@ export function Field({
       // they reach higher. A cell over the bar is drawn at `featherGain` of its colour by how far up it stands.
       // (the free cells' top where they can still stand, `freeVisible`: their highest cells are the dimmest)
       const freeVis = freeTop > 0 ? freeVisible(liftNow) : 0;
-      const topAt = (x: number) => Math.max(cellsUp * (hillCols.length ? hillCols[x] : 1), freeTop > 0 ? freeFloor + freeTop * freeWander[x] * freeVis : 0);
+      const topAt = (x: number) => Math.max(cellsUp * (hillCols.length ? rimHill(hillCols[x]) : 1), freeTop > 0 ? freeFloor + freeTop * freeWander[x] * freeVis : 0);
       const gainAt = (x: number, y: number) => {
         const up = (barRow - y - 0.5) * CELL;
         const top = up > 0 ? topAt(x) : 0;
@@ -953,7 +953,7 @@ export function Field({
           }
           // cook r13: the light's own cells rising over the bar (lib/band.ts `rimCell`) where its band lit none, and
           // under the bar's top at their fullest, for the same reason
-          if (k <= 0 && cellsUp > 0 && y >= cellRow) k = rimCell(upBar, cellsUp * hillCols[x], sideCells[i] * paneK[i] * (0.55 + 0.9 * flow[i]), thr);
+          if (k <= 0 && cellsUp > 0 && y >= cellRow) k = rimCell(upBar, cellsUp * rimHill(hillCols[x]), sideCells[i] * paneK[i] * (0.55 + 0.9 * flow[i]), thr);
           if (k <= 0) {
             // No cell here (too dark, or between the streaks): the underlight alone. The same light before its
             // currents, as a tint of the deepest step (dithered per cell: no rings at 8 bits). In a band the

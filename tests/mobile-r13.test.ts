@@ -75,8 +75,10 @@ describe('the field behind the glass', () => {
     // (cook r16: fullest RIM_UNDER px under the bar's top edge, RIM_EDGE of it on the edge: a ramp, not a hem)
     expect(rimCell(-RIM_UNDER, 36, 1, RIM_FULL - 0.01)).toBeGreaterThan(0);
     expect(rimCell(-RIM_UNDER, 36, 1, RIM_FULL + 0.01)).toBe(0);
-    expect(rimCell(0, 36, 1, RIM_FULL * RIM_EDGE - 0.01)).toBeGreaterThan(0);
-    expect(rimCell(0, 36, 1, RIM_FULL * RIM_EDGE + 0.01)).toBe(0);
+    // (cook r17: none on the edge itself or for RIM_CALM px over it; the crest stands over the calm, tests/mobile-r17.test.ts)
+    expect(rimCell(0, 36, 1, 0.001)).toBe(0);
+    expect(rimCell(6, 36, 1, 0.001)).toBe(0);
+    expect(RIM_EDGE).toBeLessThan(1);
     expect(rimCell(36, 36, 1, 0)).toBe(0);
     expect(rimCell(10, 0, 1, 0)).toBe(0);
     // the share of cells lit falls as they rise (thresholds spread evenly over 0..1)
@@ -85,9 +87,9 @@ describe('the field behind the glass', () => {
       for (let i = 0; i < 1000; i++) if (rimCell(up, 36, 1, (i + 0.5) / 1000)) n++;
       return n / 1000;
     };
-    expect(share(0)).toBeCloseTo(RIM_FULL * RIM_EDGE, 2);
-    expect(share(12)).toBeLessThan(share(0));
-    expect(share(24)).toBeLessThan(share(12));
+    expect(share(0)).toBe(0);
+    expect(share(20)).toBeGreaterThan(0.05);
+    expect(share(28)).toBeLessThan(share(20));
     expect(share(34)).toBeGreaterThan(0);
     expect(share(34)).toBeLessThan(0.02);
   });
@@ -128,7 +130,7 @@ describe('the field behind the glass', () => {
     expect(f).toMatch(/const g = gainAt\(x, y\);\n\s+data\[i \* 4\] = INK\[0\] \+ \(c\[0\] - INK\[0\]\) \* g;/);
     expect(f).toContain('const g = (y < barRow && !stage ? gainAt(x, y) : 1) * (footK.length ? footGain(footK[y]) : 1);');
     expect(f).toContain('freeFloor + freeTop * freeWander[x] * freeVis');
-    expect(f).toContain('k = rimCell(upBar, cellsUp * hillCols[x],');
+    expect(f).toContain('k = rimCell(upBar, cellsUp * rimHill(hillCols[x]),');
     // the free cells and the rim go on under the bar's top while no row stands over it (no step along the bar's top)
     expect(f).toContain('(upBar >= freeFloor || (freeFloor <= 0 && upBar < 0))');
     // the sheet's strip too

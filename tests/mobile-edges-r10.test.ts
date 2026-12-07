@@ -434,11 +434,11 @@ describe('the field ends in ink on a hard edge (cook r14)', () => {
     const band = await load();
     expect(band.HOME_BAND.rise).toBeLessThanOrEqual(40);
   });
-  // cook r16: the cells rise past the whole ink (a ramp, not a fringe on the pill), sparse and dim, still 10 px under a row
-  // that ends `rise` px over the bar
+  // cook r17: the cells rise as a feather to the ink's top (tests/mobile-r17.test.ts), never past a row that ends `rise`
+  // px over the bar
   it("home: no cell stands as high as a whole row's foot, and the list's room covers the ink's rise", async () => {
     const band = await load();
-    expect(band.HOME_BAND.rise - band.HOME_BAND.cells).toBeGreaterThanOrEqual(10);
+    expect(band.HOME_BAND.cells).toBeLessThanOrEqual(band.HOME_BAND.rise);
     const css = readFileSync(new URL('../mobile/src/styles/home.css', import.meta.url), 'utf8');
     const pad = Number(/\.home-pad \{[^}]*\+ (\d+)px\);/.exec(css)?.[1]);
     expect(pad).toBeGreaterThanOrEqual(band.HOME_BAND.rise - 14);

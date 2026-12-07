@@ -50,7 +50,11 @@ export function inkRows(band: { rise: number; ink?: boolean; solid?: number; ram
  * dimmed as they rise (`rimCell`, `featherGain`), where a row is seven tenths ink and more, and still 10 px under a
  * row that ends `rise` px over the bar, which stays whole.
  */
-export const HOME_BAND = { rise: 38, haze: true, cells: 28, solid: 14, ramp: 24 } as const;
+/*
+ * cook r17: its cells rise the whole 38 px, as a feather (`rimCell`, `rimOver`): none for 12 px over the pill, a low
+ * crest, and in the last 10 px under a whole row less than a thirtieth of the cells lit, at a quarter of their colour.
+ */
+export const HOME_BAND = { rise: 38, haze: true, cells: 38, solid: 14, ramp: 24 } as const;
 
 /**
  * The band's light at row `y` before its currents: nothing above `cutRow`, then from nothing at its top
@@ -190,14 +194,42 @@ export const RIM_FULL = 0.42;
  */
 export const RIM_EDGE = 0.66;
 export const RIM_UNDER = 18;
+/*
+ * cook r17: light, not a stitched edge (critic r35 P01, X04, X05: "the seam moved up rather than went: a ruled row of
+ * bright speckles 15 to 40 px above the pane, the whole width"). Round 16's shoulder was densest on the pane's edge and
+ * gone within 28 px, a band of cells standing on the rim. Now nothing stands on the rim: for `RIM_CALM` px over the
+ * edge there is no cell at all (the glow alone, `barGlow`), then the cells come in over the next third of the rise
+ * to a low crest (`RIM_CREST` of the edge's fullness) and thin out over the rest of it to nothing at the reach, so
+ * the top is a long feather (26 px on home, some 70 device px) and no row of the rise holds more than a seventh lit.
+ */
+export const RIM_CALM = 12;
+/** Under the edge the ramp comes in over this many px (nothing on the edge itself). */
+export const RIM_IN = 6;
+export const RIM_CREST = 0.4;
+/** The share of the crest's fullness `up` px over the edge of a rise `reach` px tall (0..1; pure). */
+export function rimOver(up: number, reach: number): number {
+  if (reach <= RIM_CALM || up < RIM_CALM || up >= reach) return 0;
+  const u = (up - RIM_CALM) / (reach - RIM_CALM);
+  return sm(u / 0.25) * (1 - u) ** 1.2;
+}
+/**
+ * cook r17: how far of their rise the light's own cells reach at a column whose hill is `h` (`hill`, 0.4..1): never
+ * under `RIM_HILL` of it more, so the feather has room over the calm everywhere (the hill alone took the reach down
+ * to 15 px, 3 px of cells over the calm: a dotted line again).
+ */
+export const RIM_HILL = 0.6;
+export function rimHill(h: number): number {
+  return RIM_HILL + (1 - RIM_HILL) * h;
+}
 export function rimCell(up: number, reach: number, grain: number, thr: number): 0 | 1 | 2 {
   if (reach <= 0 || up >= reach) return 0;
   if (up < 0) {
-    const d = RIM_FULL * (RIM_EDGE + (1 - RIM_EDGE) * sm(-up / RIM_UNDER)) * grain;
+    // (cook r17: and none on the edge itself: the ramp behind the pane comes in over its first `RIM_IN` px, or the
+    // cells' row that stands a pixel over the glass drew a dotted line along the rim once the cells over it had gone)
+    const d = RIM_FULL * (RIM_EDGE + (1 - RIM_EDGE) * sm(-up / RIM_UNDER)) * sm(-up / RIM_IN) * grain;
     return d > thr ? (thr < d * 0.05 && up <= -RIM_UNDER ? 2 : 1) : 0;
   }
-  const t = up / reach;
-  const d = RIM_FULL * RIM_EDGE * (1 - sm(t)) ** 1.2 * grain;
+  const d = RIM_FULL * RIM_CREST * rimOver(up, reach) * grain;
   return d > thr ? 1 : 0;
 }
 

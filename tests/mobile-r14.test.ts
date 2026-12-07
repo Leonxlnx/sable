@@ -6,7 +6,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { AXIS_SIDE, axisLight, CALM_GAP, CALM_KEEP, CALM_RAMP, calmRow, CHAT_BAND, FEATHER_LOW, FOOT_RAMP, footFade, footGain, gutter, GUTTER_KEEP, GUTTER_MIN, hill, HILL_LOW, HOME_BAND, INK_SOLID, inkRows, bandInk, FOOT_KEEP, KEY_KEEP, KEY_RAMP } from '../mobile/src/lib/band';
+import { AXIS_SIDE, axisLight, CALM_GAP, CALM_KEEP, CALM_RAMP, calmRow, CHAT_BAND, FEATHER_LOW, FOOT_RAMP, footFade, footGain, gutter, GUTTER_KEEP, GUTTER_MIN, hill, HILL_LOW, HOME_BAND, INK_SOLID, inkRows, bandInk, FOOT_KEEP, KEY_KEEP, KEY_RAMP, rimCell, featherGain } from '../mobile/src/lib/band';
 
 const src = (rel: string) => readFileSync(new URL(`../mobile/src/${rel}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
@@ -73,7 +73,7 @@ describe('the light\'s top is a shaped rise', () => {
   it('the free cells and the light\'s own cells over the bar both stand on it', () => {
     const f = src('ui/Field.tsx');
     expect(f).toContain('freeWander = live.current.free ? hillCols : new Float32Array(0);');
-    expect(f).toContain('rimCell(upBar, cellsUp * hillCols[x],');
+    expect(f).toContain('rimCell(upBar, cellsUp * rimHill(hillCols[x]),');
   });
 });
 
@@ -97,16 +97,25 @@ describe('a wide screen keeps the cells off the empty margins', () => {
 describe('home: a list goes into ink before the first cell', () => {
   // cook r15: the ink no longer reaches up over rows nothing covers; it is still whole where the first cell stands
   it('the ink is whole over the bar at least as high as the cells rise', () => {
-    // (cook r16: the cells may rise over the whole ink, sparse and dim, never to a row's foot `rise` px over the bar)
-    expect(HOME_BAND.rise - HOME_BAND.cells).toBeGreaterThanOrEqual(10);
+    // (cook r17: the cells rise as a feather to the ink's top, never past it: no cell over a row that is whole)
+    expect(HOME_BAND.cells).toBeLessThanOrEqual(HOME_BAND.rise);
     expect(HOME_BAND.rise).toBe(HOME_BAND.solid + HOME_BAND.ramp);
     const CELL = 2;
     const rows = inkRows(HOME_BAND, CELL);
     expect(rows).toBe(HOME_BAND.ramp / CELL);
-    // at the cells' top row the ink is seven tenths and more (cook r16: whole at r15's 12 px)
+    // where the ink is under seven tenths (a row passing there still reads) the cells are few and dim: under a tenth
+    // lit, at six tenths of their colour or less (cook r17; r16 kept them out of there altogether)
     const cut = 100;
-    const cellsTop = cut + (HOME_BAND.rise - HOME_BAND.cells) / CELL;
-    expect(bandInk(cellsTop, cut, rows)).toBeGreaterThan(0.7);
+    let seen = 0;
+    for (let up = 0; up <= HOME_BAND.rise; up += 1) {
+      if (bandInk(cut + (HOME_BAND.rise - up) / CELL, cut, rows) > 0.7) continue;
+      seen++;
+      let n = 0;
+      for (let i = 0; i < 1000; i++) if (rimCell(up, HOME_BAND.cells, 1, (i + 0.5) / 1000)) n++;
+      expect(n / 1000).toBeLessThan(0.1);
+      expect(featherGain(up / HOME_BAND.cells)).toBeLessThan(0.62);
+    }
+    expect(seen).toBeGreaterThan(8);
     // a chat's band is as it was
     expect(inkRows(CHAT_BAND, CELL)).toBe((CHAT_BAND.rise - INK_SOLID) / CELL);
   });

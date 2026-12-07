@@ -9,7 +9,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { halfRows, WARM_MAX, WARM_WAVE, warmDone } from '../mobile/src/lib/field-press';
-import { beatCell } from '../mobile/src/lib/band';
+import { beatCell, CHAT_BAND, HILL_LOW, HOME_BAND, RIM_CALM, RIM_CREST, RIM_EDGE, RIM_FULL, RIM_HILL, RIM_IN, rimCell, rimHill, rimOver } from '../mobile/src/lib/band';
 import { groupTurns, shapeOf } from '../mobile/src/lib/turns';
 // (md.ts reaches the icons through the app's alias and is read as tests/phone-markdown.test.ts reads it: the root
 // type-check does not resolve the app's own aliases)
@@ -138,5 +138,54 @@ describe('the press at 120 Hz: nothing of the field falls into its frames whole 
     const chat = src('screens/Chat.tsx');
     expect(chat).toContain('const bridging = !!entry && !standIn;');
     expect(chat).toContain('groupTurns(roots, shape, busy || bridging, checkOf)');
+  });
+});
+
+describe('the crest over a pane: light, not a stitched edge (critic r35 P01, X04-newchat, X05-search)', () => {
+  const share = (up: number, reach: number) => {
+    let n = 0;
+    for (let i = 0; i < 2000; i++) if (rimCell(up, reach, 1, (i + 0.5) / 2000)) n++;
+    return n / 2000;
+  };
+  it('calm ink right over the rim: no cell on the edge or for 12 px over it (30 device px and more), whatever the grain', () => {
+    expect(RIM_CALM * 2.625).toBeGreaterThanOrEqual(30);
+    for (const reach of [HOME_BAND.cells, CHAT_BAND.cells, 20]) for (let up = 0; up < RIM_CALM; up += 0.5) for (const thr of [0, 0.001, 0.2]) expect(rimCell(up, reach, 1.5, thr)).toBe(0);
+    // and under the edge the ramp comes in from nothing, so no row of cells lines the glass
+    expect(rimCell(-0.5, 38, 1.5, 0.05)).toBe(0);
+    expect(share(-RIM_IN, 38)).toBeGreaterThan(RIM_FULL * RIM_EDGE - 0.01);
+  });
+
+  it('over the calm a low crest and a long feather: no step, no row with more than a seventh lit, nothing at the reach', () => {
+    const reach = HOME_BAND.cells;
+    let last = 0;
+    let peak = 0;
+    let peakAt = 0;
+    for (let up = RIM_CALM; up <= reach; up += 1) {
+      const s = share(up, reach);
+      expect(Math.abs(s - last)).toBeLessThan(0.05);
+      if (s > peak) [peak, peakAt] = [s, up];
+      last = s;
+    }
+    expect(last).toBe(0);
+    expect(peak).toBeLessThan(1 / 7);
+    expect(peak).toBeGreaterThan(0.06);
+    expect(peak).toBeLessThanOrEqual(RIM_FULL * RIM_CREST);
+    // the crest stands in the lower third of the cells' room, the feather takes the rest: 18 px and more on home
+    expect(peakAt - RIM_CALM).toBeLessThan((reach - RIM_CALM) / 3);
+    expect(reach - peakAt).toBeGreaterThanOrEqual(18);
+    // falling all the way from the crest
+    for (let up = peakAt + 1; up <= reach; up += 1) expect(rimOver(up, reach)).toBeLessThanOrEqual(rimOver(up - 1, reach));
+    // a rise no taller than the calm has no cell over the edge at all
+    expect(rimOver(8, RIM_CALM)).toBe(0);
+  });
+
+  it('the feather has room at every column (the hill alone left 3 px of cells over the calm), and ends at the ink', () => {
+    expect(HOME_BAND.cells).toBe(HOME_BAND.rise);
+    expect(rimHill(1)).toBe(1);
+    expect(rimHill(HILL_LOW)).toBeCloseTo(RIM_HILL + (1 - RIM_HILL) * HILL_LOW, 9);
+    expect(HOME_BAND.cells * rimHill(HILL_LOW) - RIM_CALM).toBeGreaterThanOrEqual(16);
+    const f = src('ui/Field.tsx');
+    expect(f).toContain('k = rimCell(upBar, cellsUp * rimHill(hillCols[x]),');
+    expect(f).toContain('Math.max(cellsUp * (hillCols.length ? rimHill(hillCols[x]) : 1),');
   });
 });

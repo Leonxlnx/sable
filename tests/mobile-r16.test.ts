@@ -50,20 +50,18 @@ describe('the pane’s crest: a ramp rising behind its upper edge, not a hem (cr
     for (let i = 0; i < 2000; i++) if (rimCell(up, reach, 1, (i + 0.5) / 2000)) n++;
     return n / 2000;
   };
-  it('fullest behind the pane, a part of it on the edge, thinning over it to nothing, no step anywhere', () => {
+  it('fullest behind the pane, falling to the edge, no step anywhere (cook r17: none on the edge; over it tests/mobile-r17.test.ts)', () => {
     expect(share(-RIM_UNDER)).toBeCloseTo(RIM_FULL, 2);
-    expect(share(0)).toBeCloseTo(RIM_FULL * RIM_EDGE, 2);
+    expect(share(0)).toBe(0);
     expect(RIM_EDGE).toBeLessThan(0.8);
     let last = share(-RIM_UNDER - 4);
-    for (let up = -RIM_UNDER; up < 36; up += 2) {
+    for (let up = -RIM_UNDER; up <= 0; up += 1) {
       const s = share(up);
       expect(s).toBeLessThanOrEqual(last + 0.002);
-      expect(last - s).toBeLessThan(0.05);
+      expect(last - s).toBeLessThan(0.08);
       last = s;
     }
     expect(share(36)).toBe(0);
-    // a shoulder: a third of the way up more than half of the edge's share is left
-    expect(share(12)).toBeGreaterThan(share(0) * 0.5);
   });
 
   it('over the edge no cell takes the brighter step (they lined the glass as a trim)', () => {
@@ -72,7 +70,7 @@ describe('the pane’s crest: a ramp rising behind its upper edge, not a hem (cr
 
   it('home’s cells rise past the fringe, still under a row that ends `rise` px over the bar', () => {
     expect(HOME_BAND.cells).toBeGreaterThanOrEqual(24);
-    expect(HOME_BAND.rise - HOME_BAND.cells).toBeGreaterThanOrEqual(10);
+    expect(HOME_BAND.cells).toBeLessThanOrEqual(HOME_BAND.rise);
   });
 
   it('under the pane the light is dimmer than behind its upper part, never black (critic r31 P02)', () => {
