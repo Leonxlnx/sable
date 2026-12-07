@@ -7,7 +7,8 @@ import { fromRoot } from '@m/lib/from-root';
 import { questionHop } from '@m/lib/question-hop';
 import { conn } from '@m/lib/conn';
 import { diffRows, renderMarkdown } from '@m/lib/md';
-import { answerCall, changeLabels, fileLabel, keysInWideRow, optionKey, patchLines, peekLines, permissionKeys, questionKey, questionsDesktopOnly, readWholeFirst, scopeOf, sheetRows } from '@m/lib/asks';
+import { answerCall, changeLabels, fileLabel, keysInWideRow, optionKey, patchLines, peekLines, permissionKeys, questionKey, questionsDesktopOnly, readWholeFirst, scopeOf, pairRow, sheetRows } from '@m/lib/asks';
+import { curlyQuotes } from '@m/lib/chat-rules';
 import { haptic } from '@m/lib/native';
 import { sessionData, setState, useStore } from '@m/lib/store';
 import { permissionShown } from '@m/lib/shown';
@@ -157,6 +158,8 @@ export function PermissionBody({ sid, req, more, onLater, laterLabel = 'Later' }
   // Granting keys stacked (the first one ivory); refusing and "Later" side by side under them. A
   // request the phone got shortened grants nothing here: the desktop has all of it (lib/asks.ts).
   const { grants, denials, desktopOnly } = permissionKeys(req);
+  // cook r13: one grant and one refusal: the refusal on the ivory key's line (lib/asks.ts `pairRow`)
+  const pair = pairRow(grants.map((o) => o.label), denials.map((o) => o.label), Math.min(typeof window === 'undefined' ? 372 : window.innerWidth, 560) - 40);
   const command = d.command && d.command.trim() !== req.title.trim() ? d.command : undefined;
   // Where it reaches, whole: the command's folder, the file's path, every changed file (a rename by both ends).
   const scope = scopeOf(req);
@@ -341,7 +344,7 @@ export function PermissionBody({ sid, req, more, onLater, laterLabel = 'Later' }
               </form>
             </motion.div>
           ) : (
-            <motion.div key="keys" className="ask-actions" initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} transition={SNAP}>
+            <motion.div key="keys" className="ask-actions" data-pair={pair || undefined} initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} transition={SNAP}>
               {/* The first grant is the one key of ivory; a second short grant and the denials share one row of
                   equal quiet keys (r05: a hairline, no fill); Later stands at the head's far end. */}
               {(() => {
@@ -351,11 +354,11 @@ export function PermissionBody({ sid, req, more, onLater, laterLabel = 'Later' }
                         width while it answers, so the keys beside it do not shift (review r07) */}
                     {busy === o.id ? (
                       <>
-                        <span className="ask-busy-word">{o.label}</span>
+                        <span className="ask-busy-word">{curlyQuotes(o.label)}</span>
                         <span className="dots" />
                       </>
                     ) : (
-                      o.label
+                      curlyQuotes(o.label)
                     )}
                   </button>
                 );

@@ -24,6 +24,7 @@ const ASKS = '../mobile/src/lib/asks';
 const asks = (await import(/* @vite-ignore */ ASKS)) as {
   sheetRows: (grants: string[], denials: string[], width: number) => 1 | 2;
   keysInWideRow: (first: string | undefined, rest: string[], denials?: number) => boolean;
+  pairRow: (grants: string[], denials: string[], width: number) => boolean;
 };
 
 const TEXT = 20;
@@ -66,12 +67,14 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 function permission(first: string, more: string[], denials: string[], width: number) {
   const one = asks.sheetRows(more, denials, Math.min(width, 560) - 40) === 1;
   const wide = asks.keysInWideRow(first, [...more, ...denials], denials.length);
+  // cook r13: the plain sheet's refusal on the ivory key's line (Prompts.tsx `data-pair`)
+  const pair = asks.pairRow([first, ...more], denials, Math.min(width, 560) - 40);
   const k = (l: string, cls: string) => `<button type="button" class="btn ask-btn ${cls}" data-k="${esc(l)}">${esc(l)}</button>`;
   return (
     `<div class="sheet-layer"><div class="sheet-scrim"></div><div class="sheet" id="sheet"><i class="sheet-shade"></i><div class="sheet-grip"><span></span></div><div class="sheet-body"><div class="ask">` +
-    `<div class="ask-head"><span class="ask-glyph" id="glyph"><svg width="18" height="18"></svg></span><div class="ask-titles"><h2 class="ask-title">Run a command</h2></div><button class="q-later ask-head-later" data-k="Later">Later</button></div>` +
+    `<div class="ask-head"><span class="ask-glyph" id="glyph"><svg width="18" height="18"></svg></span><div class="ask-titles"><h2 class="ask-title" id="head-title">Run a command</h2><p class="ask-sub" id="head-sub">Add validate() returning a SessionCheck union; inject Clock; renew from ttlMs</p><span class="ask-end"></span></div><button class="q-later ask-head-later" data-k="Later">Later</button></div>` +
     `<div class="ask-cmd" id="well" style="height:48px"></div>` +
-    `<div class="ask-actions-wrap"><div class="ask-actions" id="acts">` +
+    `<div class="ask-actions-wrap"><div class="ask-actions" id="acts"${pair ? ' data-pair' : ''}>` +
     k(first, 'btn-block btn-primary') +
     `<div class="ask-split"${one ? ' data-one' : ''}${wide ? ' data-wide' : ''}>` +
     (more.length ? `<div class="ask-grants">${more.map((l) => k(l, 'ask-more ask-word')).join('')}</div>` : '') +
@@ -86,7 +89,7 @@ const question = () =>
   `<div class="q-head"><button type="button" class="q-skip" data-k="Skip">Skip</button><div class="q-steps"><button class="q-step" data-on><i></i></button><button class="q-step"><i></i></button></div><button type="button" class="q-later" data-k="Later">Later</button></div>` +
   `<div class="q-pane"><div class="question"><h2 class="ask-title q-title" id="title">Which logger?</h2><div class="choices q-choices" role="radiogroup">` +
   ['pino', 'winston'].map((o) => `<button type="button" class="choice choice-mark" role="radio"><span class="pick" data-kind="radio"></span><span class="choice-label opt"><span>${o}</span><span class="opt-desc">A logger with its words under it</span></span></button>`).join('') +
-  `<label class="choice choice-mark q-other" id="other"><span class="q-other-glyph" id="pencil"></span><input class="q-other-input" placeholder="Something else"></label>` +
+  `<label class="choice choice-mark q-other" id="other"><span class="q-other-glyph" id="pencil"></span><input class="q-other-input" id="other-input" placeholder="Something else"></label>` +
   `</div></div></div><div class="ask-actions q-actions"></div></div></div></div></div>`;
 const chatUnder = `<div class="screen chat" style="position:fixed;inset:0"><div class="chat-foot"><div class="composer" style="height:96px"></div></div></div>`;
 
@@ -138,6 +141,43 @@ describe.skipIf(!EDGE)('edges, measured with the phone\'s own stylesheets (cook 
     expect(w['Deny'].t).toBeGreaterThan(w['Allow edit'].b);
     // Later's word ends on the text edge too
     expect(w['Later'].r).toBeCloseTo(412 - TEXT, 0);
+    // cook r13: the description on the title's own edge, the mark hanging before both (critic r20 P05)
+    const title = await rect(page, '#head-title');
+    const sub = await rect(page, '#head-sub');
+    expect(sub.l).toBeCloseTo(title.l, 0);
+    expect(sub.t).toBeGreaterThan(title.b - 1);
+    expect((await rect(page, '#glyph')).l).toBeCloseTo(TEXT, 0);
+    expect(title.l).toBeGreaterThan(TEXT + 18);
+    await page.close();
+  });
+
+  it('the model panel: the row\'s pill, the hairline and the speeds on one inset (12 px), the words on the text edge (cook r13)', async () => {
+    const page = await open(
+      412,
+      915,
+      chatUnder +
+        `<div class="sheet-layer"><div class="sheet mp-sheet" id="sheet"><div class="sheet-grip"><span></span></div><div class="sheet-body"><div class="mp">` +
+        `<div class="mp-models"><button type="button" class="mp-row" data-on id="on"><span class="mp-name" id="on-name">Demo Large</span></button><button type="button" class="mp-row"><span class="mp-name">Demo Deep</span></button></div>` +
+        `<div class="mp-foot" id="foot"><div class="seg" id="seg" style="--n:3;--i:0"><span class="seg-thumb"></span><button class="seg-opt" data-on>Standard</button><button class="seg-opt">Fast</button><button class="seg-opt">Ultrafast</button></div>` +
+        `<div class="slider" id="slider"><div class="slider-track" id="track"></div></div></div>` +
+        `</div></div></div></div>`,
+    );
+    const pill = await rect(page, '#on');
+    const seg = await rect(page, '#seg');
+    const foot = await rect(page, '#foot');
+    const line = await page.evaluate(() => {
+      const st = getComputedStyle(document.getElementById('foot')!, '::before');
+      return { l: parseFloat(st.left), r: parseFloat(st.right) };
+    });
+    expect(pill.l).toBeCloseTo(CARD, 0);
+    expect(pill.r).toBeCloseTo(412 - CARD, 0);
+    expect(seg.l).toBeCloseTo(CARD, 0);
+    expect(seg.r).toBeCloseTo(412 - CARD, 0);
+    expect(foot.l + line.l).toBeCloseTo(CARD, 0);
+    expect(foot.r - line.r).toBeCloseTo(412 - CARD, 0);
+    // the words and the slider's track on the text edge inside them
+    expect((await rect(page, '#on-name')).l).toBeCloseTo(TEXT, 0);
+    expect((await rect(page, '#track')).l).toBeCloseTo(TEXT, 0);
     await page.close();
   });
 
@@ -148,7 +188,13 @@ describe.skipIf(!EDGE)('edges, measured with the phone\'s own stylesheets (cook 
       expect(w['Deny'].l, `${width} plain`).toBeCloseTo(TEXT, 0);
       // nowhere near the right end, where an edit sheet puts its standing grant
       expect(w['Deny'].r, `${width} plain`).toBeLessThan(width / 2);
-      expect(w['Deny'].t).toBeGreaterThan(w['Allow'].b);
+      // cook r13: on the ivory key's line, left of it, the key filling the rest to the text edge (critic r20 P05-plain)
+      expect(Math.abs((w['Deny'].t + w['Deny'].b) / 2 - (w['Allow'].t + w['Allow'].b) / 2), `${width} plain`).toBeLessThan(1.5);
+      expect(w['Allow'].boxL, `${width} plain`).toBeGreaterThan(w['Deny'].r);
+      expect(w['Allow'].boxR, `${width} plain`).toBeCloseTo(width - TEXT, 0);
+      expect(w['Allow'].boxR - w['Allow'].boxL, `${width} plain`).toBeGreaterThan((width - 2 * TEXT) * 0.6);
+      expect(w['Deny'].boxR, `${width} plain`).toBeLessThanOrEqual(w['Allow'].boxL + 0.5);
+      expect(w['Deny'].h).toBe(48);
       await plain.close();
       // the same place in the sheet with a standing grant beside it, and in the one with two refusals
       const edit = await open(width, 915, chatUnder + permission('Allow edit', ['Allow all edits this session'], ['Deny'], width));
@@ -203,14 +249,20 @@ describe.skipIf(!EDGE)('edges, measured with the phone\'s own stylesheets (cook 
     const title = await rect(page, '#title');
     expect(title.l).toBeCloseTo(TEXT, 0);
     expect(w['Skip'].b).toBeLessThan(title.t);
-    // cook r11: the field on the column's text edge (critic r16 P05b: the one control 8 px outside it)
+    // cook r13: the field on the answers' pill edge (12 px), its pencil in the radios' column and its words on the
+    // answers' own edge (critic r20 P05b: on the column edge both stood off the grid)
     const other = await rect(page, '#other');
-    expect(other.l).toBeCloseTo(TEXT, 0);
-    expect(other.r).toBeCloseTo(412 - TEXT, 0);
+    expect(other.l).toBeCloseTo(CARD, 0);
+    expect(other.r).toBeCloseTo(412 - CARD, 0);
+    const pill = await rect(page, '.q-choices .choice:not(.q-other)');
+    expect(other.l).toBeCloseTo(pill.l, 0);
+    expect(other.r).toBeCloseTo(pill.r, 0);
     const pencil = await rect(page, '#pencil');
     const pick = await rect(page, '.pick');
-    expect(pencil.l).toBeCloseTo(TEXT + 10, 0);
     expect(pick.l).toBeCloseTo(TEXT, 0);
+    expect(pencil.l).toBeCloseTo(pick.l, 0);
+    expect(pencil.r).toBeCloseTo(pick.r, 0);
+    expect((await rect(page, '#other-input')).l).toBeCloseTo((await rect(page, '.q-choices .opt')).l, 0);
     await page.close();
   });
 
