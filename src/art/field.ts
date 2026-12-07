@@ -394,6 +394,38 @@ export function overGlass(by: number): number {
   return u <= 0 ? 1 : u >= 1 ? 0 : 1 - u * u * (3 - 2 * u);
 }
 
+/**
+ * A chat's picture behind the reading column (round 18): its bright parts are calmed where text is read, its dark
+ * parts kept, so a horizon of light that crosses the column (r27 and r32 D05: an ember band behind a list) stays in
+ * the margins as the picture has it and is a quiet tone behind the words. Over `CALM_KNEE` of the picture's own
+ * luminance the light rises at `CALM_SLOPE` of its pace; the framing is never changed (0.3.14). `Field.calmAt` says
+ * where: from `CALM_FROM` of the column's hold to whole at `CALM_WHOLE` (with the wash's feather, about 20 px
+ * outside the text's edge to 90 px inside it).
+ */
+export const CALM_KNEE = 0.26;
+export const CALM_SLOPE = 0.3;
+export const CALM_FROM = 0.3;
+export const CALM_WHOLE = 0.9;
+/** The calmed luminance of a picture's colour of luminance `l` (0..1). Pure, for the tests. */
+export function pictureCalm(l: number): number {
+  return l <= CALM_KNEE ? l : CALM_KNEE + (l - CALM_KNEE) * CALM_SLOPE;
+}
+
+/**
+ * The band on a chat's ground falls off before the stage's lower edge (round 18): `groundBand` and the column's deep
+ * foot both peak on the last row, and between the pane's lower edge and the stage's foot (18 px) that light stood as a
+ * thin line brighter than the band above it (r31 T02 and T03, green 56 against 25 to 36). Over the lowest `FOOT_FALL` of
+ * the column's foot (60 px of 180) it eases down to `FOOT_KEEP` of itself, so its peak lies behind the pane.
+ */
+export const FOOT_FALL = 0.34;
+export const FOOT_KEEP = 0.4;
+/** What the band keeps `u` column feet over the stage's lower edge (0 the edge). Pure, for the tests. */
+export function footEdge(u: number): number {
+  if (!(u < FOOT_FALL)) return 1;
+  const s = u <= 0 ? 0 : u / FOOT_FALL;
+  return FOOT_KEEP + (1 - FOOT_KEEP) * s * s * (3 - 2 * s);
+}
+
 /** How much light the waiting band has at height `y` (0 the stage's top, 1 its lower edge). */
 export function waitBand(y: number): number {
   const u = (1 - y) / WAIT_RISE;
@@ -638,6 +670,8 @@ const TAU = 6.28318;
 
 /** How long each beat lasts, ms. */
 const BEAT_MS: Record<FieldBeat, number> = { send: 1800, pulse: 1400, done: 1250, fail: 1100 };
+/** The `done` beat's trough behind its crest (0.22 until round 18: a band of ink between the landing crest and the composer). */
+export const DONE_TROUGH = 0;
 const MAX_BEATS = 3;
 /** Fronts drawn per frame: a beat draws up to three (its crest, an echo, a flash or settle at its origin). */
 const MAX_FRONTS = 9;
@@ -1341,8 +1375,11 @@ export class Field {
         const r = R + travel * (1 - e);
         const env = (u < 0.08 ? u / 0.08 : 1) * (1 - sstep(0.62, 1, u));
         const amp = s * 1.25 * env;
-        // The soft side trails above, the crisp side leads below.
-        this.front(cx, cy + R, r, 0.26, 0.06, amp, -0.02, false, false, 0.22);
+        // The soft side trails above, the crisp side leads below. No trough behind the crest (round 18): it ran
+        // ahead of the landing as a band of ink between the crest and the composer, so the crest floated as a
+        // stripe in mid-air over a dark gap (r31 S03b, 0.7 s after the end: 43 at the crest, 24 under it, 29 on
+        // the pane's top); the light under it is the band's own, down to the pane.
+        this.front(cx, cy + R, r, 0.26, 0.06, amp, -0.02, false, false, DONE_TROUGH);
         lift += amp * 0.5;
         if (u > 0.55) {
           const q = Math.sin((Math.PI * (u - 0.55)) / 0.45);
@@ -1616,6 +1653,24 @@ export class Field {
   /** How far (px) stands inside the reading column: 1 behind the text, 0 past its feather and without a column. */
   inColumn(px: number): number {
     return this.colD > 0 ? 1 - this.columnAt(px) : 0;
+  }
+
+  /**
+   * How much of a chat's picture at (px, py) has its bright parts calmed (`pictureCalm`): behind the text, from
+   * where the column holds `CALM_FROM` of itself to whole at `CALM_WHOLE` (the margins, and the column's feather out
+   * there, keep the picture as it is), not in the foot under the dock nor in the void under a short conversation,
+   * and only on a chat's ground (home has no column). 0 elsewhere.
+   */
+  calmAt(px: number, py: number): number {
+    if (!(this.sides > 0) || this.colD <= 0 || !this.px) return 0;
+    let w = sstep(CALM_FROM, CALM_WHOLE, 1 - this.columnAt(px));
+    if (w <= 0) return 0;
+    w *= 1 - this.footAt(py);
+    if (w > 0 && this.bloomNow[2] > 0) {
+      const q = this.bloomShape(px, py);
+      if (q > 0) w *= 1 - Math.min(1, q * 1.6);
+    }
+    return w;
   }
 
   /** How far (px) stands outside the reading column: 0 inside it, 1 past its feather, eased between. */
@@ -2231,8 +2286,9 @@ export class Field {
           const rd = ((ax < 0 ? -ax : ax) - this.colH) / (BAND_REACH * (1 - (1 - WAIT_REACH) * this.waitK));
           const near = rd <= 0 ? 1 : 1 / (1 + rd * rd);
           const rest = groundBand(px / this.aspect, py, this.aspect);
-          // Waiting: one dense low band with a soft upper edge (waitBand), eased with the palette.
-          const band = (this.waitK > 0 ? rest + (waitBand(py) - rest) * this.waitK : rest) * near;
+          // Waiting: one dense low band with a soft upper edge (waitBand), eased with the palette. It falls off before
+          // the stage's lower edge (footEdge): at its fullest there it was a bright line under the pane (r31 T02, T03).
+          const band = (this.waitK > 0 ? rest + (waitBand(py) - rest) * this.waitK : rest) * near * footEdge((1 - py) / this.colFootH);
           // One light behind the dock: the pattern's swing held toward its middle where the band is (BAND_EVEN).
           v = BAND_MID + (v - BAND_MID) * (1 - BAND_EVEN * (rest < 1 ? rest : 1));
           // Clearer only where nothing is read: beside the column, and deep in its foot (the foot's upper
@@ -2668,6 +2724,17 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
       r = l + (r - l) * c;
       g = l + (g - l) * c;
       b = l + (b - l) * c;
+    }
+    // Behind the text a bright part of the picture is calmed, its hue kept (`pictureCalm`, `Field.calmAt`).
+    const calm = field.calmAt(px, py);
+    if (calm > 0) {
+      const l = pc[0] * 0.2126 + pc[1] * 0.7152 + pc[2] * 0.0722;
+      if (l > CALM_KNEE) {
+        const f = 1 - calm * (1 - pictureCalm(l) / l);
+        r *= f;
+        g *= f;
+        b *= f;
+      }
     }
     out[0] = lut[0] + r;
     out[1] = lut[1] + g;

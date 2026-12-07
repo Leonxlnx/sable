@@ -19,10 +19,11 @@ export const BLOOM_CLEAR = 72;
 /**
  * Its vertical radius: this share of the room between that clear line and the composer, at most `BLOOM_RY` (round 16: 0.52
  * and 186 px, was 0.4 and 150, so a short answer stands over a light that rises softly from the dock; still three times
- * as wide as it is tall, and its top 72 px under the last line).
+ * as wide as it is tall, and its top 72 px under the last line). Round 18 (the r31 critic: 300 to 600 px of flat ink over
+ * the band in a chat at rest): 0.6 and 210, with a little more let through (`BLOOM_DEPTH`), only where no words stand.
  */
-export const BLOOM_LOW = 0.52;
-export const BLOOM_RY = 186;
+export const BLOOM_LOW = 0.6;
+export const BLOOM_RY = 210;
 /**
  * Its centre right of the column's middle and its horizontal radius, as shares of the column's width. Centred since
  * round 14: shifted right and tilted it lit the dock's row a sixth brighter on the right (r21 D03 0.85, D03e 0.88 left
@@ -36,8 +37,8 @@ export const BLOOM_SEAT = 0.5;
  * still never reads as a round spotlight. */
 export const BLOOM_TILT = 0;
 /** How much of the light beside the column the bloom lets through at its centre, at rest and while the chat's turn runs. */
-export const BLOOM_DEPTH = 0.54;
-export const BLOOM_DEPTH_WORKING = 0.64;
+export const BLOOM_DEPTH = 0.6;
+export const BLOOM_DEPTH_WORKING = 0.68;
 /** The void is read in steps: a line streamed in moves the bloom at most every few lines. */
 export const VOID_STEP = 24;
 
