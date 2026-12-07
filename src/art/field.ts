@@ -456,16 +456,17 @@ export function groundBand(x: number, y: number, aspect: number): number {
 }
 
 /**
- * The bloom's top is a soft skyline, never one flat arc (round 19): three times as wide as tall, its ellipse put a
+ * The bloom's top is a soft hill, never one flat arc (round 19): three times as wide as tall, its ellipse put a
  * straight top on the light over a short answer, and the dither's threshold drew it as a line (r35 S03b and S06b: a
- * soft green rectangle with a straight top at y 590). Above its centre its height at `ex` (-1..1 across it) is this
- * share of its vertical radius: a crest over the middle, a dip, a shoulder, then the ellipse's own fall to its ends,
- * mirrored about the centre as the ground is. `BLOOM_HILL` is how far the crest rises over the plain ellipse.
+ * soft green rectangle with a straight top at y 590). Above its centre its height at `ex` (-1..1 across it) is the
+ * ellipse's times this: a broad crest over the middle, falling to a low shoulder at three fifths of the way out, the
+ * ends a little over it, mirrored about the centre as the ground is. `BLOOM_HILL` is how far the crest rises over the
+ * plain ellipse. (A narrower wave, 2.5 turns across, stood as a spike on a flat top.)
  */
-export const BLOOM_HILL = 0.18;
+export const BLOOM_HILL = 0.24;
 export function bloomHill(ex: number): number {
   const a = ex < 0 ? -ex : ex;
-  return 1 + BLOOM_HILL * fcos(a * Math.PI * 2.5);
+  return 1 + BLOOM_HILL * fcos(a * Math.PI * 1.6);
 }
 
 /** How much of its saturation a picture gives up when it is drawn in its own colours. */
@@ -1609,7 +1610,7 @@ export class Field {
     const dx = px - this.aspect * 0.5 - bl[3];
     const ex = (dx * this.blC + dy * this.blS) / bl[4];
     let ey = (dy * this.blC - dx * this.blS) / bl[1];
-    // Above its centre the top is a soft skyline (bloomHill), never a straight edge.
+    // Above its centre the top is a soft hill (bloomHill), never a straight edge.
     if (ey < 0 && ex > -1 && ex < 1) ey /= bloomHill(ex);
     const q = 1 - ex * ex - ey * ey;
     return q > 0 ? q : 0;
