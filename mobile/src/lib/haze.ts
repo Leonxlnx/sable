@@ -86,8 +86,12 @@ export function hazeAt(up: number, height: number, s: number, lift = 0, width = 
   const rise = hazeRise(height, width) + lift * (hazeRiseUp(height, width) - hazeRise(height, width));
   if (s <= 0 || up >= rise) return 0;
   const k = 1 - Math.max(0, up) / rise;
-  return (HAZE_FULL + lift * (HAZE_FULL_UP - HAZE_FULL)) * s * k * k * (1.6 - 0.6 * k);
+  // cook r12: lifted, its upper half holds more (k to the 1.5 instead of the square): at the live line of a running
+  // chat it stood at under 2% cover, and the 300 device px under that line read black (r17 P03); still no edge at its top
+  return (HAZE_FULL + lift * (HAZE_FULL_UP - HAZE_FULL)) * s * k ** (2 - HAZE_HOLD_UP * lift) * (1.6 - 0.6 * k);
 }
+/** cook r12: how much flatter the haze's fall is while a turn runs (its power goes from 2 down by this). */
+export const HAZE_HOLD_UP = 0.5;
 
 /**
  * While a turn runs the haze stands higher and a little fuller (`lift` 1 in `hazeAt`): to just over half the
