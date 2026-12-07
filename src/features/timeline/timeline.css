@@ -2388,18 +2388,29 @@ button:hover > .row-caret {
 }
 
 /* A checkpoint one level in is the quiet tail of the turn's line: "6s · 2 commands", no second "Worked"
-   (four in 200 px, r27 X-steps and X-error), a tone under the turn's own line at rest and when opened. */
-.fold-run.nest .work-word {
+   (four in 200 px, r27 X-steps and X-error). One form with or without a time: with none known the label
+   (the bare word) goes and the count stands alone, "1 step" (r31 G-oversize-steps read "Worked · 1 step").
+   Its figures in the turn's own `--text-3` (round 18: in `--text-4` the bare figure was the faintest text
+   in the turn), a step up hovered or open; the dot keeps the line's quietest tone. */
+.fold-run.nest .work-word,
+.fold-run.nest .work-label[data-bare] {
   display: none;
 }
 
-.fold-run.nest .work-line {
-  color: var(--text-4);
+.fold-run.nest .work-label[data-bare] + .work-time::before {
+  display: none;
+}
+
+.fold-run.nest .work-line,
+.fold-run.nest .work-line .work-time {
+  color: var(--text-3);
 }
 
 .fold-run.nest .work-line:not([data-static]):hover,
-.fold-run.nest .tl-work[data-open] .work-line {
-  color: var(--text-3);
+.fold-run.nest .tl-work[data-open] .work-line,
+.fold-run.nest .work-line:not([data-static]):hover .work-time,
+.fold-run.nest .tl-work[data-open] .work-line .work-time {
+  color: var(--text-2);
 }
 
 /* A checkpoint's line belongs to the note under it: more air above it than below. */
@@ -3299,23 +3310,23 @@ button:hover > .row-caret {
    comes down toward the pane fades into the sheet's ink over the 28 px above the pane's top, so no line,
    widget or step list stands cut at full ink on the composer. At the end it is not there: the last row
    rests 40 px above the pane and the band's light under the dock is never covered. Static, no pointer,
-   over the column, falling off beyond its sides as the away layer below does; it comes and goes by a
-   short fade of its opacity. A pseudo-element of the box that holds "Jump to latest" (which has no box of
-   its own, `display: contents`, so this stands in `.tl` beside the away layer), never an element: a
-   layer of its own there is what sent wheel steps to the main thread (see the away layer below). */
+   over the column alone with straight sides, as the away layer below; it comes and goes by a short fade
+   of its opacity. A pseudo-element of the box that holds "Jump to latest" (which has no box of its own,
+   `display: contents`, so this stands in `.tl` beside the away layer), never an element: a layer of its
+   own there is what sent wheel steps to the main thread (see the away layer below). */
 .tl-jump-pair::before {
   content: '';
   position: absolute;
   left: 50%;
   bottom: calc(var(--dock-h, 150px) - 34px);
   z-index: 1;
-  width: min(calc(var(--column) + 120px), 100%);
+  width: min(calc(var(--column) + 48px), 100%);
   height: 28px;
   translate: -50% 0;
   background:
-    radial-gradient(60px 28px at 100% 100%, var(--sheet) 10%, color-mix(in srgb, var(--sheet) 60%, transparent) 45%, transparent 98%) 0 100% / 60px 28px no-repeat,
-    linear-gradient(to top, var(--sheet) 3px, color-mix(in srgb, var(--sheet) 70%, transparent) 12px, transparent) 50% 100% / min(var(--column), calc(100% - 120px)) 28px no-repeat,
-    radial-gradient(60px 28px at 0% 100%, var(--sheet) 10%, color-mix(in srgb, var(--sheet) 60%, transparent) 45%, transparent 98%) 100% 100% / 60px 28px no-repeat;
+    radial-gradient(24px 28px at 100% 100%, var(--sheet) 11%, color-mix(in srgb, var(--sheet) 70%, transparent) 43%, transparent 98%) 0 100% / 24px 28px no-repeat,
+    linear-gradient(to top, var(--sheet) 3px, color-mix(in srgb, var(--sheet) 70%, transparent) 12px, transparent) 50% 100% / calc(100% - 48px) 28px no-repeat,
+    radial-gradient(24px 28px at 0% 100%, var(--sheet) 11%, color-mix(in srgb, var(--sheet) 70%, transparent) 43%, transparent 98%) 100% 100% / 24px 28px no-repeat;
   pointer-events: none;
   opacity: 0;
   visibility: hidden;
@@ -3336,12 +3347,14 @@ button:hover > .row-caret {
    dock, so no line stands cut at full ink at the composer's top and the pill never lies on text. One
    static layer of the timeline's own (a pseudo-element, no animation: an animated element there made
    every wheel step over it wait for the main thread), never a mask: over the whole reading column the
-   same 28 px fade, solid at the pane's top edge, falling off beyond the column's sides; round the pill
-   a step darker. It lies over the column only (the margins keep the ground's light) and is never
-   wider than the stage: on a narrow stage (the side panel open) the stage cut its fall-offs away and
-   the column-wide solid foot darkened the gutters' light edge to edge. At the end the last line rests
-   well above the pane and nothing is laid over it. It comes and goes by a short fade of its opacity,
-   a transition on the compositor that runs only while it changes; hidden once it has gone. */
+   same fade, solid at the pane's top edge. It lies over the column only, its sides straight above the
+   pane's and gone 23 px past them (the whole-line covers' feather), so the margins keep the band's
+   light down to the pane: falling off over 120 px beyond the column in quarter ellipses, it was a
+   soft-ended capsule of flat ink whose ends showed over the green on both sides (r31 D02c, G-gallery,
+   wide D02b and D02c: 38 against 45 to 57 beside it, summed RGB; round 18). Never wider than the
+   stage. At the end the last line rests well above the pane and nothing is laid over it. It comes and
+   goes by a short fade of its opacity, a transition on the compositor that runs only while it
+   changes; hidden once it has gone. */
 .tl::after {
   content: '';
   position: absolute;
@@ -3349,7 +3362,7 @@ button:hover > .row-caret {
   /* The pane's top (32 px under the dock's height, the pill's foot 14 px above it). */
   bottom: calc(var(--dock-h, 150px) - 34px);
   z-index: 1;
-  width: min(calc(var(--column) + 240px), 100%);
+  width: min(calc(var(--column) + 48px), 100%);
   height: 76px;
   translate: -50% 0;
   /* The pill (16 to 46 px up from here) stands on ink: across the whole column the conversation has
@@ -3358,12 +3371,12 @@ button:hover > .row-caret {
      nothing darker rings the pill itself (an ellipse of ink round it lay as a smudge across a diff's
      red rows). At rest a text line the fade cuts is covered whole (whole-edges.ts), a block never: it
      shows its top and rim and goes under this short fade (round 13: over 40 px, with a line covered
-     above it, the column ended in a band of nothing 70 to 100 px tall). The sides fall off over 120 px
-     with the same profile (a quarter ellipse whose edge on the column's side is the column's own fade). */
+     above it, the column ended in a band of nothing 70 to 100 px tall). The sides fall off
+     with the same profile over 24 px (a quarter ellipse whose edge on the column's side is the column's own fade). */
   background:
-    radial-gradient(120px 76px at 100% 100%, var(--sheet) 66%, color-mix(in srgb, var(--sheet) 82%, transparent) 75%, color-mix(in srgb, var(--sheet) 45%, transparent) 86%, transparent 97%) 0 100% / 120px 76px no-repeat,
-    linear-gradient(to top, var(--sheet) 50px, color-mix(in srgb, var(--sheet) 82%, transparent) 57px, color-mix(in srgb, var(--sheet) 45%, transparent) 65px, transparent 74px) 50% 100% / min(var(--column), calc(100% - 240px)) 76px no-repeat,
-    radial-gradient(120px 76px at 0% 100%, var(--sheet) 66%, color-mix(in srgb, var(--sheet) 82%, transparent) 75%, color-mix(in srgb, var(--sheet) 45%, transparent) 86%, transparent 97%) 100% 100% / 120px 76px no-repeat;
+    radial-gradient(24px 76px at 100% 100%, var(--sheet) 66%, color-mix(in srgb, var(--sheet) 82%, transparent) 75%, color-mix(in srgb, var(--sheet) 45%, transparent) 86%, transparent 97%) 0 100% / 24px 76px no-repeat,
+    linear-gradient(to top, var(--sheet) 50px, color-mix(in srgb, var(--sheet) 82%, transparent) 57px, color-mix(in srgb, var(--sheet) 45%, transparent) 65px, transparent 74px) 50% 100% / calc(100% - 48px) 76px no-repeat,
+    radial-gradient(24px 76px at 0% 100%, var(--sheet) 66%, color-mix(in srgb, var(--sheet) 82%, transparent) 75%, color-mix(in srgb, var(--sheet) 45%, transparent) 86%, transparent 97%) 100% 100% / 24px 76px no-repeat;
   pointer-events: none;
   opacity: 0;
   visibility: hidden;
