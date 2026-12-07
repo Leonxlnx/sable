@@ -1,4 +1,6 @@
 import type { AccountInfo, AuthState, ProviderId, ProviderInfo } from '@shared/protocol';
+// Relative: the phone app reads this file through its own alias (`@desk`), where `@/` is its own folder.
+import { anyChecking } from '../../lib/sign-in';
 
 /**
  * What an account is connected with, for display: the subscription ("Max plan", "Pro plan"), an
@@ -96,3 +98,16 @@ export const INSTALL: Partial<Record<ProviderId, string>> = {
   codex: 'npm install -g @openai/codex',
   opencode: 'npm install -g opencode-ai',
 };
+
+/**
+ * Home's call to sign in (the chips row's last chip, `ConnectChip` in composer/Controls.tsx): while no agent that signs
+ * in (Claude Code, Codex) is signed in, the first one there is. Never beside the home agent's own Sign in (`homeOut`,
+ * the row's `SignInChip`): one call at a time. Not known yet (a first start, before the agents answered): nothing,
+ * so no call to sign in goes a moment later.
+ */
+export function connectAgent(s: { ready: boolean; providers: Partial<Record<ProviderId, ProviderInfo>> }, homeOut: boolean): ProviderId | null {
+  if (!s.ready || homeOut) return null;
+  const ids = connectableAgents(s.providers);
+  if (ids.some((id) => isSignedIn(s.providers[id])) || anyChecking(s.providers, ids)) return null;
+  return ids.find((id) => s.providers[id]?.installed) ?? ids[0] ?? null;
+}

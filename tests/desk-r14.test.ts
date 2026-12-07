@@ -12,18 +12,21 @@ const read = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8').re
 describe('the call to sign in is the home chips’ last chip', () => {
   const provider = (over: Partial<ProviderInfo> & { loggedIn?: boolean; checking?: boolean }): ProviderInfo =>
     ({ installed: true, auth: { loggedIn: !!over.loggedIn, checking: !!over.checking }, ...over }) as unknown as ProviderInfo;
-  const state = (providers: Record<string, ProviderInfo>, home = 'demo', ready = true) => ({ ready, ui: { homeProvider: home }, providers }) as never;
+  const state = (providers: Record<string, ProviderInfo>, ready = true) => ({ ready, providers }) as never;
 
   it('names the first agent there is to sign in to, once the agents answered and none is signed in', async () => {
-    const { connectAgent } = await import('../src/features/composer/Controls');
-    const demo = provider({ loggedIn: true });
-    expect(connectAgent(state({ demo, claude: provider({}), codex: provider({}) }))).toBe('claude');
-    expect(connectAgent(state({ demo, claude: provider({ installed: false }), codex: provider({}) }))).toBe('codex');
+    const { connectAgent } = await import('../src/features/connect/plan');
+    // The Demo runs on this computer (`local`): nothing to connect.
+    const demo = { installed: true, auth: { loggedIn: true, method: 'local' } } as unknown as ProviderInfo;
+    expect(connectAgent(state({ demo, claude: provider({}), codex: provider({}) }), false)).toBe('claude');
+    expect(connectAgent(state({ demo, claude: provider({ installed: false }), codex: provider({}) }), false)).toBe('codex');
     // Signed in to one: nothing to call for.
-    expect(connectAgent(state({ demo, claude: provider({}), codex: provider({ loggedIn: true }) }))).toBeNull();
+    expect(connectAgent(state({ demo, claude: provider({}), codex: provider({ loggedIn: true }) }), false)).toBeNull();
     // Not known yet: no call that may go a moment later.
-    expect(connectAgent(state({ demo, claude: provider({ checking: true }), codex: provider({}) }))).toBeNull();
-    expect(connectAgent(state({ demo, claude: provider({}), codex: provider({}) }, 'demo', false))).toBeNull();
+    expect(connectAgent(state({ demo, claude: provider({ checking: true }), codex: provider({}) }), false)).toBeNull();
+    expect(connectAgent(state({ demo, claude: provider({}), codex: provider({}) }, false), false)).toBeNull();
+    // The home agent's own Sign in stands in the row: one call at a time.
+    expect(connectAgent(state({ claude: provider({}), codex: provider({}) }), true)).toBeNull();
   });
 
   it('stands in the row after the folder and the working tree, never beside the agent’s own Sign in', () => {
@@ -32,7 +35,7 @@ describe('the call to sign in is the home chips’ last chip', () => {
     const order = ['<AgentMenu', '<SignInChip', '<FolderMenu', '<BranchChip', '<ConnectChip'].map((t) => row.indexOf(t));
     expect(order.every((at) => at >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
-    expect(src).toMatch(/if \(!s\.ready \|\| homeSignedOut\(s\)\) return null;/);
+    expect(src).toContain('useStore((s) => connectAgent(s, homeSignedOut(s)))');
     // One look with the row's chips: the chip's own class, its height and gap; a line of its own no more.
     expect(src).toContain('className="hc hc-connect"');
     expect(read('../src/features/connect/connect.css')).not.toContain('.connect-banner');
@@ -104,11 +107,11 @@ describe('Settings › Usage keeps every name whole', () => {
 });
 
 describe('a picture in the Dither style softens its wide upper steps', () => {
-  it('takes a step wider than an even share of the light in two halves and leaves the dark steps as they were', async () => {
-    const { pictureStep, IMAGE_LEVELS: lv } = await import('../src/art/field');
+  it('takes a step wider than PICTURE_WIDE even shares of the light in two halves and leaves the darker steps as they were', async () => {
+    const { pictureStep, IMAGE_LEVELS: lv, PICTURE_WIDE } = await import('../src/art/field');
     const at = (k: number) => (k * k) / (lv * lv);
     for (let k = 0; k < lv; k++) {
-      const wide = (2 * k + 1) / (lv * lv) > 1 / lv;
+      const wide = (2 * k + 1) / (lv * lv) > PICTURE_WIDE / lv;
       for (const f of [0.1, 0.45, 0.55, 0.9]) {
         const m = at(k) + (at(k + 1) - at(k)) * f;
         const [lo, hi] = pictureStep(m, lv);
@@ -118,9 +121,10 @@ describe('a picture in the Dither style softens its wide upper steps', () => {
         expect(hi - lo).toBeCloseTo(wide ? (at(k + 1) - at(k)) / 2 : at(k + 1) - at(k), 9);
       }
     }
-    // At eight levels: the dark half keeps its steps (the owner's dark sky), the upper half is halved (the moon
+    // At eight levels: the lower five keep their steps (the owner's dark sky), the top three are halved (the moon
     // dithers between 25/64 and 36/64).
     expect(lv).toBe(8);
+    expect(pictureStep(0.3, lv)[1] - pictureStep(0.3, lv)[0]).toBeCloseTo(9 / 64, 9);
     const [lo, hi] = pictureStep(0.47, lv);
     expect(hi - lo).toBeCloseTo(11 / 128, 9);
     const [dlo, dhi] = pictureStep(0.1, lv);
@@ -130,7 +134,7 @@ describe('a picture in the Dither style softens its wide upper steps', () => {
   it('is what the renderer draws', () => {
     const src = readFileSync(new URL('../src/art/field.ts', import.meta.url), 'utf8');
     const branch = src.slice(src.indexOf('const g = Math.sqrt(m) * lv;'), src.indexOf('q = ((n < (m - lo) / (hi - lo) ? hi : lo) * 255) / m;'));
-    expect(branch).toContain('if (2 * k0 + 1 > lv) {');
+    expect(branch).toContain('if (2 * k0 + 1 > PICTURE_WIDE * lv) {');
     expect(branch).toContain('const mid = (lo + hi) * 0.5;');
   });
 });

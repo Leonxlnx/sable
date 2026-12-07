@@ -814,11 +814,12 @@ describe('the whole stage carries the field (round 8)', () => {
     expect(far).toBeLessThan(near);
   });
 
-  it('the send key stands in a hollow: the column’s right end low on the stage holds less light than its left end', async () => {
+  it('the send key stands in a hollow, and the attach disc in its twin (round 14): the column’s two ends low on the stage hold the same light, less than between them', async () => {
     const { KEY_AT } = await import('../src/art/field');
     const out = new Float32Array(4);
     let right = 0;
     let left = 0;
+    let between = 0;
     // Moments really spread over the drift: the clock set before the first step (one `step` moves it a quarter second at most).
     for (const clock of [37, 537, 1237]) {
       const l = look(chat);
@@ -829,11 +830,15 @@ describe('the whole stage carries the field (round 8)', () => {
       for (const d of [-0.01, 0, 0.01]) {
         f.shade(ASPECT / 2 + chat[0] * KEY_AT[0] + d, y, out);
         right += out[3];
-        f.shade(ASPECT / 2 - chat[0] * KEY_AT[0] + d, y, out);
+        f.shade(ASPECT / 2 - chat[0] * KEY_AT[0] - d, y, out);
         left += out[3];
+        f.shade(ASPECT / 2 + chat[0] * 0.4 + d, y, out);
+        between += out[3];
       }
     }
-    expect(right).toBeLessThan(left * 0.6);
+    // One light at both ends (a lit left end was a spill at the sheet's corner beside the attach disc, T02).
+    expect(left).toBeCloseTo(right, 6);
+    expect(right).toBeLessThan(between);
   });
 
   it('no arm rises into a gutter (round 13): the left gutter at mid stage holds what the right does, nothing in the upper third', () => {

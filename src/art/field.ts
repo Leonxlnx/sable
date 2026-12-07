@@ -321,15 +321,21 @@ export const WAIT_FLAT = 0.42;
 export const WAIT_FLOOR = 0.2;
 
 /**
+ * A picture's dither step wider than this many even shares of the light (1/lv) is taken in two halves: at eight levels
+ * the top three of them (11, 13 and 15 of 64), where a bright region dithers (the owner's moon, between 25/64 and 36/64).
+ */
+export const PICTURE_WIDE = 1.25;
+
+/**
  * The two levels a picture's cell of light `m` (0..1) is dithered between at `lv` levels even in the square root
- * of the light (the renderer's picture branch), a step wider than 1/lv of the light taken in two halves (round 14:
- * the upper steps, where a bright region dithers). Pure, for the tests.
+ * of the light (the renderer's picture branch), a step wider than PICTURE_WIDE / lv of the light taken in two halves
+ * (round 14: the upper steps, where a bright region dithers). Pure, for the tests.
  */
 export function pictureStep(m: number, lv: number): [number, number] {
   const k0 = (Math.sqrt(m) * lv) | 0;
   let lo = (k0 * k0) / (lv * lv);
   let hi = ((k0 + 1) * (k0 + 1)) / (lv * lv);
-  if (2 * k0 + 1 > lv) {
+  if (2 * k0 + 1 > PICTURE_WIDE * lv) {
     const mid = (lo + hi) * 0.5;
     if (m < mid) hi = mid;
     else lo = mid;
@@ -2127,7 +2133,9 @@ export class Field {
       // and a soft, wide hollow behind the centre column keeps the headline and composer on calm ground.
       // An image keeps its own light: no sweep, a shallower hollow and a higher knee.
       if (mode !== 'tubes' && !img) {
-        const sweep = 0.5 + 0.5 * fcos((px * this.wc + py * this.ws) * 2.2 - t * 0.55);
+        // Mirrored with the pattern beside a reading column (`mirrorX`): a slanted sweep lit one gutter more.
+        const wx = this.colD > 0 ? mirrorX(px, this.aspect) : px;
+        const sweep = 0.5 + 0.5 * fcos((wx * this.wc + py * this.ws) * 2.2 - t * 0.55);
         v *= mode === 'streaks' ? 0.84 + 0.22 * sweep : 0.74 + 0.36 * sweep;
       }
       if (py !== this.hy) {
@@ -2784,9 +2792,9 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
             let hi = ((k0 + 1) * (k0 + 1)) / (lv * lv);
             // Steps even in the square root widen toward the light: in a bright region (the owner's moon, r21b, which
             // dithers between 25/64 and 36/64) the cells stood as a checker a third brighter than their neighbours. A
-            // step wider than an even share of the light (1/lv) is taken in two halves (`pictureStep`), the same mean
-            // light; the dark steps, where the picture's dither is, keep theirs.
-            if (2 * k0 + 1 > lv) {
+            // step wider than PICTURE_WIDE of an even share of the light (1/lv) is taken in two halves (`pictureStep`), the
+            // same mean light; the darker steps, where the picture's dither is, keep theirs.
+            if (2 * k0 + 1 > PICTURE_WIDE * lv) {
               const mid = (lo + hi) * 0.5;
               if (m < mid) hi = mid;
               else lo = mid;

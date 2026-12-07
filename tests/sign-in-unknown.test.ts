@@ -29,8 +29,8 @@ describe('a sign-in not read yet', () => {
     expect(anyChecking({ claude: info(out) }, ['claude', 'codex'])).toBe(false);
     expect(anyChecking({ claude: info(signedIn) }, ['claude'])).toBe(false);
     expect(anyChecking({}, ['claude', 'codex'])).toBe(false);
-    // Home's banner and the sidebar footer's "Connect an agent" wait for it.
-    expect(src('features/connect/Connect.tsx')).toMatch(/const checking = useStore\(\(s\) => anyChecking\(s\.providers, connectableAgents\(s\.providers\)\)\);(?:\s*\/\/[^\n]*\n\s*const agent = [^\n]*)?\s*if \(!ready \|\| signedIn \|\| checking( \|\| !agent)?\) return null;/);
+    // Home's call to sign in (the chips row's last chip since round 14) and the sidebar footer's "Connect an agent" wait for it.
+    expect(src('features/connect/plan.ts')).toContain('if (ids.some((id) => isSignedIn(s.providers[id])) || anyChecking(s.providers, ids)) return null;');
     expect(src('features/sidebar/SidebarFooter.tsx')).toMatch(/if \(anyChecking\(providers, connectableAgents\(providers\)\)\) return <div className="account" aria-hidden \/>;/);
     // The account menu sends nobody to Settings for it, and the chat's own menu does not call it signed out.
     const menu = src('features/accounts/Switcher.tsx');
