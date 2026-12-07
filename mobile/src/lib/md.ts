@@ -184,6 +184,17 @@ export function closesNext(text: string, at: number): boolean {
 }
 
 /**
+ * cook r16: a code word in a table's cell may break after its underscores, slashes and dots (a `<wbr>`: no character
+ * is added, so copy and the reveal's counts are the same), so a narrow column wraps it ("too_many_" over "attempts")
+ * and a table fits its card on a phone: never a word cut at the card's edge (critic r31 M06-end; chat.css lets its
+ * cells wrap). Only inside a table, never at a code word's end.
+ */
+export function tableBreaks(html: string): string {
+  if (!html.includes('<table')) return html;
+  return html.replace(/<table>[\s\S]*?(?:<\/table>|$)/g, (t) => t.replace(/<code([^>]*)>([^<]*)<\/code>/g, (_m, a: string, c: string) => `<code${a}>${c.replace(/([_/.])(?=[^_/.\s])/g, '$1<wbr>')}</code>`));
+}
+
+/**
  * Markdown to HTML. `streaming`: the newest block of an answer being written (not cached); `closing`: what
  * was received after it closes a file chip's parenthesis right after the chip (`closesNext`), so its "(" waits
  * unseen. Never for a settled block.
@@ -196,7 +207,7 @@ export function renderMarkdown(text: string, streaming = false, closing = false)
   let html: string;
   try {
     // Tables scroll sideways inside a card of their own.
-    html = unbracketFiles((md.parse(text, { async: false }) as string).replace(/<table>/g, '<div class="md-table"><div class="md-table-in no-drag"><table>').replace(/<\/table>/g, '</table></div></div>'));
+    html = unbracketFiles(tableBreaks((md.parse(text, { async: false }) as string)).replace(/<table>/g, '<div class="md-table"><div class="md-table-in no-drag"><table>').replace(/<\/table>/g, '</table></div></div>'));
     if (streaming && closing) html = unbracketOpenFile(html);
   } catch {
     html = `<p>${esc(text)}</p>`;
