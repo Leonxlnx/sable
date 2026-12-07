@@ -236,12 +236,14 @@
   border-radius: 0 0 var(--r-md) var(--r-md);
 }
 
-/* With "Show all" the fade runs into a row of the well's own ink, 30 px over the well's edge, and the button
-   stands in that row: it stood on the last faded line ("emails, reset on success.", r24 X-plan). */
+/* With "Show all" the fade runs into a row of the well's own ink, at least 32 px over the well's edge, and the
+   button stands in that row: it stood on the last faded line ("emails, reset on success.", r24 X-plan). The row
+   begins between two lines (`--pc-row`, row-cut.ts): a line it would cross is taken under it whole, and the 38 px
+   fade above dissolves the line before (round 19; r35 X-plan: half a line stood under the pill). */
 .pc-plan > .pc-fade[data-row] {
-  height: 70px;
-  margin-top: -70px;
-  background: linear-gradient(to bottom, rgb(0 0 0 / 0), color-mix(in srgb, var(--panel) 70%, #000) 54%);
+  height: calc(var(--pc-row, 32px) + 38px);
+  margin-top: calc(-1 * (var(--pc-row, 32px) + 38px));
+  background: linear-gradient(to bottom, rgb(0 0 0 / 0), color-mix(in srgb, var(--panel) 70%, #000) 38px);
 }
 
 /* A plan cut by its fade says how to read on: "Show all" stands on the fade, at the well's foot, and
