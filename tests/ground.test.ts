@@ -721,13 +721,12 @@ describe('home', () => {
     expect(backdrop).toContain('rise={stage && !wantsImage ? (homeDefault(cfg) ? HOME_RISE_DEFAULT : HOME_RISE) : 0}');
   });
 
-  it('the sign-in line is one bare chip with no box', () => {
-    const css = readFileSync(new URL('../src/features/connect/connect.css', import.meta.url), 'utf8');
-    const banner = /\n\.connect-banner \{([^}]*)\}/.exec(css)![1];
-    expect(banner).not.toMatch(/border|background/);
-    const tsx = readFileSync(new URL('../src/features/connect/Connect.tsx', import.meta.url), 'utf8');
-    expect(tsx).toContain('className="chip cbn-chip"');
-    expect(tsx).toContain('Sign in to {PROVIDER_NAME[agent]}');
+  it('the call to sign in is one bare chip of the home chips’ row, no box and no line of its own (round 14)', () => {
+    const tsx = readFileSync(new URL('../src/features/composer/Controls.tsx', import.meta.url), 'utf8');
+    expect(tsx).toContain('className="hc hc-connect"');
+    expect(tsx).toContain('to {PROVIDER_NAME[agent]}');
+    const home = readFileSync(new URL('../src/features/home/Home.tsx', import.meta.url), 'utf8');
+    expect(home).not.toContain('ConnectBanner');
   });
 });
 
@@ -850,7 +849,7 @@ describe('the whole stage carries the field (round 8)', () => {
     expect(rx).toBeGreaterThan(3 * ry);
   });
 
-  it('the waiting tone is the amber token’s hue at every level, and its cells beside the column are fewer and clearer', async () => {
+  it('the waiting tone is an amber light: the token’s hue where it is clear, warmer (less green) as it dims, never olive; and its cells beside the column are fewer and clearer', async () => {
     const l: Look = { ...look(chat), palette: 'amber', clear: GROUND_WAITING_CLEAR };
     const f = field(l);
     const out = new Float32Array(4);
@@ -863,11 +862,20 @@ describe('the whole stage carries the field (round 8)', () => {
         const g = out[1] - lut[1];
         if (r < 0.02) continue;
         n++;
-        // --amber, oklch(0.84 0.135 82), is rgb(246, 193, 89): green to red over the ink about 0.77.
-        expect(g / r).toBeGreaterThan(0.7);
+        // Never the green of a dark yellow (olive, mustard: at 0.7 and over a dim cell read so, the r20 critic),
+        // never the red of the ember palette (Claude Code's own, about 0.3).
+        expect(g / r).toBeGreaterThan(0.55);
         expect(g / r).toBeLessThan(0.86);
       }
     expect(n).toBeGreaterThan(0);
+    // The ramp: green to red over the ink rises with the light, from the warm body (about 0.6) to the token's own
+    // at the clear end (--amber, oklch(0.84 0.135 82), is rgb(246, 193, 89): about 0.77).
+    const ratio = (i: number) => (lut[i * 3 + 1] - lut[1]) / (lut[i * 3] - lut[0]);
+    expect(ratio(40)).toBeLessThan(0.64);
+    expect(ratio(40)).toBeGreaterThan(0.55);
+    for (let i = 40; i < 200; i += 8) expect(ratio(i + 8)).toBeGreaterThanOrEqual(ratio(i) - 0.002);
+    expect(ratio(190)).toBeGreaterThan(0.7);
+    expect(ratio(190)).toBeLessThan(0.86);
     // Beside the column (the column's tone there is the pattern's own levels), measured over the 8x8 ordered
     // dither as the renderer lights it: waiting, fewer cells are lit and each is a clearer step, the same light in all.
     const { ditherSteps, GROUND_LEVELS } = await import('../src/art/field');

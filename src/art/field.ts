@@ -147,8 +147,10 @@ const PALETTES: Record<DitherPalette, [RGB, RGB, RGB, RGB]> = {
   forest: [hex('#0c0c0e'), hex('#174a1e'), hex('#9cc23e'), hex('#f3efc8')],
   mint: [hex('#0c0c0e'), hex('#0b6444'), hex('#45dc98'), hex('#e4ffec')],
   // --amber: waiting on you.
-  // Its body on the token's own hue (oklch 82): at 75 the dim cells of a waiting band read as ochre and brown.
-  amber: [hex('#0c0c0e'), hex('#7f5d09'), hex('#ecc064'), hex('#fff3d6')],
+  // Its light on the token's own hue (oklch 82); its body warmer (oklch 0.5 0.104 70, less green): a dim cell on
+  // the token's hue is a dark yellow, which the eye reads as olive, and the band's dim cells read as a mustard
+  // wash (the r20 critic). A lamp's light warms as it dims: the band's cells now do too (round 14).
+  amber: [hex('#0c0c0e'), hex('#88570c'), hex('#ecc064'), hex('#fff3d6')],
   spectrum: [hex('#0c0c0e'), hex('#3a1a66'), hex('#e0649e'), hex('#ffe6c8')],
   mono: [hex('#0c0c0e'), hex('#2c2c30'), hex('#909096'), hex('#f2f2f0')],
   // Replaced by customPalette() from the look's hue and saturation.
@@ -317,6 +319,16 @@ export const WAIT_RISE = 0.17;
 export const WAIT_FLAT = 0.42;
 /** The edge's last light is let go of: below a fifth the ordered dither lit single cells far apart above the band. */
 export const WAIT_FLOOR = 0.2;
+
+/**
+ * Where a chat's ground reads its pattern at `x` (in stage units, `aspect` wide): the right half as it is, the
+ * left half its mirror image. The person's pattern runs on its own course across the stage, so one gutter stood
+ * brighter than the other by chance (0.85 left to right at the dock in r21 D03, 1.35 in r20 D03e): the reading
+ * column is centred, its light is too (round 14). Behind the text only a share of it shows, as tone.
+ */
+export function mirrorX(x: number, aspect: number): number {
+  return x < aspect * 0.5 ? aspect - x : x;
+}
 
 /** How much light the waiting band has at height `y` (0 the stage's top, 1 its lower edge). */
 export function waitBand(y: number): number {
@@ -1425,6 +1437,9 @@ export class Field {
         return;
       }
     }
+    // A chat's ground (a pattern beside a reading column) and its band are read mirrored about the stage's centre
+    // (`mirrorX`; the band's canvas is centred on the stage): two gutters of one light, never a brighter side.
+    const sx = (this.colD > 0 || this.banded) && !this.px && !this.flat ? mirrorX(px, this.aspect) : px;
     const v = this.overlay > 0 && (this.flat || this.px)
       ? this.overlaid(this.flat ? 0.62 : this.image(px, py), px, py)
       : this.flat
@@ -1432,12 +1447,12 @@ export class Field {
       : this.px
         ? this.image(px, py)
       : mode === 'streaks'
-        ? this.streaks(px, py)
+        ? this.streaks(sx, py)
         : mode === 'tubes'
-          ? this.tubes(px, py)
+          ? this.tubes(sx, py)
           : mode === 'tiles'
-            ? this.tiles(px, py)
-            : this.broad(px, py);
+            ? this.tiles(sx, py)
+            : this.broad(sx, py);
     this.finish(v, px, py, out, w);
   }
 
@@ -2149,7 +2164,8 @@ export class Field {
           if (this.patchK > 0) {
             const uu = ((ax < 0 ? -ax : ax) - this.colH - this.colWob) / (this.colF * UPPER_FEATHER);
             const ou = uu <= 0 ? 0 : uu >= 1 ? 1 : uu * uu * (3 - 2 * uu);
-            const n = sample(B, px * 0.55 + sd * 0.9 + t * 0.0009, py * 0.7 - t * 0.0006);
+            // Mirrored as the pattern is (`mirrorX`): the same patches on both sides.
+            const n = sample(B, (this.aspect * 0.5 + (ax < 0 ? -ax : ax)) * 0.55 + sd * 0.9 + t * 0.0009, py * 0.7 - t * 0.0006);
             const patch = n <= 0.32 ? 0 : n >= 0.68 ? 1 : sstep(0.32, 0.68, n);
             // The band beside the column breaks into the same patches: lit whole, a flank was one slab with a straight inner edge.
             colK *= 1 - FLANK_PATCH * this.patchK * out * (1 - patch);
@@ -2158,8 +2174,10 @@ export class Field {
             const up = this.upper * (UPPER_PATCH + (1 - UPPER_PATCH) * patch) * (UPPER_TOP + (1 - UPPER_TOP) * (py < 1 ? py : 1)) * (inK + (1 - inK) * ou);
             if (colK < 1) colK += up * (1 - colK);
           }
-          // The send key stands in no light: a hollow round it at the column's right end (KEY_HOLLOW).
-          const kx = (ax - this.colH * KEY_AT[0]) / (this.colH * KEY_HOLLOW);
+          // The send key stands in no light: a hollow round it at the column's right end (KEY_HOLLOW), and the same
+          // at its left end, where the attach disc stands: with the left lit whole, the light under the pane's left
+          // end was a spill at the sheet's corner on a narrow stage (T02, T03, round 14).
+          const kx = ((ax < 0 ? -ax : ax) - this.colH * KEY_AT[0]) / (this.colH * KEY_HOLLOW);
           const ky = (py - 1 + this.colH * KEY_AT[1]) / (this.colH * KEY_HOLLOW);
           const kq = 1 - kx * kx - ky * ky;
           if (kq > 0) colK *= 1 - KEY_DEPTH * kq * kq;
