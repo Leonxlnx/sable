@@ -272,13 +272,14 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
   // A picture on home is the picture a chat has behind it: in the Dither style, dithered in the pattern's
   // cells with no screen over it (a photo under the hairlines was a screen door); and stood on its top edge a
   // little larger, so a horizon in its lower middle lies under the card and is not cut by it. Settings'
-  // preview is drawn the same way.
+  // preview is drawn the same way. The Dither style is not (round 13): it is the Soft picture made of cells,
+  // framed as Soft frames it, so the moon and the lake stand where they stand in the picture.
   const stage = surface === 'home' || surface === 'onboarding' || surface === 'preview';
   const homePicture = wantsImage && !effect && stage;
   return (
     <DitherField
       {...common}
-      {...(homePicture ? { imageTop: HOME_IMAGE_TOP } : null)}
+      {...(homePicture && cfg.style !== 'dither' ? { imageTop: HOME_IMAGE_TOP } : null)}
       {...(wantsImage && cfg.style === 'dither' ? { grid: false } : null)}
       // A pattern on home reaches up the stage at a low strength (field.ts Look.rise): the upper stage
       // was flat black over the light low on it. A picture has its own light there.
