@@ -17,8 +17,9 @@ import { useLimitsTicker } from './ticker';
 /**
  * One account's plan limits in compact form, in the Usage page's language: a head with the agent,
  * the account and its plan ("Resets in" over the times), then every window the account has as a
- * line (name, thin meter, percent, time to the reset, the pace under it), "as of" under them when
- * the figures are old. For the account switcher's popover and the side panel.
+ * line (name, thin meter, percent, time to the reset, and its one line where it has one:
+ * `windowLine`), "as of" under them when the figures are old. For the account switcher's popover
+ * (where every line is a row of the menu's 28px grid, accounts.css) and the side panel.
  *
  * `read` keeps the figures current while it is shown (a cheap read when it mounts and on the
  * limits ticker); leave it off where the host reads them already. `onOpenUsage` adds a last row

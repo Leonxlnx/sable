@@ -222,6 +222,7 @@ export function AccountSwitcher() {
               <motion.div
                 key="peek"
                 className="acs-peek glass-rim"
+                data-many={many || undefined}
                 initial={reduce ? { opacity: 0 } : { opacity: 0, x: -6 }}
                 animate={{ opacity: 1, x: 0 }}
                 exit={{ opacity: 0, transition: { duration: 0.08 } }}

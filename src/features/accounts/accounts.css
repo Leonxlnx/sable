@@ -281,7 +281,8 @@
   position: absolute;
   left: calc(100% + 8px);
   bottom: 0;
-  width: 284px;
+  /* A window's name, meter, figure and reset on one row: "Weekly · all models" whole beside them. */
+  width: 300px;
   border-radius: var(--r-float);
   background:
     var(--grain) 0 0 / var(--grain-size),
@@ -289,34 +290,153 @@
     var(--bg);
   box-shadow: var(--rim-inner), var(--shadow-glass);
   pointer-events: auto;
+  /* Beside the short list it is as tall as the menu at least (its head on the menu's head, its last
+     row on the menu's last row), and taller by whole rows when it has more to show. Beside the long
+     list it keeps its own height, bottoms on one line. */
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+.acs-peek[data-many] {
+  min-height: 0;
 }
 
 .acs-peek-in {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
   padding: 4px;
 }
 
-/* The pane's lines keep the 4px rhythm of the menu beside it: a window is its name (20), 8, its
-   meter line (16), and where the pace is said, 4 and that line (16); 12 between windows and 12
-   before the hairline of the pane's last row. */
+/* The pane is on the menu's grid: every line of it is a row of the menu's 28px, nothing between
+   them, and its hairline before the last row is the menu's own (1px with 4px either side), so with
+   the bottoms on one line each of its rows stands on a row of the menu: the head on the menu's head
+   when the two have as many rows, every window's row on an account's row. A window is ONE row (its
+   name, a meter with its figure, the time to its reset under "Resets in"); its one line where it has
+   one (windowLine: running out before the reset, free again after a used-up window), the reset to
+   spend and "as of" are a row each. */
+.acs-peek .ul-glance {
+  flex: 1;
+  gap: 0;
+}
+
+.acs-peek .ul-glance-head {
+  height: 28px;
+}
+
 .acs-peek .ulw-list[data-compact] {
-  gap: 12px;
+  gap: 0;
+}
+
+/* Name, meter, figure, reset: the figure and the meter as the menu's cells have them (6 apart), the
+   reset on the head's "Resets in" column. */
+.acs-peek .ulw-list[data-compact] .ulw {
+  grid-template-columns: minmax(0, 1fr) 40px 32px 50px;
+  grid-auto-rows: 28px;
+  column-gap: 6px;
 }
 
 .acs-peek .ulw-list[data-compact] .ulw-label {
-  margin-bottom: 8px;
-  line-height: 20px;
+  grid-row: 1;
+  grid-column: 1;
+  margin: 0;
+  padding-right: 6px;
 }
 
-.acs-peek .ulw-list[data-compact] :is(.ulw-pct, .ulw-value, .ulw-reset, .ulw-note) {
-  line-height: 16px;
+.acs-peek .ulw-list[data-compact] .ulw-meter {
+  grid-row: 1;
+  grid-column: 2;
 }
 
+/* As short as the menu's cells beside it, so a plain fill as theirs: at 40px the dithered end was
+   most of a low figure's fill, a speck of noise. */
+.acs-peek .ulw-meter .meter-fill {
+  padding-right: 0;
+}
+
+.acs-peek .ulw-meter .meter-fill::after {
+  display: none;
+}
+
+.acs-peek .ulw-list[data-compact] .ulw-pct {
+  grid-row: 1;
+  grid-column: 3;
+}
+
+.acs-peek .ulw-list[data-compact] .ulw-value {
+  grid-row: 1;
+  grid-column: 2 / 4;
+}
+
+.acs-peek .ulw-list[data-compact] .ulw-reset {
+  grid-row: 1;
+  grid-column: 4;
+}
+
+.acs-peek .ulw-list[data-compact] .ulw-skel-label {
+  grid-row: 1;
+  grid-column: 1;
+  margin: 0;
+}
+
+.acs-peek .ulw-list[data-compact] .ulw-skel-meter {
+  grid-row: 1;
+  grid-column: 2 / -1;
+}
+
+/* The window's one line: a row of its own under it, from the name's edge. */
+.acs-peek .ulw-list[data-compact] .ulw-note {
+  grid-row: 2;
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+/* The reset to spend: a row under its window, its button a 22px control so the row keeps its air. */
 .acs-peek .ulw-list[data-compact] > .ulw-sub {
-  margin-top: -4px;
+  margin: 0;
 }
 
+.acs-peek .ul-resets[data-compact] {
+  min-height: 28px;
+  margin: 0;
+  row-gap: 0;
+  font-size: var(--t-small);
+}
+
+.acs-peek .ul-resets[data-compact] .btn-sm {
+  --h: 22px;
+  border-radius: var(--r-ctl-xs);
+}
+
+/* Asked to confirm, the question and its buttons are rows of the grid too. */
+.acs-peek .ul-resets[data-compact] .ul-resets-ask {
+  line-height: 28px;
+}
+
+.acs-peek .ul-resets[data-compact] .ul-resets-actions {
+  align-items: center;
+  min-height: 28px;
+}
+
+.acs-peek .ul-glance .ulw-msg {
+  min-height: 28px;
+}
+
+.acs-peek .ul-glance-asof {
+  align-items: center;
+  height: 28px;
+  margin: 0;
+}
+
+/* The pane's last row stands on the menu's last row; the hairline before it is the menu's
+   (menu-sep: 1px, 4px either side). */
 .acs-peek .ul-glance-foot {
-  margin-top: 4px;
+  margin-top: auto;
+}
+
+.acs-peek .ul-glance-foot::before {
+  margin: 4px 2px;
 }
 
 /* ── the home composer's agent menu: an agent's accounts nested under it ── */
@@ -875,12 +995,13 @@
 
 /* The columns' names, once, directly over the figures they name: the cells of a row (the menu
    row's padding and gap, the same figure cells and check column), so each name stands on its
-   column's edge. In the long list it is the first row of the list itself. */
+   column's edge. In the long list it is the first row of the list itself. A row of the menu's 28px,
+   so the limits pane's head stands on it. */
 .acs-head {
   display: flex;
   align-items: center;
   gap: 9px;
-  height: 24px;
+  height: 28px;
   padding: 0 8px;
   font-size: var(--t-small);
   color: var(--text-3);

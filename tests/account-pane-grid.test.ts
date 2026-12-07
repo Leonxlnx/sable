@@ -1,0 +1,60 @@
+/**
+ * The limits pane beside the account menu is on the menu's grid (0.3.7): every line of it is a row of
+ * the menu's 28px, nothing between them, its hairline the menu's own, so with the bottoms on one line
+ * each of its rows stands on a row of the menu (the head on the menu's head when the two have as many
+ * rows). A window is one row: its name, meter, figure and reset. Measured in a real layout by the
+ * stills' harness (cook/harness/accounts.mjs writes <shot>-grid.json); these are the rules that make
+ * it so, and the sweep of native `title` tooltips out of the account and usage views.
+ */
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+
+const read = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+
+/** The declarations of the rule whose selector list starts with `sel` at the start of a line. */
+const rule = (css: string, sel: string) => {
+  const at = css.indexOf(`\n${sel}`);
+  expect(at, sel).toBeGreaterThanOrEqual(0);
+  return css.slice(css.indexOf('{', at), css.indexOf('}', at));
+};
+
+const accounts = read('../src/features/accounts/accounts.css');
+const ui = read('../src/styles/ui.css');
+
+describe('the limits pane on the menu’s 28px grid', () => {
+  it('has rows of the menu’s height and nothing between them', () => {
+    expect(rule(accounts, '.acs-row,')).toContain('min-height: 28px;');
+    // The menu's head row is a row too, so the pane's head can stand on it.
+    expect(rule(accounts, '.acs-head {')).toContain('height: 28px;');
+    expect(rule(accounts, '.acs-peek .ul-glance-head {')).toContain('height: 28px;');
+    expect(rule(accounts, '.acs-peek .ul-glance {')).toContain('gap: 0;');
+    expect(rule(accounts, '.acs-peek .ulw-list[data-compact] {')).toContain('gap: 0;');
+    // A window is one row; its one line is the next row.
+    const win = rule(accounts, '.acs-peek .ulw-list[data-compact] .ulw {');
+    expect(win).toContain('grid-auto-rows: 28px;');
+    expect(win).toMatch(/grid-template-columns: minmax\(0, 1fr\) 40px 32px 50px;/);
+    for (const part of ['.ulw-label', '.ulw-meter', '.ulw-pct', '.ulw-reset']) expect(rule(accounts, `.acs-peek .ulw-list[data-compact] ${part} {`), part).toContain('grid-row: 1;');
+    expect(rule(accounts, '.acs-peek .ulw-list[data-compact] .ulw-note {')).toContain('grid-row: 2;');
+    // No margin pulls a line off the grid.
+    for (const sel of ['.acs-peek .ulw-list[data-compact] .ulw-label {', '.acs-peek .ulw-list[data-compact] .ulw-note {', '.acs-peek .ulw-list[data-compact] > .ulw-sub {', '.acs-peek .ul-resets[data-compact] {', '.acs-peek .ul-glance-asof {'])
+      expect(rule(accounts, sel), sel).toContain('margin: 0;');
+    expect(rule(accounts, '.acs-peek .ul-resets[data-compact] {')).toContain('min-height: 28px;');
+    expect(rule(accounts, '.acs-peek .ul-glance-asof {')).toContain('height: 28px;');
+    expect(rule(accounts, '.acs-peek .ul-glance .ulw-msg {')).toContain('min-height: 28px;');
+    // Its meters are as short as the menu's cells beside them, and as plain.
+    expect(rule(accounts, '.acs-meter .meter-fill::after {')).toContain('display: none;');
+    expect(rule(accounts, '.acs-peek .ulw-meter .meter-fill::after {')).toContain('display: none;');
+  });
+
+  it('ends as the menu ends: the menu’s hairline, then its last row, on the menu’s last row', () => {
+    expect(rule(ui, '.menu-sep {')).toContain('margin: 4px 2px;');
+    expect(rule(accounts, '.acs-peek .ul-glance-foot::before {')).toContain('margin: 4px 2px;');
+    expect(rule(accounts, '.acs-peek .ul-glance-foot {')).toContain('margin-top: auto;');
+    // Beside the short list at least as tall as the menu (head on head), beside the long list its own height.
+    const peek = rule(accounts, '.acs-peek {');
+    expect(peek).toContain('bottom: 0;');
+    expect(peek).toContain('min-height: 100%;');
+    expect(rule(accounts, '.acs-peek[data-many] {')).toContain('min-height: 0;');
+    expect(read('../src/features/accounts/Switcher.tsx')).toMatch(/className="acs-peek glass-rim"\s+data-many=\{many \|\| undefined\}/);
+  });
+});
