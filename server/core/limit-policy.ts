@@ -1,4 +1,4 @@
-import type { AccountCap, LimitsMeta, ProviderId, RateLimit, TimelineItem, ToolItem } from '../../shared/protocol';
+import type { AccountCap, HeldMove, LimitsMeta, ProviderId, RateLimit, TimelineItem, ToolItem } from '../../shared/protocol';
 import { capPercent, isAllModelsWeekly, isSessionWindow, windowForModel, windowModel } from '../../shared/limit-windows';
 
 // The window helpers live in shared/ (the UI and the phone order accounts by them too).
@@ -213,4 +213,53 @@ export function capReached(limits: RateLimit[] | undefined, cap: AccountCap | un
 export function capReason(name: string, r: CapReached): string {
   if (r.kind === 'model') return `${name} used up ${r.label}`;
   return `${name} reached its ${r.cap}% ${r.kind === 'session' ? '5-hour ' : ''}cap`;
+}
+
+// ── a move the person asked for to a full account (`SwitchDue.held`) ──
+//
+// Moving a chat to an account whose window the chat's model needs is full only meets the limit with
+// the next message. Such a move is held: Sable makes it by itself once a fresh reading of that account
+// shows room for the model (at the window's reset, or earlier when a reading finds it cleared), at
+// rest, one transition at a time, never on credits (there is room by then), never to an account that
+// is gone, signed out or an API key. One held move per chat (it is the chat's `switchDue`): the
+// person's own later move or a cancel replaces it. It lives with the chat, so a restart keeps it.
+
+/** A window in a few words for "when its … resets": "5-hour window", "weekly window", "Fable week". */
+export function heldWindowWord(l: RateLimit): string {
+  if (isSessionWindow(l)) return '5-hour window';
+  const model = windowModel(l);
+  return model ? `${model} week` : 'weekly window';
+}
+
+/**
+ * Whether a move to an account with these `limits` is held for the chat's `model`, and until when:
+ * a window that counts for the model used up and not reset yet (the 5-hour one, the week, the model's
+ * own week), or the account past its cap in Sable. `until`: when the last of them resets (absent when
+ * one does not say). Undefined: the account takes the chat now.
+ */
+export function heldMove(o: { limits: readonly RateLimit[] | undefined; cap?: AccountCap; model?: string; now: number }): HeldMove | undefined {
+  const live = (o.limits ?? []).filter((l) => !(l.resetsAt && l.resetsAt <= o.now));
+  const full = live.filter((l) => l.percent >= 100 && (o.model === undefined || windowForModel(l, o.model)));
+  const cap = capReached([...live], o.cap, o.model, o.now);
+  if (!full.length && !cap) return undefined;
+  const holds: { resetsAt?: number; word: string }[] = full.map((l) => ({ resetsAt: l.resetsAt, word: heldWindowWord(l) }));
+  if (cap && cap.kind !== 'model') holds.push({ resetsAt: cap.resetsAt, word: cap.kind === 'session' ? '5-hour cap' : 'weekly cap' });
+  // Every hold must end before the account takes the chat: the latest reset decides, and one that
+  // does not say when leaves the time unknown.
+  if (holds.some((h) => !h.resetsAt)) return { window: holds.find((h) => !h.resetsAt)!.word };
+  const last = holds.reduce((a, b) => (b.resetsAt! > a.resetsAt! ? b : a));
+  return { until: last.resetsAt, window: last.word };
+}
+
+/** "02:30" today, "Tue 02:30" within the week, "2 Dec, 02:30" later: local time, as the agent and the person read it. */
+export function heldClock(at: number, now: number): string {
+  const time = new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  if (new Date(at).toDateString() === new Date(now).toDateString()) return time;
+  if (Math.abs(at - now) < 6 * 86_400_000) return `${new Date(at).toLocaleDateString('en-GB', { weekday: 'short' })} ${time}`;
+  return `${new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}, ${time}`;
+}
+
+/** "when its 5-hour window resets at 02:30", or "once it has room again" when the reset is not known. */
+export function heldWhen(h: HeldMove, now: number): string {
+  return h.until ? `when its ${h.window ?? 'window'} resets at ${heldClock(h.until, now)}` : 'once it has room again';
 }

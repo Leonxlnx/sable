@@ -1,5 +1,5 @@
 import { webEvent, webItem, webQueue, webSession, webTail } from './web-view';
-import { DESK_REFUSED, deskAllows, deskCall, deskEvent, deskFolder, deskNamesOf, deskQueue, deskSnapshot } from './web-desk';
+import { DESK_REFUSED, deskAllows, deskCall, deskEvent, deskFolder, deskNamesOf, deskQueue, deskSnapshot, webMove } from './web-desk';
 import { registerWeb, type WebChannel, type WebOptions } from './web-remote';
 import { requireWebMessage, webSteerRefusal } from './web-policy';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
@@ -2604,6 +2604,12 @@ export class PhoneService {
               if (ok) rt.answerPermission(p.id, { optionId: ok.id });
             }
           }
+        } else if (this.web && own === 'session.switchAccount') {
+          // A browser moves a chat between accounts already signed in, plainly (web-desk.ts webMove).
+          act();
+          const sessionId = String(raw.sessionId ?? '');
+          if (!this.app.sessions.has(sessionId)) throw new Error('That chat is not on this computer.');
+          result = await this.app.call('session.switchAccount', webMove(this.app, sessionId, raw), { allowed });
         } else {
           const params = narrow(req.method, raw, (sessionId, id) => this.app.sessions.get(sessionId)?.queue.find((q) => q.id === id)?.attachments);
           const submission = own === 'session.send' || own === 'session.submission';

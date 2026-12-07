@@ -15,6 +15,7 @@ import {
   type Capabilities,
   type Effort,
   type FolderGroup,
+  type HeldMove,
   type ModelInfo,
   type NoticeItem,
   type Project,
@@ -44,7 +45,7 @@ import { allowsEverything } from '../providers/browser-tool';
 import { ALLOW_ALL_MODE } from '../providers/opencode-map';
 import { cleanText, holdsHidden, oneLine } from '../providers/track-tool';
 import { AGENT_NAMES, PANEL_TABS, SETTINGS_PAGES, type SelfTool, selfToolOf } from '../providers/self-tool';
-import { creditsKey } from './limit-policy';
+import { creditsKey, heldClock, heldWhen } from './limit-policy';
 import type { SessionRuntime } from './runtime';
 
 /**
@@ -184,7 +185,9 @@ const METHODS: Record<string, readonly string[]> = {
   new: ['session.create', 'session.send'], send: ['session.send'], pin: ['session.update'], unpin: ['session.update'], archive: ['session.update'], unarchive: ['session.update'],
   read: ['session.update'], unread: ['session.update'], mute: ['session.update', DESKTOP], unmute: ['session.update', DESKTOP], rename: ['session.rename'],
   new_project: ['group.create'], rename_project: ['group.rename'], move_folder: ['project.arrange'], order: ['project.arrange'],
-  move: ['session.switchAccount', 'session.setSwitchDue'], default: ['app.setSettings'], reset: ['limit.resetInAgent'], continue_at_reset: ['spare.atReset'], spare: ['spare.send'],
+  // A chat at work moves "after this turn" (`session.setSwitchDue`), a pick of the same move for later: a
+  // device that may move a chat may ask for that too.
+  move: ['session.switchAccount'], default: ['app.setSettings'], reset: ['limit.resetInAgent'], continue_at_reset: ['spare.atReset'], spare: ['spare.send'],
   backdrop: ['app.setSettings'], setting: ['app.setSettings'], model: ['session.setModel', 'session.setEffort', 'session.setSpeed'], customize: [DESKTOP],
   open: [DESKTOP], show: [DESKTOP],
 };
@@ -700,7 +703,7 @@ export class SelfControl {
     const lines = [
       `${other ? 'Chat' : 'This chat'}: ${quote(s.title)} (id ${s.id})`,
       `Agent: ${this.agentName(s.provider)}. Model: ${model ? `${model.name} (${model.id})` : s.model || 'the default'}. Effort: ${s.effort ?? 'default'}. Speed: ${s.speed ?? 'standard'}. Mode: ${mode ? `${mode.name} (${mode.id})` : s.mode}.`,
-      `Account: ${this.accountName(accounts, s.accountId)}${accounts.length > 1 ? ` (of ${accounts.length})` : ''}.${s.switchDue?.kind === 'account' ? ` Moves to ${this.accountName(accounts, s.switchDue.accountId)} after this turn.` : ''}`,
+      `Account: ${this.accountName(accounts, s.accountId)}${accounts.length > 1 ? ` (of ${accounts.length})` : ''}.${s.switchDue?.kind === 'account' ? ` Moves to ${this.accountName(accounts, s.switchDue.accountId)} ${s.switchDue.held ? `${heldWhen(s.switchDue.held, Date.now())} (held by Sable, no wake-up needed)` : 'after this turn'}.` : ''}`,
       `Folder: ${this.folderOf(s)}.`,
       `Status: ${chatState(s, !other)}.${s.pinned ? ' Pinned.' : ''}${s.archived ? ' Archived.' : ''}${s.unread ? ' Unread.' : ''}${s.muted ? ' Muted.' : ''}`,
       `Capabilities: Browser tab ${o.browserTab === false ? 'off' : 'on'}, Android device ${o.device ? 'on' : o.device === false ? 'off' : 'when found'}, Remote Control ${o.remoteControl === false ? 'off' : 'on'}${s.provider === 'claude' ? `, Claude in Chrome ${o.browser ? 'on' : 'off'}` : ''}.`,
@@ -1322,6 +1325,12 @@ export class SelfControl {
     const nowMeta = this.host.sessions().find((x) => x.id === s.id);
     if (!nowMeta || nowMeta.provider !== was.provider || (nowMeta.accountId ?? DEFAULT_ACCOUNT) !== was.account || JSON.stringify(nowMeta.switchDue ?? null) !== was.due) return no('It did not move: the chat changed while the person was asked (its account, or a switch the person picked). Nothing was recorded.');
     if (!dest?.signedIn || dest.perToken || this.host.settings().creditsAtLimit?.[creditsKey(s.provider, to.id)]) return no(`It did not move: ${name} can no longer take the chat (signed out, an API key, or credits at a limit). Nothing was recorded.`);
+    // Held until the account has room (its window for the chat's model is full): Sable makes the move by itself then.
+    const heldText = (held: HeldMove) => ({
+      ok: true,
+      text: `${target2} moves to ${name} ${heldWhen(held, Date.now())}: Sable holds the move and makes it by itself then, once a fresh reading shows room and the chat is at rest. No wake-up of yours is needed for it. The person's own move, or Cancel on the chat's account, replaces it.`,
+      mark: { change: `${shown2} moves to ${name}${held.until ? ` at ${heldClock(held.until, Date.now())}` : ' once it has room'}`, icon: 'account' as const, chat: s.id },
+    });
     if (busy) {
       // A chat at work moves when its turn is over, as a pick in the account menu does ("After this turn").
       const r = await this.host.call('session.setSwitchDue', { sessionId: s.id, due: { kind: 'account', accountId: to.id } });
@@ -1329,10 +1338,12 @@ export class SelfControl {
       const due = now?.switchDue?.kind === 'account' && now.switchDue.accountId === to.id;
       if ((now?.accountId ?? DEFAULT_ACCOUNT) === to.id) return { ok: true, text: `Moved ${target} to ${name}.`, mark: { change: `Moved ${shown} to ${name}`, icon: 'account', chat: s.id } };
       if (!r.ok || !due) return no('It will not move: the move was refused.');
+      if (now?.switchDue?.kind === 'account' && now.switchDue.held) return heldText(now.switchDue.held);
       return { ok: true, text: `${target2} moves to ${name} once its turn is over (yours ends when you stop). To move it back, ask the person or move it again.`, mark: { change: `${shown2} moves to ${name} after this turn`, icon: 'account', chat: s.id } };
     }
     const r = await this.host.call('session.switchAccount', { sessionId: s.id, accountId: to.id });
     if (!r.ok) return no(`It did not move: ${r.message ?? 'the move was refused'}.`);
+    if (r.held) return heldText(r.held);
     return { ok: true, text: `Moved ${target} to ${name}${r.compacting ? ' (it compacts first)' : ''}.`, mark: { change: `Moved ${shown} to ${name}`, icon: 'account', chat: s.id } };
   }
 

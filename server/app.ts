@@ -32,6 +32,7 @@ import {
   type RpcName,
   type SessionMeta,
   type SwitchDue,
+  type HeldMove,
   type SessionOptions,
   type SessionSnapshot,
   type SpareWait,
@@ -67,7 +68,7 @@ import { chatRecord } from './core/state-recovery';
 import { DiskCache } from './core/cache';
 import { amended, isGuess } from './core/caps-guess';
 import { isLight, recentStart, RECENT_TURNS, sessionPatchForJson, SNAPSHOT_THRESHOLD, snapshotEnd, snapshotPage } from './core/trim';
-import { BACKGROUND_LIMIT_SETTLE_MS, backgroundLimitDue, capReached, capReason, creditsKey, decideAtLimit, dueResets, hasCap, limitStoppedAgents, nextResetAlert, readingShowsRoom, RETURN_AT_START_MS, RETURN_RECHECK_MS, returnRetryMs, returnsAtStart, returnTarget, runningOnCredits } from './core/limit-policy';
+import { BACKGROUND_LIMIT_SETTLE_MS, backgroundLimitDue, capReached, capReason, creditsKey, decideAtLimit, dueResets, hasCap, heldMove, limitStoppedAgents, nextResetAlert, readingShowsRoom, RETURN_AT_START_MS, RETURN_RECHECK_MS, returnRetryMs, returnsAtStart, returnTarget, runningOnCredits } from './core/limit-policy';
 import { rankAccount } from '../shared/use-first';
 import { defaultChatsRoot, makeChatFolder, removeEmptyChatFolder } from './core/chats';
 import { speedFor, startSpeedFor } from '../shared/speed';
@@ -261,6 +262,8 @@ const COMPACT_STOP_GRACE_MS = 5000;
 const RETURN_SEND_WAIT_MS = 15_000;
 /** "After this turn" picks left from the last run: made this long after start, this far apart. */
 const DUE_AT_START_MS = 5_000;
+/** When a held move is due (its reset; 0 when not known). */
+const heldAt = (rt: SessionRuntime) => (rt.meta.switchDue?.kind === 'account' ? (rt.meta.switchDue.held?.until ?? 0) : 0);
 const DUE_GAP_MS = 2_000;
 /** A pick the chat was not ready for, no turn running: looked at again after these, then only when something says so. */
 const DUE_RETRY_MS = [250, 500, 1_000, 2_000, 4_000, 8_000, 15_000, 30_000];
@@ -741,7 +744,13 @@ export class App {
     owing.forEach((rt, i) => this.armReturn(rt, waits[i]));
     // A move or a switch picked "after this turn" before Sable closed: the turn is over, so it is made
     // now, a few seconds after start and one chat at a time.
-    [...this.sessions.values()].filter((rt) => rt.meta.switchDue).forEach((rt, i) => this.dueSoon(rt, DUE_AT_START_MS + i * DUE_GAP_MS));
+    const isHeld = (rt: SessionRuntime) => rt.meta.switchDue?.kind === 'account' && !!rt.meta.switchDue.held;
+    [...this.sessions.values()].filter((rt) => rt.meta.switchDue && !isHeld(rt)).forEach((rt, i) => this.dueSoon(rt, DUE_AT_START_MS + i * DUE_GAP_MS));
+    // A move held for an account's room: at its reset, as a return is (none in the first half minute,
+    // a gap apart), since each one reads that account's limits first.
+    const held = [...this.sessions.values()].filter(isHeld).sort((a, b) => heldAt(a) - heldAt(b));
+    const heldWaits = returnsAtStart(held.map(heldAt), Date.now(), pacing);
+    held.forEach((rt, i) => this.dueSoon(rt, Math.min(heldWaits[i], 6 * 3600_000)));
     this.warmQueue = undefined;
     this.armWarm(WARM.firstMs);
   }
@@ -1307,6 +1316,16 @@ export class App {
     const key = accountKey(provider, accountId);
     if (read) this.earlyResetRead.set(key, { at: now, seq: this.limitsSeq.get(key) ?? 0, limits: read });
     for (const w of windows) this.notifyReset(provider, accountId, w.label, now);
+    // A move held for this account looks again now (a fresh reading after this one decides).
+    for (const rt of this.sessions.values()) {
+      const due = rt.meta.switchDue;
+      if (rt.meta.provider !== provider || due?.kind !== 'account' || due.accountId !== accountId || !due.held) continue;
+      const model = this.chatModel(rt);
+      if (!windows.some(w => windowForModel(w, model))) continue;
+      rt.update({ switchDue: { ...due, held: { ...due.held, until: now } } });
+      this.heldTries.delete(rt.id);
+      this.armHeld(rt);
+    }
     for (const rt of this.sessions.values()) {
       if (rt.meta.provider !== provider || rt.meta.movedFrom !== accountId) continue;
       const models = [this.chatModel(rt), ...(rt.meta.returnModels ?? [])];
@@ -4252,14 +4271,145 @@ export class App {
    * the phone and a restart see it) and made once the chat rests, once. A pick that names where the chat
    * already is drops it; `null` drops it. Made at once when the chat rests now.
    */
-  setSwitchDue(rt: SessionRuntime, due: SwitchDue | null): { ok: boolean; now?: boolean } {
-    const clean = due ? this.cleanDue(rt, due) : undefined;
+  setSwitchDue(rt: SessionRuntime, due: SwitchDue | null): { ok: boolean; now?: boolean; held?: HeldMove } {
+    let clean = due ? this.cleanDue(rt, due) : undefined;
+    // A move to an account whose window the chat's model needs is full: held until a reading shows room.
+    if (clean?.kind === 'account') {
+      const held = this.heldFor(rt, clean.accountId);
+      if (held) {
+        const why = this.moveRefusal(rt.meta.provider, clean.accountId);
+        if (why) throw new Error(why);
+        clean = { ...clean, held };
+      }
+    }
     rt.update({ switchDue: clean });
     this.dueTries.delete(rt.id);
+    this.heldTries.delete(rt.id);
     if (!clean) return { ok: true };
-    const now = this.dueReady(rt);
+    const held = clean.kind === 'account' ? clean.held : undefined;
+    const now = !held && this.dueReady(rt);
     this.dueSoon(rt);
-    return { ok: true, ...(now ? { now: true } : {}) };
+    return { ok: true, ...(now ? { now: true } : {}), ...(held ? { held } : {}) };
+  }
+
+  // ── a move held until the account has room (`SwitchDue.held`, limit-policy.ts `heldMove`) ──
+
+  /** Per chat, readings of a held move's account in a row that could not tell: each next look waits longer. */
+  private heldTries = new Map<string, number>();
+  /** Chats whose held move is reading its account now: one reading per chat at a time. */
+  private heldReads = new Set<string>();
+
+  /**
+   * Whether a move of `rt` to `accountId` waits for that account's room, by what Sable knows of its
+   * windows now (the last reading, else the account's last known windows): undefined when it takes the
+   * chat's model now or nothing is known of it (then the move goes as asked, as before).
+   */
+  private heldFor(rt: SessionRuntime, accountId: string): HeldMove | undefined {
+    const provider = rt.meta.provider;
+    const key = accountKey(provider, accountId);
+    const info = this.cache.get<ProviderInfo>(`info:${provider}`);
+    const known = info?.accounts?.find((a) => a.id === accountId)?.limits;
+    const live = this.limitsCache.get(key);
+    const limits = live?.length ? (this.limitsPartial.has(key) && known?.length ? mergeWindows(known, live) : live) : known;
+    if (!limits?.length) return undefined;
+    return heldMove({ limits, cap: this.capOf(provider, accountId), model: this.chatModel(rt), now: Date.now() });
+  }
+
+  /** Why a held move never goes to `accountId` (gone, signed out, an API key), in the chat's words; undefined: it may. */
+  private moveRefusal(provider: ProviderId, accountId: string): string | undefined {
+    if (accountId !== DEFAULT_ACCOUNT && !this.findAccount(provider, accountId)) return 'That account was removed.';
+    const info = this.cache.get<ProviderInfo>(`info:${provider}`);
+    const auth = info?.accounts?.find((a) => a.id === accountId)?.auth ?? (accountId === DEFAULT_ACCOUNT ? info?.auth : undefined);
+    const label = this.accountLabel(provider, accountId);
+    if (auth && !auth.loggedIn && !auth.checking && !auth.unknown) return `${label} is signed out. Sign in to it first.`;
+    if (auth && isApiKeyAuth(auth)) return `${label} is an API key, billed per token: a chat is moved there only by hand, now.`;
+    return undefined;
+  }
+
+  /** A held move still waits for its time (its reset not reached): Sable's own moves at rest are not held back by it. */
+  private heldWaiting(rt: SessionRuntime): boolean {
+    const due = rt.meta.switchDue;
+    return due?.kind === 'account' && !!due.held && (due.held.until ?? 0) > Date.now();
+  }
+
+  /** This chat's place among the chats whose held move goes to the same account at the same reset, from 0: one after another. */
+  private heldTurn(rt: SessionRuntime): number {
+    const due = rt.meta.switchDue;
+    if (due?.kind !== 'account' || !due.held) return 0;
+    const same = [...this.sessions.values()]
+      .filter((o) => o.meta.provider === rt.meta.provider && o.meta.switchDue?.kind === 'account' && o.meta.switchDue.accountId === due.accountId && o.meta.switchDue.held?.until === due.held!.until)
+      .map((o) => o.id)
+      .sort();
+    return Math.max(0, same.indexOf(rt.id));
+  }
+
+  /** Looks at a held move again at its reset (one second after it, the chats due together a gap apart), or after `inMs`. */
+  private armHeld(rt: SessionRuntime, inMs?: number) {
+    const due = rt.meta.switchDue;
+    if (due?.kind !== 'account' || !due.held) return;
+    const at = inMs !== undefined ? Date.now() + inMs : (due.held.until ?? Date.now() + returnRetryMs(this.heldTries.get(rt.id) ?? 0)) + 1000 + this.heldTurn(rt) * this.returnGapMs;
+    // Long waits are armed again in steps (a laptop may sleep through one).
+    this.dueSoon(rt, Math.min(Math.max(0, at - Date.now()), 6 * 3600_000));
+  }
+
+  /**
+   * A held move whose time has come, at rest: a fresh reading of the account decides. Room for the
+   * chat's model: true (move now). Still full: the reset it waits for moves on, false. A reading
+   * that could not tell: looked at again later, false. The account gone, signed out or an API key:
+   * the move is dropped and the chat says so once, false.
+   */
+  private async heldRoom(rt: SessionRuntime, due: Extract<SwitchDue, { kind: 'account' }>): Promise<boolean> {
+    const provider = rt.meta.provider;
+    const why = this.moveRefusal(provider, due.accountId);
+    if (why) {
+      rt.update({ switchDue: undefined });
+      this.heldTries.delete(rt.id);
+      rt.notice('info', `Did not move to ${this.accountLabel(provider, due.accountId)}`, why);
+      return false;
+    }
+    if (this.heldReads.has(rt.id)) return false;
+    this.heldReads.add(rt.id);
+    const inconclusive = () => {
+      const tries = this.heldTries.get(rt.id) ?? 0;
+      this.heldTries.set(rt.id, tries + 1);
+      this.armHeld(rt, returnRetryMs(tries));
+      return false;
+    };
+    try {
+      const key = accountKey(provider, due.accountId);
+      const early = this.earlyResetRead.get(key);
+      let reading: { limits: RateLimit[]; fresh: boolean };
+      try {
+        // A reading that found the window cleared a moment ago (limitsCleared) is the fresh one; else
+        // the account is read now: the person asked for this move, so a dormant account is read too.
+        reading = early && Date.now() - early.at < 60_000 && early.seq === this.limitsSeq.get(key)
+          ? { limits: early.limits, fresh: true } : await this.readLimits(provider, due.accountId, 'fresh', { requested: true });
+      } catch {
+        return rt.meta.switchDue === due ? inconclusive() : false;
+      }
+      // Changed meanwhile (the person moved, cancelled or picked again, the chat closed): nothing more here.
+      if (this.disposed || this.sessions.get(rt.id) !== rt || rt.meta.switchDue !== due) return false;
+      const now = Date.now();
+      const model = this.chatModel(rt);
+      const limits = this.limitsPartial.has(key) ? mergeWindows(this.limitsCache.get(key) ?? [], reading.limits) : reading.limits;
+      const still = heldMove({ limits, cap: this.capOf(provider, due.accountId), model, now });
+      if (reading.fresh && still) {
+        this.heldTries.delete(rt.id);
+        // Still full by a fresh reading: it waits for the reset that holds it now.
+        if (still.until && still.until > now) {
+          rt.update({ switchDue: { ...due, held: still } });
+          this.armHeld(rt);
+          return false;
+        }
+        return inconclusive();
+      }
+      // Never on a guess: only a fresh reading that shows room for the chat's model.
+      if (!readingShowsRoom({ fresh: reading.fresh, limits: reading.limits, model, now, full: !!still })) return inconclusive();
+      this.heldTries.delete(rt.id);
+      return true;
+    } finally {
+      this.heldReads.delete(rt.id);
+    }
   }
 
   /** The person moved or switched the chat themselves (desktop, phone, a limit card): a pick made before is over. */
@@ -4327,6 +4477,8 @@ export class App {
   private async applySwitchDue(rt: SessionRuntime) {
     const due = rt.meta.switchDue;
     if (!due || this.disposed || this.sessions.get(rt.id) !== rt) return;
+    // A held move before its reset: nothing to look at until then.
+    if (this.heldWaiting(rt)) return this.armHeld(rt);
     if (this.updates?.installing || !this.dueReady(rt)) {
       // A turn's end looks again. Anything else that holds it (a start, a send, a move, a cap check, a
       // limit decision) usually says so through `scheduleLossWake`; as a backstop, a few looks spaced out.
@@ -4342,6 +4494,22 @@ export class App {
     if (due.kind === 'account' && due.accountId !== DEFAULT_ACCOUNT && !this.findAccount(rt.meta.provider, due.accountId)) {
       rt.update({ switchDue: undefined });
       return;
+    }
+    if (due.kind === 'account' && (rt.meta.accountId ?? DEFAULT_ACCOUNT) !== due.accountId) {
+      if (due.held) {
+        // Its time came: only a fresh reading with room for the chat's model moves it.
+        if (!(await this.heldRoom(rt, due))) return;
+        if (this.disposed || this.sessions.get(rt.id) !== rt || rt.meta.switchDue !== due) return;
+        // The reading took a moment: the chat may have begun to work meanwhile (its end looks again).
+        if (!this.dueReady(rt)) return;
+      } else {
+        // Picked "after this turn", and the account filled up meanwhile: held until it has room.
+        const held = this.heldFor(rt, due.accountId);
+        if (held && !this.moveRefusal(rt.meta.provider, due.accountId)) {
+          rt.update({ switchDue: { ...due, held } });
+          return this.armHeld(rt);
+        }
+      }
     }
     rt.update({ switchDue: undefined });
     const stops = this.stopsOf(rt);
@@ -4361,9 +4529,10 @@ export class App {
       if (this.disposed || this.sessions.get(rt.id) !== rt) return;
       // Stopped by the person during the move (its compaction, its close): the pick is over, silently.
       if (this.stopsOf(rt) !== stops) return;
-      // The chat began to work again between the look and the act: it waits for the next rest.
+      // The chat began to work again between the look and the act: it waits for the next rest (a held
+      // move whose reading showed room goes then, without another wait for its reset).
       if (err instanceof NotNow && !rt.meta.switchDue) {
-        rt.update({ switchDue: due });
+        rt.update({ switchDue: due.kind === 'account' && due.held ? { ...due, held: { ...due.held, until: Date.now() } } : due });
         return;
       }
       const where = due.kind === 'account' ? `Could not move this chat to ${this.findAccount(rt.meta.provider, due.accountId)?.label ?? 'the other account'}` : `Could not switch this chat to ${AGENT_NAMES[due.provider] ?? due.provider}`;
@@ -4374,8 +4543,9 @@ export class App {
   /** At rest (the last background work ended, or what held a move aged out of it): the moves that waited are looked at again. */
   private restMoves(rt: SessionRuntime) {
     if (this.disposed || this.sessions.get(rt.id) !== rt || this.limitPending(rt)) return;
-    // The person's own pick goes first: a move Sable decides by itself waits behind it.
-    if (rt.meta.switchDue) return this.dueSoon(rt);
+    // The person's own pick goes first: a move Sable decides by itself waits behind it (a held move
+    // only from its time on: before it, it is armed at its reset and holds nothing back).
+    if (rt.meta.switchDue && !this.heldWaiting(rt)) return this.dueSoon(rt);
     const account = rt.meta.accountId;
     void this.checkCap(rt)
       .then(() => { if (rt.meta.accountId === account) return this.returnAfterLimit(rt); })
@@ -6090,7 +6260,7 @@ export class App {
       const rest = !rt.queue.length && !rt.meta.until;
       this.sendNextQueued(rt);
       // "After this turn": the person's pick goes before anything Sable decides by itself.
-      if (rest && rt.meta.switchDue) return this.dueSoon(rt);
+      if (rest && rt.meta.switchDue && !this.heldWaiting(rt)) return this.dueSoon(rt);
       // Nothing more to do: a chat a limit moved away goes back once that account takes work again.
       if (rest) void this.returnAfterLimit(rt).catch((err) => this.log('return after a limit failed', (err as Error).message));
     }, 0);
@@ -7961,6 +8131,13 @@ export class App {
       }
       // "Bring the whole conversation" on the line of a move that went on from a summary.
       if (context === 'whole' && !retry && (rt.meta.accountId ?? DEFAULT_ACCOUNT) === accountId) return this.bringWhole(rt);
+      // A plain move to an account whose window the chat's model needs is full: held, and made by
+      // Sable once that account has room (`setSwitchDue`), never now into a limit.
+      const plain = !retry && !refusalId && !adoptPhoneMessage && context === undefined;
+      if (plain && accountId !== (rt.meta.accountId ?? DEFAULT_ACCOUNT) && this.heldFor(rt, accountId)) {
+        const r = this.setSwitchDue(rt, { kind: 'account', accountId });
+        if (r.held) return { ok: true, carried: 'none', held: r.held };
+      }
       if (adoptPhoneMessage) {
         const refused = refusalId && this.refusedMessage(rt, this.openLimit(rt, refusalId));
         if (ctx.allowed || ctx.phoneSender || !retry || !refused || refused.id !== adoptPhoneMessage || !refused.phoneSender || this.openLimit(rt, refusalId)?.id !== refusalId)

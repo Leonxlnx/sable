@@ -126,7 +126,19 @@ export interface LimitHit {
 
 /** Reasoning effort, lowest first. `ultra` is Codex's level above `max` (the model may delegate to sub-agents). */
 /** What waits for a chat's turn to end (`SessionMeta.switchDue`): a move to another account of its agent, or a switch to another agent (and its model). */
-export type SwitchDue = { kind: 'account'; accountId: string } | { kind: 'agent'; provider: ProviderId; model?: string; effort?: Effort; accountId?: string };
+export type SwitchDue = { kind: 'account'; accountId: string; held?: HeldMove } | { kind: 'agent'; provider: ProviderId; model?: string; effort?: Effort; accountId?: string };
+
+/**
+ * A move the person asked for to an account whose window the chat's model needs is full (its 5-hour
+ * window, its cap in Sable, a week): Sable holds it and makes it by itself once a fresh reading shows
+ * room, at rest, with no further turn of anyone's (`App.applySwitchDue`). `until`: the reset it waits
+ * for (absent: not known, looked at again later); `window`: that window in a few words ("5-hour
+ * window", "weekly window", "cap"), for what the chat and the agent are told.
+ */
+export interface HeldMove {
+  until?: number;
+  window?: string;
+}
 
 export type Effort = 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra';
 
@@ -602,7 +614,8 @@ export interface SessionMeta {
    * A move or an agent switch the person picked while the chat worked ("After this turn"): the bridge
    * makes it once the chat rests, once, and clears it then, when the person picks again (`null`: changed
    * their mind) or when the chat got there another way. Kept with the chat, so every window, the phone
-   * and a restart see the same (`session.setSwitchDue`).
+   * and a restart see the same (`session.setSwitchDue`). A move to an account that is full for the
+   * chat's model is held (`held`) until a fresh reading after its reset shows room.
    */
   switchDue?: SwitchDue;
   /** The account the session runs under; absent means `default`. */
@@ -2553,6 +2566,9 @@ export const WEB_METHODS = [
   'phone.image', 'phone.answer', 'phone.steerNow', 'phone.sessions', 'phone.prompts',
   // A held queue's one Resume (2.24): asked like a send (web-policy.ts webSteerRefusal), never the Customize chat.
   'queue.resume',
+  // A plain move between accounts already signed in (0.3.5): the person's own decision about usage, not a
+  // sign-in. Only `sessionId` and `accountId` (phone.ts `webMove`): never a limit card's forms.
+  'session.switchAccount',
 ] as const satisfies readonly (typeof PHONE_METHODS[number] | keyof PhoneMethods)[];
 
 /**
@@ -3007,7 +3023,8 @@ export interface RpcMethods {
       /** A big chat whose old account can run nothing: `whole` carries the whole conversation, `summary` goes on from Sable's handover; absent: `AppSettings.moveContext`. */
       context?: 'summary' | 'whole';
     };
-    result: { ok: boolean; carried: 'conversation' | 'summary' | 'none'; message?: string; compacting?: boolean };
+    /** `held`: the account's window for the chat's model is full: nothing moved yet; the chat moves by itself once it has room (`SwitchDue.held`). */
+    result: { ok: boolean; carried: 'conversation' | 'summary' | 'none'; message?: string; compacting?: boolean; held?: HeldMove };
   };
 
   /** Models, modes, commands… for a provider before any session exists. */
@@ -3132,7 +3149,7 @@ export interface RpcMethods {
    */
   'session.switchAgent': { params: { sessionId: string; provider: ProviderId; model?: string; accountId?: string }; result: { ok: boolean; undone?: boolean } };
   /** "After this turn": a move or an agent switch made once the chat rests (`SessionMeta.switchDue`); `null` drops it. Made at once when the chat already rests. */
-  'session.setSwitchDue': { params: { sessionId: string; due: SwitchDue | null }; result: { ok: boolean; now?: boolean } };
+  'session.setSwitchDue': { params: { sessionId: string; due: SwitchDue | null }; result: { ok: boolean; now?: boolean; held?: HeldMove } };
   /**
    * The person's Stop. `hold` (the window's "Stop all chats"): the chat is to rest until the person says
    * otherwise, so what is queued does not go as the next turn: the queue waits (`queuePaused: 'ended'`).

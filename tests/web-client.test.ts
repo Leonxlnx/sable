@@ -41,7 +41,7 @@ it('keeps a typed name to one plain line of 40 characters', () => {
 it('offers in a browser only what the web allowlist admits, everything in the phone app', () => {
   for (const m of WEB_METHODS) expect(mayCall(m, true)).toBe(true);
   for (const m of ['session.create', 'session.setMode', 'session.setModel', 'session.update', 'session.rename', 'provider.limits', 'usage.limits',
-    'queue.take', 'queue.sendNow', 'queue.remove', 'session.setOptions', 'session.switchAgent', 'session.switchAccount', 'turn.check', 'turn.checkStop'])
+    'queue.take', 'queue.sendNow', 'queue.remove', 'session.setOptions', 'session.switchAgent', 'turn.check', 'turn.checkStop'])
     expect([m, mayCall(m, true)]).toEqual([m, false]);
   expect(mayCall('session.create', false)).toBe(true);
 });
