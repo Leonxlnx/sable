@@ -52,11 +52,16 @@ describe('the limits pane on the menu’s 28px grid', () => {
     // last row instead, so that row is on "Add account" (it stood 9px off) and every row above on an account's row.
     expect(rule(ui, '.menu-sep {')).toContain('margin: 4px 2px;');
     expect(rule(accounts, '.acs-peek .ul-glance-foot::before {')).toContain('margin: 8px 2px 0;');
-    const last = rule(accounts, '.acs-peek .ul-glance > :not(.ulw-list):has(+ .ul-glance-foot),');
+    // The row above the foot by its place: the foot is the holder's last child where it says data-foot (never a
+    // :has() before a combinator, tests/has-subject.test.ts).
+    const last = rule(accounts, '.acs-peek .ul-glance[data-foot] > :nth-last-child(2):not(.ulw-list),');
     expect(last).toContain('top: 9px;');
     expect(last).toContain('position: relative;');
-    expect(accounts).toContain('.acs-peek .ul-glance > .ulw-list:has(+ .ul-glance-foot) > :last-child:not(:has(.ulw-note)),');
-    expect(accounts).toContain('.acs-peek .ul-glance > .ulw-list:has(+ .ul-glance-foot) > :last-child .ulw-note {');
+    expect(accounts).toContain('.acs-peek .ul-glance[data-foot] > .ulw-list:nth-last-child(2) > :last-child:not(:has(.ulw-note)),');
+    expect(accounts).toContain('.acs-peek .ul-glance[data-foot] > .ulw-list:nth-last-child(2) > :last-child .ulw-note {');
+    const glance = read('../src/features/usage/Glance.tsx');
+    expect(glance).toContain("data-foot={onOpenUsage ? '' : undefined}");
+    expect(glance.indexOf('ul-glance-foot')).toBeGreaterThan(glance.indexOf('ul-glance-asof'));
     // One rule beside the short list and the long one: bottoms on one line, no height of the menu's.
     const peek = rule(accounts, '.acs-peek {');
     expect(peek).toContain('bottom: 0;');

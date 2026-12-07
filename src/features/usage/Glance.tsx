@@ -54,7 +54,8 @@ export function LimitsGlance({ provider, accountId = DEFAULT_ACCOUNT, read = tru
   const stale = !!report?.readAt && now - report.readAt > STALE_MS;
 
   return (
-    <div className="ul-glance">
+    // data-foot: the foot row is its last child (accounts.css seats the row above it by place, never by :has).
+    <div className="ul-glance" data-foot={onOpenUsage ? '' : undefined}>
       <div className="ul-glance-head">
         <ProviderMark provider={provider} size={14} className="ul-glance-mark" />
         <span className="ul-glance-name truncate">{name}</span>

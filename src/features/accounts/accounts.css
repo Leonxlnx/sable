@@ -442,9 +442,11 @@
   margin: 8px 2px 0;
 }
 
-.acs-peek .ul-glance > :not(.ulw-list):has(+ .ul-glance-foot),
-.acs-peek .ul-glance > .ulw-list:has(+ .ul-glance-foot) > :last-child:not(:has(.ulw-note)),
-.acs-peek .ul-glance > .ulw-list:has(+ .ul-glance-foot) > :last-child .ulw-note {
+/* The row above the foot by its place (the foot is the last child where the holder says data-foot): a :has()
+   before a combinator restyles the whole subtree on nearly every change (tests/has-subject.test.ts). */
+.acs-peek .ul-glance[data-foot] > :nth-last-child(2):not(.ulw-list),
+.acs-peek .ul-glance[data-foot] > .ulw-list:nth-last-child(2) > :last-child:not(:has(.ulw-note)),
+.acs-peek .ul-glance[data-foot] > .ulw-list:nth-last-child(2) > :last-child .ulw-note {
   position: relative;
   top: 9px;
 }
