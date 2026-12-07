@@ -389,6 +389,8 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
   // the chat mounts is found, review r07)
   const entry = useStanding(id, status);
   const standIn = useMemo(() => standInOf(entry, roots, sessionData(getState(), id).items), [entry, roots, shape, id]);
+  // (cook r17: this phone's send whose row is here, while it still stands as on its way)
+  const bridging = !!entry && !standIn;
   // Turns and segments that did not change keep their object, so their views do not render again.
   const kept = useRef(new Map<string, unknown>());
   const layout = useMemo(() => {
@@ -397,8 +399,12 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
     const checkOf = (x: string) => (items[x] as ToolItem | undefined)?.check?.turn;
     // A message sent at rest heads the turn it starts as soon as its row is there, also before the
     // desktop says the chat works: its live line says "Starting" (the desktop's `startingTurn`).
-    return stabilize(startingTurn(groupTurns(roots, shape, busy, checkOf), roots, shape, busy || !!entry), kept.current);
-  }, [roots, shape, busy, id, !!entry]);
+    // cook r17: and once its row is there as sent while the desktop has not said the chat works yet (the row and
+    // the state come in two frames), the turn it heads is the running one: its "Starting" line stands in the commit
+    // that takes the stand-in's place. It stood without it for a frame, 54 px shorter (critic r35 m120__M06-tiles:
+    // "the live row is unmounted for one frame").
+    return stabilize(startingTurn(groupTurns(roots, shape, busy || bridging, checkOf), roots, shape, busy || !!entry), kept.current);
+  }, [roots, shape, busy, id, !!entry, bridging]);
   const turns = layout.groups;
   const keys = useMemo(() => turns.map((g) => g.key), [turns]);
   const [older, setOlder] = useState(false);

@@ -5,6 +5,7 @@ import { onSaver, saver } from '@m/lib/saver';
 import { across, acrossTint, BEAT_OVER_WORDS, hazeAt, hazeRise, hazeRiseUp, reach, SHEET_CELLS_UP, SHEET_LIGHT_UP, sheetCells, sheetTint, side } from '@m/lib/haze';
 import { axisLight, axisSource, AXIS_TOP_STEP, landBand, sourceCap, bandCell, bandInk, bandLight, barGlow, beatCell, calmRow, featherGain, footFade, footGain, gutter, hill, freeCell, freeReach, freeTint, freeVisible, FREE_GAP, rimCell, rimReach, groundCover, groundMix, inkRows, litRows, paneCells, underlight, type PaneBox } from '@m/lib/band';
 import { keyboardLift, onEdges, onKeyboard } from '@m/lib/keyboard';
+import { halfRows, WARM_AFTER_MS, WARM_RING, WARM_WAVE, warmDone } from '@m/lib/field-press';
 import { ridgeFree, ridgeImage, ridgeStep, ridgeThreshold, seedOf, type RidgeImage } from '@m/lib/ridge';
 
 /** The field's cell (CSS px): 2 for the fine fields on a phone (3 for the coarse), a px more from a tablet's width on (cook r09). */
@@ -461,6 +462,13 @@ export function Field({
     // cook r14: when the field last drew (`FIELD_FRAME_MS`), and a draw that may not wait (cells to take from under words)
     let drawnAt = -1e9;
     let urgent = false;
+    // cook r17 (lib/field-press.ts): `warm`: this draw runs the wave's branch with a wave that moves no cell and puts
+    // nothing on the canvas; `part`: this draw covers one half of its rows (a send's first draw, in two frames);
+    // `splitFor`: the send whose first draw was split, `splitNext`: its second half is due with the next frame
+    let warm = false;
+    let part: 0 | 1 | 2 = 0;
+    let splitFor: object | null = null;
+    let splitNext = false;
     const rimRows = () => (live.current.band?.cells && footOver <= 0 ? Math.round(rimReach(live.current.band.cells, freeEnd) / CELL) : 0);
     // review r08 #7: the content's end, its scroller and the foot are found once (`hookFree`), never per scroll
     let freeAt: HTMLElement | null = null;
@@ -766,6 +774,12 @@ export function Field({
           }
         }
       }
+      // cook r17: the warm draw: a send's wave too weak to move a cell, its ring over the light's rows
+      if (warm && !kind) {
+        kind = 'send';
+        waveR = WARM_RING;
+        wave = WARM_WAVE;
+      }
       // A chat's beat may reach any row; otherwise only the rows the light reaches.
       const all = !!wave && !stage && !(live.current.band && !BEAT_OVER_WORDS);
       // cook r16: where a chat's wave can still move a cell (its crest within 4 widths, the send's trough too)
@@ -802,7 +816,9 @@ export function Field({
       };
       const freeFromNow = Math.min(freeRow, freeDrawn, cutRow);
       freeDrawn = freeRow;
-      const drawn: [number, number][] = all ? [[0, rows]] : freeFromNow < cutRow && !(lit.length && lit[0][0] <= freeFromNow) ? [[freeFromNow, cutRow], ...lit] : lit;
+      const every: [number, number][] = all ? [[0, rows]] : freeFromNow < cutRow && !(lit.length && lit[0][0] <= freeFromNow) ? [[freeFromNow, cutRow], ...lit] : lit;
+      // (cook r17: one half of them for a send's first draw)
+      const drawn = part ? halfRows(every, part) : every;
       for (const [y0, y1] of drawn)
       for (let y = y0; y < y1; y++) {
         const ny = y / rows;
@@ -976,9 +992,11 @@ export function Field({
           data[i * 4 + 3] = 255;
         }
       }
-      if (whole || all) ctx.putImageData(img, 0, 0);
+      // (cook r17: a warm draw shows nothing: the canvas keeps the frame it has, and a whole image still owed stays owed)
+      if (warm) return;
+      if ((whole || all) && !part) ctx.putImageData(img, 0, 0);
       else for (const [y0, y1] of drawn) ctx.putImageData(img, 0, 0, 0, y0, cols, y1 - y0);
-      whole = false;
+      if (part !== 1) whole = false;
     };
 
     // The ridge (`ridge`): every lit row from the still rule, a list's clearance laid over it (`clear`).
@@ -1044,6 +1062,17 @@ export function Field({
       // cook r14: no more often than every `FIELD_FRAME_MS` (the whole image and an urgent draw go at once); a frame
       // that is not due yet asks for the next one, so nothing asked for is lost
       const at = performance.now();
+      // (cook r17: the second half of a send's first draw, the frame after the first)
+      if (splitNext) {
+        splitNext = false;
+        part = whole ? 0 : 2;
+        draw();
+        part = 0;
+        drawnAt = at;
+        urgent = false;
+        raf = requestAnimationFrame(loop);
+        return;
+      }
       // cook r15: the press. A send's first frames belong to the key's give, the words' dissolve and the card: the
       // field's first draw of the beat (20 to 23 ms, the band and the free ink whole) fell into the frame of the press
       // and made the one frame gap left there (58 ms at 120 Hz). It waits `SEND_HOLD_MS`; the wave is 1.15 s long and
@@ -1051,6 +1080,17 @@ export function Field({
       // gave two gaps of 50 ms at 120 Hz.)
       const due = whole || urgent || (at - drawnAt >= FIELD_FRAME_MS - 1 && !(beat && beat.kind === 'send' && at - beat.at < SEND_HOLD_MS));
       if (!due) {
+        raf = requestAnimationFrame(loop);
+        return;
+      }
+      // cook r17: a send's first draw goes as two halves in two frames (lib/field-press.ts `halfRows`): it is the
+      // one draw that falls among the press's own frames, and the engine may meet the wave's branch cold there
+      if (beat && beat.kind === 'send' && splitFor !== beat && !whole && !urgent) {
+        splitFor = beat;
+        splitNext = true;
+        part = 1;
+        draw();
+        part = 0;
         raf = requestAnimationFrame(loop);
         return;
       }
@@ -1251,6 +1291,45 @@ export function Field({
       kick();
     };
     beats.add(onBeat);
+    // cook r17: drawn ahead (lib/field-press.ts). The wave's branch of the draw is run before a send needs it: a while
+    // after the field is there and again once the person types (a send is near), each draw in idle time of its own,
+    // never while a beat runs, a frame is owed or the field is covered. Nothing is put on the canvas.
+    let warmTimer = 0;
+    let warmIdle = 0;
+    let warmMs: number[] = [];
+    const idle = (fn: () => void) =>
+      typeof window.requestIdleCallback === 'function' ? window.requestIdleCallback(fn, { timeout: 1200 }) : window.setTimeout(fn, 60);
+    const unIdle = (id: number) => (typeof window.cancelIdleCallback === 'function' ? window.cancelIdleCallback(id) : window.clearTimeout(id));
+    const warmOnce = () => {
+      warmIdle = 0;
+      if (!img || rg || reduced || saver() || dark() || live.current.hidden || !onScreen()) return;
+      // (busy: a beat, or a frame asked for; the next arming tries again)
+      if (beat || raf) return;
+      const t = performance.now();
+      warm = true;
+      drawNow();
+      warm = false;
+      warmMs.push(performance.now() - t);
+      if (!warmDone(warmMs)) warmIdle = idle(warmOnce);
+    };
+    const armWarm = (after: number) => {
+      if (warmTimer || warmIdle) return;
+      warmTimer = window.setTimeout(() => {
+        warmTimer = 0;
+        warmMs = [];
+        warmIdle = idle(warmOnce);
+      }, after);
+    };
+    armWarm(WARM_AFTER_MS);
+    // (the first letter of a message: at most once per two seconds)
+    let typedAt = -1e9;
+    const onTyped = () => {
+      const now = performance.now();
+      if (now - typedAt < 2000) return;
+      typedAt = now;
+      armWarm(120);
+    };
+    document.addEventListener('input', onTyped, { capture: true, passive: true });
     const onWake = () => {
       if (!live.current.stage || live.current.hidden || reduced || dark()) return;
       const resting = !timer && !raf;
@@ -1326,6 +1405,9 @@ export function Field({
       freeSc?.removeEventListener('scroll', onFreeScroll);
       canvas.removeEventListener('transitionend', onGlideEnd);
       beats.delete(onBeat);
+      document.removeEventListener('input', onTyped, { capture: true });
+      clearTimeout(warmTimer);
+      if (warmIdle) unIdle(warmIdle);
       wakes.delete(onWake);
       host?.removeEventListener('pointerdown', onDown);
       host?.removeEventListener('pointerup', onUp);

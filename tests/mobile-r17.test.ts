@@ -3,9 +3,14 @@
  * never wraps (a figure, a short word and a code name stand whole), a table wider than its card scrolls sideways in
  * its well under a soft edge where more is, and only a prose cell wraps, at its spaces, in a box of a fixed width,
  * so no row that arrives later changes an earlier one. (Its layout in a real page: tests/mobile-edges-r10.test.ts.)
+ * The press: the field's first draw of a send is drawn ahead and split over two frames, and the turn a send starts has
+ * its live line in the commit that takes the stand-in's place.
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
+import { halfRows, WARM_MAX, WARM_WAVE, warmDone } from '../mobile/src/lib/field-press';
+import { beatCell } from '../mobile/src/lib/band';
+import { groupTurns, shapeOf } from '../mobile/src/lib/turns';
 // (md.ts reaches the icons through the app's alias and is read as tests/phone-markdown.test.ts reads it: the root
 // type-check does not resolve the app's own aliases)
 vi.mock('@m/ui/icon-data', async () => await import('../mobile/src/ui/icon-data'));
@@ -86,5 +91,52 @@ describe('a table has its final layout from its first row (critic r35 M06-sheet,
     expect(rule(css, '.md-table::before')).toContain('pointer-events: none;');
     expect(css).toMatch(/\.md-table::before \{\s*animation: md-edge-start linear both;\s*animation-timeline: --md-x;/);
     expect(css).toMatch(/@keyframes md-edge-start \{\s*0% \{\s*opacity: 0;/);
+  });
+});
+
+describe('the press at 120 Hz: nothing of the field falls into its frames whole (critic r35 m120__M06-tiles)', () => {
+  it('the first draw of a send is two halves: together exactly the rows of the draw, no row twice', () => {
+    const cases: [number, number][][] = [[[120, 304]], [[40, 60], [200, 304]], [[0, 1]], [[10, 13], [20, 20], [30, 37]], []];
+    for (const drawn of cases) {
+      const a = halfRows(drawn, 1);
+      const b = halfRows(drawn, 2);
+      const rows = (rs: [number, number][]) => rs.flatMap(([y0, y1]) => Array.from({ length: y1 - y0 }, (_, i) => y0 + i));
+      expect([...rows(a), ...rows(b)]).toEqual(rows(drawn));
+      expect(Math.abs(rows(a).length - rows(b).length)).toBeLessThanOrEqual(1);
+    }
+    const f = src('ui/Field.tsx');
+    // the first half in the frame the hold ends, the second with the next frame, before anything else is weighed
+    expect(f).toContain("if (beat && beat.kind === 'send' && splitFor !== beat && !whole && !urgent) {");
+    expect(f.indexOf('if (splitNext) {')).toBeLessThan(f.indexOf('const due = whole || urgent'));
+    expect(f).toContain('const drawn = part ? halfRows(every, part) : every;');
+  });
+
+  it('the branch of the wave is drawn ahead: a wave that moves no cell, nothing put on the canvas, in idle time', () => {
+    // no cell of a beat at the warm wave, whatever the crest and the threshold
+    for (let bay = 0; bay < 1; bay += 1 / 16) expect(beatCell(1, WARM_WAVE, 1, 1, bay)).toBe(beatCell(1, 0, 1, 1, bay));
+    expect(warmDone([])).toBe(false);
+    expect(warmDone([21])).toBe(false);
+    // the engine still settling: on; settled: done; never more than WARM_MAX
+    expect(warmDone([21, 40])).toBe(false);
+    expect(warmDone([21, 9])).toBe(true);
+    expect(warmDone([9, 8.5])).toBe(true);
+    expect(warmDone(Array.from({ length: WARM_MAX }, (_, i) => 5 * 2 ** i))).toBe(true);
+    const f = src('ui/Field.tsx');
+    expect(f).toMatch(/if \(warm\) return;\s+if \(\(whole \|\| all\) && !part\) ctx\.putImageData\(img, 0, 0\);/);
+    expect(f).toContain('if (beat || raf) return;');
+    expect(f).toContain('window.requestIdleCallback(fn, { timeout: 1200 })');
+    expect(f).toContain("document.removeEventListener('input', onTyped, { capture: true });");
+  });
+
+  it('the turn a send starts is the running one from the frame its row is there, also before the chat says it works', () => {
+    // the row as sent, the chat still idle: with the send still standing as on its way the turn runs (its live line shows)
+    const ids = ['a'];
+    const shape = shapeOf({ id: 'a', type: 'user', text: 'Explain', ts: 1, state: 'sent' } as never);
+    expect(shape).toBe('U');
+    expect(groupTurns(ids, shape, false).groups.at(-1)).toMatchObject({ kind: 'turn', state: 'done' });
+    expect(groupTurns(ids, shape, true).groups.at(-1)).toMatchObject({ kind: 'turn', state: 'running' });
+    const chat = src('screens/Chat.tsx');
+    expect(chat).toContain('const bridging = !!entry && !standIn;');
+    expect(chat).toContain('groupTurns(roots, shape, busy || bridging, checkOf)');
   });
 });
