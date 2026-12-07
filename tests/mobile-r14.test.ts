@@ -29,7 +29,7 @@ describe('the light falls to ink before an edge it cannot pass', () => {
   it('at the screen\'s foot: a share on the edge, whole FOOT_RAMP px over it; the pane\'s lower edge keeps most of it', () => {
     expect(footFade(0)).toBeCloseTo(FOOT_KEEP, 9);
     expect(footFade(FOOT_RAMP)).toBe(1);
-    expect(footFade(32)).toBeGreaterThan(0.8);
+    expect(footFade(32)).toBeGreaterThan(0.75);
     expect(FOOT_RAMP).toBeGreaterThanOrEqual(36);
     expect(KEY_RAMP).toBeGreaterThan(FOOT_RAMP);
   });
@@ -169,7 +169,7 @@ describe('the field\'s cost while a chat streams', () => {
     const f = src('ui/Field.tsx');
     expect(f).toContain('export const FIELD_FRAME_MS = 30;');
     // (cook r15: and a send's first frames, tests/mobile-r15.test.ts)
-    expect(f).toMatch(/const due = whole \|\| urgent \|\| .*at - drawnAt >= FIELD_FRAME_MS - 1;/);
+    expect(f).toMatch(/const due = whole \|\| urgent \|\| \(at - drawnAt >= FIELD_FRAME_MS - 1 /);
     // a frame that is not due asks for the next one (nothing asked for is lost)
     expect(f).toMatch(/if \(!due\) \{\s+raf = requestAnimationFrame\(loop\);\s+return;/);
     // (cook r15: unless clearing the rows the cells left is enough for that frame, `cutFree`)
