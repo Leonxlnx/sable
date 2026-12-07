@@ -110,11 +110,19 @@ describe('a cover never hides a block', () => {
     it(`above the dock a block's line in the fade stays, and so does the lead-in above it, at ${zoom * 100}%`, () => {
       const zone = FOOT_AWAY;
       // "The change that centralized expiry, in short:" then the diff's label and its first row in the fade.
-      const lead = { top: pane - zone.top - 4, bottom: pane - zone.top + 14 };
-      const label = { top: lead.bottom + 8, bottom: lead.bottom + 22, block: true };
+      const lead = { top: pane - zone.top - 8, bottom: pane - zone.top + 8 };
+      const label = { top: lead.bottom + 3, bottom: lead.bottom + 15, block: true };
       const top = 40;
       const { foot } = measureCovers({ top, bottom: top + height * zoom, zoom, dock, zone, probe: page([lead, label], zoom, top) });
       expect(foot).toBeNull();
+    });
+
+    it(`a block whose top stands just over the solid ink still keeps the lead-in above it at ${zoom * 100}%`, () => {
+      const zone = FOOT_AWAY;
+      const lead = { top: pane - zone.top - 6, bottom: pane - zone.top + 12 };
+      const rim = { top: pane - zone.solid - 3, bottom: pane - zone.solid + 10, block: true };
+      const top = 40;
+      expect(measureCovers({ top, bottom: top + height * zoom, zoom, dock, zone, probe: page([lead, rim], zoom, top) }).foot).toBeNull();
     });
 
     it(`a text line under a block in the fade is still covered, and the cover leaves the block, at ${zoom * 100}%`, () => {

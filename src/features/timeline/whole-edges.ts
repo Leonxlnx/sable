@@ -162,6 +162,8 @@ export function measureCovers(v: View): { head: Cover | null; foot: Cover | null
     const pane = (v.bottom - v.top) / z - (v.dock - PANE_INSET);
     const ys: number[] = [];
     for (let y = pane - v.zone.top + 2; y < pane - v.zone.solid; y += 6) ys.push(y);
+    // And right over the solid ink: a block whose top stands there would otherwise go under a cover unseen.
+    if (ys.length && ys[ys.length - 1] < pane - v.zone.solid - 1.5) ys.push(pane - v.zone.solid - 1);
     // The cover reaches from the pane's top up to the line it covers, so it hides whatever stands below that
     // line too: only a text line with no block under it in the fade is covered (a lead-in over a diff is not).
     let l: Line | null = null;
