@@ -3375,7 +3375,7 @@ button:hover > .row-caret {
    down to its lower edge, above the dock from its upper edge, with a dissolve that fits the gap to the next
    line. The fades above never change. Each cover is a layer of its own, a pseudo-element of a box with no
    layout of its own (`display: contents`, as "Jump to latest"'s dissolve is: a real element there sent wheel
-   steps to the main thread), that comes and goes by a fade of its opacity on the compositor (120 ms,
+   steps to the main thread), that comes and goes by a fade of its opacity on the compositor (140 ms linear,
    whole-edges.ts COVER_MS), never in one frame. Its measures are written on that box alone and registered not
    inherited, so a lay restyles the two covers and nothing of the conversation. They lie over the column with a
    short feather at its sides (the flanks keep the ground's light). */
@@ -3419,9 +3419,10 @@ button:hover > .row-caret {
   pointer-events: none;
   opacity: 0;
   visibility: hidden;
+  /* Linear: an eased curve put half of the change in the first frame (filmed), a step the eye reads as a snap. */
   transition:
-    opacity 120ms var(--ease-out),
-    visibility 0s linear 120ms;
+    opacity 140ms linear,
+    visibility 0s linear 140ms;
 }
 
 /* Under the bar: solid from the top to the cut line's lower edge and its air, then the dissolve. */
@@ -3447,7 +3448,7 @@ button:hover > .row-caret {
   opacity: 1;
   visibility: visible;
   transition:
-    opacity 120ms var(--ease-out),
+    opacity 140ms linear,
     visibility 0s;
 }
 

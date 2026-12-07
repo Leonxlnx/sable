@@ -13,7 +13,7 @@ import { uiZoom } from '@/lib/motion';
  * above the dock the line the fade would cut is covered from its upper edge. The fades themselves never
  * change. A cover is a layer of its own (`.tl-covers::before` and `::after`, timeline.css: the pseudo-elements
  * of a box with no layout of its own, as "Jump to latest"'s dissolve is) that comes and goes by a short fade of
- * its opacity on the compositor, never in one frame; its measures are written on that box alone (registered,
+ * its opacity on the compositor (140 ms, linear), never in one frame; its measures are written on that box alone (registered,
  * not inherited), so a lay restyles two pseudo-elements, never the conversation. Its air and its dissolve fit
  * the gap to the next line, so covering one line never leaves the next one in a dissolve.
  *
@@ -44,8 +44,11 @@ export const LINE_MAX = 44;
 export const GAP_FADE = 6;
 /** How long the view must be still before the covers are laid (ms). */
 export const REST_MS = 180;
-/** A cover's own fade in or out (ms; timeline.css `.tl-covers`): shorter than `REST_MS`, so a cover never moves while it shows. */
-export const COVER_MS = 120;
+/**
+ * A cover's own fade in or out (ms; timeline.css `.tl-covers`, linear: an eased curve put half of the change in
+ * the first frame): shorter than `REST_MS`, so a cover never moves while it shows.
+ */
+export const COVER_MS = 140;
 /**
  * The ink above the dock (px above the pane's top): solid up to `solid`, a fade up to `top`. Away from the end
  * (`.tl::after`) solid 50 and gone at 90; short of it (`.tl-jump-pair::before`) solid 3 and gone at 28.
