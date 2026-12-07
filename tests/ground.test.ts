@@ -136,8 +136,8 @@ describe('waiting on the person', () => {
     const src = readFileSync(new URL('../src/art/Backdrop.tsx', import.meta.url), 'utf8');
     // A pattern lights fewer cells at their full warmth; only a picture is dimmed as a whole.
     expect(src).toContain('waiting ? gain * GROUND_WAITING : gain}');
-    // (a picture in a chat at GROUND_IMAGE_LEVEL of home's: round 11, tests/picture-atmosphere.test.ts)
-    expect(src).toContain("gain={wantsImage ? gain * groundImageGain(cfg.colour === 'image') * (mini ? 1 : GROUND_IMAGE_LEVEL) : waiting");
+    // (a picture in a chat at GROUND_IMAGE_LEVEL of home's, the Settings miniature too: round 11's review, S4)
+    expect(src).toContain("gain={wantsImage ? gain * groundImageGain(cfg.colour === 'image') * GROUND_IMAGE_LEVEL : waiting");
     expect(src).toContain('speed={moving && !waiting ?');
     expect(src).toContain("palette={waiting && !wantsImage ? 'amber' : palette}");
   });

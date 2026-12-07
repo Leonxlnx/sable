@@ -242,8 +242,9 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
         // A pattern is one grid with the band under it (the miniature's band has other measures).
         under={wantsImage || column ? undefined : GROUND_BAND}
         // Waiting, a pattern keeps its cells' full warmth and lights fewer of them (less light in, the same out):
-        // dimmed as a whole the amber went khaki. A picture, which keeps its colours, steps back as a whole.
-        gain={wantsImage ? gain * groundImageGain(cfg.colour === 'image') * (mini ? 1 : GROUND_IMAGE_LEVEL) : waiting ? gain * GROUND_WAITING : gain}
+        // dimmed as a whole the amber went khaki. A picture, which keeps its colours, steps back as a whole, and
+        // at a chat's level (GROUND_IMAGE_LEVEL), the Settings miniature too: it shows the chat's ground as a chat has it.
+        gain={wantsImage ? gain * groundImageGain(cfg.colour === 'image') * GROUND_IMAGE_LEVEL : waiting ? gain * GROUND_WAITING : gain}
         opacity={waiting && wantsImage ? opacity * GROUND_WAITING : opacity}
         // ... and those lit where nothing is read are clearer, so the band reads as amber, never khaki;
         // the canvas keeps its opacity, which would reach the cells behind the text too.
