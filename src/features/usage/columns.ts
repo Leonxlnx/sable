@@ -18,8 +18,7 @@ import { usedPercent } from './words';
  * - `lead`: the one figure, the more used of the two (among equals the one that resets later).
  * - `ends`: when the week of all models ends, what is unused then is gone: the time the use-first
  *   order ranks accounts that take work now by (`shared/use-first.ts`, `expiresAt`). The reset of
- *   the 5-hour window is never in this column: it is the 5-hour cell's own, said in its tooltip and
- *   in the limits beside the menu.
+ *   the 5-hour window is never in this column: it is said in the limits pane beside the menu.
  *
  * A window that holds back no model in use counts nowhere here: with no model known, only the windows
  * of every model count (`windowForModel`), as in the use-first order. A window that has not started or

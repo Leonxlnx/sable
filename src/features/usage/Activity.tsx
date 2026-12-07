@@ -6,7 +6,7 @@ import { modelNameById } from '@/lib/models';
 import { openSession, resumeFromHistory } from '@/state/actions';
 import { useStore } from '@/state/store';
 import { Tooltip as RT } from 'radix-ui';
-import { cx, PathLabel, Segmented } from '@/ui';
+import { cx, PathLabel, Segmented, Tip as UiTip } from '@/ui';
 import { axisLabel, compact, niceScale, summarize, type DayBar, type Grouping, type Namers, type Ranked, type RankedSession, type Summary } from './aggregate';
 import { dayLabel, isApiKey, money } from './format';
 import { loadUsage, useUsageStore } from './usage-store';
@@ -344,10 +344,12 @@ function Legend({ summary, grouping, tone }: { summary: Summary; grouping: Group
   return (
     <ul className="ua-legend">
       {summary.groups.map((g, gi) => (
-        <li key={g.key} className="ua-legend-item" title={g.label}>
-          <Swatch tone={tone(gi)} />
-          <span className="truncate">{groupText(g.label, grouping)}</span>
-        </li>
+        <UiTip key={g.key} label={g.label}>
+          <li className="ua-legend-item">
+            <Swatch tone={tone(gi)} />
+            <span className="truncate">{groupText(g.label, grouping)}</span>
+          </li>
+        </UiTip>
       ))}
     </ul>
   );
@@ -414,17 +416,20 @@ function RankList({ title, items, total, project, marks }: { title: string; item
       <h4 className="ua-list-title">{title}</h4>
       <div className="ua-list-card card" data-spot>
         {shown.map((it) => (
-          <div key={it.key} className="ua-rank" title={it.label}>
-            <span className="ua-rank-label">
-              {project ? (
-                <PathLabel path={tildePath(it.label, home)} />
-              ) : (
-                <span className="ua-rank-name">
-                  {marks && it.provider && <ProviderMark provider={it.provider} size={13} className="ua-rank-mark" />}
-                  <span className="truncate">{it.label}</span>
-                </span>
-              )}
-            </span>
+          <div key={it.key} className="ua-rank">
+            {/* The whole name in the app's tooltip, where a long one is cut. */}
+            <UiTip label={it.label} side="top">
+              <span className="ua-rank-label">
+                {project ? (
+                  <PathLabel path={tildePath(it.label, home)} />
+                ) : (
+                  <span className="ua-rank-name">
+                    {marks && it.provider && <ProviderMark provider={it.provider} size={13} className="ua-rank-mark" />}
+                    <span className="truncate">{it.label}</span>
+                  </span>
+                )}
+              </span>
+            </UiTip>
             <span className="ua-rank-track" aria-hidden>
               <span className="ua-rank-fill" style={{ transform: `scaleX(${it.total / max})` }} />
             </span>

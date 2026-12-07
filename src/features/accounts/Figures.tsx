@@ -2,7 +2,7 @@ import { useMemo, type CSSProperties } from 'react';
 import type { ModelInfo, ProviderId, RateLimit } from '@shared/protocol';
 import { accountColumns, type Cell } from '@/features/usage/columns';
 import { duration } from '@/features/usage/format';
-import { resetsText, usedText } from '@/features/usage/words';
+import { usedText } from '@/features/usage/words';
 import { shortUntil } from './order';
 import { windowLevel } from '@/features/usage/format';
 import { modelInUse } from './model';
@@ -54,18 +54,21 @@ export function useModelInUse(provider: ProviderId | undefined, sessionId?: stri
   }, [chatModel, defaultModel, sessionModels, caps, provider]);
 }
 
-/** A cell's meter and figure; its tooltip names the window, its use and its reset (the 5-hour reset lives here, not in the week's column). */
-export function Meter({ cell, label, now }: { cell: Cell | undefined; label: string; now: number }) {
+/**
+ * A cell's meter and figure. No tooltip of its own: the row's name says the figures in words, and the
+ * pane beside the menu names every window with its reset (the 5-hour reset among them) the moment the
+ * row is pointed at.
+ */
+export function Meter({ cell, now }: { cell: Cell | undefined; now: number }) {
   if (!cell)
     return (
-      <span className="acs-used" aria-hidden title={`${label}: not read yet`}>
+      <span className="acs-used" aria-hidden>
         <span className="acs-dash">–</span>
       </span>
     );
   const level = windowLevel(cell.limit, now);
-  const reset = resetsText(cell.resetsAt, now);
   return (
-    <span className="acs-used" aria-hidden title={`${cell.limit.label}: ${usedText(cell.pct)}${reset ? `, ${reset}` : ''}`}>
+    <span className="acs-used" aria-hidden>
       <span className="meter acs-meter" data-level={level}>
         <span className="meter-fill" style={{ '--p': Math.max(cell.pct, cell.pct > 0 ? 3 : 0) / 100 } as CSSProperties} />
       </span>
@@ -74,12 +77,11 @@ export function Meter({ cell, label, now }: { cell: Cell | undefined; label: str
   );
 }
 
-/** When the week ends, in the fewest characters ("15h", "3d"); empty while it is not known. */
+/** When the week ends, in the fewest characters ("15h", "3d"); empty while it is not known. Its exact time is the pane's. */
 export function EndsCell({ ends, now }: { ends: number | undefined; now: number }) {
-  const text = shortUntil(ends, now);
   return (
-    <span className="acs-reset num" aria-hidden title={text ? `Week ends in ${text}; what is unused then is gone` : undefined}>
-      {text}
+    <span className="acs-reset num" aria-hidden>
+      {shortUntil(ends, now)}
     </span>
   );
 }
@@ -92,8 +94,8 @@ export function Figures({ provider, accountId, model, now, unmetered }: { provid
   if (unmetered) return <span className="acs-figs acs-none">No plan limits</span>;
   return (
     <span className="acs-figs">
-      <Meter cell={cols.five} label="5-hour" now={now} />
-      <Meter cell={cols.week} label="Week" now={now} />
+      <Meter cell={cols.five} now={now} />
+      <Meter cell={cols.week} now={now} />
       <EndsCell ends={cols.ends} now={now} />
     </span>
   );

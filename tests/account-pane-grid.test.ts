@@ -6,7 +6,7 @@
  * stills' harness (cook/harness/accounts.mjs writes <shot>-grid.json); these are the rules that make
  * it so, and the sweep of native `title` tooltips out of the account and usage views.
  */
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
@@ -56,5 +56,23 @@ describe('the limits pane on the menu’s 28px grid', () => {
     expect(peek).toContain('min-height: 100%;');
     expect(rule(accounts, '.acs-peek[data-many] {')).toContain('min-height: 0;');
     expect(read('../src/features/accounts/Switcher.tsx')).toMatch(/className="acs-peek glass-rim"\s+data-many=\{many \|\| undefined\}/);
+  });
+});
+
+describe('no native tooltips in the account and usage views', () => {
+  it('carries information in the app’s Tip, never in a title attribute on an element', () => {
+    for (const dir of ['accounts', 'usage']) {
+      for (const f of readdirSync(new URL(`../src/features/${dir}/`, import.meta.url)).filter((n) => n.endsWith('.tsx'))) {
+        const src = read(`../src/features/${dir}/${f}`);
+        // A lower-case tag is a DOM element: its title is the OS's own box.
+        expect(src, `${dir}/${f}`).not.toMatch(/<[a-z][a-z0-9]*\b[^<>]*\stitle=/);
+      }
+    }
+  });
+
+  it('keeps the meaning of the quiet dot and the group total in the app’s Tip', () => {
+    const many = read('../src/features/accounts/ManyAccounts.tsx');
+    expect(many).toMatch(/<Tip label="New chats start here"[^>]*>\s*<span className="acs-next" \/>/);
+    expect(many).toMatch(/<Tip label=\{poolWeeksText\(total\)\}/);
   });
 });

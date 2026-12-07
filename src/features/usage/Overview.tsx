@@ -167,9 +167,13 @@ const OverviewRow = memo(function OverviewRow({ row, now, best, open, pending, o
         ) : (
           <span className="ulo-none">{input.unmetered ? 'No plan limits' : pending ? 'Reading' : 'No figures yet'}</span>
         )}
-        <span className="ulo-reset num" title={resetsAt ? exactTime(resetsAt) : undefined}>
-          {resetsAt ? duration(resetsAt - now) : ''}
-        </span>
+        {resetsAt ? (
+          <Tip label={exactTime(resetsAt)}>
+            <span className="ulo-reset num">{duration(resetsAt - now)}</span>
+          </Tip>
+        ) : (
+          <span className="ulo-reset num" />
+        )}
         <Icon name="caret-down" size={12} className="ulo-caret" />
       </button>
       <AnimatePresence initial={false}>

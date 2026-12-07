@@ -8,6 +8,7 @@ import { roomRow, type RoomInput, type RoomRow } from '@/features/usage/room';
 import { usedPercent } from '@/features/usage/words';
 import { accountFigure } from '@/features/usage/columns';
 import { Icon } from '@/icons';
+import { Tip } from '@/ui';
 import { useNow } from '@/lib/useNow';
 import { signedOut } from '@/lib/sign-in';
 import { accountName } from '@/state/hooks';
@@ -291,7 +292,13 @@ function ManyRow({ row, now, act, inUse, single, onPeek, onSelect }: { row: Room
  */
 export function MarkCell({ mark }: { mark: AccountMark }) {
   if (mark === 'here') return <Icon name="check" size={14} className="acs-check" />;
-  if (mark === 'next') return <span className="acs-next" title="New chats start here" />;
+  // The dot's meaning in the app's own tooltip (the row's name says it too, `markWords`).
+  if (mark === 'next')
+    return (
+      <Tip label="New chats start here" side="right">
+        <span className="acs-next" />
+      </Tip>
+    );
   return null;
 }
 
@@ -346,7 +353,7 @@ export function AccountUsed({ provider, accountId, model }: { provider: Provider
 /**
  * An agent's weeks used across its accounts, weighted by plan (as on the Usage page), in the group
  * head's own columns: nothing under 5-hour, a meter and its figure under Week, so it lines up with
- * the rows' week figures. Its tooltip says it in weeks. The level is the meter's (amber from 80%, red
+ * the rows' week figures. Its tooltip (the app's `Tip`) says it in weeks. The level is the meter's (amber from 80%, red
  * when used up), the figure keeps its ink.
  */
 function PoolCells({ total }: { total: PoolTotal }) {
@@ -356,12 +363,14 @@ function PoolCells({ total }: { total: PoolTotal }) {
     <span className="acs-tail">
       <span className="acs-figs">
         <span className="acs-used" aria-hidden />
-        <span className="acs-used" aria-hidden title={poolWeeksText(total)}>
-          <span className="meter acs-meter" data-level={level}>
-            <span className="meter-fill" style={{ '--p': Math.max(used, used > 0 ? 3 : 0) / 100 } as CSSProperties} />
+        <Tip label={poolWeeksText(total)} side="top">
+          <span className="acs-used" aria-hidden>
+            <span className="meter acs-meter" data-level={level}>
+              <span className="meter-fill" style={{ '--p': Math.max(used, used > 0 ? 3 : 0) / 100 } as CSSProperties} />
+            </span>
+            <span className="acs-pct num">{used}%</span>
           </span>
-          <span className="acs-pct num">{used}%</span>
-        </span>
+        </Tip>
         <span className="acs-reset" aria-hidden />
       </span>
     </span>

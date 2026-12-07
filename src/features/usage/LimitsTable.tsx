@@ -15,6 +15,7 @@ import { AccountLimits, type AccountRef } from './Limits';
 import { planMix, planShort, poolTotals, poolWeeksText, type PoolPart } from './plans';
 import { useRoomInputs } from './Overview';
 import { usedText } from './words';
+import { Tip } from '@/ui';
 
 /** A reading older than this says its age beside the account's name. */
 export const AGE_FROM_MS = 10 * 60_000;
@@ -57,9 +58,9 @@ export function LimitsTable({ refs, pending }: { refs: AccountRef[]; pending: Re
         <span className="ulx-col">5-hour</span>
         <span className="ulx-col">Week</span>
         {models.map((m) => (
-          <span key={m.id} className="ulx-col truncate" title={`Weekly · ${m.name}`}>
-            {m.name}
-          </span>
+          <Tip key={m.id} label={`Weekly · ${m.name}`} side="top">
+            <span className="ulx-col truncate">{m.name}</span>
+          </Tip>
         ))}
         <span className="ulx-col ulx-col-end">Week ends</span>
         <span />
@@ -161,11 +162,14 @@ const AccountRow = memo(function AccountRow({ refs, multi, models, pending, open
         <span className="ulx-who" style={word ? { gridColumn: `2 / span ${2 + models.length}` } : undefined}>
           <span className="ulx-name truncate">{name}</span>
           {plan && <span className="ulx-plan truncate">{plan}</span>}
-          {age && (
-            <span className="ulx-age num" title={report?.readAt ? `Read ${exactTime(report.readAt)}` : undefined}>
-              {age} ago
-            </span>
-          )}
+          {age &&
+            (report?.readAt ? (
+              <Tip label={`Read ${exactTime(report.readAt)}`}>
+                <span className="ulx-age num">{age} ago</span>
+              </Tip>
+            ) : (
+              <span className="ulx-age num">{age} ago</span>
+            ))}
         </span>
         {word ? (
           <span className="ulx-word">{word}</span>
@@ -178,11 +182,14 @@ const AccountRow = memo(function AccountRow({ refs, multi, models, pending, open
             ))}
           </>
         )}
-        {!word && (
-          <span className="ulx-reset num" title={cells.ends ? `Week ends ${exactTime(cells.ends)}` : undefined}>
-            {shortUntil(cells.ends, now)}
-          </span>
-        )}
+        {!word &&
+          (cells.ends ? (
+            <Tip label={`Week ends ${exactTime(cells.ends)}`}>
+              <span className="ulx-reset num">{shortUntil(cells.ends, now)}</span>
+            </Tip>
+          ) : (
+            <span className="ulx-reset num" />
+          ))}
         <Icon name="caret-down" size={12} className="ulx-caret" />
         {warn && (
           <span className="ulx-pace">

@@ -252,12 +252,20 @@
 /* Where new chats with this agent start, when that is not the account in use: a quiet dot on the
    centre of the check's column. Never a second check: the menu has one, on the account in use. */
 .acs-next {
+  position: relative;
   display: block;
   width: 4px;
   height: 4px;
   margin: 0 5px;
   border-radius: var(--r-pill);
   background-color: var(--text-3);
+}
+
+/* The pointer finds its tooltip on the whole check column, not on the 4px dot alone. */
+.acs-next::after {
+  content: '';
+  position: absolute;
+  inset: -12px -5px;
 }
 
 .menu-item[data-highlighted] .acs-next {
@@ -937,7 +945,7 @@
 
 /* A row's figures in fixed columns, named once in the head over them: the 5-hour window, the
    tightest week for the model in use, then when the week ends (always the week: the 5-hour reset is
-   its cell's tooltip). Every column is the same in the short list, the long list and a group's head. */
+   said in the limits pane beside the menu). Every column is the same in the short list, the long list and a group's head. */
 .acs-tail {
   position: relative;
   display: inline-flex;
