@@ -48,7 +48,7 @@ describe('whole lines and whole cards at the fades', () => {
   });
 
   it('one scrim under which no word reads', () => {
-    expect(src('styles/base.css')).toContain('--scrim: rgb(0 0 0 / 0.95);');
+    expect(src('styles/base.css')).toContain('--scrim: rgb(0 0 0 / 0.89);');
   });
 });
 
