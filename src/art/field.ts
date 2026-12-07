@@ -2349,6 +2349,9 @@ export const IMAGE_DOT_FLOOR: readonly [number, number] = [0.12, 0.5];
 const DOT_A = IMAGE_DOT_FLOOR[0];
 const DOT_B = IMAGE_DOT_FLOOR[1];
 const DOT_K = 1 / (DOT_B - DOT_A);
+/** A picture's tone steps per dither step (GROUND_IMAGE_LEVELS over IMAGE_LEVELS), and its inverse. */
+const TONE_K = GROUND_IMAGE_LEVELS / IMAGE_LEVELS;
+const TONE_INV = IMAGE_LEVELS / GROUND_IMAGE_LEVELS;
 /** Tone levels of a pattern beside a chat's reading column. */
 export const GROUND_LEVELS = 12;
 const NONE: [number, number] = [1, 0];
@@ -2545,7 +2548,8 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
           }
           const s = m * lv;
           const n = BAYER[brow + (x & 7)] + 0.5;
-          let q = (((s + n) | 0) * 255) / s;
+          const inv = 255 / s;
+          let q = ((s + n) | 0) * inv;
           if (pic) {
             // A picture's dither gives way to its tone (the column's GROUND_IMAGE_LEVELS) across the reading column's
             // feather and in its darkest light: each cell's step eases from the dither's toward the tone's, so the
@@ -2554,8 +2558,8 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
             // often, a dark band down the feather.
             const share = (s <= DOT_A ? 0 : s >= DOT_B ? 1 : (s - DOT_A) * DOT_K) * (picX ? tones[x] : 1);
             if (share < 1) {
-              const st = m * GROUND_IMAGE_LEVELS;
-              const qt = (((st + n) | 0) * 255) / st;
+              // The same light in the tone's steps (a picture's `lv` is IMAGE_LEVELS): no second division.
+              const qt = ((s * TONE_K + n) | 0) * inv * TONE_INV;
               q = qt + (q - qt) * share;
             }
           }
