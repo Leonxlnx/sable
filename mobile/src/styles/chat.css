@@ -251,9 +251,12 @@ button.chat-work:active .chat-work-text {
   color: var(--text-4);
 }
 
+/* cook r15: from half strength, never from nothing. Word and clock are keyed by the word, so both enter again at every
+   change of step: from 0 the head stood without its line for some 8 ms a change, six changes in four seconds of a busy
+   turn (measured by the rig, `head line`), and a still that fell there showed a working chat with no work line. */
 @keyframes work-text-in {
   from {
-    opacity: 0;
+    opacity: 0.5;
     transform: translateY(3px);
   }
 }

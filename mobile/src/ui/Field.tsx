@@ -3,7 +3,7 @@ import type { ProviderId } from '@shared/protocol';
 import { onScreen, onScreenChange } from '@m/lib/screen';
 import { onSaver, saver } from '@m/lib/saver';
 import { across, acrossTint, BEAT_OVER_WORDS, hazeAt, hazeRise, hazeRiseUp, reach, SHEET_CELLS_UP, SHEET_LIGHT_UP, sheetCells, sheetTint, side } from '@m/lib/haze';
-import { axisLight, bandCell, bandInk, bandLight, barGlow, beatCell, calmRow, featherGain, footFade, footGain, gutter, hill, freeCell, freeReach, freeTint, freeVisible, FREE_GAP, rimCell, rimReach, groundCover, groundMix, inkRows, litRows, paneCells, underlight, type PaneBox } from '@m/lib/band';
+import { axisLight, axisSource, landBand, bandCell, bandInk, bandLight, barGlow, beatCell, calmRow, featherGain, footFade, footGain, gutter, hill, freeCell, freeReach, freeTint, freeVisible, FREE_GAP, rimCell, rimReach, groundCover, groundMix, inkRows, litRows, paneCells, underlight, type PaneBox } from '@m/lib/band';
 import { keyboardLift, onEdges, onKeyboard } from '@m/lib/keyboard';
 import { ridgeFree, ridgeImage, ridgeStep, ridgeThreshold, seedOf, type RidgeImage } from '@m/lib/ridge';
 
@@ -134,6 +134,8 @@ const LIFE: Record<BeatKind, number> = { send: 1.15, done: 1.3, pulse: 1.0, open
  * (the free ink shrank) is never held back.
  */
 export const FIELD_FRAME_MS = 30;
+/** cook r15: for this long after a send's press the field draws on every frame it is asked for (no `FIELD_FRAME_MS` wait). */
+export const SEND_URGENT_MS = 110;
 /** cook r14: the free ink over the bar is followed in steps of this many px (the cells keep 10 to 26 px under the content's end). */
 export const FREE_STEP = 16;
 
@@ -347,16 +349,23 @@ export function Field({
     let hillCols = new Float32Array(0);
     // cook r14: the controls' top edge on an `axis` screen (CSS px in the field's box; -1: none)
     let axisTop = -1;
+    // cook r15: and their lower edge (the calm lies round them only: lib/band.ts `calmRow`)
+    let axisEnd = -1;
     const axisEl = () => (live.current.axis ? (canvas.parentElement?.querySelector<HTMLElement>(live.current.axis) ?? null) : null);
     const axisOf = () => {
       const el = axisEl();
       if (!el) return -1;
       // (its first control's top: the block may be taller than what it holds)
       let top = Infinity;
+      let end = -Infinity;
       for (const c of Array.from(el.querySelectorAll<HTMLElement>('button, input, [role="button"]'))) {
         const r = c.getBoundingClientRect();
-        if (r.height > 0) top = Math.min(top, r.top);
+        if (r.height > 0) {
+          top = Math.min(top, r.top);
+          end = Math.max(end, r.bottom);
+        }
       }
+      axisEnd = Number.isFinite(top) ? Math.round(end - canvas.getBoundingClientRect().top) : -1;
       return Number.isFinite(top) ? Math.round(top - canvas.getBoundingClientRect().top) : -1;
     };
 
@@ -540,7 +549,7 @@ export function Field({
         footK = new Float32Array(rows);
         for (let y = 0; y < rows; y++) {
           footK[y] = footFade(box.height - (y + 0.5) * CELL);
-          const calm = axisTop < 0 ? 1 : calmRow(axisTop - (y + 0.5) * CELL);
+          const calm = axisTop < 0 ? 1 : calmRow(axisTop - (y + 0.5) * CELL, (y + 0.5) * CELL - axisEnd);
           for (let x = 0; x < cols; x++) paneK[y * cols + x] = calm;
         }
       }
@@ -564,7 +573,13 @@ export function Field({
             // brightest part, right under the keys)
             // cook r14: on an `axis` screen the light is a mound about the middle that falls to ink before the foot
             // (the indicator's dip pushed its hottest cells out into the corners, cut by the screen's edge)
-            if (onAxis) base[i] *= axisLight((x + 0.5) / cols) * footK[y];
+            // (cook r15: with a source low in the frame, `axisSource`, reaching the edge, `footFade`; on its side a band of
+            // its own along the bottom, `landBand`: the pool's distances left stray cells there)
+            if (onAxis) {
+              const up = 1 - (y + 0.5) / rows;
+              if (cols > rows) base[i] = y < cutRow ? 0 : landBand(up);
+              base[i] *= axisLight((x + 0.5) / cols) * axisSource((x + 0.5) / cols, up) * footK[y];
+            }
             else if (live.current.indicator) base[i] *= paneCells((x + 0.5) * CELL, (y + 0.5) * CELL, null, box.width, box.height) ** 1.5;
           }
           // two octaves of the grain, in square units (the bands keep their shape on any screen)
@@ -969,7 +984,9 @@ export function Field({
       // cook r14: no more often than every `FIELD_FRAME_MS` (the whole image and an urgent draw go at once); a frame
       // that is not due yet asks for the next one, so nothing asked for is lost
       const at = performance.now();
-      const due = whole || urgent || at - drawnAt >= FIELD_FRAME_MS - 1;
+      // (cook r15: a send's first `SEND_URGENT_MS` are urgent: the key gives and the wave starts in those frames, and a
+      // draw held back there was the one frame gap left at the press, 58 ms at 120 Hz)
+      const due = whole || urgent || (!!beat && beat.kind === 'send' && at - beat.at < SEND_URGENT_MS) || at - drawnAt >= FIELD_FRAME_MS - 1;
       if (!due) {
         raf = requestAnimationFrame(loop);
         return;
