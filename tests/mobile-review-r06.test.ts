@@ -61,6 +61,8 @@ vi.mock('@m/lib/band', async () => {
   return { ...m, paneCells: (...a: Parameters<typeof m.paneCells>) => (R.pane++, m.paneCells(...a)), bandLight: (...a: Parameters<typeof m.bandLight>) => (R.light++, m.bandLight(...a)) };
 });
 vi.mock('@m/lib/ridge', async () => await import('../mobile/src/lib/ridge'));
+// (cook r17: the send's first draw drawn ahead and split; Field.tsx imports it by the app's alias)
+vi.mock('@m/lib/field-press', async () => await import('../mobile/src/lib/field-press'));
 vi.mock('@m/lib/keyboard', () => ({
   keyboardLift: () => R.kb,
   onKeyboard: (fn: (l: number) => void) => (R.kbFns.add(fn), () => R.kbFns.delete(fn)),
@@ -99,6 +101,8 @@ vi.stubGlobal('performance', { now: () => clock });
 vi.stubGlobal('requestAnimationFrame', (f: (t: number) => void) => (frames.set(nextId, f), nextId++));
 vi.stubGlobal('cancelAnimationFrame', (id: number) => frames.delete(id));
 vi.stubGlobal('window', globalThis);
+// (cook r17: Field.tsx warms the send's first draw ahead when the person types: it listens on the document)
+vi.stubGlobal('document', { addEventListener: () => {}, removeEventListener: () => {} });
 vi.stubGlobal('matchMedia', () => ({ matches: false }));
 class NoObserver {
   constructor(_cb: () => void) {}
