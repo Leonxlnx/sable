@@ -455,6 +455,20 @@ export function groundBand(x: number, y: number, aspect: number): number {
   return b > arm ? b : arm;
 }
 
+/**
+ * The bloom's top is a soft hill, never one flat arc (round 19): three times as wide as tall, its ellipse put a
+ * straight top on the light over a short answer, and the dither's threshold drew it as a line (r35 S03b and S06b: a
+ * soft green rectangle with a straight top at y 590). Above its centre its height at `ex` (-1..1 across it) is the
+ * ellipse's times this: a broad crest over the middle, falling to a low shoulder at three fifths of the way out, the
+ * ends a little over it, mirrored about the centre as the ground is. `BLOOM_HILL` is how far the crest rises over the
+ * plain ellipse. (A narrower wave, 2.5 turns across, stood as a spike on a flat top.)
+ */
+export const BLOOM_HILL = 0.24;
+export function bloomHill(ex: number): number {
+  const a = ex < 0 ? -ex : ex;
+  return 1 + BLOOM_HILL * fcos(a * Math.PI * 1.6);
+}
+
 /** How much of its saturation a picture gives up when it is drawn in its own colours. */
 export const IMAGE_CALM = 0.25;
 
@@ -1190,7 +1204,8 @@ export class Field {
       this.blC = Math.cos(tilt);
       this.blS = Math.sin(tilt);
     }
-    this.blReach = Math.sqrt(bl[1] * bl[1] * this.blC * this.blC + bl[4] * bl[4] * this.blS * this.blS);
+    // Its crest rises BLOOM_HILL over the plain ellipse (`bloomHill`).
+    this.blReach = Math.sqrt(bl[1] * bl[1] * this.blC * this.blC + bl[4] * bl[4] * this.blS * this.blS) * (1 + BLOOM_HILL);
     if (Math.abs(to - bl[2]) < 0.004) bl[2] = to;
     else {
       bl[2] += (to - bl[2]) * kq;
@@ -1594,7 +1609,9 @@ export class Field {
     if (dy > this.blReach || dy < -this.blReach) return 0;
     const dx = px - this.aspect * 0.5 - bl[3];
     const ex = (dx * this.blC + dy * this.blS) / bl[4];
-    const ey = (dy * this.blC - dx * this.blS) / bl[1];
+    let ey = (dy * this.blC - dx * this.blS) / bl[1];
+    // Above its centre the top is a soft hill (bloomHill), never a straight edge.
+    if (ey < 0 && ex > -1 && ex < 1) ey /= bloomHill(ex);
     const q = 1 - ex * ex - ey * ey;
     return q > 0 ? q : 0;
   }

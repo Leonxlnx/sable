@@ -95,7 +95,10 @@ it('renders the stopped checkpoint, the resumed live clock and the opened Worked
   try {
     const opened = render();
     expect(opened).toContain('Worked 56s');
-    expect(opened).toContain('<span class="work-word">Worked </span>45s');
+    // Round 19 (desk-r19.test.ts): one level in, a run of one row opens straight to that row, no line over it.
+    expect(opened).not.toContain('<span class="work-word">Worked </span>45s');
+    expect((opened.match(/collapse tl-steps/g) ?? []).length).toBeGreaterThanOrEqual(2);
+    // A run of two rows (the notice and the thought) keeps its line.
     expect(opened).toContain('Thought for 10s');
   } finally {
     state.open = false;

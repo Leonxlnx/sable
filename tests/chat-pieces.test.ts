@@ -68,8 +68,8 @@ describe('fades', () => {
     expect(shade).toContain('pointer-events: none');
     expect(shade).not.toMatch(/mask|animation|will-change/);
     // Never wider than the stage: a column-wide solid foot darkened a narrow stage's gutters edge to edge. And over the
-    // column alone since round 18, its sides gone 24 px past it (desk-r18.test.ts): no capsule's ends over the band.
-    expect(shade).toContain('width: min(calc(var(--column) + 48px), 100%)');
+    // column alone since round 18, its sides gone 6 px past it since round 19 (desk-r19.test.ts): no capsule's ends.
+    expect(shade).toContain('width: min(calc(var(--column) + 12px), 100%)');
     // It comes and goes by a short fade of its opacity (a transition on the compositor), hidden once gone.
     expect(shade).toContain('opacity: 0');
     expect(shade).toMatch(/transition:\s*opacity 140ms var\(--ease\),\s*visibility 0s linear 140ms;/);
@@ -79,7 +79,7 @@ describe('fades', () => {
     // height and no ring of ink lies round the pill.
     const solid = Number(/linear-gradient\(to top, var\(--sheet\) (\d+)px/.exec(shade)?.[1]);
     expect(solid).toBeGreaterThanOrEqual(46 + 4);
-    expect(shade).toContain('transparent 74px) 50% 100% / calc(100% - 48px) 76px no-repeat');
+    expect(shade).toContain('transparent 74px) 50% 100% / calc(100% - 12px) 76px no-repeat');
     expect(shade).not.toMatch(/ellipse \d+px \d+px at 50%/);
     // Only away from the end, and no element with an animation of its own over the scroller.
     expect(rule(css, '.tl[data-away]::after')).toContain('visibility: visible');
@@ -320,7 +320,7 @@ describe('time and light', () => {
     expect(read('src/features/timeline/timeline.css')).not.toContain('.tl-item > .stamp');
   });
 
-  it('the ground has no bloom while the chat waits on the person, as the field has none', () => {
-    expect(read('src/features/session/SessionView.tsx')).toContain("const bloom = status === 'awaiting' ? null : bloomOf(");
+  it('the ground has no void bloom while the chat waits on the person: only the light under a risen card (round 19)', () => {
+    expect(read('src/features/session/SessionView.tsx')).toContain("const bloom = status === 'awaiting' ? seatBloom(seat, reading) : bloomOf(");
   });
 });

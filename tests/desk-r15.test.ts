@@ -67,9 +67,10 @@ describe('"Show all" on a plan', () => {
     const at = css.indexOf('.pc-plan > .pc-fade[data-row]');
     expect(at).toBeGreaterThan(0);
     const rule = css.slice(at, css.indexOf('}', at));
-    expect(rule).toContain('height: 70px');
-    // Solid in the well’s lowest 32 px: the 22 px button, 3 px over the edge, and its air stand on ink.
-    expect(rule).toMatch(/#000\) 54%\)/);
+    // Solid in the well’s lowest 32 px at least (more where a line would be cut, desk-r19.test.ts): the 22 px button,
+    // 3 px over the edge, and its air stand on ink, under a 38 px fade.
+    expect(rule).toContain('height: calc(var(--pc-row, 32px) + 38px)');
+    expect(rule).toMatch(/#000\) 38px\)/);
     expect(read('src/features/prompts/PermissionCard.tsx')).toContain('data-row={(expand && more && !whole) || undefined}');
   });
 });

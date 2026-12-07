@@ -856,7 +856,8 @@ describe('the whole stage carries the field (round 8)', () => {
     const v = voidOf(300, 760, 880)!;
     const [y, ry, , , rx] = bloomOf(v, false)!;
     expect(y).toBeLessThan(v.y - v.h / 2 + ry);
-    expect(rx).toBeGreaterThan(3 * ry);
+    // About three times as wide as tall (round 19: 2.9 at 208 px, its top a skyline, desk-r19.test.ts).
+    expect(rx).toBeGreaterThan(2.8 * ry);
   });
 
   it('the waiting tone is an amber light: the token’s hue where it is clear, warmer (less green) as it dims, never olive; and its cells beside the column are fewer and clearer', async () => {

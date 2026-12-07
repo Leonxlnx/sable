@@ -1,5 +1,5 @@
 import { emptyIndex } from '@/state/revision';
-import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { cloneElement, memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react';
 import type { NoticeItem, ThinkingItem, TimelineItem, ToolItem } from '@shared/protocol';
 import { hasWork } from '@shared/work-label';
 import { Tiles } from '@/art/Logo';
@@ -716,6 +716,13 @@ const SegmentView = memo(function SegmentView({ seg, turn, after, cap, index, pl
   // Nothing to do yet, or the agent is saying something: the live line waits at the end for its run.
   if (live && (!flow.length || flow[flow.length - 1].kind !== 'steps'))
     out.push(<RunPiece key={`w${ord}`} run={null} from={flow.length ? null : seg.lead} until={null} head={false} live first={!flow.length} settled={false} open={false} multi={multi} nest={false} seg={seg} onToggle={onToggle} />);
+  // The opened block's guide ends at the last row it holds, not at that piece's foot (r35 G-oversize-steps: it ran
+  // 25 px past "1 step" and stopped in the air over the answer): the last nested piece before one that is not says so.
+  for (let i = 0; i < out.length; i++) {
+    const p = (out[i] as ReactElement<{ nest?: boolean; multi?: boolean; head?: boolean }>).props;
+    const nested = (q: typeof p | undefined) => !!q?.nest && (q.multi === undefined || (!!q.multi && !q.head));
+    if (nested(p) && !nested((out[i + 1] as ReactElement<typeof p> | undefined)?.props)) out[i] = cloneElement(out[i] as ReactElement<{ end?: boolean }>, { end: true });
+  }
   return <>{out}</>;
 });
 
@@ -726,18 +733,18 @@ const SegmentView = memo(function SegmentView({ seg, turn, after, cap, index, pl
  * it, so a note that turns out the answer is not made again. `tail`: a nod said after the answer
  * ("Committed."), in view under it as a quiet last line.
  */
-const TextPiece = memo(function TextPiece({ id, open, nest, answer, tail }: { id: string; open: boolean; nest: boolean; answer: boolean; tail: boolean }) {
+const TextPiece = memo(function TextPiece({ id, open, nest, answer, tail, end }: { id: string; open: boolean; nest: boolean; answer: boolean; tail: boolean; end?: boolean }) {
   return (
-    <Collapse open={open} className={`tl-fold fold-text${nest ? ' nest' : ''}${tail ? ' fold-tail' : ''}`}>
+    <Collapse open={open} className={`tl-fold fold-text${nest ? ' nest' : ''}${tail ? ' fold-tail' : ''}${end ? ' rail-end' : ''}`}>
       <ItemRow id={id} answer={answer} mid={!answer} />
     </Collapse>
   );
 });
 
 /** A notification the agent took up while it worked ("Agent finished"): one more line of the turn's story, folded with it. */
-const LeadPiece = memo(function LeadPiece({ id, open, nest }: { id: string; open: boolean; nest: boolean }) {
+const LeadPiece = memo(function LeadPiece({ id, open, nest, end }: { id: string; open: boolean; nest: boolean; end?: boolean }) {
   return (
-    <Collapse open={open} className={`tl-fold fold-lead${nest ? ' nest' : ''}`}>
+    <Collapse open={open} className={`tl-fold fold-lead${nest ? ' nest' : ''}${end ? ' rail-end' : ''}`}>
       <ItemRow id={id} />
     </Collapse>
   );
@@ -778,6 +785,8 @@ interface RunProps {
   seg?: Segment;
   /** Given to the head only. */
   turn?: TurnGroup;
+  /** The last nested piece before what is not: the opened block's guide ends at its last row. */
+  end?: boolean;
   onToggle: () => void;
 }
 
@@ -786,23 +795,26 @@ interface RunProps {
  * ("Run the tests · 12s · 2 steps") through the closed checkpoint ("Worked 45s · 5 steps") to its
  * place in the finished turn's fold; on the turn's first run the line then reads the whole turn.
  */
-const RunPiece = memo(function RunPiece({ run, from, until, cap, head, live, first, settled, open, multi, nest, seg, turn, onToggle }: RunProps) {
+const RunPiece = memo(function RunPiece({ run, from, until, cap, head, live, first, settled, open, multi, nest, seg, turn, end, onToggle }: RunProps) {
   const { sessionId } = useTimeline();
   const [runOpen, setRunOpen] = useFold(foldKey(sessionId, run?.key ?? '', 'run'), false);
   const toggleRun = useCallback(() => setRunOpen(!runOpen), [setRunOpen, runOpen]);
   const total = head && settled;
   // A single run opens straight to its steps: no line of its own inside the fold.
   const bare = settled && !multi;
-  const stepsOpen = settled ? open && (bare || runOpen) : runOpen;
+  // One level in, a run of one row opens straight to that row: its line only said again what the row says ("1 step"
+  // over one step, "Thought for 1s" over "Thought 1s", r35 G-oversize-steps). The row stands in the line's place.
+  const single = settled && multi && !!run && run.ids.length === 1;
+  const stepsOpen = settled ? open && (bare || single || runOpen) : runOpen;
   const inside = nest && multi;
   const mode: LineMode = total ? 'total' : live ? 'live' : 'run';
   return (
-    <Collapse open={head || !settled || open} className={`tl-fold fold-run${inside && !head ? ' nest' : ''}`}>
+    <Collapse open={head || !settled || open} className={`tl-fold fold-run${inside && !head ? ' nest' : ''}${end && inside && !head ? ' rail-end' : ''}`}>
       <div className="seg-work">
-        {!(bare && nest && !head) && (
+        {!(bare && nest && !head) && !(single && !head) && (
           <WorkHead mode={mode} run={run} from={from} until={until} cap={cap} first={first} seg={seg} turn={turn} open={total ? open : stepsOpen} onToggle={total ? onToggle : run ? toggleRun : undefined} />
         )}
-        {head && run && (
+        {head && run && !single && (
           <Collapse open={open && multi} className="tl-fold fold-run nest">
             <WorkHead mode="run" run={run} from={from} until={until} cap={cap} first={false} open={stepsOpen} onToggle={toggleRun} />
           </Collapse>

@@ -12,7 +12,7 @@ import { ConversationFind } from './FindBar';
 import { useStaged } from './staged';
 import { useAhead } from '@/app/ahead';
 import { dockTop } from './dock-top';
-import { bloomOf, useVoid } from './void';
+import { bloomOf, seatBloom, useSeat, useVoid } from './void';
 import './session.css';
 
 /**
@@ -120,9 +120,10 @@ export function SessionLight({ sessionId }: { sessionId: string }) {
 
   // A short conversation leaves the stage empty under it: a low light of the ground's own cells there.
   const empty = useVoid(sessionId);
-  // Not while the chat waits on the person: the field drops its bloom then (Backdrop), and the screen's
-  // mask over it alone drew the hairlines with no cells under them.
-  const bloom = status === 'awaiting' ? null : bloomOf(empty, status === 'running' || status === 'starting', reading);
+  // While the chat waits on the person the void's light goes (the screen's mask over it alone drew the hairlines with
+  // no cells under them); a card that has risen to its turn gets the waiting light under its foot instead (seatBloom).
+  const seat = useSeat(sessionId);
+  const bloom = status === 'awaiting' ? seatBloom(seat, reading) : bloomOf(empty, status === 'running' || status === 'starting', reading);
 
   if (!provider || !status) return null;
   return (

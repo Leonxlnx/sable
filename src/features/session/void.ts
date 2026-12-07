@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore, type RefObject } from 'react';
+import { BLOOM_HILL } from '@/art/field';
 
 /**
  * The empty part of a short conversation: the stage between its last line and the composer. The chat's
@@ -21,17 +22,20 @@ export const BLOOM_CLEAR = 72;
  * and 186 px, was 0.4 and 150, so a short answer stands over a light that rises softly from the dock; still three times
  * as wide as it is tall, and its top 72 px under the last line). Round 18 (the r31 critic: 300 to 600 px of flat ink over
  * the band in a chat at rest): a share of 0.6 under the same cap (three times as wide as tall, never round), and a little
- * more let through (`BLOOM_DEPTH`), only where no words stand.
+ * more let through (`BLOOM_DEPTH`), only where no words stand. Round 19 (the r35 critic: the light lives in the bottom
+ * 150 px, a soft rectangle with a straight top in S03b and S06b): 0.64 of the room up to 208 px, a little wider
+ * (`BLOOM_WIDE`, still about three times as wide as tall), and its top a soft skyline whose crest rises `BLOOM_HILL`
+ * over the ellipse (art/field.ts `bloomHill`); the crest, not the ellipse, keeps `BLOOM_CLEAR` under the last line.
  */
-export const BLOOM_LOW = 0.6;
-export const BLOOM_RY = 186;
+export const BLOOM_LOW = 0.64;
+export const BLOOM_RY = 208;
 /**
  * Its centre right of the column's middle and its horizontal radius, as shares of the column's width. Centred since
  * round 14: shifted right and tilted it lit the dock's row a sixth brighter on the right (r21 D03 0.85, D03e 0.88 left
  * to right), the one lean left on a stage whose ground is now read mirrored (field.ts `mirrorX`).
  */
 export const BLOOM_SHIFT = 0;
-export const BLOOM_WIDE = 0.74;
+export const BLOOM_WIDE = 0.8;
 /** Where its centre stands over the void's lower edge (the dock's top), in its own vertical radii. */
 export const BLOOM_SEAT = 0.5;
 /** Its tilt in degrees: none since round 14 (it followed the band's low arm, gone since round 13); wide and low, it
@@ -60,10 +64,10 @@ export function voidOf(end: number, foot: number, height: number): Void | null {
   return { y: Math.round(height - foot + h / 2), h };
 }
 
-/** How far a tilted ellipse reaches up from its centre. */
+/** How far a tilted ellipse reaches up from its centre, its skyline's crest counted (art/field.ts `bloomHill`). */
 export const bloomReach = (rx: number, ry: number, tilt = BLOOM_TILT) => {
   const t = (tilt * Math.PI) / 180;
-  return Math.sqrt(ry * ry * Math.cos(t) ** 2 + rx * rx * Math.sin(t) ** 2);
+  return Math.sqrt(ry * ry * Math.cos(t) ** 2 + rx * rx * Math.sin(t) ** 2) * (1 + BLOOM_HILL);
 };
 
 /**
@@ -84,6 +88,58 @@ export function bloomOf(v: Void | null, working: boolean, column = 760): readonl
   // that the tilted ellipse's top edge comes nearer the last line than the clear line.
   const y = Math.round(Math.min(top - bloomReach(rx, ry), v.y - v.h / 2 + ry * BLOOM_SEAT));
   return [y, Math.round(ry), k, Math.round(column * BLOOM_SHIFT), Math.round(rx), BLOOM_TILT];
+}
+
+/**
+ * A card that waits and has risen to its turn (prompts/seat.ts) leaves the stage between its foot and the composer's
+ * stack empty, and the light that says "waiting on you" stood under the composer, 170 to 280 px below the card, on
+ * flat ink (r35 X-question, S03, S06). Round 19: the ground puts a low light of its own cells there, in the waiting
+ * tone, rising from behind the composer's top to `SEAT_REACH` of the way to the card's foot (its crest counted): never
+ * behind the card's words, never on its rim. Both in layout pixels over the stage's lower edge.
+ */
+export interface Seat {
+  /** The composer's stack's top. */
+  stack: number;
+  /** The risen card's foot, as it is drawn. */
+  foot: number;
+}
+export const SEAT_REACH = 0.94;
+/** Under this much room between the stack and the card there is no light of its own (the band under the dock does). */
+export const SEAT_MIN = 48;
+/** How much of the light beside the column it lets through at its centre. */
+export const SEAT_DEPTH = 0.75;
+
+/** `DitherField`'s `bloom` for a risen waiting card (see `bloomOf`), or null. Pure. */
+export function seatBloom(seat: Seat | null, column = 760): readonly [number, number, number, number, number, number] | null {
+  if (!seat) return null;
+  const room = seat.foot - seat.stack;
+  if (!(room >= SEAT_MIN)) return null;
+  // Centred on the stack's top: its lower half lies behind the composer's glass, where the waiting light already is.
+  const ry = (room * SEAT_REACH) / (1 + BLOOM_HILL);
+  return [Math.round(seat.stack), Math.round(ry), SEAT_DEPTH, 0, Math.round(column * BLOOM_WIDE), 0];
+}
+
+const seats = new Map<string, Seat>();
+const seatHeard = new Set<() => void>();
+
+/** A risen card says where it stands (null: it stands on the stack, or has gone). */
+export function saySeat(id: string, s: Seat | null) {
+  const was = seats.get(id);
+  if (s ? was && Math.abs(was.stack - s.stack) < 1 && Math.abs(was.foot - s.foot) < 1 : !was) return;
+  if (s) seats.set(id, s);
+  else seats.delete(id);
+  seatHeard.forEach((f) => f());
+}
+
+/** Where one chat's risen card stands (null: none). */
+export function useSeat(id: string): Seat | null {
+  return useSyncExternalStore(
+    (f) => {
+      seatHeard.add(f);
+      return () => seatHeard.delete(f);
+    },
+    () => seats.get(id) ?? null,
+  );
 }
 
 /**

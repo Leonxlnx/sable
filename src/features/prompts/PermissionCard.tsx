@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { FileDiff, PermissionOption, PermissionRequest } from '@shared/protocol';
 import { CodeBlock } from '@/components/CodeBlock';
 import { DiffView } from '@/components/DiffView';
@@ -14,6 +14,7 @@ import { usePromptKeys } from './keys';
 import { answerOrder, optionKeys } from '@/features/triage/deck';
 import { selfIcon } from '@/features/self/icons';
 import { selfAskShown } from '@shared/self-ask';
+import { rowCut, ROW_MIN } from './row-cut';
 
 
 /** One labelled value. Code (commands, patterns) is set in the code font; a path is a label in the UI font. */
@@ -39,14 +40,18 @@ export function FadeScroll({ className, children, expand, onEnd }: { className: 
   const [more, setMore] = useState(false);
   // `expand`: while more is below, "Show all" on the fade lets the well take the card's own height.
   const [whole, setWhole] = useState(false);
+  // The row of ink "Show all" stands in begins between two lines, never through one (row-cut.ts).
+  const [row, setRow] = useState(ROW_MIN);
   const measure = useCallback(() => {
     const el = ref.current;
     if (!el) return;
     const end = el.scrollHeight - el.clientHeight - el.scrollTop <= 2;
     setMore(!end);
+    // Read at the well's top (as it opens): the lines are read where the row would cut. Scrolled, the row keeps its height.
+    if (expand && !end && el.scrollTop < 1) setRow(rowCut(el));
     // Read to its end (or short enough to stand whole): the card may let its allow go.
     if (end) onEnd?.();
-  }, [onEnd]);
+  }, [onEnd, expand]);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -62,7 +67,7 @@ export function FadeScroll({ className, children, expand, onEnd }: { className: 
     <div ref={ref} className={className} onScroll={measure} data-whole={whole || undefined} tabIndex={expand ? -1 : undefined}>
       {children}
       {/* With "Show all" the fade ends in a row of the well's own ink the button stands in: no line stands under it. */}
-      <div className="pc-fade" data-on={more || undefined} data-row={(expand && more && !whole) || undefined} aria-hidden />
+      <div className="pc-fade" data-on={more || undefined} data-row={(expand && more && !whole) || undefined} style={expand ? ({ '--pc-row': `${row}px` } as CSSProperties) : undefined} aria-hidden />
       {expand && more && !whole && (
         <button
           type="button"
