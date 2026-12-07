@@ -207,6 +207,7 @@ describe('the follow moves at the stream own pace (cook r09, M06)', () => {
     expect(chat).toContain('put(sc, anchor.current.top + (sc.scrollHeight - anchor.current.h));');
     expect(chat).toContain('put(sc, sc.scrollHeight);');
     expect(chat).toContain('if (to !== null) put(sc, to);');
-    expect(chat).toContain('if (!smooth) travel.current.wrote = el.scrollTop;');
+    // (cook r12: and the stream's head is told of the offset, lib/whole-lines.ts `streamInk`)
+    expect(chat).toMatch(/if \(!smooth\) \{\s*travel\.current\.wrote = el\.scrollTop;\s*headHook\.current\(travel\.current\.wrote\);/);
   });
 });
