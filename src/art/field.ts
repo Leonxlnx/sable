@@ -2334,11 +2334,12 @@ const LEVELS = 4;
 /** Tone levels of an image drawn as a chat's ground. */
 export const GROUND_IMAGE_LEVELS = 32;
 /**
- * Tone levels of a picture on a full stage: at 32 the ordered pattern stood over a photo as a lattice,
- * a screen door; at this many a cell differs from its neighbour by two steps of 255, and the picture
- * is tone in cells with no grid to see.
+ * Tone levels of a picture in the Dither style on a full stage: the pattern's own few and two more, so the
+ * picture is visibly dithered as a pattern is (the owner, 7 Dec: at 128 levels and fine smoothed cells the
+ * Dither style showed no dither on a picture at all; Soft is the picture without cells). Behind a chat's
+ * reading column it is tone as a pattern's ground is there (`Field.levelsAt`).
  */
-export const IMAGE_LEVELS = 128;
+export const IMAGE_LEVELS = 8;
 /** Tone levels of a pattern beside a chat's reading column. */
 export const GROUND_LEVELS = 12;
 const NONE: [number, number] = [1, 0];
@@ -2408,7 +2409,10 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
       const levels = look.full ? (field.hasImage ? IMAGE_LEVELS : look.column ? GROUND_LEVELS : LEVELS + 2) : LEVELS;
       // Behind a reading column a pattern is tone too (Field.levelsAt): per column of cells.
       const byX = look.full && !!look.column && !field.hasImage;
-      if (byX) {
+      // A picture beside a reading column: dithered beside it, tone behind the text (the same per-column
+      // levels, none of a pattern's weave, wait or bloom steps).
+      const picX = look.full && !!look.column && field.hasImage;
+      if (byX || picX) {
         if (tones.length < w) tones = new Float32Array(w);
         for (let x = 0; x < w; x++) tones[x] = field.levelsAt(((x + 0.5) / w) * aspect, levels);
       }
@@ -2515,7 +2519,7 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
             continue;
           }
           // Light above the ground is never negative, so truncation is the floor.
-          let lv = bloomRow ? field.bloomLevels(((x + 0.5) / w) * aspect, py, tones[x], levels) : byX ? tones[x] + (levels - tones[x]) * footK : rowLv;
+          let lv = bloomRow ? field.bloomLevels(((x + 0.5) / w) * aspect, py, tones[x], levels) : byX ? tones[x] + (levels - tones[x]) * footK : picX ? tones[x] : rowLv;
           // Faint light in finer steps (FAINT_STEPS): the same mean, a dim weave in place of a checker of holes.
           if (byX) {
             // ditherSteps, its common case written out (no wait): this loop runs for every cell of the stage.
@@ -2874,7 +2878,8 @@ const FRAME_MS: Record<DitherTexture, number> = { dither: 60, ascii: 110, halfto
 /** The soft image redraws a stage-sized picture each frame; it moves so slowly that ~12 fps is plenty. */
 const SOFT_IMAGE_MS = 84;
 
-function makeRenderer(surface: Surface, texture: DitherTexture, image: boolean): Renderer | null {
+/** The renderer of a texture (exported for tests/backdrop-fx.test.ts, which runs it on a fake canvas). */
+export function makeRenderer(surface: Surface, texture: DitherTexture, image: boolean): Renderer | null {
   if (texture === 'ascii' || texture === 'halftone') return asciiRenderer(surface, texture);
   if (texture === 'soft' && image) return softImageRenderer(surface);
   return ditherRenderer(surface, texture === 'soft');
