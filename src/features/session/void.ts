@@ -103,11 +103,11 @@ export interface Seat {
   /** The risen card's foot, as it is drawn. */
   foot: number;
 }
-export const SEAT_REACH = 0.82;
+export const SEAT_REACH = 0.94;
 /** Under this much room between the stack and the card there is no light of its own (the band under the dock does). */
 export const SEAT_MIN = 48;
 /** How much of the light beside the column it lets through at its centre. */
-export const SEAT_DEPTH = 0.62;
+export const SEAT_DEPTH = 0.75;
 
 /** `DitherField`'s `bloom` for a risen waiting card (see `bloomOf`), or null. Pure. */
 export function seatBloom(seat: Seat | null, column = 760): readonly [number, number, number, number, number, number] | null {

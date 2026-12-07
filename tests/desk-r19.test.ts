@@ -96,8 +96,8 @@ describe('the waiting light reaches the card that waits', () => {
     const [y, ry, k, shift, rx, tilt] = b;
     expect(y).toBe(113);
     // Its crest (the skyline's, BLOOM_HILL) stops short of the card's foot: no glow on its rim.
-    expect(y + bloomReach(rx, ry, tilt)).toBeLessThan(277 - 20);
-    expect(y + bloomReach(rx, ry, tilt)).toBeGreaterThan(277 - 50);
+    expect(y + bloomReach(rx, ry, tilt)).toBeLessThan(277 - 4);
+    expect(y + bloomReach(rx, ry, tilt)).toBeGreaterThan(277 - 24);
     expect(k).toBeCloseTo(SEAT_DEPTH);
     expect(shift).toBe(0);
     expect(rx).toBeGreaterThan(3 * ry);
