@@ -2366,6 +2366,22 @@ function litColumns(field: Field, py: number, aspect: number, cols: number, sp: 
   return [a < 0 ? 0 : a, b > cols - 1 ? cols - 1 : b];
 }
 
+/** The most device pixels a still picture's canvas holds (a 4K screen's and a cell over); past it its cells are fewer pixels. */
+export const PICTURE_MAX_PX = 4096 * 2304;
+
+/**
+ * Device pixels per cell on the canvas of a still picture in the Dither style: the cell as the screen draws it,
+ * whole, so the canvas is the screen's own size and nothing scales it. A pattern's canvas holds one pixel per
+ * cell and the page scales it up (`image-rendering: pixelated`), which a canvas drawn in the worker does not
+ * always get: home's picture stood bilinear-smoothed at every size (flat neighbours 0.40 of pairs, 1,770 colours
+ * in a 300 x 200 crop, against 0.88 and 238 in a chat), whatever the canvas's `image-rendering` said.
+ */
+export function pictureScale(cell: number, dpr: number, cols: number, rows: number): number {
+  const k = Math.max(1, Math.round(cell * Math.min(3, Math.max(1, dpr || 1))));
+  const fit = Math.floor(Math.sqrt(PICTURE_MAX_PX / Math.max(1, cols * rows)));
+  return Math.max(1, Math.min(k, fit));
+}
+
 /** `soft`: the same field without quantization (a whisper of ordered noise keeps gradients from banding). */
 function ditherRenderer(el: Surface, soft = false): Renderer | null {
   // One canvas may move between renderers (a texture change), so every renderer asks for the same context.
@@ -2374,6 +2390,12 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
   let w = 0;
   let h = 0;
   let image: ImageData | null = null;
+  /** Device pixels per cell a still picture is drawn at (`pictureScale`), and what the canvas holds per cell now. */
+  let deep = 1;
+  let k = 1;
+  /** A still picture's cells, one pixel each, drawn up onto the canvas `k` pixels a cell with no smoothing. */
+  let small: Surface | null = null;
+  let sctx: Ctx | null = null;
   const c = new Float32Array(4);
   const sp = new Float32Array(2);
   let coarse = new Float32Array(0);
@@ -2383,10 +2405,13 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
   let whole = false;
   return {
     resize(m) {
-      const { cols, rows } = ditherLayout(m.width, m.height, m.cell, m.cap);
-      if (cols === w && rows === h) return;
+      const { cell, cols, rows } = ditherLayout(m.width, m.height, m.cell, m.cap);
+      const d = pictureScale(cell, m.dpr, cols, rows);
+      if (cols === w && rows === h && d === deep) return;
       w = cols;
       h = rows;
+      deep = d;
+      k = 1;
       el.width = w;
       el.height = h;
       image = ctx.createImageData(w, h);
@@ -2396,6 +2421,20 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
       if (!image) return false;
       const aspect = w / h;
       field.step(look, now, aspect);
+      // A still picture fills the canvas at the screen's own pixels (`pictureScale`); anything that moves keeps
+      // one pixel per cell (a frame of a moving field costs what it did).
+      let want = !soft && field.hasImage && !field.overlaying ? deep : 1;
+      if (want > 1 && (!small || small.width !== w || small.height !== h)) {
+        small = scratch(w, h);
+        sctx = context(small);
+      }
+      if (!sctx) want = 1;
+      if (want !== k) {
+        k = want;
+        el.width = w * k;
+        el.height = h * k;
+        whole = false;
+      }
       const lut = field.lut;
       const r0 = lut[0];
       const g0 = lut[1];
@@ -2569,8 +2608,17 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
           data[o + 3] = 255;
         }
       }
-      if (!span) ctx.putImageData(image, 0, 0);
-      else if (yb >= ya) ctx.putImageData(image, 0, 0, 0, ya, w, yb - ya + 1);
+      const y0 = span ? ya : 0;
+      const n = span ? yb - ya + 1 : h;
+      if (k > 1 && small && sctx) {
+        if (n > 0) {
+          sctx.putImageData(image, 0, 0, 0, y0, w, n);
+          // Set on every draw: a canvas's state resets with its size.
+          ctx.imageSmoothingEnabled = false;
+          ctx.drawImage(small, 0, y0, w, n, 0, y0 * k, w * k, n * k);
+        }
+      } else if (!span) ctx.putImageData(image, 0, 0);
+      else if (n > 0) ctx.putImageData(image, 0, 0, 0, ya, w, n);
       whole = true;
       return true;
     },

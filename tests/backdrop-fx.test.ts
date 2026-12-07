@@ -69,10 +69,20 @@ describe('every texture covers its box', () => {
 describe('a picture in the Dither style is dithered', () => {
   // A picture of one even grey (the fake canvas): whatever differs between neighbouring cells is the dither.
   let grey = 150;
+  /** The cells the renderer last wrote, on whichever canvas it wrote them (a still picture: its own small one). */
+  let frame: { data: Uint8ClampedArray; width: number; height: number } | null = null;
+  const put = (img: { data: Uint8ClampedArray; width: number; height: number }) => {
+    frame = { data: img.data.slice(), width: img.width, height: img.height };
+  };
   class FakeCanvas {
     constructor(public width: number, public height: number) {}
     getContext() {
-      return { imageSmoothingQuality: 'low', drawImage() {}, getImageData: (_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4).fill(grey) }) };
+      return {
+        imageSmoothingQuality: 'low',
+        drawImage() {},
+        putImageData: put,
+        getImageData: (_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4).fill(grey) }),
+      };
     }
   }
   const had = (globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas;
@@ -90,13 +100,18 @@ describe('a picture in the Dither style is dithered', () => {
    * the column is the app's own for a window `W` wide (the stage is the window less the sidebar and its margin):
    * the reading column with its air, and the feather that stage's flank gets (40 px at 1280, 190 at 1920).
    */
-  const draw = (column: boolean, W = 1440, H = 900) => {
+  /** What the last `draw` did to the canvas the page shows: its size, and how the cells were drawn onto it. */
+  let shown: { width: number; height: number; blits: { smooth: boolean; args: number[] }[] } = { width: 0, height: 0, blits: [] };
+  const draw = (column: boolean, W = 1440, H = 900, dpr = 1, cell = 6, image = true) => {
     const col = groundColumn(READING_COLUMN, true, false, W - 293);
-    let frame: { data: Uint8ClampedArray; width: number; height: number } | null = null;
+    frame = null;
+    const blits: { smooth: boolean; args: number[] }[] = [];
     const ctx = {
+      imageSmoothingEnabled: true,
       createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4), width: w, height: h }),
-      putImageData: (img: { data: Uint8ClampedArray; width: number; height: number }) => {
-        frame = { data: img.data.slice(), width: img.width, height: img.height };
+      putImageData: put,
+      drawImage(...a: unknown[]) {
+        blits.push({ smooth: ctx.imageSmoothingEnabled, args: a.slice(1) as number[] });
       },
     };
     const surface = { width: 0, height: 0, getContext: () => ctx } as unknown as HTMLCanvasElement;
@@ -115,12 +130,13 @@ describe('a picture in the Dither style is dithered', () => {
       ...(column ? { column: [col[0] / 2 / H, col[1] / H, col[2], col[3] / H, col[4]] as [number, number, number, number, number] } : null),
     };
     const field = new Field(look);
-    field.setImage({ width: 1600, height: 900 } as unknown as CanvasImageSource & { width: number; height: number });
+    if (image) field.setImage({ width: 1600, height: 900 } as unknown as CanvasImageSource & { width: number; height: number });
     for (let t = 0; t <= 3000; t += 50) field.step(look, t, aspect);
-    const r = makeRenderer(surface, 'dither', true)!;
-    r.resize({ width: W, height: H, dpr: 1, cell: 6 });
+    const r = makeRenderer(surface, 'dither', image)!;
+    r.resize({ width: W, height: H, dpr, cell });
     r.draw(field, look, 3000);
     drawn = field;
+    shown = { width: surface.width, height: surface.height, blits };
     return frame!;
   };
   const sum = (d: Uint8ClampedArray, i: number) => d[i] + d[i + 1] + d[i + 2];
@@ -244,5 +260,36 @@ describe('a picture in the Dither style is dithered', () => {
     } finally {
       grey = 150;
     }
+  });
+
+  it('a still picture fills its canvas at the screen’s own pixels: nothing scales its cells (home was smoothed)', () => {
+    // Home's picture in the Dither style stood bilinear-smoothed: its canvas held one pixel per cell and the page
+    // scaled it up, and a canvas drawn in the worker did not get `image-rendering: pixelated` there. A still
+    // picture's canvas is now as many pixels as the screen shows it, each cell a block of whole pixels drawn with
+    // no smoothing, so no filter of the page's touches it, at 1x and on a 2x screen (the owner's iPad).
+    for (const [W, H] of [[1280, 800], [1440, 900], [1503, 877], [1920, 1080], [1180, 820]])
+      for (const dpr of [1, 2])
+        for (const cell of [5, 6, 7]) {
+          const f = draw(false, W, H, dpr, cell);
+          const L = fieldLayout('dither', true, W, H, dpr, cell);
+          const at = `${W}x${H} @${dpr} cell ${cell}`;
+          // The canvas is the box the page lays out, in device pixels: shown at exactly its own size.
+          expect(shown.width, at).toBe(Math.round(L.cssW * dpr));
+          expect(shown.height, at).toBe(Math.round(L.cssH * dpr));
+          // Each cell is the same whole number of device pixels, drawn up from the cells with no smoothing.
+          const k = shown.width / f.width;
+          expect(Number.isInteger(k) && k === shown.height / f.height, at).toBe(true);
+          expect(k, at).toBe(L.cell * dpr);
+          expect(shown.blits.length, at).toBe(1);
+          expect(shown.blits[0].smooth, at).toBe(false);
+          expect(shown.blits[0].args, at).toEqual([0, 0, f.width, f.height, 0, 0, shown.width, shown.height]);
+        }
+  });
+
+  it('a pattern keeps one pixel per cell, scaled up by the page as before', () => {
+    const f = draw(false, 1503, 877, 2, 6, false);
+    expect(shown.width).toBe(f.width);
+    expect(shown.height).toBe(f.height);
+    expect(shown.blits.length).toBe(0);
   });
 });
