@@ -367,7 +367,7 @@ it('dispatches exactly the reviewed browser methods over the entire RPC and phon
   const allowed = ['app.hello', 'session.snapshot', 'session.send', 'session.submission', 'session.interrupt',
     'permission.respond', 'question.respond', 'phone.tail', 'phone.item',
     'phone.queue', 'phone.changes', 'phone.diff', 'phone.search', 'phone.image', 'phone.answer', 'phone.steerNow',
-    'phone.sessions', 'phone.prompts', 'queue.resume'];
+    'phone.sessions', 'phone.prompts', 'queue.resume', 'session.switchAccount'];
   expect([...WEB_METHODS].sort()).toEqual(allowed.sort());
   const file = ts.createSourceFile('protocol.ts', readFileSync('shared/protocol.ts', 'utf8'), ts.ScriptTarget.Latest);
   const names = file.statements.filter(ts.isInterfaceDeclaration).filter(i => ['RpcMethods', 'PhoneMethods'].includes(i.name.text))

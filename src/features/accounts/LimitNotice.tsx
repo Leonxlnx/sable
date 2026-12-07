@@ -60,9 +60,10 @@ export const LimitNotice = memo(function LimitNotice({ item, sessionId }: { item
   // Spare: with no other account to go on with, the chat can wait for this window's reset and carry on then.
   const waiting = useStore((s) => (sid ? !!s.sessions[sid]?.spare : false));
   const [pinning, setPinning] = useState(false);
-  // A paired browser decides nothing about a limit (the desk table refuses moves, resets and Spare): its
-  // card says what happened and where the decision is made, and offers no act that could only be refused.
-  const decides = mayCall('session.switchAccount');
+  // A paired browser decides nothing about a limit (the desk table refuses a limit card's continuations,
+  // resets and Spare; it allows only a plain move, from the account menus): its card says what happened
+  // and where the decision is made, and offers no act that could only be refused.
+  const decides = mayCall('session.switchAccount') && mayCall('spare.atReset');
   const canWait = decides && !offer && !auto && !limit.continuedWith && !!sid && !waiting && !!limit.resetsAt;
   const waitButton = canWait && (
     <button

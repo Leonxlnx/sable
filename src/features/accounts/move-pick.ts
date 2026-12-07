@@ -1,4 +1,5 @@
-import type { ProviderId, SessionMeta } from '@shared/protocol';
+import type { HeldMove, ProviderId, SessionMeta } from '@shared/protocol';
+import { clock } from '@/features/usage/format';
 import { setSwitchDue, switchSessionAccount } from '@/state/actions';
 import { useStore } from '@/state/store';
 
@@ -27,6 +28,16 @@ export function pendingMove(m: Pick<SessionMeta, 'switchDue'> | undefined): stri
   return m?.switchDue?.kind === 'account' ? m.switchDue.accountId : undefined;
 }
 
+/** The move that waits for its account's room (`SwitchDue.held`), if the chat's pending move is one. */
+export function heldMove(m: Pick<SessionMeta, 'switchDue'> | undefined): HeldMove | undefined {
+  return m?.switchDue?.kind === 'account' ? m.switchDue.held : undefined;
+}
+
+/** When a held move goes, in a word or two: "at 02:30", "at Tue 02:30", or "when it has room". */
+export function heldWhen(h: HeldMove, now = Date.now()): string {
+  return h.until && h.until > now ? `at ${clock(h.until, now)}` : 'when it has room';
+}
+
 /**
  * The move that waits, for the session header's account: "then Work" beside the account the chat
  * runs on, and the sentence its tooltip and its name add. Before, a pick of "After this turn" showed
@@ -39,6 +50,11 @@ export function dueCrumb<A extends { id: string }>(m: Pick<SessionMeta, 'switchD
   const to = accounts?.find((a) => a.id === id);
   if (!to) return undefined;
   const name = nameOf(to);
+  const held = heldMove(m);
+  if (held) {
+    const when = heldWhen(held);
+    return { word: `then ${name} ${when}`, says: `Moves to ${name} ${when}${held.until && held.window ? `, when its ${held.window} resets` : ''}` };
+  }
   return { word: `then ${name}`, says: `Moves to ${name} after this turn` };
 }
 
@@ -69,6 +85,8 @@ export interface ChatPick {
   busy: boolean;
   /** The account it moves to once its turn ends. */
   pending?: string;
+  /** That move waits for the account's room (its window's reset). */
+  held?: HeldMove;
   /** This window cannot move the chat (a paired browser): only a move already held is said. */
   readOnly?: boolean;
 }
@@ -79,7 +97,9 @@ export interface ChatPick {
  */
 export function rowAct(chat: ChatPick | undefined, provider: ProviderId, accountId: string): { words: string; pending: boolean } | undefined {
   if (!chat || chat.provider !== provider || chat.accountId === accountId) return undefined;
-  if (chat.pending === accountId) return { words: 'After this turn', pending: true };
+  if (chat.pending === accountId) return { words: chat.held ? capital(heldWhen(chat.held)) : 'After this turn', pending: true };
   if (chat.readOnly) return undefined;
   return { words: chat.busy ? 'After this turn' : 'Move this chat', pending: false };
 }
+
+const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);

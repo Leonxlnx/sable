@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import {
+  DEFAULT_ACCOUNT,
   DEFAULT_SETTINGS,
   type AppSettings,
   type Attachment,
@@ -74,7 +75,7 @@ export const WEB_DESK: Record<RpcName, DeskDecision> = {
   'account.remove': no(SIGN_IN),
   'account.addExisting': no(SIGN_IN),
   'account.folders': no(SIGN_IN),
-  'session.switchAccount': no(SIGN_IN),
+  'session.switchAccount': yes("A plain move of a chat this link opened to another account of its agent that is already signed in: the person's own decision about usage, not a sign-in (webMove: the account by the opaque id of the filtered providers, mapped back; never a limit card's forms, retry, refusalId, adoptPhoneMessage, model or context, which stay on the desktop). A move to an account whose window the chat's model needs is full is held until it has room (SwitchDue.held), as at the desktop."),
   'provider.caps': yes('Models, efforts, modes and speeds of an agent: no account data; the result goes through deskCaps.'),
   'provider.limits': yes("Read-only and quiet: an agent's windows for its default account (no account, no forced read), figures and resets only (deskLimits)."),
   'provider.useReset': no(SIGN_IN),
@@ -102,7 +103,7 @@ export const WEB_DESK: Record<RpcName, DeskDecision> = {
   'session.submission': yes("This device's own submission only: the phone handler prefixes the id with the pairing."),
   'session.send': yes("The phone handler's send: webSteerRefusal before dispatch and at the provider write, requireWebMessage (no slash command), phoneAttachments, a per-device submission id, phoneSender."),
   'session.switchAgent': no(SPENDS),
-  'session.setSwitchDue': no(SPENDS),
+  'session.setSwitchDue': yes("The move of a chat this link opened after this turn (or held for an account's room) to an account of its agent by its opaque id, or null to cancel it (webDue); never a switch of agent, which stays on the desktop."),
   'session.interrupt': yes('Stop, as the web client today: webSteerRefusal.'),
   'session.steerNow': yes('As phone.steerNow: only a card this browser sent, webSteerRefusal, the sender checked again at delivery.'),
   'session.setModel': yes("A model of the chat's own caps (deskPrepare); applied before the next message, as on the desktop."),
@@ -319,7 +320,11 @@ export function deskSession(s: SessionMeta): SessionMeta {
 
 function deskSwitchDue(d: SessionMeta['switchDue']): SessionMeta['switchDue'] {
   if (!d) return undefined;
-  if (d.kind === 'account') return { kind: 'account', accountId: deskAccountId(String(d.accountId)) };
+  if (d.kind === 'account') {
+    const held = d.held && typeof d.held === 'object'
+      ? { ...(typeof d.held.until === 'number' ? { until: d.held.until } : {}), ...(typeof d.held.window === 'string' ? { window: d.held.window.slice(0, 40) } : {}) } : undefined;
+    return { kind: 'account', accountId: deskAccountId(String(d.accountId)), ...(held ? { held } : {}) };
+  }
   return { kind: 'agent', provider: d.provider, ...(typeof d.model === 'string' ? { model: d.model.slice(0, 120) } : {}), ...(d.effort ? { effort: d.effort } : {}) };
 }
 
@@ -729,6 +734,14 @@ export async function deskCall(app: App, method: string, raw: Record<string, unk
       const unmark = Array.isArray(raw.unmark) ? raw.unmark.slice(0, 300).filter(name) : undefined;
       return await app.call('seen.mark', { sessionId, cwd, ...(files ? { files } : {}), ...(unmark ? { unmark } : {}), ...(name(raw.undo) && raw.undo.length <= 200 ? { undo: raw.undo } : {}) }, { allowed: ctx.allowed });
     }
+    case 'session.switchAccount': {
+      const sessionId = opened(ctx, raw);
+      return await app.call('session.switchAccount', webMove(app, sessionId, raw), { allowed: ctx.allowed });
+    }
+    case 'session.setSwitchDue': {
+      const sessionId = opened(ctx, raw);
+      return await app.call('session.setSwitchDue', { sessionId, due: webDue(app, sessionId, raw.due) }, { allowed: ctx.allowed });
+    }
     case 'session.markdown': {
       const sessionId = opened(ctx, raw);
       const snap = await app.call('session.snapshot', { sessionId, peek: true }, { allowed: ctx.allowed });
@@ -742,6 +755,35 @@ export async function deskCall(app: App, method: string, raw: Record<string, unk
     default:
       throw new Error(DESK_REFUSED);
   }
+}
+
+/** The real id of an account of `sessionId`'s agent from the opaque id a browser knows it by (`deskAccountId`). */
+function realAccount(app: App, sessionId: string, opaque: unknown): string {
+  const provider = app.sessions.get(sessionId)?.meta.provider;
+  if (typeof opaque !== 'string' || !opaque || opaque.length > 64 || !provider) throw new Error('Choose one of this agent’s accounts.');
+  if (opaque === DEFAULT_ACCOUNT) return DEFAULT_ACCOUNT;
+  const real = app.store.state.accounts.find((a) => a.provider === provider && deskAccountId(a.id) === opaque);
+  if (!real) throw new Error('Choose one of this agent’s accounts.');
+  return real.id;
+}
+
+/**
+ * A move a browser asks for (either dialect): only a plain move, a chat and one of its agent's accounts
+ * by the opaque id the browser knows it by. A limit card's forms (`retry`, `refusalId`,
+ * `adoptPhoneMessage`, `model`, `context`) are the desktop's or the phone's: refused here.
+ */
+export function webMove(app: App, sessionId: string, raw: Record<string, unknown>): { sessionId: string; accountId: string } {
+  for (const k of ['retry', 'refusalId', 'adoptPhoneMessage', 'model', 'context'] as const)
+    if (raw[k] !== undefined && raw[k] !== null && raw[k] !== false) throw new Error('Continue at a limit from the desktop.');
+  return { sessionId, accountId: realAccount(app, sessionId, raw.accountId) };
+}
+
+/** "After this turn" from a browser: a move to one of the chat's agent's accounts, or null; never a switch of agent. */
+function webDue(app: App, sessionId: string, due: unknown): { kind: 'account'; accountId: string } | null {
+  if (due === null || due === undefined) return null;
+  const d = due as { kind?: unknown; accountId?: unknown };
+  if (!d || typeof d !== 'object' || d.kind !== 'account') throw new Error('Switch the agent on the desktop.');
+  return { kind: 'account', accountId: realAccount(app, sessionId, d.accountId) };
 }
 
 /** The rewriter for this desktop's accounts (their labels as saved; the built-in one has none of the person's). */

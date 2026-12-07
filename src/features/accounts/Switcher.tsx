@@ -16,7 +16,7 @@ import { accountKey, useStore } from '@/state/store';
 import { ManyAccounts, MANY_ACCOUNTS, MarkCell, planOf, AccountStatus } from './ManyAccounts';
 import { useAccountOrder } from './order';
 import { Figures, FiguresHead, figuresWords, useModelInUse, useWindows } from './Figures';
-import { chatBusy, pendingMove, pickForChat, rowAct, type ChatPick } from './move-pick';
+import { chatBusy, heldMove, pendingMove, pickForChat, rowAct, type ChatPick } from './move-pick';
 import { planBeside } from '@/features/connect/plan';
 import { evenPaceLine } from '@/features/usage/even-pace';
 import { resetsText, usedText } from '@/features/usage/words';
@@ -105,9 +105,10 @@ export function AccountSwitcher() {
   const chatAccount = useStore((s) => (chatId ? (s.sessions[chatId]?.accountId ?? DEFAULT_ACCOUNT) : undefined));
   const chatIsBusy = useStore((s) => (chatId ? chatBusy(s.sessions[chatId]) : false));
   const pending = useStore((s) => (chatId ? pendingMove(s.sessions[chatId]) : undefined));
+  const held = useStore((s) => (chatId ? heldMove(s.sessions[chatId]) : undefined));
   // Where a pick cannot move the chat (a paired browser), a move the desktop already holds for the turn's
   // end is still said on its row ("After this turn"); no other row offers anything.
-  const chat: ChatPick | undefined = chatId && chatProvider && chatAccount && (mayCall('session.switchAccount') || pending) ? { id: chatId, provider: chatProvider, accountId: chatAccount, busy: chatIsBusy, pending, ...(mayCall('session.switchAccount') ? {} : { readOnly: true }) } : undefined;
+  const chat: ChatPick | undefined = chatId && chatProvider && chatAccount && (mayCall('session.switchAccount') || pending) ? { id: chatId, provider: chatProvider, accountId: chatAccount, busy: chatIsBusy, pending, ...(held ? { held } : {}), ...(mayCall('session.switchAccount') ? {} : { readOnly: true }) } : undefined;
 
   const on = !!current?.auth.loggedIn;
   const name = triggerName(focus, current, several);
