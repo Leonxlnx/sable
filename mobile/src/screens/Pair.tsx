@@ -280,9 +280,9 @@ export function Pair({
       {/* cook r13: centred under the mark and the keys (leaning right the first screen a person sees tilted, critic r20
           P07), its core still under the screen's edge, a little fuller so the core reaches the palette's clean orange */}
       {shape === 'side' ? (
-        <Field key="side" palette="ember" amount={3} focusX={0.5} focusY={1.8} spread={1.8} steady={0.3} glow={0.8} fine indicator active={busy} />
+        <Field key="side" palette="ember" amount={3} focusX={0.5} focusY={1.8} spread={1.8} steady={0.3} glow={0.8} fine indicator axis=".pair-actions" active={busy} />
       ) : (
-        <Field key="up" palette="ember" amount={1.3} focusX={0.5} focusY={1.42} spread={shape === 'wide' ? 1.4 : 2.15} steady={0.3} glow={0.8} fine indicator active={busy} />
+        <Field key="up" palette="ember" amount={2.3} focusX={0.5} focusY={1.42} spread={shape === 'wide' ? 1.4 : 2.15} steady={0.3} glow={0.8} fine indicator axis=".pair-actions" active={busy} />
       )}
       <div className="pair-main">
         <motion.div ref={mark} className="pair-mark" data-busy={busy || undefined} initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={SNAP}>

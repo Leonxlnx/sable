@@ -123,9 +123,9 @@ describe('the field behind the glass', () => {
     const f = src('ui/Field.tsx');
     expect(f).toContain('const cellsUp = live.current.band?.cells && footOver <= 0 ? rimReach(live.current.band.cells, freeEnd) : 0;');
     expect(f).toMatch(/const g = gainAt\(x, y\);\n\s+data\[i \* 4\] = INK\[0\] \+ \(c\[0\] - INK\[0\]\) \* g;/);
-    expect(f).toContain('const g = y < barRow && !stage ? gainAt(x, y) : 1;');
+    expect(f).toContain('const g = (y < barRow && !stage ? gainAt(x, y) : 1) * (footK.length ? footGain(footK[y]) : 1);');
     expect(f).toContain('freeFloor + freeTop * freeWander[x] * freeVis');
-    expect(f).toContain('k = rimCell(Math.max(0, upBar), cellsUp,');
+    expect(f).toContain('k = rimCell(Math.max(0, upBar), cellsUp * hillCols[x],');
     // the free cells and the rim go on under the bar's top while no row stands over it (no step along the bar's top)
     expect(f).toContain('(upBar >= freeFloor || (freeFloor <= 0 && upBar < 0))');
     // the sheet's strip too

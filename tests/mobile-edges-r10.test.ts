@@ -320,3 +320,24 @@ describe.skipIf(!EDGE)('edges, measured with the phone\'s own stylesheets (cook 
     await page.close();
   });
 });
+
+// cook r14: the field's own edges. Its light ends in ink on the two edges the canvas cannot pass (the keys, the
+// screen's foot), and home's list ends clear over the band's taller ink (the numbers: tests/mobile-r14.test.ts).
+describe('the field ends in ink on a hard edge (cook r14)', () => {
+  const BAND = '../mobile/src/lib/band';
+  const load = async () => (await import(/* @vite-ignore */ BAND)) as { footFade: (up: number, keyboard?: boolean) => number; HOME_BAND: { rise: number; solid: number; cells: number } };
+  it("nothing of it on the keys' top edge or the screen's foot; whole a pane's bar row higher", async () => {
+    const band = await load();
+    expect(band.footFade(0, true)).toBe(0);
+    expect(band.footFade(0)).toBe(0);
+    expect(band.footFade(64, true)).toBe(1);
+    expect(band.footFade(64)).toBe(1);
+  });
+  it("home: the ink is whole over the bar higher than any cell stands, and the list's room covers the ink's rise", async () => {
+    const band = await load();
+    expect(band.HOME_BAND.solid).toBeGreaterThan(band.HOME_BAND.cells);
+    const css = readFileSync(new URL('../mobile/src/styles/home.css', import.meta.url), 'utf8');
+    const pad = Number(/\.home-pad \{[^}]*\+ (\d+)px\);/.exec(css)?.[1]);
+    expect(pad).toBeGreaterThanOrEqual(band.HOME_BAND.rise - 14);
+  });
+});

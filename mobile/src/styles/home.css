@@ -700,11 +700,12 @@
 
 /* the room after the last row: the bar's own height and its foot, and a gap (the bar lies over the list) */
 .home-pad {
-  height: calc(var(--dock-h, 58px) + var(--pane-foot) + 18px);
+  /* cook r14: and the band's taller ink (lib/band.ts HOME_BAND, rise 116): the last row stands clear over it */
+  height: calc(var(--dock-h, 58px) + var(--pane-foot) + 108px);
 }
 
 .home:has(.attn) .home-pad {
-  height: calc(var(--dock-h, 58px) + var(--pane-foot) + 18px + 72px);
+  height: calc(var(--dock-h, 58px) + var(--pane-foot) + 108px + 72px);
 }
 
 .home-skel {

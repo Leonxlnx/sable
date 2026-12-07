@@ -48,7 +48,7 @@ describe('the light of every screen lives at its foot (2.36)', () => {
   });
 
   it('the welcome is all field: the full light in the palette, fine cells, under the keys', () => {
-    expect(src('screens/Pair.tsx')).toMatch(/<Field key="up" palette="ember" amount=\{[\d.]+\} focusX=\{[\d.]+\} focusY=\{1\.\d+\} spread=\{(?:[\d.]+|shape === 'wide' \? [\d.]+ : [\d.]+)\} steady=\{[\d.]+\} glow=\{[\d.]+\} fine indicator active=\{busy\} \/>/);
+    expect(src('screens/Pair.tsx')).toMatch(/<Field key="up" palette="ember" amount=\{[\d.]+\} focusX=\{[\d.]+\} focusY=\{1\.\d+\} spread=\{(?:[\d.]+|shape === 'wide' \? [\d.]+ : [\d.]+)\} steady=\{[\d.]+\} glow=\{[\d.]+\} fine indicator axis="\.pair-actions" active=\{busy\} \/>/);
   });
 
   it('the field works a cell out with no closure of its own', () => {

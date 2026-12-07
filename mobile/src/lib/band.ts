@@ -29,10 +29,18 @@ export const CHAT_BAND = { rise: 58, haze: true, cells: 36 } as const;
  * ink). r07: a whole line's height and more, on an ease (`bandInk`), so a line cut by the solid ink stands there at
  * a tenth or less and a line above it fades whole, never half a glyph at half strength.
  */
-export function inkRows(band: { rise: number; ink?: boolean } | undefined, cell: number): number {
+export function inkRows(band: { rise: number; ink?: boolean; solid?: number; ramp?: number } | undefined, cell: number): number {
   if (!band || band.ink === false) return 0;
-  return Math.max(1, Math.min(48, band.rise - INK_SOLID) / cell);
+  return Math.max(1, Math.min(band.ramp ?? 48, band.rise - (band.solid ?? INK_SOLID)) / cell);
 }
+/**
+ * cook r14: home's band. A list's last rows went into the band's ink over 48 px while the light's cells stood 36 px
+ * over the bar, where the ink is nine tenths: a row passing there was shredded by cells, not faded (critic r24 P01,
+ * X05, wide P01). Here the ink comes in over 72 px and is whole for the 44 px over the bar (`solid`), more than the
+ * cells' rise: a row is ink before the first cell. (A chat keeps `CHAT_BAND`: its cells never rise over a line,
+ * `rimReach`.)
+ */
+export const HOME_BAND = { rise: 116, haze: true, cells: 36, solid: 44, ramp: 72 } as const;
 
 /**
  * The band's light at row `y` before its currents: nothing above `cutRow`, then from nothing at its top
@@ -274,4 +282,69 @@ export function freeCell(up: number, reach: number, lift: number, grain: number,
   // its grain, so no rule of lone cells stands still there).
   if (d < FREE_FLOOR * (1 - 0.5 * lift)) return 0;
   return d > thr ? (thr < d * 0.06 && t < 0.2 ? 2 : 1) : 0;
+}
+
+/**
+ * cook r14: the light falls to ink before an edge it cannot pass. The field's canvas ends at the keyboard's top (it
+ * rides up with the bar) or at the screen's foot; the band's fullest cells stood right on that edge and were cut in a
+ * ruled line (critic r24: P04, "the brightest part of the backdrop sits exactly on a hard crop"). `footFade` is the
+ * share of the light (cells, their colour and the tint under them) kept `up` px over that edge: nothing on it, whole
+ * `KEY_RAMP` px over the keys (the first `KEY_INK` px plain ink) or `FOOT_RAMP` px over the screen's foot, on an ease.
+ * So behind the glass the light is fullest at the pane's upper part and gone at the edge, as r20's was, and it still
+ * passes behind the pane.
+ */
+export const KEY_INK = 4;
+export const KEY_RAMP = 58;
+export const FOOT_RAMP = 44;
+export function footFade(up: number, keyboard = false): number {
+  return keyboard ? sm((up - KEY_INK) / (KEY_RAMP - KEY_INK)) : sm(up / FOOT_RAMP);
+}
+/** A cell near that edge is also drawn dimmer (never a few loose cells at full colour over the ink): its colour's share. */
+export function footGain(fade: number): number {
+  return FEATHER_LOW + (1 - FEATHER_LOW) * fade;
+}
+/**
+ * cook r14: the light's top over the bar is a shaped rise, not an even carpet (critic r24 P04: "texture laid on, not
+ * light; give it a crest and a falloff"). `hill` is the share of its reach the light's top stands at across the width
+ * (`u` 0..1): a crest right of the middle and a lower shoulder on the left, as r20's hill, never under `HILL_LOW`;
+ * `grain` (0..1, the field's own noise along the width) moves it by a tenth, so it is no drawn curve.
+ */
+export const HILL_LOW = 0.4;
+export function hill(u: number, grain = 0.5): number {
+  const crest = Math.exp(-(((u - 0.69) / 0.2) ** 2));
+  const shoulder = 0.7 * Math.exp(-(((u - 0.24) / 0.19) ** 2));
+  return Math.min(1, HILL_LOW + (1 - HILL_LOW) * Math.max(crest, shoulder) * (0.9 + 0.2 * grain));
+}
+/**
+ * cook r14: on a wide screen the pane is a centred column and the margins beside it are empty: the light's cells stay
+ * under the content's axis (critic r24 wide P02, P04: "the brightest cells in the gutters where there is nothing to
+ * light"). The share of the cells kept at `x`: whole across the pane (`left`..`right`), falling to `GUTTER_KEEP` over
+ * the gutter (at most `GUTTER_RAMP` px). A gutter under `GUTTER_MIN` px (a phone) is left as it is.
+ */
+export const GUTTER_MIN = 60;
+export const GUTTER_RAMP = 130;
+export const GUTTER_KEEP = 0.22;
+export function gutter(x: number, left: number, right: number, width: number): number {
+  const room = Math.min(left, width - right);
+  if (!(right > left) || room < GUTTER_MIN) return 1;
+  const out = x < left ? left - x : x > right ? x - right : 0;
+  return 1 - (1 - GUTTER_KEEP) * sm(out / Math.min(GUTTER_RAMP, room));
+}
+/**
+ * cook r14: a screen whose light is looked at whole (pairing) keeps it under the content's axis and off its controls
+ * (critic r24 P07b: "the hottest cells in empty gutters or behind the one control"). `axisLight`: the light's share
+ * across the width (`u` 0..1), a mound about the middle, `AXIS_SIDE` at the sides. `calmRow`: the share of the cells
+ * kept at a row `over` px over the controls' top edge (negative: beside or under them): `CALM_KEEP` from `CALM_GAP` px
+ * over them down, whole `CALM_RAMP` px higher, so the crest stands between the words and the controls and each control
+ * lies on calm ground.
+ */
+export const AXIS_SIDE = 0.4;
+export function axisLight(u: number): number {
+  return AXIS_SIDE + (1 - AXIS_SIDE) * Math.exp(-(((u - 0.5) / 0.34) ** 2));
+}
+export const CALM_KEEP = 0.45;
+export const CALM_GAP = 18;
+export const CALM_RAMP = 90;
+export function calmRow(over: number): number {
+  return CALM_KEEP + (1 - CALM_KEEP) * sm((over - CALM_GAP) / CALM_RAMP);
 }

@@ -229,7 +229,8 @@ describe('#1 the haze lift never keeps a frame loop alive', () => {
     drain();
     R.saver = true;
     render({ ...base, lift: true });
-    expect(drain()).toBeLessThanOrEqual(1);
+    // (cook r14: a frame asked for sooner than FIELD_FRAME_MS after the last draw waits one more; still no ease)
+    expect(drain()).toBeLessThanOrEqual(2);
   });
 
   it('the Haze: ends when covered and when the rise is there, and keeps its canvas and image through the ease (#5)', () => {

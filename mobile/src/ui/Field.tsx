@@ -3,7 +3,7 @@ import type { ProviderId } from '@shared/protocol';
 import { onScreen, onScreenChange } from '@m/lib/screen';
 import { onSaver, saver } from '@m/lib/saver';
 import { across, acrossTint, BEAT_OVER_WORDS, hazeAt, hazeRise, hazeRiseUp, reach, SHEET_CELLS_UP, SHEET_LIGHT_UP, sheetCells, sheetTint, side } from '@m/lib/haze';
-import { bandCell, bandInk, bandLight, barGlow, beatCell, featherGain, freeCell, freeReach, freeTint, freeVisible, FREE_GAP, rimCell, rimReach, groundCover, groundMix, inkRows, litRows, paneCells, underlight, type PaneBox } from '@m/lib/band';
+import { axisLight, bandCell, bandInk, bandLight, barGlow, beatCell, calmRow, featherGain, footFade, footGain, gutter, hill, freeCell, freeReach, freeTint, freeVisible, FREE_GAP, rimCell, rimReach, groundCover, groundMix, inkRows, litRows, paneCells, underlight, type PaneBox } from '@m/lib/band';
 import { keyboardLift, onKeyboard } from '@m/lib/keyboard';
 import { ridgeFree, ridgeImage, ridgeStep, ridgeThreshold, seedOf, type RidgeImage } from '@m/lib/ridge';
 
@@ -126,6 +126,17 @@ export function fieldBeat(kind: BeatKind, at?: { x: number; y: number } | Elemen
 
 const LIFE: Record<BeatKind, number> = { send: 1.15, done: 1.3, pulse: 1.0, open: 0.9, fail: 1.1 };
 
+/**
+ * cook r14: the field draws on the page's own thread, so it never draws more often than this (ms between two draws:
+ * every other frame at 60 Hz, every fourth at 120). A beat and the lift's ease asked for a frame on every vsync, and
+ * the free ink's follow drew in every frame the conversation grew: measured on M06, 290 draws in 6.5 s at 60 Hz and 390
+ * at 120 (3 to 3.6 ms each, 1.5 to 2 s of the stream's main thread). Only a draw that takes cells away from under words
+ * (the free ink shrank) is never held back.
+ */
+export const FIELD_FRAME_MS = 30;
+/** cook r14: the free ink over the bar is followed in steps of this many px (the cells keep 10 to 26 px under the content's end). */
+export const FREE_STEP = 16;
+
 /** How long the stage drifts after it was woken, then it rests. */
 const AWAKE_MS = 8_000;
 const wakes = new Set<() => void>();
@@ -173,6 +184,7 @@ export function Field({
   indicator = false,
   free,
   room,
+  axis,
   className,
 }: {
   palette: Palette;
@@ -209,7 +221,7 @@ export function Field({
    * never within 40 px of a side), level across its middle, 40% under 2.37's strength. `haze`: a Haze lies
    * behind the conversation, and the band's ink is the haze's own ground, so the two meet with no edge.
    */
-  band?: { rise: number; ink?: boolean; haze?: boolean; cells?: number };
+  band?: { rise: number; ink?: boolean; haze?: boolean; cells?: number; solid?: number; ramp?: number };
   /** A turn runs: the haze behind (`band.haze`) stands higher, and the band's ground with it (lib/haze.ts `hazeAt` lift). */
   lift?: boolean;
   /**
@@ -244,11 +256,17 @@ export function Field({
    * as the free space under the content allows (lib/ridge.ts `ridgeRaise`). With `clear` the list named there counts.
    */
   room?: string;
+  /**
+   * cook r14: a light that is looked at whole (pairing) keeps to the content's axis: a mound about the middle with
+   * mirrored currents, calm from its controls down (a selector in the field's screen: the block that holds them;
+   * lib/band.ts `axisLight`, `calmRow`), and it falls to ink before the screen's foot (`footFade`).
+   */
+  axis?: string;
   className?: string;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
-  const live = useRef({ palette, amount, active, focusX, focusY, spread, hidden, waiting, stage, floor, alert, under, steady, band, glow, fine, lift, clear, ridge, indicator, free, room });
-  live.current = { palette, amount, active, focusX, focusY, spread, hidden, waiting, stage, floor, alert, under, steady, band, glow, fine, lift, clear, ridge, indicator, free, room };
+  const live = useRef({ palette, amount, active, focusX, focusY, spread, hidden, waiting, stage, floor, alert, under, steady, band, glow, fine, lift, clear, ridge, indicator, free, room, axis });
+  live.current = { palette, amount, active, focusX, focusY, spread, hidden, waiting, stage, floor, alert, under, steady, band, glow, fine, lift, clear, ridge, indicator, free, room, axis };
   const stageKey = stage ? `${stage.x}|${stage.y}|${stage.up}|${stage.down}|${stage.spread}|${stage.amount}` : '';
   const api = useRef<{ kick: () => void; reshape: () => void; lift: () => void } | null>(null);
 
@@ -269,7 +287,6 @@ export function Field({
     let lit: [number, number][] = [];
     // The whole image goes to the canvas once after the shape changed (rows that went dark are cleared).
     let whole = true;
-    let frame = 0;
     let touching = false;
     let cols = 0;
     let rows = 0;
@@ -313,13 +330,34 @@ export function Field({
     let kbUp = keyboardLift() > 0;
     // review r07 #9: the keyboard came or went while the field was covered: its pane share is worked out on show
     let paneDirty = false;
+    // cook r14: the share of the light each row keeps before the edge the canvas ends on (the keys, the screen's foot:
+    // lib/band.ts `footFade`), for the cells (in `paneK`), their colour and the tint under them
+    let footK = new Float32Array(0);
     const fillPane = () => {
       paneDirty = false;
       if (!paneK.length) return;
       const pane = boxOf(barOf(), canvas.parentElement);
       kbUp = keyboardLift() > 0;
-      for (let y = 0; y < rows; y++)
-        for (let x = 0; x < cols; x++) paneK[y * cols + x] = paneCells((x + 0.5) * CELL, (y + 0.5) * CELL, pane, box.width, box.height, kbUp);
+      for (let y = 0; y < rows; y++) {
+        const fk = (footK[y] = footFade(box.height - (y + 0.5) * CELL, kbUp));
+        for (let x = 0; x < cols; x++) paneK[y * cols + x] = paneCells((x + 0.5) * CELL, (y + 0.5) * CELL, pane, box.width, box.height, kbUp) * fk;
+      }
+    };
+    // cook r14: the light's top across the width, as a share of its reach (lib/band.ts `hill`)
+    let hillCols = new Float32Array(0);
+    // cook r14: the controls' top edge on an `axis` screen (CSS px in the field's box; -1: none)
+    let axisTop = -1;
+    const axisEl = () => (live.current.axis ? (canvas.parentElement?.querySelector<HTMLElement>(live.current.axis) ?? null) : null);
+    const axisOf = () => {
+      const el = axisEl();
+      if (!el) return -1;
+      // (its first control's top: the block may be taller than what it holds)
+      let top = Infinity;
+      for (const c of Array.from(el.querySelectorAll<HTMLElement>('button, input, [role="button"]'))) {
+        const r = c.getBoundingClientRect();
+        if (r.height > 0) top = Math.min(top, r.top);
+      }
+      return Number.isFinite(top) ? Math.round(top - canvas.getBoundingClientRect().top) : -1;
     };
 
     let tintCols = new Float32Array(0);
@@ -377,6 +415,9 @@ export function Field({
     let freeEnd = Infinity;
     // (the rows the light's own cells rose last frame: a scroll that changes them draws again)
     let rimDrawn = 0;
+    // cook r14: when the field last drew (`FIELD_FRAME_MS`), and a draw that may not wait (cells to take from under words)
+    let drawnAt = -1e9;
+    let urgent = false;
     const rimRows = () => (live.current.band?.cells && footOver <= 0 ? Math.round(rimReach(live.current.band.cells, freeEnd) / CELL) : 0);
     // review r08 #7: the content's end, its scroller and the foot are found once (`hookFree`), never per scroll
     let freeAt: HTMLElement | null = null;
@@ -421,8 +462,10 @@ export function Field({
       freeFloor = stop < barNow - 1 ? Math.ceil(barNow - stop) + FREE_GAP : 0;
       footOver = stop < barNow - 4 ? Math.ceil(barNow - stop) : 0;
       const barTop = barNow - liftAhead(c.top - host.getBoundingClientRect().top);
-      freeEnd = barTop - el.getBoundingClientRect().top;
-      return Math.max(0, Math.floor(freeEnd));
+      // cook r14: in steps of `FREE_STEP` px, rounded down (never more room than there is): a conversation that grows or
+      // glides by a px or two a frame is not a new field in every frame (it drew in six frames of ten while streaming)
+      freeEnd = Math.floor((barTop - el.getBoundingClientRect().top) / FREE_STEP) * FREE_STEP;
+      return Math.max(0, freeEnd);
     };
     const clearOf = () => {
       const el = clearEl();
@@ -468,7 +511,9 @@ export function Field({
         topOff = Float32Array.from({ length: cols }, (_, x) => noise2((x * CELL) / 52 + 2.2, 4.4) * ((2 * TOP_WANDER) / CELL));
         sideCells = new Float32Array(cols * rows);
         paneK = new Float32Array(cols * rows);
+        footK = new Float32Array(rows);
         fillPane();
+        hillCols = Float32Array.from({ length: cols }, (_, x) => hill((x + 0.5) / cols, noise2((x * CELL) / 64 + 9.3, 2.7)));
         const mid = box.width / 2;
         for (let y = 0; y < rows; y++) {
           const yy = (y * CELL) / 46;
@@ -477,14 +522,27 @@ export function Field({
           const w = (noise2(yy + 5.1, 1.3) - 0.5) * 2 * SIDE_WANDER;
           for (let x = 0; x < cols; x++) {
             const px = (x + 0.5) * CELL;
-            sideCells[y * cols + x] = across(px < mid ? Math.max(0, px - w) : Math.min(box.width, px + w), box.width);
+            // (cook r14: and on a wide screen they thin over the empty margins beside the pane, lib/band.ts `gutter`)
+            sideCells[y * cols + x] = across(px < mid ? Math.max(0, px - w) : Math.min(box.width, px + w), box.width) * (span ? gutter(px < mid ? px - w : px + w, span.left, span.right, box.width) : 1);
           }
         }
         hz = new Float32Array(live.current.band.haze ? cols * rows : 0);
         fillHaze();
         // (the free cells' top wanders along the width: 78 to 100% of their reach)
-        freeWander = live.current.free ? Float32Array.from({ length: cols }, (_, x) => 0.78 + 0.22 * noise2((x * CELL) / 64 + 9.3, 2.7)) : new Float32Array(0);
+        // (cook r14: on the hill's line, `hillCols`: a crest and a falloff, where r13's even top read as a carpet)
+        freeWander = live.current.free ? hillCols : new Float32Array(0);
         freePx = freeOf();
+      }
+      const onAxis = !live.current.band && !!live.current.axis;
+      if (onAxis) {
+        axisTop = axisOf();
+        paneK = new Float32Array(cols * rows);
+        footK = new Float32Array(rows);
+        for (let y = 0; y < rows; y++) {
+          footK[y] = footFade(box.height - (y + 0.5) * CELL);
+          const calm = axisTop < 0 ? 1 : calmRow(axisTop - (y + 0.5) * CELL);
+          for (let x = 0; x < cols; x++) paneK[y * cols + x] = calm;
+        }
       }
       for (let y = 0; y < rows; y++) {
         const ny = y / rows;
@@ -504,10 +562,14 @@ export function Field({
             base[i] = y < cutRow ? 0 : Math.max(0, 1 - d) ** 1.6;
             // (the welcome's light is fuller than a band's: the dip taken to a power; r08: a gentler one, cubed it was a dark hole in the
             // brightest part, right under the keys)
-            if (live.current.indicator) base[i] *= paneCells((x + 0.5) * CELL, (y + 0.5) * CELL, null, box.width, box.height) ** 1.5;
+            // cook r14: on an `axis` screen the light is a mound about the middle that falls to ink before the foot
+            // (the indicator's dip pushed its hottest cells out into the corners, cut by the screen's edge)
+            if (onAxis) base[i] *= axisLight((x + 0.5) / cols) * footK[y];
+            else if (live.current.indicator) base[i] *= paneCells((x + 0.5) * CELL, (y + 0.5) * CELL, null, box.width, box.height) ** 1.5;
           }
           // two octaves of the grain, in square units (the bands keep their shape on any screen)
-          const u = x / cols;
+          // (cook r14: an `axis` light's grain is mirrored about the middle with its currents: no plume on one side alone)
+          const u = onAxis ? 0.5 - Math.abs(x / cols - 0.5) : x / cols;
           const v = ny * aspect;
           flow[i] = 0.68 * noise2(u * 2.6 + 3.1, v * 2.6 + 7.7) + 0.32 * noise2(u * 6.3 + 11.4, v * 6.3 + 1.9);
         }
@@ -568,7 +630,16 @@ export function Field({
       shape();
     };
 
+    // cook r14: a rig that has put a list in `window.__fieldMs` gets each draw's time in it (cook/harness phone-rig's
+    // M06 measure); nobody else pays more than the look for it.
     const draw = () => {
+      const log = (window as unknown as { __fieldMs?: number[] }).__fieldMs;
+      if (!log) return drawNow();
+      const t = performance.now();
+      drawNow();
+      log.push(Math.round((performance.now() - t) * 100) / 100);
+    };
+    const drawNow = () => {
       // Hidden: skipped; showing again kicks a fresh frame (the effect on `hidden` below).
       if (!img || live.current.hidden) return;
       const { amount: amt, waiting, stage, floor, alert, active, steady: even, glow } = live.current;
@@ -657,7 +728,7 @@ export function Field({
       // they reach higher. A cell over the bar is drawn at `featherGain` of its colour by how far up it stands.
       // (the free cells' top where they can still stand, `freeVisible`: their highest cells are the dimmest)
       const freeVis = freeTop > 0 ? freeVisible(liftNow) : 0;
-      const topAt = (x: number) => Math.max(cellsUp, freeTop > 0 ? freeFloor + freeTop * freeWander[x] * freeVis : 0);
+      const topAt = (x: number) => Math.max(cellsUp * (hillCols.length ? hillCols[x] : 1), freeTop > 0 ? freeFloor + freeTop * freeWander[x] * freeVis : 0);
       const gainAt = (x: number, y: number) => {
         const up = (barRow - y - 0.5) * CELL;
         const top = up > 0 ? topAt(x) : 0;
@@ -744,7 +815,7 @@ export function Field({
           if (!((!wave || stage) && (lightAt + floor) * (wave ? 7.5 : 4.8) + thr < 1)) {
             const nx = x / cols;
             // r07: a band's currents are mirrored about the middle, so its two sides match (the pane hides the seam)
-            const u = (live.current.band ? 0.5 - Math.abs(nx - 0.5) : nx) * ca + ny * sa;
+            const u = (live.current.band || live.current.axis ? 0.5 - Math.abs(nx - 0.5) : nx) * ca + ny * sa;
             // (the stage's streaks are softer: it is looked at, not only glimpsed under a list)
             // Slow currents, as the desktop's field: diagonal bands bent by the grain, thin where the grain is
             // low (2.18; the old two crossed sines read as stripes on a blob).
@@ -789,11 +860,11 @@ export function Field({
           const upBar = (barRow - y - 0.5) * CELL;
           if (k <= 0 && freeTop > 0 && (upBar >= freeFloor || (freeFloor <= 0 && upBar < 0))) {
             const up = Math.max(0, upBar - freeFloor);
-            k = freeCell(up, freeTop * freeWander[x], liftNow, sideCells[i] * (0.55 + 0.9 * flow[i]) * (0.8 + 0.4 * Math.sin((x / cols) * 9 + flow[i] * 5.4 + y * 0.03 - t * 0.3)), thr);
+            k = freeCell(up, freeTop * freeWander[x], liftNow, sideCells[i] * paneK[i] * (0.55 + 0.9 * flow[i]) * (0.8 + 0.4 * Math.sin((x / cols) * 9 + flow[i] * 5.4 + y * 0.03 - t * 0.3)), thr);
           }
           // cook r13: the light's own cells rising over the bar (lib/band.ts `rimCell`) where its band lit none, and
           // under the bar's top at their fullest, for the same reason
-          if (k <= 0 && cellsUp > 0 && y >= cellRow) k = rimCell(Math.max(0, upBar), cellsUp, sideCells[i] * (0.55 + 0.9 * flow[i]), thr);
+          if (k <= 0 && cellsUp > 0 && y >= cellRow) k = rimCell(Math.max(0, upBar), cellsUp * hillCols[x], sideCells[i] * paneK[i] * (0.55 + 0.9 * flow[i]), thr);
           if (k <= 0) {
             // No cell here (too dark, or between the streaks): the underlight alone. The same light before its
             // currents, as a tint of the deepest step (dithered per cell: no rings at 8 bits). In a band the
@@ -812,7 +883,8 @@ export function Field({
             // (home) the ground under the ink is the underlight, so the dock floats on lit ground (review r05).
             // (cook r13: and a glow over the bar in the ink, lib/band.ts `barGlow`: light over the glass where no cell may
             // stand; not while the foot holds rows over the bar, whose words keep the plain ink behind them)
-            const mix = groundMix(ink, under, hz.length ? hz[i] : null) + (hz.length && footOver <= 0 ? barGlow((barRow - y - 0.5) * CELL, riseUp) * tintCols[x] * ink : 0);
+            // (cook r14: the tint falls to ink with the cells before the keys or the screen's foot, `footK`)
+            const mix = (groundMix(ink, under, hz.length ? hz[i] : null) + (hz.length && footOver <= 0 ? barGlow((barRow - y - 0.5) * CELL, riseUp) * tintCols[x] * ink : 0)) * (footK.length ? footK[y] : 1);
             data[i * 4] = INK[0] + (tint[0] - INK[0]) * mix + bay - 0.5;
             data[i * 4 + 1] = INK[1] + (tint[1] - INK[1]) * mix + bay - 0.5;
             data[i * 4 + 2] = INK[2] + (tint[2] - INK[2]) * mix + bay - 0.5;
@@ -821,7 +893,8 @@ export function Field({
           }
           const c = (top ? topStops : stops)[k - 1];
           // (cook r13: over the bar the light's cells dim as they rise: its top is feathered, never a row of loose cells)
-          const g = y < barRow && !stage ? gainAt(x, y) : 1;
+          // (cook r14: and before the edge the canvas ends on, lib/band.ts `footGain`)
+          const g = (y < barRow && !stage ? gainAt(x, y) : 1) * (footK.length ? footGain(footK[y]) : 1);
           data[i * 4] = INK[0] + (c[0] - INK[0]) * g;
           data[i * 4 + 1] = INK[1] + (c[1] - INK[1]) * g;
           data[i * 4 + 2] = INK[2] + (c[2] - INK[2]) * g;
@@ -891,9 +964,21 @@ export function Field({
       const onStage = !!live.current.stage;
       const host = canvas.parentElement;
       // The stage holds its frame while the page under it scrolls, a finger is down or the keyboard is
-      // up (those have the frames), and draws a beat on every other frame.
-      const held = onStage && (beat ? ++frame % 2 === 1 : touching || !!host?.hasAttribute('data-moving') || !!host?.querySelector('.home-dock[data-focus]'));
-      if (!held || whole) draw();
+      // up (those have the frames); a beat is drawn at the field's own rate (`FIELD_FRAME_MS`).
+      const held = onStage && !beat && (touching || !!host?.hasAttribute('data-moving') || !!host?.querySelector('.home-dock[data-focus]'));
+      // cook r14: no more often than every `FIELD_FRAME_MS` (the whole image and an urgent draw go at once); a frame
+      // that is not due yet asks for the next one, so nothing asked for is lost
+      const at = performance.now();
+      const due = whole || urgent || at - drawnAt >= FIELD_FRAME_MS - 1;
+      if (!due) {
+        raf = requestAnimationFrame(loop);
+        return;
+      }
+      if (!held || whole) {
+        draw();
+        drawnAt = at;
+        urgent = false;
+      }
       if (beat || liftNow !== (live.current.lift ? 1 : 0)) {
         raf = requestAnimationFrame(loop);
         return;
@@ -950,6 +1035,21 @@ export function Field({
         })
       : null;
     if (bar) barRo!.observe(bar);
+    // cook r14: an `axis` screen's controls come, go and change (pairing's steps): the calm follows their top edge
+    const axisBox = axisEl();
+    const axisRo = axisBox
+      ? new ResizeObserver(() => {
+          if (axisOf() !== axisTop) {
+            shape();
+            kick();
+          }
+        })
+      : null;
+    const axisMo = axisBox ? new MutationObserver(() => axisOf() !== axisTop && (shape(), kick())) : null;
+    if (axisBox) {
+      axisRo!.observe(axisBox);
+      axisMo!.observe(axisBox, { childList: true, subtree: true });
+    }
     // A list on the ink: its rows come and go (a skeleton, the files, a diff's chunks) and change size.
     const list = roomEl();
     const reclear = () => {
@@ -991,9 +1091,14 @@ export function Field({
       const floor = freeFloor;
       const f = freeOf();
       if (f === freePx && floor === freeFloor && rimRows() === rimDrawn) return;
+      // cook r14: only less free ink is drawn in this frame (a line arrived: no cell may stand under it); more of it
+      // (the content went up or away) waits for the field's next frame
+      const less = f < freePx || floor !== freeFloor || rimRows() < rimDrawn;
       freePx = f;
       if (live.current.hidden) return;
+      if (!less) return kick();
       draw();
+      drawnAt = performance.now();
     };
     const freeRo = live.current.free ? new ResizeObserver(refree) : null;
     // The content's end moves with the scroll: only near the conversation's end is there free ink to follow (one
@@ -1002,6 +1107,7 @@ export function Field({
       const floor = freeFloor;
       const f = freeOf();
       if (f === freePx && floor === freeFloor && rimRows() === rimDrawn) return;
+      if (f < freePx || floor !== freeFloor || rimRows() < rimDrawn) urgent = true;
       freePx = f;
       kick();
     };
@@ -1094,6 +1200,8 @@ export function Field({
       offKb();
       ro.disconnect();
       barRo?.disconnect();
+      axisRo?.disconnect();
+      axisMo?.disconnect();
       listRo?.disconnect();
       listMo?.disconnect();
       freeRo?.disconnect();
