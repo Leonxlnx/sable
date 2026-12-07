@@ -6,16 +6,16 @@ import { baseName } from '@desk/lib/format';
 import { useComments } from '@m/lib/comments';
 import { conn } from '@m/lib/conn';
 import { onKeyboard } from '@m/lib/keyboard';
-import { cardLid, coverHeight, footCover, headCover, headMayLay, lineAt, plainZone, probeXs } from '@m/lib/whole-lines';
+import { cardLid, coverHeight, footCover, headCover, headMayLay, lineAt, plainZone, probeXs, readStream, STREAM_READ_MS, streamCover, streamStale, wipeShare, type Stream } from '@m/lib/whole-lines';
 import { haptic, openExternal } from '@m/lib/native';
 import { nav } from '@m/lib/nav';
 import { homeFolder, openRace, swapTo } from '@m/lib/race';
 import { applyFull, applyOlder, closeGap, fetchItem, fetchNewer, fetchOlder, getState, openAt, openSession, sessionData, setState, showCached, useStore } from '@m/lib/store';
 import { around, growDown, growUp, MOUNT_MAX, rangeOf, SpacerSums, trimTop, type Win } from '@m/lib/window';
 import { matchRanges, searchWords } from '@m/lib/find';
-import { canStop, followSent, limitWaitWords, limitWaits, newestSent, waitsOnYou, wholeForFind, worksNow } from '@m/lib/chat-rules';
+import { canStop, followSent, limitWaitWords, limitWaits, newestSent, waitingMove, waitsOnYou, wholeForFind, worksNow } from '@m/lib/chat-rules';
 import { useCovered } from '@m/ui/covered';
-import { clearBar, FOLLOW_JUMP, followPace, followTick, gesture, gestureHolds, keepsEnd, liftWaits, momentumSettled, takeSentHere } from '@m/lib/follow';
+import { clearBar, FOLLOW_JUMP, followPace, followTick, gesture, gestureHolds, keepsEnd, liftEnds, liftTarget, liftWaits, momentumSettled, takeSentHere } from '@m/lib/follow';
 import { groupTurns, stabilize, startingTurn } from '@m/lib/turns';
 import { onOutgoing, outgoing } from '@m/lib/phone-send';
 import { standingEntry, standInOf } from '@m/lib/stand-in';
@@ -74,10 +74,14 @@ export function Chat({ id, at, seq, find }: { id: string; at?: string; seq?: num
   const [error, setError] = useState<string>();
   const [remote, setRemote] = useState(false);
   // The account it runs on, named under the title when its agent has more than one (2.21).
+  // cook r12: a move that waits follows it in the desktop's words ("Main then Ultra4 at 04:14", move-pick.ts `dueCrumb`):
+  // after this turn, or held by Sable until the account's window resets (0.3.5).
   const accountWord = useStore((st) => {
     const ss = st.sessions[id];
     const list = ss ? st.providers[ss.provider]?.accounts : undefined;
-    return list && list.length > 1 ? list.find((a) => a.id === (ss!.accountId ?? 'default'))?.label : undefined;
+    const name = list && list.length > 1 ? list.find((a) => a.id === (ss!.accountId ?? 'default'))?.label : undefined;
+    const due = name ? waitingMove(ss, list) : undefined;
+    return name && due ? `${name} ${due.crumb}` : name;
   });
   // The conversation mounts a frame after the screen: the tap answers at once and the screen's opening
   // (on the compositor) is under way while the turns are built (they took the tap's own task, 140 ms
@@ -440,12 +444,17 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
     for (const el of c.querySelectorAll<HTMLElement>(':scope > [data-turn]')) if (el.dataset.turn) heights.set(el.dataset.turn, el.offsetHeight);
   };
 
+  // cook r12: told of every offset the conversation writes itself (the stream's head lays its edge for it, no read)
+  const headHook = useRef<(pos: number) => void>(() => {});
   const toBottom = useCallback((smooth = false) => {
     const el = scroller.current;
     if (!el) return;
     el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
     // (a jump is the conversation's own scroll: the bar keeps its glass, r09 review #1)
-    if (!smooth) travel.current.wrote = el.scrollTop;
+    if (!smooth) {
+      travel.current.wrote = el.scrollTop;
+      headHook.current(travel.current.wrote);
+    }
   }, []);
 
   // While a turn writes, the view follows the newest line at the stream's own pace (lib/follow.ts
@@ -464,6 +473,7 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
   const put = useCallback((sc: HTMLElement, top: number) => {
     sc.scrollTop = top;
     travel.current.wrote = sc.scrollTop;
+    headHook.current(travel.current.wrote);
   }, []);
   const followEnd = useCallback(() => {
     const el = scroller.current;
@@ -550,7 +560,9 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
       if (atBottom.current) {
         followEnd();
         keepClear();
-        linesApi.current.settle();
+        // (cook r12: while a turn streams the stream's head keeps the edge; only the foot's measure waits for rest)
+        if (linesApi.current.stream()) linesApi.current.rest();
+        else linesApi.current.settle();
       } else linesApi.current.rest();
       // A short page that does not fill the screen: the one before it (or after it, opened far back) comes at once.
       const sc = scroller.current;
@@ -601,13 +613,20 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
   const touch = useRef(gesture());
   const lastTop = useRef(0);
   const settle = useRef(0);
-  const pressed = () => {
+  const pressed = (e: React.TouchEvent) => {
     cancelAnimationFrame(settle.current);
     touch.current = { ...touch.current, down: true, settling: false, from: scroller.current?.scrollTop ?? 0 };
+    // cook r12: the lift is heard on the touch's own target too (lib/follow.ts `liftTarget`). A touch's every event goes
+    // to the element it began on; when the stream replaced that element meanwhile (the answer's words under the finger)
+    // its end reached nothing above it, so the conversation never heard the lift, held the follow for ever and stood
+    // 475 px short of the end (M06f at 120 Hz, where the reveal replaces words twice as often).
+    liftTarget(e.target, onLift);
   };
   const lifted = () => {
     const now = performance.now();
     const g = touch.current;
+    // (heard twice when the target is still in place: on it, and as the event reaches the conversation)
+    if (!g.down) return;
     // A drag let go (either way): its momentum is the reader's own scroll. Nothing of the follow's is written until it
     // has settled (0.3.2 review #1: restarted a frame after the lift, the follow could win against a flick's first
     // frames; 0.3.3 review #2: a flick toward the end re-armed the follow in the last 48 px and was written under).
@@ -629,6 +648,13 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
     };
     settle.current = requestAnimationFrame(wait);
   };
+  const liftRef = useRef(lifted);
+  liftRef.current = lifted;
+  // (one function for the life of the conversation: added to a target again it is the same listener, never a second)
+  const [onLift] = useState(() => (e: Event) => {
+    if (!liftEnds(e)) return;
+    liftRef.current();
+  });
   useEffect(() => () => cancelAnimationFrame(settle.current), []);
   // cook r10: at rest the fades end on whole lines (lib/whole-lines.ts): the line the head's edge cuts is covered
   // whole, and so is the line the ink over the bar would cut; while the jump key shows that ink is tall enough to
@@ -648,26 +674,114 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
   };
   const laid = useRef<HTMLElement | null>(null);
   const dropHead = () => {
+    stream.current.on = false;
     if (!laid.current) return;
     laid.current.removeAttribute('data-lines');
     laid.current = null;
   };
+  /** The column's probes: its text edge, a list's indent, its middle, its far side (the content's box less its own gutters, which on a tablet hold the column's margins). */
+  const columnXs = (sc: HTMLElement) => {
+    const c = content.current ?? sc;
+    const cr = c.getBoundingClientRect();
+    const pad = parseFloat(getComputedStyle(c).paddingLeft) || 20;
+    return probeXs(cr.left + pad - 20, cr.width - 2 * (pad - 20));
+  };
+  // cook r12: the head's whole-line edge while a turn streams under a following view (lib/whole-lines.ts `readStream`,
+  // `streamCover`): lines read after a frame, at most once a frame and only when spent; the ink written from them
+  // whenever the conversation writes its offset (`put`), with no read.
+  const stream = useRef({ on: false, s: null as Stream | null, head: null as HTMLElement | null, hx: 0, ask: 0, raf: 0, readAt: 0, cut: Number.NaN, since: 0, shown: -1, fade: -1, lid: '' });
+  const streamLive = () => busyRef.current && atBottom.current && !gestureHolds(touch.current);
+  const streamAsk = () => {
+    const st = stream.current;
+    if (st.ask) return;
+    // (after the frame: the layout is there then, and reading it costs no layout of its own)
+    st.ask = requestAnimationFrame(() => void window.setTimeout(streamRead, 0));
+  };
+  const streamRead = () => {
+    const st = stream.current;
+    st.ask = 0;
+    const sc = scroller.current;
+    const head = sc?.parentElement?.querySelector<HTMLElement>('.chat-head');
+    if (!sc || !head || !streamLive()) return;
+    const pos = sc.scrollTop;
+    const xs = columnXs(sc);
+    const hb = head.getBoundingClientRect();
+    st.s = readStream(sc, xs.slice(0, 2), xs[2], hb.bottom, pos);
+    st.head = head;
+    st.hx = hb.left;
+    st.readAt = performance.now();
+    st.on = true;
+    streamWrite(pos);
+  };
+  const streamWrite = (pos: number) => {
+    const st = stream.current;
+    const s = st.s;
+    const head = st.head;
+    if (!st.on || !s || !head || !streamLive()) return;
+    if (pos <= 2) s.lines = [];
+    const want = streamCover(s, pos);
+    const now = performance.now();
+    const key = want.cut ? want.cut.top : Number.NaN;
+    if (!(Math.abs(key - st.cut) < 1)) {
+      st.cut = key;
+      st.since = now;
+    }
+    const k = reduced() ? 1 : wipeShare(now - st.since);
+    const cover = want.cover ? Math.round(want.cover * k) : 0;
+    // a card the ink cuts keeps its rim (at rest the same, `cardLid`)
+    const c = s.card;
+    const lid = c && cardLid(s.edge + cover, { top: c.top - pos, bottom: c.bottom - pos }) ? (c.table ? 'table' : 'code') : '';
+    const fade = lid ? 0 : want.fade;
+    if (lid !== st.lid) {
+      st.lid = lid;
+      if (lid && c) {
+        head.style.setProperty('--lid-x', `${c.x - st.hx}px`);
+        head.style.setProperty('--lid-w', `${c.w}px`);
+        head.dataset.lid = lid;
+      } else head.removeAttribute('data-lid');
+    }
+    if (cover !== st.shown) head.style.setProperty('--head-cover', `${(st.shown = cover)}px`);
+    if (fade !== st.fade) head.style.setProperty('--head-fade', `${(st.fade = fade)}px`);
+    if (laid.current !== head) {
+      head.toggleAttribute('data-lines', true);
+      laid.current = head;
+    }
+    // a cover still coming down goes on by the clock when nothing writes the offset meanwhile
+    if (want.cover && k < 1 && !st.raf)
+      st.raf = requestAnimationFrame(() => {
+        st.raf = 0;
+        streamWrite(travel.current.wrote);
+      });
+    if (streamStale(s, pos) || now - st.readAt > STREAM_READ_MS) streamAsk();
+  };
+  /** While a turn streams under a following view the stream's head owns the edge: true, and its lines are read when due. */
+  const streamOwns = () => {
+    if (!streamLive()) return false;
+    const st = stream.current;
+    if (!st.on || !st.s || streamStale(st.s, scroller.current?.scrollTop ?? 0) || performance.now() - st.readAt > STREAM_READ_MS) streamAsk();
+    return true;
+  };
+  headHook.current = streamWrite;
+  useEffect(() => () => {
+    cancelAnimationFrame(stream.current.ask);
+    cancelAnimationFrame(stream.current.raf);
+  }, []);
   const wholeLines = () => {
     lines.current = 0;
     const sc = scroller.current;
     const chat = sc?.parentElement;
     if (!sc || !chat) return;
     const box = chat.getBoundingClientRect();
-    // (the column of words: the content's box less its own gutters, which on a tablet hold the column's margins)
-    const c = content.current ?? sc;
-    const cr = c.getBoundingClientRect();
-    const pad = parseFloat(getComputedStyle(c).paddingLeft) || 20;
-    const xs = probeXs(cr.left + pad - 20, cr.width - 2 * (pad - 20));
+    const xs = columnXs(sc);
     const head = chat.querySelector<HTMLElement>('.chat-head');
-    // review r10 M2: never while a turn streams under a following view: a line passes every moment there, and the
-    // stillness between two lines laid the edge and dropped it again; the soft fade stays until the turn rests
-    if (head && !headMayLay({ busy: busyRef.current, following: atBottom.current })) dropHead();
-    else if (head) {
+    // review r10 M2: never laid at rest while a turn streams under a following view: a line passes every moment there,
+    // and the stillness between two lines laid the edge and dropped it again; cook r12: the stream's head owns it then
+    if (head && !headMayLay({ busy: busyRef.current, following: atBottom.current })) {
+      if (!streamOwns()) dropHead();
+    } else if (head) {
+      stream.current.on = false;
+      stream.current.shown = stream.current.fade = -1;
+      stream.current.lid = '';
       const edge = head.getBoundingClientRect().bottom;
       const h = headCover(edge, sc.scrollTop > 2 ? lineAt(sc, xs, edge + 1) : null);
       // cook r11, part two: a card the ink cuts keeps its rim: a lid on the ink's lower edge (`cardLid`, `.head-lid`)
@@ -718,8 +832,9 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
     if (footBase.current === null) return;
     putCover(coverHeight(footBase.current, plainZone({ gap, jump: jumpShown.current, following: atBottom.current })));
   };
-  const linesApi = useRef({ settle: settleLines, rest: () => restLines(), after: (_ms: number) => {} });
+  const linesApi = useRef({ settle: settleLines, rest: () => restLines(), after: (_ms: number) => {}, stream: () => false as boolean });
   linesApi.current = {
+    stream: streamOwns,
     settle: settleLines,
     rest: () => restLines(),
     after: (ms: number) => {
@@ -741,11 +856,14 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
   const moving = useRef(0);
   const onScroll = () => {
     if (!frame.current) frame.current = requestAnimationFrame(measure);
-    settleLines();
+    const own = Math.abs((scroller.current?.scrollTop ?? 0) - travel.current.wrote) < 1;
+    // (cook r12: the conversation's own scroll while a turn streams under it: the stream's head keeps the edge)
+    if (own && streamOwns()) restLines();
+    else settleLines();
     const chat = scroller.current?.parentElement;
     if (!chat) return;
     // (r09 review #1: whatever `moving` says: after a touch the follow's own scroll kept the bar opaque for the stream)
-    if (Math.abs((scroller.current?.scrollTop ?? 0) - travel.current.wrote) < 1) return;
+    if (own) return;
     // (the reader's own scroll, a momentum's too: when it last moved the view)
     touch.current.moved = performance.now();
     if (!moving.current) chat.setAttribute('data-moving', '');
@@ -998,8 +1116,8 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
       ref={scroller}
       onScroll={onScroll}
       onTouchStart={pressed}
-      onTouchEnd={lifted}
-      onTouchCancel={lifted}
+      onTouchEnd={(e) => onLift(e.nativeEvent)}
+      onTouchCancel={(e) => onLift(e.nativeEvent)}
     >
       <div className="thread-content" ref={content}>
         {(start > 0 || cursor) && (

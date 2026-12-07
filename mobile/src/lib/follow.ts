@@ -230,3 +230,24 @@ export const SETTLE_MAX_MS = 3000;
 
 /** Whether the momentum after a lift has settled at `now`. */
 export const momentumSettled = (g: Gesture, now: number) => now - g.at >= SETTLE_MAX_MS || (now - g.at >= SETTLE_MS && now - g.moved >= SETTLE_MS);
+
+/**
+ * cook r12: a lift is a lift wherever the touch began. Every event of a touch goes to the element it began on, and an
+ * event on an element no longer in the document reaches nothing above it. A finger put down on the answer being
+ * written lands on words the stream replaces (the reveal writes them again as they come), so the conversation's own
+ * `touchend` never came: the follow stayed held under a finger long gone (M06f: the view stood 475 px short of the end
+ * at 120 Hz, where the words under the finger were replaced within the touch more often). The lift is listened for on
+ * the touch's own target as well (`on` must be one function for the conversation's life: added again, it is the same
+ * listener, never a second; it is told twice when the target is still in place, so it ends a press only once).
+ */
+export function liftTarget(target: EventTarget | null, on: (e: Event) => void): void {
+  if (!target || typeof (target as Node).addEventListener !== 'function') return;
+  target.addEventListener('touchend', on, { passive: true, once: true });
+  target.addEventListener('touchcancel', on, { passive: true, once: true });
+}
+
+/** Whether a touch's end lifts the last finger (a second finger still on the glass keeps the press). */
+export function liftEnds(e: Event): boolean {
+  const t = (e as TouchEvent).touches;
+  return !t || t.length === 0;
+}
