@@ -91,6 +91,58 @@ export function bloomOf(v: Void | null, working: boolean, column = 760): readonl
 }
 
 /**
+ * A card that waits and has risen to its turn (prompts/seat.ts) leaves the stage between its foot and the composer's
+ * stack empty, and the light that says "waiting on you" stood under the composer, 170 to 280 px below the card, on
+ * flat ink (r35 X-question, S03, S06). Round 19: the ground puts a low light of its own cells there, in the waiting
+ * tone, rising from behind the composer's top to `SEAT_REACH` of the way to the card's foot (its crest counted): never
+ * behind the card's words, never on its rim. Both in layout pixels over the stage's lower edge.
+ */
+export interface Seat {
+  /** The composer's stack's top. */
+  stack: number;
+  /** The risen card's foot, as it is drawn. */
+  foot: number;
+}
+export const SEAT_REACH = 0.82;
+/** Under this much room between the stack and the card there is no light of its own (the band under the dock does). */
+export const SEAT_MIN = 48;
+/** How much of the light beside the column it lets through at its centre. */
+export const SEAT_DEPTH = 0.62;
+
+/** `DitherField`'s `bloom` for a risen waiting card (see `bloomOf`), or null. Pure. */
+export function seatBloom(seat: Seat | null, column = 760): readonly [number, number, number, number, number, number] | null {
+  if (!seat) return null;
+  const room = seat.foot - seat.stack;
+  if (!(room >= SEAT_MIN)) return null;
+  // Centred on the stack's top: its lower half lies behind the composer's glass, where the waiting light already is.
+  const ry = (room * SEAT_REACH) / (1 + BLOOM_HILL);
+  return [Math.round(seat.stack), Math.round(ry), SEAT_DEPTH, 0, Math.round(column * BLOOM_WIDE), 0];
+}
+
+const seats = new Map<string, Seat>();
+const seatHeard = new Set<() => void>();
+
+/** A risen card says where it stands (null: it stands on the stack, or has gone). */
+export function saySeat(id: string, s: Seat | null) {
+  const was = seats.get(id);
+  if (s ? was && Math.abs(was.stack - s.stack) < 1 && Math.abs(was.foot - s.foot) < 1 : !was) return;
+  if (s) seats.set(id, s);
+  else seats.delete(id);
+  seatHeard.forEach((f) => f());
+}
+
+/** Where one chat's risen card stands (null: none). */
+export function useSeat(id: string): Seat | null {
+  return useSyncExternalStore(
+    (f) => {
+      seatHeard.add(f);
+      return () => seatHeard.delete(f);
+    },
+    () => seats.get(id) ?? null,
+  );
+}
+
+/**
  * One void per chat: two conversations stand in the page while one changes to the other, and a chat
  * whose row the pointer rests on is built beside the one on screen (app/ahead.ts). Each entry keeps
  * who wrote it, so a view that goes clears only what it said itself.

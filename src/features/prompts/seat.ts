@@ -1,3 +1,5 @@
+import { saySeat } from '@/features/session/void';
+
 /**
  * Where a waiting card stands (a permission, a question, a card of Sable's own). It is drawn in the dock,
  * right above the composer; under a short conversation that left it 190 to 305 px below the turn's
@@ -11,7 +13,9 @@
  * copy a leaving card leaves (prompts/leave.ts, lib/dissolve.ts) is laid at the slot's box with the
  * holder's translate inside it, so it leaves from where the card was drawn. The band of light under the
  * dock reaches over the composer's stack only while the card has risen (`--dock-seat`, the card's room in
- * the dock, session.css): measured to the dock's whole height it glowed in mid-air under the card.
+ * the dock, session.css): measured to the dock's whole height it glowed in mid-air under the card, and measured to
+ * the risen card's foot its bright arc stood there as a floating arch over a dark gap (round 19). The light under a
+ * risen card is the ground's (`saySeat`, session/void.ts `seatBloom`): the field's own cells in the waiting tone.
  *
  * Everything is read as the layout has it (offsets, `layoutY`): no transform counts (a slot gliding with
  * the queue tray, a row gliding with a fold, the conversation's own glides), and no interface size
@@ -174,6 +178,10 @@ export function seatCard(seat: HTMLElement, sessionId: string): () => void {
     }
     // The card's room in the dock (its holder and the dock's 8 px gap), while it has risen.
     const nextRoom = next ? seat.offsetHeight + 8 : 0;
+    // The stage under a risen card, for the ground's waiting light there (session/void.ts `seatBloom`), in layout px
+    // over the stage's lower edge: the composer's stack's top and the card's foot as drawn.
+    const under = host.clientHeight - (top + seat.offsetHeight);
+    saySeat(sessionId, next > 0 ? { stack: under - 8, foot: under + next } : null);
     if (next !== lift) {
       lift = next;
       seat.style.translate = next ? `0 ${-next}px` : '';
@@ -198,5 +206,6 @@ export function seatCard(seat: HTMLElement, sessionId: string): () => void {
     cancelAnimationFrame(band);
     seat.style.translate = '';
     host.style.removeProperty('--dock-seat');
+    saySeat(sessionId, null);
   };
 }

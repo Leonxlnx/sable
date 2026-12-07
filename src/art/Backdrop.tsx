@@ -269,7 +269,8 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
         // A picture is let through as a pattern is: in the void it keeps its own drawing (field.ts `image`),
         // at about a quarter of its light; at half that, its trees and water were gone under the column.
         // A picture opens the column there at a share of a pattern's (GROUND_IMAGE_BLOOM): its dark shapes stood in the reading column.
-        bloom={waiting || !bloom ? null : wantsImage ? [bloom[0], bloom[1], bloom[2] * GROUND_IMAGE_BLOOM, bloom[3], bloom[4], bloom[5]] : bloom}
+        // While the chat waits the session gives only a risen card's light (session/void.ts `seatBloom`).
+        bloom={!bloom ? null : wantsImage ? [bloom[0], bloom[1], bloom[2] * GROUND_IMAGE_BLOOM, bloom[3], bloom[4], bloom[5]] : bloom}
       />
     );
   }
