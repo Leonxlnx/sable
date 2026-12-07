@@ -903,7 +903,13 @@ button.bg-line:active .bg-line-text {
 
 /* A checkpoint one level in is the quiet tail of the turn's line ("6s · 2 commands", the desktop's round 17):
    no second "Worked", its time a tone under the turn's own line. */
-:is(.tp, .tp-in)[data-nest] .work-word {
+/* One form with or without a time (round 18): with none known the bare word goes and the count stands alone, "1 step". */
+:is(.tp, .tp-in)[data-nest] .work-word,
+:is(.tp, .tp-in)[data-nest] .work:not([data-live]) .work-title[data-bare] {
+  display: none;
+}
+
+:is(.tp, .tp-in)[data-nest] .work:not([data-live]) .work-title[data-bare] + .work-meta::before {
   display: none;
 }
 

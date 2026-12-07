@@ -674,12 +674,14 @@ function RunLine({ sid, run, from, until, cap, open, onToggle, landed }: { sid: 
   // (review r08 #8: "Worked 1s" for 200 ms was the phone's alone).
   const took = span && span >= 1000 ? shortDuration(span) : '';
   const mused = thoughtSpan ? shortDuration(thoughtSpan) : '';
+  // With no time known the title is the word alone: one level in it goes whole, "1 step" (`data-bare`, round 18).
+  const bare = !thought && !took && run.count > 0;
   return (
     <div className="work" data-landed={landed || undefined} data-open={open || undefined}>
       <button type="button" className="work-line" aria-expanded={open} onClick={onToggle}>
         {/* One level in, in an opened turn, the word goes (`.work-word`, chat.css; the desktop's rule, round 17):
-            "6s · 2 commands" under the turn's own "Worked 22s · 9 steps". */}
-        <span className="work-title">
+            "6s · 2 commands" under the turn's own "Worked 22s · 9 steps", "1 step" when no time is known. */}
+        <span className="work-title" data-bare={bare || undefined}>
           {!thought && took ? (
             <>
               <span className="work-word">Worked </span>

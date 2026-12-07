@@ -879,7 +879,7 @@ function WorkHead({ mode, run, from, until, cap, first, seg, turn, open, onToggl
 
 /**
  * "Worked 45s · 5 steps": one closed checkpoint, opening to its steps. One level in, in an opened turn, the word
- * goes (`.work-word`, timeline.css: "6s · 2 commands", a tone under the turn's own line), so the turn's summary
+ * goes (`.work-word`, timeline.css: "6s · 2 commands", or "1 step" when no time is known), so the turn's summary
  * and its checkpoints are told apart at a glance; the element is the same from the live line to the fold.
  */
 function RunLine({ run, from, until, cap, open, onToggle, landed }: { run: StepsChunk; from: string | null; until: string | null; cap?: string; open: boolean; onToggle?: () => void; landed: boolean }) {
@@ -893,10 +893,13 @@ function RunLine({ run, from, until, cap, open, onToggle, landed }: { run: Steps
   }, [sessionId, run, from, until, cap]);
   const took = span && span >= 1000 ? shortDuration(span) : '';
   const mused = thoughtSpan ? shortDuration(thoughtSpan) : '';
+  // With no time known the label is the word alone: one level in it goes whole and the count stands by itself
+  // ("1 step", `data-bare`), one form with "6s · 2 commands" (round 18: it read "Worked · 1 step").
+  const bare = !thought && !took && run.count > 0;
   return (
     <div className="work-head" data-landed={landed || undefined}>
       <button type="button" className="work-line" aria-expanded={open} onClick={onToggle}>
-        <span className="work-label num">
+        <span className="work-label num" data-bare={bare || undefined}>
           {thought ? (
             mused ? `Thought for ${mused}` : 'Thought'
           ) : took ? (

@@ -75,8 +75,10 @@ describe('a wrapped line in the side panel', () => {
 describe('an opened turn says Worked once', () => {
   const css = read('src/features/timeline/timeline.css');
   it('a checkpoint one level in drops the word and stands a tone under the turn’s line', () => {
-    expect(rule(css, '.fold-run.nest .work-word')).toContain('display: none');
-    expect(rule(css, '.fold-run.nest .work-line')).toContain('color: var(--text-4)');
+    // Round 18: the bare word goes with it when no time is known, and the line stands in the turn's own --text-3 (desk-r18.test.ts).
+    expect(css).toMatch(/\.fold-run\.nest \.work-word,
+\.fold-run\.nest \.work-label\[data-bare\] \{\s*display: none;/);
+    expect(rule(css, '.fold-run.nest .work-line .work-time')).toContain('color: var(--text-3)');
     expect(read('src/features/timeline/TurnView.tsx')).toContain('<span className="work-word">Worked </span>');
   });
 
