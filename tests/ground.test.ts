@@ -481,11 +481,12 @@ describe('a composed field (round 4)', () => {
     // Never under text: the tilted ellipse's top stays BLOOM_CLEAR under the last line (the void's top, 880 - 300 above the lower edge).
     const [y, ry, , shift, rx, tilt] = rest;
     expect(y + bloomReach(rx, ry, tilt)).toBeLessThanOrEqual(880 - 300 - BLOOM_CLEAR + 1);
-    // A low light, not a centred blob: below the void's middle, right of the column's, wider than tall, tilted.
+    // A low light, not a round blob: below the void's middle, wider than tall; centred and level since round 14 (shifted
+    // right and tilted it leaned the dock's row right, 0.85 left to right in r21 D03).
     expect(y).toBeLessThan(880 - 760 + 228);
-    expect(shift).toBeGreaterThan(0);
+    expect(shift).toBe(0);
     expect(rx).toBeGreaterThan(1.5 * ry);
-    expect(tilt).toBeGreaterThan(0);
+    expect(tilt).toBe(0);
     // A tablet's narrower column: a narrower light.
     expect(bloomOf(voidOf(300, 760, 880), false, 600)![4]).toBeLessThan(rx);
     expect(bloomOf(null, true)).toBeNull();
