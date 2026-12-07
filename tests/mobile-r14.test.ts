@@ -147,7 +147,9 @@ describe('pairing: the light under the content\'s axis, its controls on calm gro
     const f = src('ui/Field.tsx');
     // (cook r16: the source laid on after, capped at the light's own peak: tests/mobile-r16.test.ts)
     expect(f).toContain('base[i] *= axisLight((x + 0.5) / cols) * footK[y];');
-    expect(f).toContain('live.current.band || live.current.axis ? 0.5 - Math.abs(nx - 0.5) : nx');
+    // (cook r16: the mirrored currents are in each cell's phase, `fillPhase`)
+    expect(f).toContain('const mir = !!(live.current.band || live.current.axis);');
+    expect(f).toContain('(mir ? 0.5 - Math.abs(nx - 0.5) : nx)');
   });
 });
 

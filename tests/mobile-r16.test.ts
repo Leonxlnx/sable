@@ -172,3 +172,27 @@ describe('smaller gaps of the critic (cook r16)', () => {
     expect(head).toContain('grid-template-columns: 1fr auto 1fr;');
   });
 });
+
+describe('the field draws cheaper at 120 Hz (cook r16, second part)', () => {
+  it('no sine per cell per draw: each cell’s phase is kept as sine and cosine and turned by the clock', () => {
+    const f = src('ui/Field.tsx');
+    expect(f).toContain('const band = Math.max(0, 0.5 + 0.5 * (phS[i] * turnC - phC[i] * turnS));');
+    expect(f).not.toMatch(/Math\.sin\([^)]*- t \* 0\.3\)/);
+    expect(f.match(/\(0\.8 \+ 0\.4 \* \(frS\[i\] \* turnC - frC\[i\] \* turnS\)\)/g)?.length).toBe(2);
+    // the same streak as before, to float precision
+    for (const a of [0, 0.7, 3.1, 9.4, 17.2]) for (const t of [0, 1.3, 40.7]) {
+      const turned = Math.sin(a) * Math.cos(t * 0.3) - Math.cos(a) * Math.sin(t * 0.3);
+      expect(Math.abs(turned - Math.sin(a - t * 0.3))).toBeLessThan(1e-9);
+    }
+  });
+
+  it('a chat’s wave is worked out only near its ring, where its crest and trough are over a ten millionth', () => {
+    const f = src('ui/Field.tsx');
+    expect(f).toContain("const ringIn = waveR - (kind === 'send' ? 0.29 : 0.22);");
+    expect(f).toContain('const ringOut = waveR + 0.22;');
+    expect(f).toContain('if (!stage && (d < ringIn || d > ringOut)) waveHere = 0;');
+    // at the bounds what is left out is under 1.2e-7
+    expect(Math.exp(-((0.22 / 0.055) ** 2))).toBeLessThan(1.2e-7);
+    expect(Math.exp(-(((0.29 - 0.09) / 0.05) ** 2))).toBeLessThan(1.2e-7);
+  });
+});
