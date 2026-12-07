@@ -197,7 +197,9 @@ describe('the follow moves at the stream own pace (cook r09, M06)', () => {
 
   it('the conversation own scroll never sheds the prompt bar glass, after a touch too, and every jump is its own (r09 review #1)', () => {
     const chat = src('mobile/src/screens/Chat.tsx');
-    expect(chat).toContain('if (Math.abs((scroller.current?.scrollTop ?? 0) - travel.current.wrote) < 1) return;');
+    // (cook r12: read once as `own`, which the stream's head also asks)
+    expect(chat).toContain('const own = Math.abs((scroller.current?.scrollTop ?? 0) - travel.current.wrote) < 1;');
+    expect(chat).toContain('if (own) return;');
     expect(chat).not.toMatch(/!moving\.current && Math\.abs/);
     // every write of the follow, the jumps, the anchor and the keyboard go through `put`, which remembers the offset
     expect(chat).toContain('travel.current.wrote = sc.scrollTop;');
