@@ -1022,11 +1022,13 @@ export function Timeline({ sessionId }: { sessionId: string }) {
 
   // The fades end on whole lines at rest (whole-edges.ts): never while the view follows a turn that streams.
   const tl = useRef<HTMLDivElement>(null);
+  const covers = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const t = tl.current;
     const el = scroller.current;
-    if (!t || !el || !loaded) return;
-    return wholeEdges(t, el, () => {
+    const c = covers.current;
+    if (!t || !el || !c || !loaded) return;
+    return wholeEdges(t, el, c, () => {
       const status = useStore.getState().sessions[sessionId]?.status;
       return !(stuck.current && (status === 'running' || status === 'starting'));
     });
@@ -1047,6 +1049,8 @@ export function Timeline({ sessionId }: { sessionId: string }) {
             {loaded && <StandInCards sessionId={sessionId} />}
           </div>
         </div>
+        {/* The whole-line covers (whole-edges.ts): two pseudo-elements of a box with no layout of its own. */}
+        <div className="tl-covers" ref={covers} aria-hidden />
         {!NO_NAV && mapped && whole && !ahead && <Navigator key={sessionId} sessionId={sessionId} feed={feed} scroller={scroller} content={content} hold={hold} />}
         {/* "Jump to latest": the pill of glass is drawn and takes no pointer; the button is a plain box of the
             pill's size laid over it that paints nothing. The glass (a layer of its own, its blur, its shadow

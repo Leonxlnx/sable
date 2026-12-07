@@ -42,10 +42,8 @@
   /* It ends 12 px under the bar (2 px of ink, then 10 of dissolve): a line passing under the bar goes
      soft at the edge, and the first block in view (a widget's title, a message, a step line) stands in
      full ink. At 48 px it greyed a heading or a first line in every view that began there (round 10). */
-  height: calc(2px + var(--tl-head, 0px) + var(--tl-head-fade, 10px));
-  /* At rest a line the fade would cut is covered whole (whole-edges.ts `--tl-head`): the solid ink reaches its
-     lower edge and a short dissolve lies in the gap under it (`--tl-head-fade`). */
-  background: linear-gradient(to bottom, var(--sheet) calc(2px + var(--tl-head, 0px)), transparent);
+  height: 12px;
+  background: linear-gradient(to bottom, var(--sheet) 2px, transparent);
   pointer-events: none;
 }
 
@@ -3305,12 +3303,11 @@ button:hover > .row-caret {
   bottom: calc(var(--dock-h, 150px) - 34px);
   z-index: 1;
   width: min(calc(var(--column) + 120px), 100%);
-  height: calc(3px + var(--tl-foot-x, 0px) + var(--tl-foot-fade, 25px));
+  height: 28px;
   translate: -50% 0;
-  /* At rest the line the fade would cut is covered from its upper edge (whole-edges.ts `--tl-foot-x`). */
   background:
     radial-gradient(60px 28px at 100% 100%, var(--sheet) 10%, color-mix(in srgb, var(--sheet) 60%, transparent) 45%, transparent 98%) 0 100% / 60px 28px no-repeat,
-    linear-gradient(to top, var(--sheet) calc(3px + var(--tl-foot-x, 0px)), color-mix(in srgb, var(--sheet) 70%, transparent) calc(3px + var(--tl-foot-x, 0px) + var(--tl-foot-fade, 25px) * 0.36), transparent calc(3px + var(--tl-foot-x, 0px) + var(--tl-foot-fade, 25px))) 50% 100% / min(var(--column), calc(100% - 120px)) 100% no-repeat,
+    linear-gradient(to top, var(--sheet) 3px, color-mix(in srgb, var(--sheet) 70%, transparent) 12px, transparent) 50% 100% / min(var(--column), calc(100% - 120px)) 28px no-repeat,
     radial-gradient(60px 28px at 0% 100%, var(--sheet) 10%, color-mix(in srgb, var(--sheet) 60%, transparent) 45%, transparent 98%) 100% 100% / 60px 28px no-repeat;
   pointer-events: none;
   opacity: 0;
@@ -3346,7 +3343,7 @@ button:hover > .row-caret {
   bottom: calc(var(--dock-h, 150px) - 34px);
   z-index: 1;
   width: min(calc(var(--column) + 240px), 100%);
-  height: calc(50px + var(--tl-foot-x, 0px) + var(--tl-foot-fade, 42px));
+  height: 92px;
   translate: -50% 0;
   /* The pill (16 to 46 px up from here) stands on ink: across the whole column the conversation has
      faded out wholly up to 4 px above the pill's top, and it fades in over the 40 px above that, so no
@@ -3356,7 +3353,7 @@ button:hover > .row-caret {
      the column's side is the column's own fade). */
   background:
     radial-gradient(120px 92px at 100% 100%, var(--sheet) 54%, color-mix(in srgb, var(--sheet) 82%, transparent) 67%, color-mix(in srgb, var(--sheet) 45%, transparent) 83%, transparent 98%) 0 100% / 120px 92px no-repeat,
-    linear-gradient(to top, var(--sheet) calc(50px + var(--tl-foot-x, 0px)), color-mix(in srgb, var(--sheet) 82%, transparent) calc(50px + var(--tl-foot-x, 0px) + var(--tl-foot-fade, 42px) * 0.29), color-mix(in srgb, var(--sheet) 45%, transparent) calc(50px + var(--tl-foot-x, 0px) + var(--tl-foot-fade, 42px) * 0.62), transparent calc(50px + var(--tl-foot-x, 0px) + var(--tl-foot-fade, 42px) * 0.95)) 50% 100% / min(var(--column), calc(100% - 240px)) 100% no-repeat,
+    linear-gradient(to top, var(--sheet) 50px, color-mix(in srgb, var(--sheet) 82%, transparent) 62px, color-mix(in srgb, var(--sheet) 45%, transparent) 76px, transparent 90px) 50% 100% / min(var(--column), calc(100% - 240px)) 92px no-repeat,
     radial-gradient(120px 92px at 0% 100%, var(--sheet) 54%, color-mix(in srgb, var(--sheet) 82%, transparent) 67%, color-mix(in srgb, var(--sheet) 45%, transparent) 83%, transparent 98%) 100% 100% / 120px 92px no-repeat;
   pointer-events: none;
   opacity: 0;
@@ -3372,6 +3369,97 @@ button:hover > .row-caret {
   transition:
     opacity 140ms var(--ease),
     visibility 0s;
+}
+
+/* Whole lines at the fades (whole-edges.ts): at rest a line a fade would cut is covered whole, under the bar
+   down to its lower edge, above the dock from its upper edge, with a dissolve that fits the gap to the next
+   line. The fades above never change. Each cover is a layer of its own, a pseudo-element of a box with no
+   layout of its own (`display: contents`, as "Jump to latest"'s dissolve is: a real element there sent wheel
+   steps to the main thread), that comes and goes by a fade of its opacity on the compositor (120 ms,
+   whole-edges.ts COVER_MS), never in one frame. Its measures are written on that box alone and registered not
+   inherited, so a lay restyles the two covers and nothing of the conversation. They lie over the column with a
+   short feather at its sides (the flanks keep the ground's light). */
+@property --tl-head {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --tl-head-fade {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --tl-foot-x {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --tl-foot-fade {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+.tl-covers {
+  display: contents;
+}
+
+.tl-covers::before,
+.tl-covers::after {
+  --tl-head: inherit;
+  --tl-head-fade: inherit;
+  --tl-foot-x: inherit;
+  --tl-foot-fade: inherit;
+  content: '';
+  position: absolute;
+  left: 50%;
+  z-index: 1;
+  width: min(calc(var(--column) + 48px), 100%);
+  translate: -50% 0;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 120ms var(--ease-out),
+    visibility 0s linear 120ms;
+}
+
+/* Under the bar: solid from the top to the cut line's lower edge and its air, then the dissolve. */
+.tl-covers::before {
+  top: 0;
+  height: calc(var(--tl-head) + var(--tl-head-fade));
+  background:
+    linear-gradient(to right, transparent, var(--sheet) 24px, var(--sheet) calc(100% - 24px), transparent) 0 0 / 100% var(--tl-head) no-repeat,
+    linear-gradient(to bottom, var(--sheet), transparent) 50% 100% / calc(100% - 48px) var(--tl-head-fade) no-repeat;
+}
+
+/* Above the dock: solid from the pane's top up to the cut line's upper edge and its air, then the dissolve. */
+.tl-covers::after {
+  bottom: calc(var(--dock-h, 150px) - 34px);
+  height: calc(var(--tl-foot-x) + var(--tl-foot-fade));
+  background:
+    linear-gradient(to right, transparent, var(--sheet) 24px, var(--sheet) calc(100% - 24px), transparent) 0 100% / 100% var(--tl-foot-x) no-repeat,
+    linear-gradient(to top, var(--sheet), transparent) 50% 0 / calc(100% - 48px) var(--tl-foot-fade) no-repeat;
+}
+
+.tl-covers[data-head]::before,
+.tl-covers[data-foot]::after {
+  opacity: 1;
+  visibility: visible;
+  transition:
+    opacity 120ms var(--ease-out),
+    visibility 0s;
+}
+
+.stage-body[data-home] .tl-covers::before {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tl-covers::before,
+  .tl-covers::after {
+    transition: none;
+  }
 }
 
 /* A well in the conversation is ink: over a picture a translucent shade took the picture's colour

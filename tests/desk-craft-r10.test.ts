@@ -76,7 +76,7 @@ describe('pieces that read as one thing', () => {
   it('away from the end the column has faded out wholly up to the pill’s top, with no ring of ink round it', () => {
     const away = rule(tl, '.tl::after');
     // The pill stands 16 to 46 px over the layer's foot: solid ink to 50.
-    expect(away).toContain('linear-gradient(to top, var(--sheet) calc(50px + var(--tl-foot-x, 0px)),');
+    expect(away).toContain('linear-gradient(to top, var(--sheet) 50px,');
     expect(away).not.toMatch(/ellipse \d+px \d+px at 50%/);
   });
 

@@ -55,8 +55,7 @@ describe('the tablet speaks touch', () => {
 describe('the top fade spares content', () => {
   it('ends 12 px under the bar', () => {
     const css = read('src/features/timeline/timeline.css');
-    // 2 px of ink and 10 of dissolve; at rest a cut line is covered whole (round 11, whole-edges.ts `--tl-head`).
-    expect(rule(css, '.tl::before')).toContain('height: calc(2px + var(--tl-head, 0px) + var(--tl-head-fade, 10px));');
+    expect(rule(css, '.tl::before')).toContain('height: 12px;');
   });
 
   // The review of round 10 (N1): the sizing copy kept the old 48 px top and stood 20 px under the text.
