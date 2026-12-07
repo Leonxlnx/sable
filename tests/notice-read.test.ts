@@ -225,11 +225,13 @@ describe('the card (Notice.tsx and its rules)', () => {
     expect(src).not.toContain('dangerouslySetInnerHTML');
   });
 
-  it('red and amber are the mark only: one rule each, on the icon', () => {
+  it('red and amber are the mark only: on the icon, amber once for the card and once for the line', () => {
     expect(block.match(/var\(--red\)/g)).toHaveLength(1);
-    expect(block.match(/var\(--amber\)/g)).toHaveLength(1);
+    // 0.3.5: a warning's line (a retry) wears the card's amber mark too; still only ever an icon's colour.
+    expect(block.match(/var\(--amber\)/g)).toHaveLength(2);
     expect(block).toMatch(/\.notice-error > svg \{[^}]*color: var\(--red\);/);
     expect(block).toMatch(/\.notice-error\[data-level='warn'\] > svg \{\s*color: var\(--amber\);/);
+    expect(block).toMatch(/\.notice\[data-level='warn'\] \.notice-label svg \{\s*color: var\(--amber\);/);
     expect(block).toMatch(/\.notice-error\[data-level='info'\] > svg \{\s*color: var\(--text-3\);/);
   });
 

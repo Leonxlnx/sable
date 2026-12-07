@@ -831,11 +831,42 @@ describe('Spare in the App: nothing goes out without the planner or a click', ()
     await app.call('session.send', { sessionId: rt.id, text: 'hi' });
     await until(() => rt.items.some((i) => i.type === 'notice' && !!i.limit?.provider), 'limit notice');
     expect(await app.call('spare.atReset', { sessionId: rt.id })).toMatchObject({ ok: true });
-    await app.call('session.switchAccount', { sessionId: rt.id, accountId: DEFAULT_ACCOUNT });
+    // The built-in account is full too: since 0.3.5 the move is held until it has room (held-move.test.ts),
+    // and the person's pick still ends the wait for Studio's reset.
+    const r = await app.call('session.switchAccount', { sessionId: rt.id, accountId: DEFAULT_ACCOUNT });
+    expect(r).toMatchObject({ ok: true, held: expect.anything() });
     expect(rt.meta.spare).toBeNull();
-    // Past the reset: it stays where the person put it, and nothing went out.
+    expect(rt.meta.switchDue).toMatchObject({ kind: 'account', accountId: DEFAULT_ACCOUNT, held: expect.anything() });
+    // Past Studio's reset: nothing went out there, and the held move still waits for the built-in account.
     await sleep(1800);
-    expect(rt.meta.accountId).toBeUndefined();
+    expect(rt.meta.accountId).toBe(studio.id);
+    expect(rt.meta.switchDue).toMatchObject({ kind: 'account', accountId: DEFAULT_ACCOUNT });
+    expect(texts(rt.items)).toHaveLength(0);
+    expect(rt.items.filter((i) => i.type === 'user')).toHaveLength(1);
+  });
+
+  it('S4b: a chat moved by hand to an account with room stops waiting for the old account\'s reset, and is not moved back', { timeout: 15_000 }, async () => {
+    FixedDemo.fixed.clear();
+    FixedDemo.fixed.set(DEFAULT_ACCOUNT, [fiveIn(100), weekIn(100, 30)]);
+    const { app, home } = startApp();
+    await app.call('provider.limits', { provider: 'demo' });
+    const studio = await demoAccount(app, 'Studio', 'cap');
+    await app.call('demo.limitResetIn', { accountId: studio.id, ms: 500 });
+    const snap = await app.call('session.create', { provider: 'demo', cwd: path.join(home, 'p'), accountId: studio.id });
+    const rt = app.runtime(snap.session.id);
+    await app.call('session.send', { sessionId: rt.id, text: 'hi' });
+    await until(() => rt.items.some((i) => i.type === 'notice' && !!i.limit?.provider), 'limit notice');
+    expect(await app.call('spare.atReset', { sessionId: rt.id })).toMatchObject({ ok: true });
+    // A third account with room, added after the limit (so the limit had nowhere to go by itself).
+    const roomy = await demoAccount(app, 'Roomy', 'calm');
+    FixedDemo.fixed.set(roomy.id, [fiveIn(10), weekIn(10, 30)]);
+    await app.call('provider.limits', { provider: 'demo', accountId: roomy.id });
+    const r = await app.call('session.switchAccount', { sessionId: rt.id, accountId: roomy.id });
+    expect(r).not.toHaveProperty('held');
+    expect(rt.meta.spare).toBeNull();
+    // Past Studio's reset: it stays where the person put it, and nothing went out.
+    await sleep(1800);
+    expect(rt.meta.accountId).toBe(roomy.id);
     expect(texts(rt.items)).toHaveLength(0);
     expect(rt.items.filter((i) => i.type === 'user')).toHaveLength(1);
   });

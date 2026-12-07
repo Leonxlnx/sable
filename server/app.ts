@@ -8136,7 +8136,12 @@ export class App {
       const plain = !retry && !refusalId && !adoptPhoneMessage && context === undefined;
       if (plain && accountId !== (rt.meta.accountId ?? DEFAULT_ACCOUNT) && this.heldFor(rt, accountId)) {
         const r = this.setSwitchDue(rt, { kind: 'account', accountId });
-        if (r.held) return { ok: true, carried: 'none', held: r.held };
+        if (r.held) {
+          // The person chose another account: a wait to carry on at the old account's reset is over, as
+          // for a move made now (else the chat would go on there at its reset, against the pick).
+          this.spare.movedByHand(rt);
+          return { ok: true, carried: 'none', held: r.held };
+        }
       }
       if (adoptPhoneMessage) {
         const refused = refusalId && this.refusedMessage(rt, this.openLimit(rt, refusalId));
