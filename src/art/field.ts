@@ -2224,7 +2224,11 @@ export function asciiLayout(width: number, height: number, dpr: number, cell = G
   const s = (width * height > GLYPH_BIG_AREA ? 1.25 : 1) * k;
   const cw = GLYPH_W * s;
   const ch = GLYPH_H * s;
-  return { dpr: d, font: GLYPH_FONT * s, cols: Math.max(2, Math.ceil(width / cw)), rows: Math.max(2, Math.ceil(height / ch)), gw: Math.round(cw * d), gh: Math.round(ch * d) };
+  const gw = Math.max(1, Math.round(cw * d));
+  const gh = Math.max(1, Math.round(ch * d));
+  // Counted by the cell as drawn (whole device px), not as asked: 6.4 px cells drawn at 6 left the last 66 px
+  // of a 1146 px stage uncovered, a dark band at the right edge (and at the foot).
+  return { dpr: d, font: GLYPH_FONT * s, cols: Math.max(2, Math.ceil((width * d) / gw - 1e-6)), rows: Math.max(2, Math.ceil((height * d) / gh - 1e-6)), gw, gh };
 }
 
 /** At most this many dots: each is a blit when it changes, like a glyph. */
@@ -2234,15 +2238,17 @@ const MAX_DOTS = 9000;
 export function halftoneLayout(width: number, height: number, dpr: number, cell: number) {
   const d = Math.min(2, Math.max(1, dpr || 1));
   let c = Math.max(5, cell * 1.6);
-  let cols = Math.max(2, Math.ceil(width / c));
-  let rows = Math.max(2, Math.ceil(height / c));
-  while (cols * rows > MAX_DOTS) {
+  // Counted by the cell as drawn (whole device px), so the dots always reach the right and lower edges.
+  const count = (cc: number) => {
+    const g = Math.max(1, Math.round(cc * d));
+    return { g, cols: Math.max(2, Math.ceil((width * d) / g - 1e-6)), rows: Math.max(2, Math.ceil((height * d) / g - 1e-6)) };
+  };
+  let L = count(c);
+  while (L.cols * L.rows > MAX_DOTS) {
     c += 1;
-    cols = Math.max(2, Math.ceil(width / c));
-    rows = Math.max(2, Math.ceil(height / c));
+    L = count(c);
   }
-  const g = Math.round(c * d);
-  return { dpr: d, cols, rows, gw: g, gh: g };
+  return { dpr: d, cols: L.cols, rows: L.rows, gw: L.g, gh: L.g };
 }
 
 /** The soft image's canvas resolution: about one device pixel per CSS pixel, capped. */
