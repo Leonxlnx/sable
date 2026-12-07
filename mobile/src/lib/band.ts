@@ -185,6 +185,19 @@ export function rimReach(cells: number, end: number): number {
 }
 
 /**
+ * cook r13: a glow of the palette's deepest step in the band's ink over the bar, as a share added to the ground's tint
+ * `up` px over the bar's top edge (the ink's rise `rise` px): whole at the bar and behind it, gone at the ink's top. The
+ * light stands over the glass as tint alone where no cell may (a reader further up a long chat: the words there go into
+ * this ink), so the field never vanishes at rest. Times the ink's own share, so it meets the haze above with no edge.
+ */
+export const BAR_GLOW = 0.09;
+export function barGlow(up: number, rise: number): number {
+  if (up <= 0) return BAR_GLOW;
+  if (rise <= 0 || up >= rise) return 0;
+  return BAR_GLOW * (1 - up / rise) ** 1.5;
+}
+
+/**
  * cook r13: the free ink's own tint (a cover of the palette's deepest step, 0..1) `up` px over the bar's top edge, the
  * free cells reaching `reach` px there: the light the cells stand in, so their top fades into a glow and never stops on
  * plain black. It comes in over `TINT_IN` px above the band's own ink (`from`, its rise: below that the band's ink is the

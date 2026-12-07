@@ -300,3 +300,17 @@ describe('Limits on the desktop\'s rule', () => {
     expect(src('styles/screens.css')).not.toContain('.lm-tick');
   });
 });
+
+describe('the glow over the bar', () => {
+  it('whole at the bar and behind it, gone at the ink’s top, and not behind the foot’s rows', async () => {
+    const { barGlow, BAR_GLOW } = await import('../mobile/src/lib/band');
+    expect(barGlow(-20, 58)).toBe(BAR_GLOW);
+    expect(barGlow(0, 58)).toBe(BAR_GLOW);
+    expect(barGlow(58, 58)).toBe(0);
+    expect(barGlow(29, 58)).toBeLessThan(BAR_GLOW / 2);
+    expect(barGlow(29, 58)).toBeGreaterThan(0);
+    // low: a tint, never a cell's colour
+    expect(BAR_GLOW).toBeLessThan(0.12);
+    expect(src('ui/Field.tsx')).toContain('(hz.length && footOver <= 0 ? barGlow((barRow - y - 0.5) * CELL, riseUp) * tintCols[x] * ink : 0)');
+  });
+});

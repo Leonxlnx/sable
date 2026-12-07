@@ -3,7 +3,7 @@ import type { ProviderId } from '@shared/protocol';
 import { onScreen, onScreenChange } from '@m/lib/screen';
 import { onSaver, saver } from '@m/lib/saver';
 import { across, acrossTint, BEAT_OVER_WORDS, hazeAt, hazeRise, hazeRiseUp, reach, SHEET_CELLS_UP, SHEET_LIGHT_UP, sheetCells, sheetTint, side } from '@m/lib/haze';
-import { bandCell, bandInk, bandLight, beatCell, featherGain, freeCell, freeReach, freeTint, freeVisible, FREE_GAP, rimCell, rimReach, groundCover, groundMix, inkRows, litRows, paneCells, underlight, type PaneBox } from '@m/lib/band';
+import { bandCell, bandInk, bandLight, barGlow, beatCell, featherGain, freeCell, freeReach, freeTint, freeVisible, FREE_GAP, rimCell, rimReach, groundCover, groundMix, inkRows, litRows, paneCells, underlight, type PaneBox } from '@m/lib/band';
 import { keyboardLift, onKeyboard } from '@m/lib/keyboard';
 import { ridgeFree, ridgeImage, ridgeStep, ridgeThreshold, seedOf, type RidgeImage } from '@m/lib/ridge';
 
@@ -810,7 +810,9 @@ export function Field({
             const tint = (hasHigh && h > b0 * amt ? topStops : stops)[0];
             // The ink is the haze's own ground where a haze lies behind (no edge where the two meet); with none
             // (home) the ground under the ink is the underlight, so the dock floats on lit ground (review r05).
-            const mix = groundMix(ink, under, hz.length ? hz[i] : null);
+            // (cook r13: and a glow over the bar in the ink, lib/band.ts `barGlow`: light over the glass where no cell may
+            // stand; not while the foot holds rows over the bar, whose words keep the plain ink behind them)
+            const mix = groundMix(ink, under, hz.length ? hz[i] : null) + (hz.length && footOver <= 0 ? barGlow((barRow - y - 0.5) * CELL, riseUp) * tintCols[x] * ink : 0);
             data[i * 4] = INK[0] + (tint[0] - INK[0]) * mix + bay - 0.5;
             data[i * 4 + 1] = INK[1] + (tint[1] - INK[1]) * mix + bay - 0.5;
             data[i * 4 + 2] = INK[2] + (tint[2] - INK[2]) * mix + bay - 0.5;
