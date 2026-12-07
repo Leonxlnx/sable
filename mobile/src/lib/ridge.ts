@@ -106,6 +106,12 @@ export function ridgePeak(width: number, seed: number): number {
 }
 /** cook r11: the long flank (away from the near edge) keeps a shoulder this share of the way up from the side's height to the peak's. */
 export const RIDGE_SHOULDER = 0.15;
+/** cook r12: a ridge raised this much over its plain height (times) takes the raised silhouette whole; between, it blends. */
+export const RIDGE_RAISED = 0.6;
+/** cook r12: raised, the long flank falls as (1 - s) to this power (nearly straight: no flat top to the middle). */
+export const RIDGE_FALL = 1.2;
+/** cook r12: raised, the short flank's edge stands this share of the way up from the side's height to the peak's. */
+export const RIDGE_NEAR = 0.45;
 
 /**
  * The ridge's top (CSS px over the bottom edge) for each column `cell` px wide across a screen `width` wide: a hill
@@ -121,16 +127,24 @@ export function ridgeTops(width: number, cell: number, seed: number, scale = 1, 
   // each screen's peak a little higher or lower than another's (88 to 100% of the peak)
   const peak = RIDGE_PEAK * scale * raise * (0.88 + 0.12 * r());
   const low = RIDGE_SIDE * scale * raise * (raise > 1 ? 1.25 : 1);
+  // cook r12: how far this ridge is raised (0 plain, 1 from 1.6 times the plain height on)
+  const k = Math.max(0, Math.min(1, (raise - 1) / RIDGE_RAISED));
   const tops = new Float32Array(cols);
   for (let x = 0; x < cols; x++) {
     const px = (x + 0.5) * cell;
     const s = px < pk ? (pk - px) / Math.max(1, pk) : (px - pk) / Math.max(1, width - pk);
+    // one flank long and held up, the other short and steep: never the same silhouette mirrored
+    const long = (px < pk) === (pk > width / 2);
     // an S from the side to the peak: round at the top, no point, no shelf at the foot
     // (a raised ridge is broader: its shoulders stay high, so it runs off both edges and is no cone in the middle)
-    const hill = smooth(1 - Math.min(1, s)) ** (0.75 / raise);
-    const wander = (noise1(lat, px / 70) - 0.5) * 26 + (noise1(lat2, px / 23) - 0.5) * 9;
-    // one flank long and held up, the other short and steep: never the same silhouette mirrored
-    const base = (px < pk) === (pk > width / 2) ? low + (peak - low) * RIDGE_SHOULDER : low;
+    const dome = smooth(1 - Math.min(1, s)) ** (0.75 / raise);
+    // cook r12 (X02 read centred): raised, the dome's flat top spread from the peak to past the middle, and the wander
+    // put its highest cells there: one even mound in the middle of a free screen. Raised, the long flank falls from the
+    // peak all the way to its far edge (`RIDGE_FALL`), the short one is cut by its edge high (`RIDGE_NEAR` of the way
+    // up), and the wander is halved: the summit stands where the peak is, the light runs off the near edge.
+    const hill = long ? dome + ((1 - Math.min(1, s)) ** RIDGE_FALL - dome) * k : dome;
+    const wander = ((noise1(lat, px / 70) - 0.5) * 26 + (noise1(lat2, px / 23) - 0.5) * 9) * (1 - 0.5 * k);
+    const base = long ? low + (peak - low) * RIDGE_SHOULDER : low + (peak - low) * RIDGE_NEAR * k;
     tops[x] = Math.max(low * 0.7, base + (peak - base) * hill + wander * scale * Math.sqrt(raise));
   }
   const step = RIDGE_SLOPE * cell;

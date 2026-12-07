@@ -177,10 +177,14 @@ export const FREE_FULL_LIVE = 0.35;
 /**
  * cook r11: how fast the free cells thin as they rise (the power of what is left of the reach): at rest 2.1, a low calm
  * band; while a turn runs 1.4, so the light reaches the live line instead of fading out 200 px under it (critic r16
- * P03: a black band of 228 px between the live line and the first cells).
+ * P03: a black band of 228 px between the live line and the first cells). cook r12: 1.0 while a turn runs (at 1.4 the
+ * cells thinned out a hundred px short of the live line: some 300 device px of black under it, r17 P03); thin as they
+ * come there, their top still reads as the band's ragged edge, never as a row. cook r12, second start: 0.7 (at 1.0 they
+ * reached their floor three quarters of the way up, some 100 CSS px under the live line, r18 P03 first pass): now they
+ * thin to it within the last few per cent of the reach, about 40 px under the line, and their top is still the floor's.
  */
 export const FREE_FALL = 1.7;
-export const FREE_FALL_LIVE = 1.4;
+export const FREE_FALL_LIVE = 0.7;
 /** The thinnest the free cells come at rest (their density); under it none (half of it while a turn runs). */
 export const FREE_FLOOR = 0.07;
 export function freeReach(free: number, height: number, lift = 0): number {

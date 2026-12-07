@@ -1,4 +1,5 @@
-import type { NoticeItem, ProviderId, SessionMeta, TimelineItem } from '@shared/protocol';
+import type { HeldMove, NoticeItem, ProviderId, SessionMeta, TimelineItem } from '@shared/protocol';
+import { clock } from './usage-words';
 import { syntheticOf } from '@shared/synthetic';
 import { hasWork } from '@shared/work-label';
 import { limitReached } from '@shared/limit-title';
@@ -31,6 +32,44 @@ export function moveOffer(s: Pick<SessionMeta, 'status' | 'moving' | 'switchDue'
 /** The chat works (or is moving): the move sheet only shows where it stands, nothing in it can be picked. */
 export const moveReadOnly = (s: Pick<SessionMeta, 'status' | 'moving'>): boolean =>
   s.status === 'running' || s.status === 'starting' || s.status === 'awaiting' || !!s.moving;
+
+/** When a held move goes, in a word or two, as the desktop says it (move-pick.ts `heldWhen`): "at 04:14", "at Tue 04:14", or "when it has room". */
+export function heldWhen(h: HeldMove, now = Date.now()): string {
+  return h.until && h.until > now ? `at ${clock(h.until, now)}` : 'when it has room';
+}
+
+/**
+ * cook r12: the move that waits for a chat, in the desktop's words (src/features/accounts/move-pick.ts `dueCrumb`,
+ * `rowAct`): one picked "after this turn" (desktop 0.2.56), or since 0.3.5 a move to an account whose window the chat's
+ * model needs is full, which Sable holds and makes by itself once that window resets (`SwitchDue.held`). `crumb` goes
+ * after the account's name under the chat's title ("then Ultra4 at 04:14"), `row` on the target's row and the chat's
+ * row in Accounts ("At 04:14", "After this turn"), `says` for a toast or a label ("Moves to Ultra4 at 04:14").
+ */
+export function waitingMove(s: Pick<SessionMeta, 'switchDue' | 'accountId'> | undefined, accounts: readonly { id: string; label: string }[] | undefined, now = Date.now()): { to: string; name: string; held: boolean; crumb: string; row: string; says: string } | undefined {
+  const due = s?.switchDue;
+  if (due?.kind !== 'account') return undefined;
+  // (as the desktop: nothing when it would go to the account the chat is on, or to one that is gone)
+  if (due.accountId === (s?.accountId ?? 'default')) return undefined;
+  const to = accounts?.find((a) => a.id === due.accountId);
+  if (!to) return undefined;
+  if (due.held) {
+    const when = heldWhen(due.held, now);
+    const why = due.held.until && due.held.until > now && due.held.window ? `, when its ${due.held.window} resets` : '';
+    return { to: to.id, name: to.label, held: true, crumb: `then ${to.label} ${when}`, row: capital(when), says: `Moves to ${to.label} ${when}${why}` };
+  }
+  return { to: to.id, name: to.label, held: false, crumb: `then ${to.label}`, row: 'After this turn', says: `Moves to ${to.label} after this turn` };
+}
+
+/**
+ * cook r12: whether the phone may cancel a move that waits. The desktop cancels with `session.setSwitchDue`, which is not
+ * on the phone's allowlist (`PHONE_METHODS`); a move to the account the chat is on is (`session.switchAccount`), and the
+ * bridge drops a pick made before whenever the person moves the chat themselves. That move is refused while the chat
+ * works, so the phone offers Cancel only while it rests; a move picked "after this turn" waits only while it works.
+ */
+export const mayCancelMove = (s: Pick<SessionMeta, 'status' | 'moving' | 'switchDue' | 'background'>): boolean =>
+  s.switchDue?.kind === 'account' && !moveReadOnly(s) && !(s.background && s.background > 0);
+
+const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 /** The account IDs on a refusal belong to the agent that issued it. */
 export function limitProvider(limit: NoticeItem['limit'], sessionProvider?: ProviderId) {

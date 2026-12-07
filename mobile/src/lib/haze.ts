@@ -86,6 +86,8 @@ export function hazeAt(up: number, height: number, s: number, lift = 0, width = 
   const rise = hazeRise(height, width) + lift * (hazeRiseUp(height, width) - hazeRise(height, width));
   if (s <= 0 || up >= rise) return 0;
   const k = 1 - Math.max(0, up) / rise;
+  // (cook r12 tried a flatter fall while a turn runs, for light under the live line: it also lit the band's ground over
+  // the bar behind the queue tray's words, tests/mobile-review-r08 #3. The working band's cells carry that light now.)
   return (HAZE_FULL + lift * (HAZE_FULL_UP - HAZE_FULL)) * s * k * k * (1.6 - 0.6 * k);
 }
 

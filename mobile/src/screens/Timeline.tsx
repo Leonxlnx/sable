@@ -39,7 +39,7 @@ import { useChanges } from '@m/lib/changes';
 import { checkpointStart, runSpan, turnSpan, type Segment, type StepsChunk, type TurnGroup } from '@m/lib/turns';
 import { hasWork, waited } from '@shared/work-label';
 import { stepNoun, thoughtFor } from '@shared/step-word';
-import { WIDGET_NOT_SHOWN, widgetFailed } from '@shared/widget';
+import { WIDGET_NOT_SHOWN, WIDGET_REDRAWN, widgetFailed, widgetRedrawn } from '@shared/widget';
 import { Icon, TOOL_ICON, type IconName } from '@m/ui/icons';
 import { selfIcon } from '@m/lib/self-icon';
 import { FileGlyph, kindName } from '@m/ui/FileGlyph';
@@ -1210,6 +1210,17 @@ const Step = memo(function Step({ sid, id, quiet }: { sid: string; id: string; q
   }, [sid, id, open, tool]);
   // The desktop keeps a step's output and change: asked for when the step opens, and kept (a few) so reopening asks nothing.
   const [full, setFull] = useState<ToolItem | undefined>(() => keptDetail<ToolItem>(sid, id));
+  // cook r12 (desk review r11 N7): a widget call that showed nothing, drawn again by a later call of the same title in
+  // its turn, says so in the desktop's words ("Widget drawn again", shared/widget.ts `widgetRedrawn`), never "Widget not
+  // shown" over the widget that is shown. One scan of its siblings after it, and only for such a rare step.
+  const failedWidget = tool && it.kind === 'widget' && widgetFailed(it);
+  const redrawn = useStore((st) => {
+    if (!failedWidget) return false;
+    const d = st.data[sid];
+    const parent = it?.parentId;
+    const list = d && (parent ? d.children[parent] : d.roots);
+    return !!list && widgetRedrawn(list, d.items, id);
+  });
   const wantsFull = open && !full && !!(it as PhoneItem | undefined)?.more;
   useEffect(() => {
     if (!wantsFull) return;
@@ -1236,6 +1247,7 @@ const Step = memo(function Step({ sid, id, quiet }: { sid: string; id: string; q
   const status = it.status;
   // A widget call that showed nothing (too large, empty): a quiet step that says so, as on the desktop.
   const noWidget = widgetFailed(it);
+  const said = redrawn ? WIDGET_REDRAWN : WIDGET_NOT_SHOWN;
   const toggle = () => {
     if (quiet || !(detail || more)) return;
     haptic('select');
@@ -1245,7 +1257,7 @@ const Step = memo(function Step({ sid, id, quiet }: { sid: string; id: string; q
     <div className="step" data-id={id} data-status={status} data-open={open || undefined}>
       <button type="button" className="step-line" onClick={toggle} disabled={quiet || !(detail || more)}>
         <span className="step-icon">{status === 'running' || status === 'pending' ? <Ring size={13} /> : <Icon name={TOOL_ICON[it.kind] ?? 'tool'} size={16} />}</span>
-        <span className="step-title">{noWidget ? (it.title && it.title !== 'Widget' ? `${WIDGET_NOT_SHOWN} · ${it.title}` : WIDGET_NOT_SHOWN) : it.title}</span>
+        <span className="step-title">{noWidget ? (it.title && it.title !== 'Widget' ? `${said} · ${it.title}` : said) : it.title}</span>
         {it.result?.diff && <DiffStat diff={it.result.diff} />}
         {!noWidget && (status === 'error' || status === 'denied') && <span className="step-flag">{status === 'denied' ? 'Denied' : 'Failed'}</span>}
       </button>

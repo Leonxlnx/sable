@@ -106,3 +106,124 @@ export const coverHeight = (base: number, up: number) => (up > 0 ? Math.round(ba
  * follows it, where a line passes every moment and "rest" between two lines laid it and dropped it again.
  */
 export const headMayLay = (s: { busy: boolean; following: boolean }) => !(s.busy && s.following);
+
+/**
+ * cook r12: the head's whole-line edge while a turn streams under a following view. Until now the head kept its soft
+ * fade there (review r10 M2: laid between two lines and dropped again, it blinked), and a table row or a heading passing
+ * under it stood half-shown in the fade. Now the lines under the head's edge are read after a frame (`readStream`: every
+ * line from the edge down to `reachTo`, the card that crosses it), kept in the conversation's own coordinates (their
+ * place on screen plus the scroll offset when read), and each time the conversation writes its offset the ink is laid
+ * from them with no read at all (`streamInk`), a card it cuts keeping its rim. They are read again when the view has
+ * travelled through what is known (`streamStale`) and now and then (`STREAM_READ_MS`), at most once a frame.
+ *
+ * Second start: the ink leads. Covering a line only once the edge had cut it showed it cut for its first frames (M06 at
+ * 60 Hz: 108 of 205 frames with a line at the edge, 54 still once the wipe was quicker; at 120 Hz 88 of 332), since a
+ * wipe that begins with the cut is behind by its own length. Now the next line is wiped from its top in the `WIPE_MS`
+ * before its top reaches the edge (`streamLead`: how far the view travels in that time at its pace now), so a line under
+ * the head is whole or gone; the ink's lower edge glides from where it stands to the next line's foot, never back to the
+ * edge in between, all by the clock (60 and 120 frames a second alike).
+ */
+export interface StreamCard extends Line {
+  /** Its left edge and width (viewport px when read), for the lid. */
+  x: number;
+  w: number;
+  table: boolean;
+}
+export interface Stream {
+  /** The head's lower edge (viewport px). */
+  edge: number;
+  /** The lines from the edge down to `reachTo` when read, top to bottom, in the conversation's coordinates. */
+  lines: Line[];
+  /** How far down the read looked (conversation coordinates): no line above it is unknown. */
+  reachTo: number;
+  card: StreamCard | null;
+}
+/** How long the ink takes to come down over the next line (ms): a motion of its own, never one frame. */
+export const WIPE_MS = 40;
+/** How far ahead of the edge the next line's wipe begins (px): the view's travel in `WIPE_MS`, within these bounds. */
+export const LEAD_MIN = 2;
+export const LEAD_MAX = 22;
+export const streamLead = (pxPerMs: number) => Math.max(LEAD_MIN, Math.min(LEAD_MAX, pxPerMs * WIPE_MS));
+/** Writes of the view further apart than this (ms) tell nothing of its pace. */
+export const PACE_GAP_MS = 70;
+/** How far under the edge lines are read (px): the lead and a line under it. */
+export const STREAM_LOOK = 60;
+/** The lines are read again at least this often while the stream moves (ms): what changed above them is caught. */
+export const STREAM_READ_MS = 300;
+
+/** The line the ink must hold with the offset at `pos`: the lowest known one the edge cuts or that comes within `lead` px of it. */
+export function streamPick(s: Stream, pos: number, lead: number): Line | null {
+  let pick: Line | null = null;
+  for (const l of s.lines) {
+    const top = l.top - pos;
+    const bottom = l.bottom - pos;
+    if (bottom - top > LINE_MAX || bottom <= s.edge + 0.5) continue;
+    if (top < s.edge + lead) pick = l;
+    else break;
+  }
+  return pick;
+}
+
+/** The ink's lower edge in the conversation's coordinates: on its way from `from` to `to` since `since`. */
+export interface Ink {
+  from: number;
+  to: number;
+  since: number;
+}
+/** How far the ink has come `ms` after it set off (0..1, eased out). */
+export const wipeShare = (ms: number) => (ms >= WIPE_MS ? 1 : ms <= 0 ? 0 : 1 - (1 - ms / WIPE_MS) ** 2);
+export const inkEnd = (ink: Ink, now: number, instant = false) => (instant ? ink.to : ink.from + (ink.to - ink.from) * wipeShare(now - ink.since));
+
+/**
+ * One write of the stream's head (pure; `ink` is updated): the line picked at `pos` with `lead` sets the ink off toward
+ * its foot from where it stands now; the cover is what of the ink stands under the edge (px), at most a line's.
+ * `instant` (reduced motion, a jump of the view past any lead as when a block lands, the stream turning on with a line
+ * already cut) lays it there at once, in the frame the view itself changes, and leaves it standing there.
+ */
+export function streamInk(ink: Ink, s: Stream, pos: number, lead: number, now: number, instant = false): { cover: number; fade: number; line: Line | null } {
+  const line = streamPick(s, pos, lead);
+  if (line && Math.abs(line.bottom + LINE_AIR - ink.to) >= 1) {
+    ink.from = instant ? line.bottom + LINE_AIR : Math.max(inkEnd(ink, now), s.edge + pos);
+    ink.to = line.bottom + LINE_AIR;
+    ink.since = now;
+  } else if (instant) ink.from = ink.to;
+  const cover = Math.max(0, Math.min(LINE_MAX + LINE_AIR, Math.ceil(inkEnd(ink, now, instant) - pos - s.edge)));
+  return { cover, fade: cover > 0 ? GAP_FADE : 0, line };
+}
+
+/** Whether the view has travelled through what is known at `pos`: the lead would reach past the last stretch read. */
+export const streamStale = (s: Stream, pos: number) => s.reachTo - pos < s.edge + LEAD_MAX + 1;
+
+/**
+ * Reads the lines under the head's `edge` (viewport px) with the conversation's offset at `pos`: every line from the edge
+ * down `STREAM_LOOK` px (probes at `xs`: the text edge, a list's indent, the middle; a few caret lookups each 9 px or a
+ * line), and the card crossing the edge or about to (`mid`, the column's middle). Only after a frame, when the layout is
+ * there anyway.
+ */
+export function readStream(scroller: HTMLElement, xs: number[], mid: number, edge: number, pos: number): Stream {
+  const lines: Line[] = [];
+  let y = edge + 1;
+  let reach = edge + 1;
+  while (y <= edge + STREAM_LOOK) {
+    const l = lineAt(scroller, xs, y);
+    if (!l) {
+      // (no line crosses y, and none shorter than 9 px is a line: known to here)
+      reach = y;
+      y += 9;
+      continue;
+    }
+    const last = lines[lines.length - 1];
+    if (!last || l.top > last.bottom - 0.5) lines.push(l);
+    reach = Math.max(y, l.bottom);
+    y = Math.max(y + 1, l.bottom + 1);
+  }
+  let card: StreamCard | null = null;
+  for (const at of [edge + 1, edge + STREAM_LOOK / 2]) {
+    const el = scroller.ownerDocument.elementFromPoint(mid, at)?.closest<HTMLElement>('.md-code, .md-table');
+    if (!el || !scroller.contains(el)) continue;
+    const r = el.getBoundingClientRect();
+    card = { top: r.top + pos, bottom: r.bottom + pos, x: r.left, w: r.width, table: el.classList.contains('md-table') };
+    break;
+  }
+  return { edge, lines: lines.map((l) => ({ top: l.top + pos, bottom: l.bottom + pos })), reachTo: reach + pos, card };
+}
