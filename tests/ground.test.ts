@@ -373,24 +373,22 @@ describe('the edge beside the column', () => {
 });
 
 describe('a composed field (round 4)', () => {
-  it('is one band low on the stage (round 7): its peak under the dock left of the middle, nothing in the upper stage, the two sides not mirrored', () => {
+  it('is one band low on the stage (round 7): its peak under the dock in the middle, nothing in the upper stage, the two sides mirrored (round 13)', () => {
     const A = 1.4;
     // Nothing above the band: the upper 35% of the stage holds none of a pattern's light, at either side.
     for (const x of [0, 0.1, 0.5, 0.9, 1]) for (const y of [0, 0.2, 0.35]) expect(groundBand(x, y, A)).toBe(0);
-    // The peak is on the stage's lower edge, left of the middle, and never under the send key (the pane's right end).
+    // The peak is on the stage's lower edge, in the middle, under the dock (the send key has a hollow of its own).
     let best = [0, 0];
     for (let x = 0; x <= 1.0001; x += 0.01) if (groundBand(x, 1, A) > best[1]) best = [x, groundBand(x, 1, A)];
-    expect(best[0]).toBeGreaterThan(0.38);
-    expect(best[0]).toBeLessThan(0.5);
+    expect(best[0]).toBeGreaterThan(0.45);
+    expect(best[0]).toBeLessThan(0.55);
     expect(best[1]).toBeGreaterThan(0.99);
     expect(groundBand(0.72, 0.97, A)).toBeLessThan(0.85);
     // It falls off upward and sideways, never to a step: neighbours 1% apart differ by less than 0.06.
     for (let x = 0; x <= 1; x += 0.05) for (let y = 0.3; y < 1; y += 0.01) expect(Math.abs(groundBand(x, y, A) - groundBand(x, y + 0.01, A))).toBeLessThan(0.06);
     for (let y = 0.4; y <= 1; y += 0.05) for (let x = 0; x < 1; x += 0.01) expect(Math.abs(groundBand(x, y, A) - groundBand(x + 0.01, y, A))).toBeLessThan(0.06);
-    // Not mirrored: the left end reaches higher and keeps more than the right end.
-    expect(groundBand(0.02, 0.5, A)).toBeGreaterThan(0.05);
-    expect(groundBand(0.98, 0.5, A)).toBe(0);
-    expect(groundBand(0.05, 0.9, A)).toBeGreaterThan(groundBand(0.95, 0.9, A) * 1.5);
+    // Mirrored (round 13): leaning left with an arm, it lit the left gutter a third brighter than the right.
+    for (const x of [0.02, 0.1, 0.25, 0.4]) for (const y of [0.55, 0.7, 0.85, 0.97]) expect(groundBand(x, y, A)).toBeCloseTo(groundBand(1 - x, y, A), 6);
     // A tall stage (a tablet upright): the band is no taller than a share of its width.
     expect(groundBand(0.45, 0.5, 0.7)).toBe(0);
     expect(groundBand(0.45, 0.9, 0.7)).toBeGreaterThan(0.3);
@@ -836,14 +834,11 @@ describe('the whole stage carries the field (round 8)', () => {
     expect(right).toBeLessThan(left * 0.6);
   });
 
-  it('a low arm rises from the band toward the upper left, never into the upper third', () => {
+  it('no arm rises into a gutter (round 13): the left gutter at mid stage holds what the right does, nothing in the upper third', () => {
     const A = 1.4;
-    // Left of the middle the light reaches higher than the band alone does, along a diagonal.
-    expect(groundBand(0.2, 0.68, A)).toBeGreaterThan(0.2);
+    expect(groundBand(0.2, 0.68, A)).toBeCloseTo(groundBand(0.8, 0.68, A), 6);
     expect(groundBand(0.45, 0.8, A)).toBeGreaterThan(groundBand(0.45, 0.6, A));
     for (const x of [0, 0.2, 0.5, 0.8, 1]) expect(groundBand(x, 0.3, A)).toBe(0);
-    // It leaves the band left of the send key's side: right of its foot the band is as it was.
-    expect(groundBand(0.7, 0.55, A)).toBe(0);
   });
 
   it('the bloom rests on the dock: a low, flat light, never a round one in the middle of the void', () => {

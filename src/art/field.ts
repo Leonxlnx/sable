@@ -228,16 +228,17 @@ export const GROUND_CAP = 0.5;
 
 /**
  * The chat's band (a pattern beside a reading column, round 7): one light, low under and behind the
- * dock. It peaks a little left of the middle (never behind the send key), reaches `BAND_RISE` canvas
- * heights up there, higher toward the left (where the app's light comes from) and lower toward the
- * right, and gives up part of itself toward the stage's sides, the right more than the left. It is
- * applied after the floor, so the quantization thins it out cell by cell: no contour of it follows the
- * column or an axis. Two gutters lit over the stage's whole height read as stage lights round a dead column.
+ * dock, centred on the stage (round 13: leaning left, with an arm rising to the upper left, it lit the
+ * left gutter a third brighter than the right, a smudge beside the text), reaching `BAND_RISE` canvas
+ * heights up, the same on both sides, and giving up part of itself toward the stage's sides. The send
+ * key keeps a hollow of its own (`KEY_HOLLOW`). It is applied after the floor, so the quantization thins
+ * it out cell by cell: no contour of it follows the column or an axis. Two gutters lit over the stage's
+ * whole height read as stage lights round a dead column.
  */
 export const BAND_RISE = 0.5;
 /** On a tall stage the band is no taller than this share of the stage's width. */
 export const BAND_RISE_WIDE = 0.6;
-export const BAND_LEAN = 0.3;
+export const BAND_LEAN = 0;
 /**
  * The band is the richest thing on a chat's stage: where it is at its fullest, outside the text (beside
  * the column and in its foot), its cells are this much clearer, so its peak is the stage's peak
@@ -254,7 +255,7 @@ export const BAND_TOP = 0.56;
 export const BAND_WANDER = 0.14;
 /** The third tone: how far up its ramp a cell at the band's peak takes its colour, where the second hue's pools lie highest. */
 export const HUE3_TOP = 204;
-export const BAND_SHIFT = -0.07;
+export const BAND_SHIFT = 0;
 export const BAND_SIDE = 0.5;
 /**
  * The band's light beside the column falls off with the distance from the column's edge (canvas heights:
@@ -262,7 +263,7 @@ export const BAND_SIDE = 0.5;
  * never against the stage's sides: lit at full past the feather, a narrow stage's flanks were two pillars
  * on the sheet's edges (round 8).
  */
-export const BAND_REACH = 0.3;
+export const BAND_REACH = 0.22;
 /** The faint field above the band (Look.upper): its share at the stage's top against its foot. */
 export const UPPER_TOP = 0.62;
 /**
@@ -276,9 +277,9 @@ const FAINT_INV = 1 / FAINT_STEPS;
 export const UPPER_FEATHER = 0.4;
 /** The faint field's share behind the reading column (tone there), and in the gaps between its patches. */
 export const UPPER_IN = 0.3;
-export const UPPER_PATCH = 0.3;
+export const UPPER_PATCH = 0.55;
 /** How much of the band beside the column the gaps between the faint field's patches take. */
-export const FLANK_PATCH = 0.4;
+export const FLANK_PATCH = 0.2;
 /**
  * The hollow round the send key in a chat's ground: the key's centre in half-columns from the stage's
  * centre (right) and from its lower edge (up), the hollow's radius in half-columns and how much light it
@@ -298,9 +299,10 @@ export const WAIT_STEPS = 0.4;
 /**
  * The band's low arm (round 8): from under the dock a little right of the middle (`ARM_FROM`, a share of the
  * width) it rises to the left to `ARM_RISE` canvas heights over the lower edge, `ARM_W` thick each way, at
- * `ARM` of the band's light and thinning as it goes. A diagonal in the light, never a pillar.
+ * `ARM` of the band's light and thinning as it goes. Off since round 13: it was the left gutter's smudge, the
+ * light leaning out of the column (the r20 critic, D02 to D05); the band under the dock carries the light.
  */
-export const ARM = 0.46;
+export const ARM = 0;
 export const ARM_FROM = 0.64;
 export const ARM_RISE = 0.48;
 export const ARM_W = 0.12;

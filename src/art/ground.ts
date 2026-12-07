@@ -159,10 +159,12 @@ export const GROUND_WAITING_CLEAR = 0.6;
  * the waiting tone keeps to the band's shape alone: faint light in its crisp amber cells was loose specks over the stage.
  * Round 10 chose 0.46 of 0.46 and 0.62 (cook stills r10 strength-sheet): at 0.62 the flanks of a wide stage stood as a
  * lit frame round a column of flat ink. Round 11 lets the field into the column too (one atmosphere), so the frame is
- * gone at any strength, and at 0.46 the wide flanks read as dark as the column: 0.58 carries them at a visible,
- * calm level, the same on both sides (field.ts `corner`).
+ * gone at any strength, and at 0.46 the wide flanks read as dark as the column: 0.58 carried them at a visible,
+ * calm level. Round 13 (the r20 critic: smudged glows in the gutters, the light off the column under a short
+ * answer): 0.32, in evener patches (field.ts `UPPER_PATCH`, `FLANK_PATCH`), so the gutters are a quiet, even
+ * tone and the band under the dock carries the light.
  */
-export const GROUND_UPPER = 0.58;
+export const GROUND_UPPER = 0.32;
 export const GROUND_UPPER_WAITING = 0;
 
 /** The Settings miniature: its reading column and the feather beyond it, as shares of its stage's width. */
