@@ -6,15 +6,11 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
-import android.graphics.drawable.Icon;
-import android.net.Uri;
 import android.os.Build;
-import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.SystemClock;
-import android.provider.Settings;
 import androidx.core.app.NotificationCompat;
 import androidx.core.content.ContextCompat;
 import java.util.HashMap;
@@ -34,13 +30,15 @@ import org.json.JSONObject;
  * - One card per chat at work (LiveCards, the page's `cards`), at the chat's own notification id, in
  *   the group "sable.live": what it does now, the turn's clock, the checkpoint, a segment per checkpoint
  *   closed, the other chats, Open and Stop. On Android 16 each card asks to be a Live Update (a status
- *   bar chip with the turn's clock; HyperOS's island where it shows Live Updates). When a chat's turn
+ *   bar chip with the mark and a word of what works, or the turn's clock); on HyperOS with focus
+ *   notifications allowed each card carries Xiaomi's template and is the chat's island. When a chat's turn
  *   ends or it waits on the person, the page posts its news at the same id (Notes.post), which takes
  *   the card's place: the result ("Finished · 3 files changed"), no longer ongoing; a card whose chat
  *   left the live set with no news goes (only while it is still a live card: `Notes.cancelLive`).
  * - The service's own notification is that group's summary: Android hides a summary with one card
  *   under it, shows it as the header of two or more, and alone (no chat at work: a chat waiting, or the
- *   minute after work) it is the quiet line that keeps the connection.
+ *   minute after work) it is the quiet line that keeps the connection. It never asks to be an island
+ *   (2.46: on HyperOS it carried the focus template titled "Sable" and stood as an empty island).
  * - A card the person swiped away is not put up again until its chat's next turn (the platform's rule
  *   for Live Updates). Stop asks once: the card turns into "Stop this turn?" with Stop now (unlocked
  *   only) and Keep going, for eight seconds; Stop now goes to the page (NotesPlugin.deliverStop), which
@@ -108,7 +106,6 @@ public class KeepAliveService extends Service {
     };
     private long drawnAt;
     private boolean drawQueued;
-    private Boolean focus;
 
     private static int chats(JSONObject l) {
         return l == null ? 0 : l.optInt("chats", 0);
@@ -336,6 +333,8 @@ public class KeepAliveService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         startPending = false;
         self = this;
+        // Whether HyperOS shows focus notifications from Sable may have changed since (the person's switch).
+        LiveCards.askFocusAgain();
         try {
             if (Build.VERSION.SDK_INT >= 34) startForeground(ID, summary(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
             else startForeground(ID, summary());
@@ -421,9 +420,9 @@ public class KeepAliveService extends Service {
         try {
             // The cards first, then their summary, so the group never shows the summary alone for a frame.
             drawCards(this);
-            Notification n = summary();
-            if (chats(live) > 0) focus(n, chats(live) == 1 ? live.optString("title", "Sable") : "Sable");
-            nm.notify(ID, n);
+            // The summary never asks to be an island: each chat's card is its own (LiveCards.focus), and
+            // alone (a chat waiting, reconnecting, the minute after) it is a quiet line with nothing to show there.
+            nm.notify(ID, summary());
         } catch (SecurityException ignored) {
             // notifications off: the service still keeps the connection
         }
@@ -523,56 +522,6 @@ public class KeepAliveService extends Service {
             .setContentIntent(Notes.open(this, n == 1 && !l.optString("chat").isEmpty() ? Notes.chatUri(l.optString("chat"), "turn") : "sable://home", ID));
         if (!text.isEmpty()) b.setContentText(text);
         return b.build();
-    }
-
-    /**
-     * Xiaomi's focus template (dev.mi.com/xiaomihyperos, "miui.focus.param"), only where HyperOS says
-     * it shows focus notifications from this app: that permission comes from Xiaomi's review of an
-     * app listed in its store, so on a phone with Sable installed from an APK it is not given and
-     * nothing is added. Asked once per service start.
-     */
-    private void focus(Notification n, String title) {
-        if (focus == null) focus = focusAllowed();
-        if (!focus) return;
-        try {
-            // Vendor extras may also render on the always-on display.
-            String publicTitle = Notes.cut(title, 40);
-            JSONObject pic = new JSONObject().put("type", 1).put("pic", "miui.focus.pic_icon");
-            JSONObject island = new JSONObject()
-                .put("islandProperty", 1)
-                .put("bigIslandArea", new JSONObject().put("imageTextInfoLeft", new JSONObject().put("type", 1).put("picInfo", pic).put("textInfo", new JSONObject().put("title", publicTitle))))
-                .put("smallIslandArea", new JSONObject().put("picInfo", pic));
-            JSONObject v2 = new JSONObject()
-                .put("protocol", 1)
-                .put("business", "sable_working")
-                .put("updatable", true)
-                .put("enableFloat", false)
-                .put("ticker", publicTitle)
-                .put("aodTitle", publicTitle)
-                .put("param_island", island)
-                .put("baseInfo", new JSONObject().put("type", 2).put("title", publicTitle));
-            String param = new JSONObject().put("param_v2", v2).toString();
-            if (param.getBytes("UTF-8").length > 3072) return;
-            Bundle pics = new Bundle();
-            pics.putParcelable("miui.focus.pic_icon", Icon.createWithResource(this, R.mipmap.ic_launcher));
-            n.extras.putString("miui.focus.param", param);
-            n.extras.putBundle("miui.focus.pics", pics);
-        } catch (Exception ignored) {
-            // a template that cannot be written: the plain notification
-        }
-    }
-
-    private boolean focusAllowed() {
-        if (!"xiaomi".equalsIgnoreCase(Build.MANUFACTURER)) return false;
-        try {
-            if (Settings.System.getInt(getContentResolver(), "notification_focus_protocol", 0) < 1) return false;
-            Bundle extras = new Bundle();
-            extras.putString("package", getPackageName());
-            Bundle r = getContentResolver().call(Uri.parse("content://miui.statusbar.notification.public"), "canShowFocus", null, extras);
-            return r != null && r.getBoolean("canShowFocus", false);
-        } catch (Exception e) {
-            return false;
-        }
     }
 
     @Override

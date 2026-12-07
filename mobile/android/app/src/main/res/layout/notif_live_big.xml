@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A chat's live card, expanded (Android 14 and 15; LiveCards.custom): the agent's mark and the chat's
-     name, what it does now, the meter of checkpoints (a filled bar each, the open one a track with a
-     dithered head), the checkpoint and its own clock, and the other chats at work or waiting. The
-     sizes are the app's scale (14, 16, 12.5); the system's notification styles give the ink. -->
+<!-- A chat's live card, expanded (Android 14 and 15; LiveCards.custom): the chat's tile (its agent's
+     mark over the field's band, LiveArt.tile), its name and one line (what it does, then the rest of the
+     live set), the strip of checkpoints (LiveArt.strip: cells of the field in the agent's colour, a
+     band per checkpoint closed and the open one thinning out), the checkpoint and its own clock. Both
+     pictures are drawn at the device's density on whole pixels and shown 1:1 (scaleType center and
+     matrix: never scaled, or the cells blur). The system's notification styles give the ink. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -17,41 +19,47 @@
 
         <ImageView
             android:id="@+id/live_agent"
-            android:layout_width="16dp"
-            android:layout_height="16dp"
-            android:layout_marginEnd="8dp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginEnd="12dp"
             android:importantForAccessibility="no"
-            android:scaleType="fitCenter" />
+            android:scaleType="center" />
 
-        <TextView
-            android:id="@+id/live_title"
-            style="@style/TextAppearance.Compat.Notification.Title"
+        <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:ellipsize="end"
-            android:fontFamily="sans-serif-medium"
-            android:singleLine="true"
-            android:textSize="14sp" />
-    </LinearLayout>
+            android:orientation="vertical">
 
-    <TextView
-        android:id="@+id/live_line"
-        style="@style/TextAppearance.Compat.Notification.Title"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:ellipsize="end"
-        android:maxLines="2"
-        android:textSize="16sp" />
+            <TextView
+                android:id="@+id/live_title"
+                style="@style/TextAppearance.Compat.Notification.Title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:singleLine="true"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/live_line"
+                style="@style/TextAppearance.Compat.Notification"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:maxLines="2"
+                android:textSize="14sp" />
+        </LinearLayout>
+    </LinearLayout>
 
     <ImageView
         android:id="@+id/live_meter"
         android:layout_width="match_parent"
-        android:layout_height="4dp"
-        android:layout_marginTop="12dp"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
         android:importantForAccessibility="no"
-        android:scaleType="fitXY" />
+        android:scaleType="matrix" />
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -81,15 +89,4 @@
             android:singleLine="true"
             android:textSize="12.5sp" />
     </LinearLayout>
-
-    <TextView
-        android:id="@+id/live_others"
-        style="@style/TextAppearance.Compat.Notification.Info"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:ellipsize="end"
-        android:singleLine="true"
-        android:textSize="12.5sp"
-        android:visibility="gone" />
 </LinearLayout>
