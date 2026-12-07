@@ -321,6 +321,22 @@ export const WAIT_FLAT = 0.42;
 export const WAIT_FLOOR = 0.2;
 
 /**
+ * The two levels a picture's cell of light `m` (0..1) is dithered between at `lv` levels even in the square root
+ * of the light (the renderer's picture branch), the top step taken in two halves (round 14). Pure, for the tests.
+ */
+export function pictureStep(m: number, lv: number): [number, number] {
+  const k0 = (Math.sqrt(m) * lv) | 0;
+  let lo = (k0 * k0) / (lv * lv);
+  let hi = ((k0 + 1) * (k0 + 1)) / (lv * lv);
+  if (k0 >= lv - 1) {
+    const mid = (lo + hi) * 0.5;
+    if (m < mid) hi = mid;
+    else lo = mid;
+  }
+  return [lo, hi];
+}
+
+/**
  * Where a chat's ground reads its pattern at `x` (in stage units, `aspect` wide): the right half as it is, the
  * left half its mirror image. The person's pattern runs on its own course across the stage, so one gutter stood
  * brighter than the other by chance (0.85 left to right at the dock in r21 D03, 1.35 in r20 D03e): the reading
@@ -2763,8 +2779,16 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
             // even steps of the full light lit a dark region's cells a whole eighth of the light at a time).
             const g = Math.sqrt(m) * lv;
             const k0 = g | 0;
-            const lo = (k0 * k0) / (lv * lv);
-            const hi = ((k0 + 1) * (k0 + 1)) / (lv * lv);
+            let lo = (k0 * k0) / (lv * lv);
+            let hi = ((k0 + 1) * (k0 + 1)) / (lv * lv);
+            // The top step is the widest (even in the square root: from 49/64 to all of it at eight levels), and in a
+            // bright region (the owner's moon, r21b) its cells stood as a checker a third brighter than their
+            // neighbours: it is taken in two halves (`pictureStep`), the same mean light.
+            if (k0 >= lv - 1) {
+              const mid = (lo + hi) * 0.5;
+              if (m < mid) hi = mid;
+              else lo = mid;
+            }
             q = ((n < (m - lo) / (hi - lo) ? hi : lo) * 255) / m;
             // A picture's dither gives way to its tone (the column's GROUND_IMAGE_LEVELS) across the reading column's
             // feather and in its darkest light: each cell's step eases from the dither's toward the tone's, so the

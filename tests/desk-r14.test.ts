@@ -102,3 +102,31 @@ describe('Settings › Usage keeps every name whole', () => {
     expect(ULX_NAME).toBeGreaterThan(70);
   });
 });
+
+describe('a picture in the Dither style softens only its top step', () => {
+  it('takes the widest step, at the light’s top, in two halves and leaves the others as they were', async () => {
+    const { pictureStep, IMAGE_LEVELS: lv } = await import('../src/art/field');
+    const top = ((lv - 1) * (lv - 1)) / (lv * lv);
+    // In the top step: the two levels a cell is dithered between are half as far apart, and hold its light.
+    for (const m of [top + 0.01, (top + 1) / 2 - 0.01, (top + 1) / 2 + 0.01, 0.99]) {
+      const [lo, hi] = pictureStep(m, lv);
+      expect(hi - lo).toBeCloseTo((1 - top) / 2, 9);
+      expect(lo).toBeLessThanOrEqual(m);
+      expect(hi).toBeGreaterThanOrEqual(m);
+    }
+    // Below it, the steps even in the square root as before.
+    for (const m of [0.05, 0.3, top - 0.01]) {
+      const [lo, hi] = pictureStep(m, lv);
+      const k = (Math.sqrt(m) * lv) | 0;
+      expect(lo).toBeCloseTo((k * k) / (lv * lv), 9);
+      expect(hi).toBeCloseTo(((k + 1) * (k + 1)) / (lv * lv), 9);
+    }
+  });
+
+  it('is what the renderer draws', () => {
+    const src = readFileSync(new URL('../src/art/field.ts', import.meta.url), 'utf8');
+    const branch = src.slice(src.indexOf('const g = Math.sqrt(m) * lv;'), src.indexOf('q = ((n < (m - lo) / (hi - lo) ? hi : lo) * 255) / m;'));
+    expect(branch).toContain('if (k0 >= lv - 1) {');
+    expect(branch).toContain('const mid = (lo + hi) * 0.5;');
+  });
+});
