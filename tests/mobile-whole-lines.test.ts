@@ -106,7 +106,8 @@ describe('the ink ends on a whole line', () => {
     expect(chat).toContain('lines.current = window.setTimeout(wholeLines, ms);');
     const fn = chat.slice(chat.indexOf('const wholeLines = () => {'), chat.indexOf('const restLines = '));
     expect(fn).toContain("head.style.setProperty('--head-cover'");
-    expect(fn).toContain('if (head && !headMayLay({ busy: busyRef.current, following: atBottom.current })) dropHead();');
+    // (cook r12: while a turn streams under a following view the stream's head keeps the edge, else it is dropped)
+    expect(fn).toMatch(/if \(head && !headMayLay\(\{ busy: busyRef\.current, following: atBottom\.current \}\)\) \{\s*if \(!streamOwns\(\)\) dropHead\(\);/);
     expect(fn).toContain('const zone = plainZone({ gap, jump: jumpShown.current, following: atBottom.current });');
     // never an inherited value on the conversation
     expect(fn).not.toMatch(/chat\.style\.setProperty|documentElement/);

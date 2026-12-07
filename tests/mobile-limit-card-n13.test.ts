@@ -95,7 +95,8 @@ describe('a move waiting "after this turn"', () => {
     // Another agent's model picked after this turn is no account move: the row offers what it did.
     expect(moveOffer(meta({ status: 'running', switchDue: { kind: 'agent', provider: 'codex' } }))).toBe(null);
     const src = read('mobile/src/screens/Accounts.tsx');
-    expect(src).toContain("{moveOffer(s) === 'due' ? 'After this turn' : 'Move'}");
+    // (cook r12: a move that waits says when, in the desktop's words: "At 04:14" for a held one, else "After this turn")
+    expect(src).toContain("{due ? due.row : moveOffer(s) === 'due' ? 'After this turn' : 'Move'}");
     expect(src).toContain('if (here || busy || !s || still) return;');
     expect(src).toContain('aria-disabled={(still && !here) || undefined}');
   });

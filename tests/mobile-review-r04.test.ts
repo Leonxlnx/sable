@@ -126,7 +126,8 @@ describe('#2 following the newest line: only the person\'s own scroll lets go', 
   });
   it('a finger that held the travel lets it go on once it lifts', () => {
     const chat = src('screens/Chat.tsx');
-    expect(chat).toContain('onTouchEnd={lifted}');
+    // (cook r12: through one listener, also put on the touch's own target, so a lift on replaced words is heard)
+    expect(chat).toContain('onTouchEnd={(e) => onLift(e.nativeEvent)}');
     expect(chat).toContain('travel.current.cut = gestureHolds(touch.current);');
   });
 });
