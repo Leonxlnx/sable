@@ -292,7 +292,7 @@ const FAINT_INV = 1 / FAINT_STEPS;
 /** The faint field's feather beside the column against the band's (Look.upper). */
 export const UPPER_FEATHER = 0.4;
 /** The faint field's share behind the reading column (tone there), and in the gaps between its patches. */
-export const UPPER_IN = 0.3;
+export const UPPER_IN = 0.8;
 export const UPPER_PATCH = 0.55;
 /** How much of the band beside the column the gaps between the faint field's patches take. */
 export const FLANK_PATCH = 0.2;
@@ -364,7 +364,34 @@ export function pictureStep(m: number, lv: number): [number, number] {
  * column is centred, its light is too (round 14). Behind the text only a share of it shows, as tone.
  */
 export function mirrorX(x: number, aspect: number): number {
-  return x < aspect * 0.5 ? aspect - x : x;
+  const c = aspect * 0.5;
+  const d = x < c ? c - x : x - c;
+  // Within MIRROR_SOFT of the axis the fold is rounded (C1: level at the axis, its own slope at the edge): a plain
+  // fold put a kink on the axis, and where the pattern rose away from it that kink was a dark V under the dock's
+  // middle, a notch between two lobes (r27 D03 at x 860: 16 against 28 either side, round 16).
+  return d < MIRROR_SOFT ? c + (d * d) / (2 * MIRROR_SOFT) + MIRROR_SOFT * 0.5 : c + d;
+}
+/** How far from the stage's centre (canvas heights) the mirror's fold is rounded (`mirrorX`). */
+export const MIRROR_SOFT = 0.16;
+/**
+ * The band behind the dock is one light (round 16): where it is (`groundBand`), the pattern's own swing is held
+ * this much toward its middle (`BAND_MID`), so its drift is texture in the light, never two lobes and a gap.
+ */
+export const BAND_EVEN = 0.6;
+export const BAND_MID = 0.52;
+/**
+ * A beat's lift of the whole band shows above the composer, never through its glass (round 16, r27 S06b: the `done`
+ * beat lifted the horizon behind the pane, and its landing swell sat on the pane's top edge, a green stain 16 to 48
+ * through the glass's middle): from this far over the horizon's crest (band heights) to `GLASS_TO` under it it goes.
+ */
+export const GLASS_FROM = -0.04;
+export const GLASS_TO = 0.12;
+/** Where the glass begins in the column's foot on a chat's ground (shares of the foot's height from its top). */
+export const GLASS_FOOT = 0.2;
+/** How much of a beat reaches what lies at band height `by` (the composer stands under the crest). Pure, for the tests. */
+export function overGlass(by: number): number {
+  const u = (by - HORIZON_APEX - GLASS_FROM) / (GLASS_TO - GLASS_FROM);
+  return u <= 0 ? 1 : u >= 1 ? 0 : 1 - u * u * (3 - 2 * u);
 }
 
 /** How much light the waiting band has at height `y` (0 the stage's top, 1 its lower edge). */
@@ -1509,6 +1536,17 @@ export class Field {
   }
 
   /**
+   * How much of (px, py) lies behind the composer's glass on a chat's ground: inside the reading column (the pane is as
+   * wide as it) and low in its foot, from `GLASS_FOOT` of the foot's height on (the dock's top at rest). 0 elsewhere.
+   */
+  glassAt(px: number, py: number): number {
+    if (py <= this.colFootY) return 0;
+    const u = ((py - this.colFootY) / this.colFootH - GLASS_FOOT) / 0.18;
+    const down = u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u);
+    return down * (1 - this.columnAt(px));
+  }
+
+  /**
    * The bloom's shape at (px, py): 1 at its centre, 0 at its edge and outside (Look.bloom). A tilted
    * ellipse, wide and low, whose right end lies lower: light from the top left, where it falls.
    */
@@ -2195,6 +2233,8 @@ export class Field {
           const rest = groundBand(px / this.aspect, py, this.aspect);
           // Waiting: one dense low band with a soft upper edge (waitBand), eased with the palette.
           const band = (this.waitK > 0 ? rest + (waitBand(py) - rest) * this.waitK : rest) * near;
+          // One light behind the dock: the pattern's swing held toward its middle where the band is (BAND_EVEN).
+          v = BAND_MID + (v - BAND_MID) * (1 - BAND_EVEN * (rest < 1 ? rest : 1));
           // Clearer only where nothing is read: beside the column, and deep in its foot (the foot's upper
           // part still holds the last lines above the composer, tests/ground-contrast.test.ts).
           const deep = this.colRowFoot * this.colRowFoot * this.colRowFoot;
@@ -2255,7 +2295,8 @@ export class Field {
       }
       // A beat lifts what it passes, lit cells most (and may push past the knee for its moment), or dims it.
       if (this.fn !== 0) {
-        const k = this.wadd * this.react * (colK >= 0 ? colK : 1);
+        // Not through the composer's glass: the column's foot under the dock's top keeps no beat (Field.glassAt).
+        const k = this.wadd * this.react * (colK >= 0 ? colK : 1) * (this.colD > 0 ? 1 - this.glassAt(px, py) : 1);
         if (k !== 0) v += k * (0.18 + 0.6 * v);
         if (v < 0) v = 0;
         // Past the light stop the crest bends over, so it never goes white.
@@ -2278,7 +2319,8 @@ export class Field {
       // The band under the dock lifts as a whole while a front crosses it, most where the front is,
       // and the crest itself shows as a line of light travelling along the band.
       if (this.fn !== 0) {
-        const k = this.react;
+        // Above the composer only: what lies under the crest is seen through its glass (overGlass).
+        const k = this.banded && mode === 'streak' ? this.react * overGlass((py - this.hTop) / this.hH) : this.react;
         const v0 = v;
         v = (v * (1 + k * (0.35 * this.lift + 1.1 * this.wadd)) + k * 0.6 * this.wadd * fall * this.gainNow) * this.wmul;
         if (v < 0) v = 0;

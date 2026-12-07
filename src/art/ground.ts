@@ -190,8 +190,10 @@ export const GROUND_WAITING_CLEAR = 0.6;
  * calm level. Round 13 (the r20 critic: smudged glows in the gutters, the light off the column under a short
  * answer): 0.32, in evener patches (field.ts `UPPER_PATCH`, `FLANK_PATCH`), so the gutters are a quiet, even
  * tone and the band under the dock carries the light.
+ * Round 16 (the r27 critic: a darker pillar behind the column at 1920 between lit gutters): 0.24, of which the column
+ * keeps four fifths (field.ts `UPPER_IN`), so the faint field is one quiet tone across the stage, not two gutters.
  */
-export const GROUND_UPPER = 0.32;
+export const GROUND_UPPER = 0.24;
 export const GROUND_UPPER_WAITING = 0;
 
 /** The Settings miniature: its reading column and the feather beyond it, as shares of its stage's width. */

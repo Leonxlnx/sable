@@ -15,10 +15,14 @@ export const VOID_FULL = 420;
  * middle and level (round 14).
  * Its top edge stays `BLOOM_CLEAR` under the last line, so nothing of it lies under text.
  */
-export const BLOOM_CLEAR = 56;
-/** Its vertical radius: this share of the room between that clear line and the composer, at most `BLOOM_RY`. */
-export const BLOOM_LOW = 0.4;
-export const BLOOM_RY = 150;
+export const BLOOM_CLEAR = 72;
+/**
+ * Its vertical radius: this share of the room between that clear line and the composer, at most `BLOOM_RY` (round 16: 0.52
+ * and 186 px, was 0.4 and 150, so a short answer stands over a light that rises softly from the dock; still three times
+ * as wide as it is tall, and its top 72 px under the last line).
+ */
+export const BLOOM_LOW = 0.52;
+export const BLOOM_RY = 186;
 /**
  * Its centre right of the column's middle and its horizontal radius, as shares of the column's width. Centred since
  * round 14: shifted right and tilted it lit the dock's row a sixth brighter on the right (r21 D03 0.85, D03e 0.88 left

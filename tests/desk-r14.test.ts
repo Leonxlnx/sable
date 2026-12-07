@@ -52,7 +52,8 @@ describe('a chat’s ground is one light in both gutters', () => {
     const A = 1.6;
     expect(mirrorX(1.2, A)).toBe(1.2);
     expect(mirrorX(0.4, A)).toBeCloseTo(1.2, 9);
-    expect(mirrorX(0.8, A)).toBe(0.8);
+    // On the axis the fold is rounded (round 16, MIRROR_SOFT): level there, no kink.
+    expect(mirrorX(0.8, A)).toBeGreaterThan(0.8);
     for (const x of [0, 0.3, 0.79]) expect(mirrorX(x, A)).toBeCloseTo(mirrorX(A - x, A), 9);
   });
 
