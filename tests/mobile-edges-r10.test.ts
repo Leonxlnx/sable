@@ -276,6 +276,38 @@ describe.skipIf(!EDGE)('edges, measured with the phone\'s own stylesheets (cook 
     await deck.close();
   });
 
+  it('a table fits its card on a phone: its cells wrap, a code word after its underscores (cook r16, critic r31 M06-end)', async () => {
+    // the Demo's table as lib/md.ts gives it (`tableBreaks`: a <wbr> after a code word's underscores)
+    const code = (w: string) => `<code>${w.replace(/_(?=.)/g, '_<wbr>')}</code>`;
+    const rows = [
+      ['missing_token', '401', 'No cookie or bearer header', 'Redirect to login'],
+      ['invalid_session', '401', 'Unknown token', 'Redirect to login'],
+      ['session_expired', '401', 'TTL elapsed with no activity', 'Re-authenticate, keep the draft'],
+      ['session_revoked', '401', 'Logged out elsewhere', 'Redirect to login'],
+      ['too_many_attempts', '429', 'Login rate limit hit', 'Wait for <code>Retry-After</code>'],
+    ];
+    const table =
+      '<div class="md-table"><div class="md-table-in no-drag"><table><thead><tr><th>Code</th><th style="text-align:center">Status</th><th>Meaning</th><th>Client should</th></tr></thead><tbody>' +
+      rows.map((r) => `<tr><td>${code(r[0])}</td><td style="text-align:center">${r[1]}</td><td>${r[2]}</td><td>${r[3]}</td></tr>`).join('') +
+      '</tbody></table></div></div>';
+    const page = await open(412, 915, `<div class="md" style="margin:0 ${TEXT}px">${table}</div>`);
+    const m = await page.evaluate(() => {
+      const s = document.querySelector('.md-table-in')!;
+      // no cell's words stand past the card's inner edge
+      const edge = s.getBoundingClientRect().right;
+      let past = 0;
+      for (const td of document.querySelectorAll('td, th')) {
+        const rg = document.createRange();
+        rg.selectNodeContents(td);
+        for (const r of rg.getClientRects()) if (r.right > edge + 0.5) past++;
+      }
+      return { sw: s.scrollWidth, cw: s.clientWidth, past };
+    });
+    expect(m.sw).toBeLessThanOrEqual(m.cw + 1);
+    expect(m.past).toBe(0);
+    await page.close();
+  });
+
   it('a tablet\'s card: refusals from its text edge, the ivory key ending on it; one row or two', async () => {
     // one row: Deny at the left text edge, the grant beside the ivory key
     let page = await open(820, 1180, chatUnder + permission('Allow edit', ['Allow all edits this session'], ['Deny'], 820));

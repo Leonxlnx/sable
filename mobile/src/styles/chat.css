@@ -2226,7 +2226,7 @@ button.bg-line:active .bg-line-text {
 
 .md-table th,
 .md-table td {
-  padding: 10px 12px;
+  padding: 10px;
   border-bottom: 1px solid var(--line);
   text-align: left;
   /* cook r16: a cell wraps at its words (and a code word after its underscores and slashes, lib/md.ts
