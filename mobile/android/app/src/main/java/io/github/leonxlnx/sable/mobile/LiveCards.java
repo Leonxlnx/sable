@@ -5,10 +5,6 @@ import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.res.Configuration;
-import android.graphics.Bitmap;
-import android.graphics.Canvas;
-import android.graphics.Paint;
-import android.graphics.RectF;
 import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.os.Build;
@@ -24,21 +20,25 @@ import org.json.JSONObject;
 
 /**
  * One chat's live card while its agent works, drawn from the page's card (mobile/src/lib/note-live.ts
- * `liveCard`): the chat's name and agent, what it does now by kind of step, the turn's clock, the open
- * checkpoint's steps and time, a segment per checkpoint closed, the other chats at work or waiting, and
- * Open and Stop. It stands at the chat's own notification id, so the chat's next news (done, waiting)
- * takes its place: the same notification becomes the result (Notes.post).
+ * `liveCard`): the chat's name and agent, one line (what it does now by kind of step, then the rest of
+ * the live set: "Editing 3 files · 2 more chats"), the turn's clock, the open checkpoint's steps, a
+ * segment per checkpoint closed, and Open and Stop. It stands at the chat's own notification id, so the
+ * chat's next news (done, waiting) takes its place: the same notification becomes the result (Notes.post).
+ * Its pictures are Sable's own, drawn as bitmaps by LiveArt (the field's cells in the agent's colour).
  *
  * - Android 16: a ProgressStyle notification that asks to be promoted as a Live Update (no RemoteViews,
- *   not colorized, not a summary, a channel above MIN: the platform's rules). The status bar chip is
- *   the small icon and the turn's clock (the chronometer counts up from when the work began, so the
- *   chip ticks without a redraw from the app). Segments: one per checkpoint closed, filled, and the open
- *   one after them; before the first closes, the bar moves by itself (indeterminate).
+ *   not colorized, not a summary, a channel above MIN: the platform's rules). The large icon is the
+ *   chat's tile (the agent's mark over the field's band); the bar's segments are the agent's colour,
+ *   one per checkpoint closed and the open one after them, dimmed, with a cluster of cells as the
+ *   tracker; before the first closes the bar moves by itself (indeterminate). The status bar chip is the
+ *   small icon and a word of what works now (`chip`, setShortCriticalText), or the turn's clock (the
+ *   chronometer counts up from when the work began, so it ticks without a redraw from the app).
  * - Android 14 and 15 (and older): the same facts in Sable's own layout inside the system's frame
- *   (DecoratedCustomViewStyle): the agent's mark, the name, the line, and expanded a meter of
- *   checkpoints (a filled bar each, the open one a track with a dithered head, like the app's meter),
- *   the checkpoint's own clock and the others. Text takes the system's notification styles, so it reads
- *   on a light and a dark shade alike.
+ *   (DecoratedCustomViewStyle): expanded, the chat's tile, the name and the line, the strip of
+ *   checkpoints (cells of the field filling as checkpoints close), the checkpoint and its own clock.
+ *   Text takes the system's notification styles, so it reads on a light and a dark shade alike.
+ * - HyperOS with focus notifications allowed (`focus`): the card carries Xiaomi's template too, so the
+ *   chat's island shows its tile, its name and what works now. The service's summary never does.
  *
  * The small icon is Sable's mark with one cell lit per step in dither order (the app's working mark,
  * one frame per step, never an animation), the whole mark once the turn has ended.
@@ -55,18 +55,6 @@ final class LiveCards {
     static final long TTL_MS = 10 * 60_000L;
     private static final int SEGMENTS = 10;
 
-    /** The mark's cells (column, row) and their dither order, as mobile/src/ui/marks.tsx `MARK_CELLS` / `TILE_ORDER`. */
-    private static final int[][] CELLS = {
-        {0, 0}, {2, 2}, {2, 0}, {0, 2}, {1, 1}, {3, 3}, {3, 1}, {1, 3},
-        {1, 0}, {3, 0}, {1, 2}, {0, 1}, {2, 1}, {0, 3},
-    };
-    private static final int[][] TILE_ORDER = {
-        {0, 8, 2, 10},
-        {12, 4, 14, 6},
-        {3, 11, 1, 9},
-        {15, 7, 13, 5},
-    };
-
     private LiveCards() {}
 
     static boolean night(Context c) {
@@ -80,28 +68,7 @@ final class LiveCards {
 
     /** Sable's mark, `lit` of its 14 cells at full strength in dither order, the rest faint (14: the whole mark). */
     static Icon mark(Context c, int lit) {
-        float d = c.getResources().getDisplayMetrics().density;
-        int size = Math.max(24, Math.round(24 * d));
-        Bitmap bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
-        Canvas cv = new Canvas(bmp);
-        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        p.setColor(0xFFFFFFFF);
-        float cell = size / 6f;
-        float at = cell;
-        int n = Math.max(0, Math.min(14, lit));
-        // The cells ranked by dither order: the first `n` of them are lit.
-        Integer[] order = new Integer[CELLS.length];
-        for (int i = 0; i < order.length; i++) order[i] = i;
-        java.util.Arrays.sort(order, (a, b) -> TILE_ORDER[CELLS[a][1]][CELLS[a][0]] - TILE_ORDER[CELLS[b][1]][CELLS[b][0]]);
-        boolean[] on = new boolean[CELLS.length];
-        for (int i = 0; i < n; i++) on[order[i]] = true;
-        for (int i = 0; i < CELLS.length; i++) {
-            p.setAlpha(on[i] ? 255 : 72);
-            float x = at + CELLS[i][0] * cell;
-            float y = at + CELLS[i][1] * cell;
-            cv.drawRect(x, y, x + cell, y + cell, p);
-        }
-        return Icon.createWithBitmap(bmp);
+        return LiveArt.mark(c, lit);
     }
 
     /**
@@ -131,55 +98,14 @@ final class LiveCards {
     }
 
     /**
-     * The meter of checkpoints, drawn once per change at the width it will be shown: a filled bar per
-     * checkpoint closed and, after them, the open one: a faint track whose first 8dp are a dithered
-     * head (the app's meter, `lm-fill::after`). A gap of 3dp between bars, ends rounded.
+     * The width the expanded layout gives the strip: the shade's width less the card's margins, and from
+     * Android 12 the column the system keeps for the icon (measured on 15: the content runs from 68dp to
+     * 32dp before the edge). The strip is shown 1:1, so a guess too wide would be cut at its end.
      */
-    static Bitmap meter(Context c, int done, int widthPx) {
-        float d = c.getResources().getDisplayMetrics().density;
-        int h = Math.max(4, Math.round(4 * d));
-        int w = Math.max(40, widthPx);
-        Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-        Canvas cv = new Canvas(bmp);
-        int ink = inkOn(c);
-        Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
-        fill.setColor(ink);
-        fill.setAlpha(Math.round(255 * 0.82f));
-        Paint track = new Paint(Paint.ANTI_ALIAS_FLAG);
-        track.setColor(ink);
-        track.setAlpha(Math.round(255 * (night(c) ? 0.10f : 0.12f)));
-        int bars = Math.max(0, Math.min(SEGMENTS, done)) + 1;
-        float gap = Math.round(3 * d);
-        float seg = (w - gap * (bars - 1)) / bars;
-        float r = h / 2f;
-        for (int i = 0; i < bars; i++) {
-            float x = i * (seg + gap);
-            RectF box = new RectF(x, 0, x + seg, h);
-            if (i < bars - 1) {
-                cv.drawRoundRect(box, r, r, fill);
-                continue;
-            }
-            cv.drawRoundRect(box, r, r, track);
-            // The dithered head: a checker of whole device pixels, two pixels a cell, 8dp long.
-            Paint dot = new Paint();
-            dot.setColor(ink);
-            dot.setAlpha(Math.round(255 * 0.82f));
-            int cellPx = Math.max(1, Math.round(d * 0.75f));
-            int head = Math.round(8 * d);
-            for (int yy = 0; yy < h; yy += cellPx) {
-                for (int xx = 0; xx < head && x + xx < x + seg; xx += cellPx) {
-                    if (((xx / cellPx) + (yy / cellPx)) % 2 == 0) cv.drawRect(x + xx, yy, x + xx + cellPx, yy + cellPx, dot);
-                }
-            }
-        }
-        return bmp;
-    }
-
-    /** The width the expanded layout gives the meter: the shade's width less its margins and the card's padding. */
     static int meterWidth(Context c) {
         DisplayMetrics m = c.getResources().getDisplayMetrics();
         int shade = Math.min(m.widthPixels, Math.round(560 * m.density));
-        return Math.max(80, shade - Math.round(64 * m.density));
+        return Math.max(80, shade - Math.round((Build.VERSION.SDK_INT >= 31 ? 104 : 64) * m.density));
     }
 
     static PendingIntent broadcast(Context c, String action, String sessionId, int code) {
@@ -227,12 +153,26 @@ final class LiveCards {
                 compat.add(new NotificationCompat.Action.Builder(0, "Stop", ask).build());
             }
         }
-        // What the header says beside the app's name: the checkpoint; before one is known, the rest of
-        // the live set (each chat at work has its own card beside this one, so it is not said twice).
-        String sub = meta.isEmpty() ? others : meta;
+        // One line: what it does, then the rest of the live set ("2 jobs running · 2 more chats"); the
+        // header beside the app's name says the checkpoint. Asking or stopping, the line says that alone.
+        String said = asking || stopping ? line : joined(line, others);
+        String chip = stopping ? "Stopping" : Notes.cut(card.optString("chip", ""), 12);
         Icon small = mark(c, litFor(steps));
-        if (Build.VERSION.SDK_INT >= 36) return promoted(c, card, title, line, sub, since, done, agent, small, tap, gone, actions, noteId);
-        return custom(c, title, line, meta, others, since, at, done, agent, small, tap, gone, compat, sid);
+        Notification n = Build.VERSION.SDK_INT >= 36
+            ? promoted(c, card, title, said, meta, chip, since, done, agent, small, tap, gone, actions)
+            : custom(c, title, line, said, meta, since, at, done, agent, small, tap, gone, compat, sid);
+        focus(c, n, title, chip.isEmpty() ? line : chip, said, agent);
+        return n;
+    }
+
+    /** "2 jobs running · 2 more chats": a line and what follows it, or the line alone. */
+    static String joined(String line, String rest) {
+        return rest == null || rest.isEmpty() ? line : line + " · " + rest;
+    }
+
+    /** The bar's colour: the agent's own (Codex and OpenCode in the shade's ink). */
+    static int barColor(Context c, String agent) {
+        return agentInked(agent) ? inkOn(c) : LiveArt.agentColor(agent);
     }
 
     /** The public version: only the chat's name and that it works (the lock screen of a person who hides details). */
@@ -248,21 +188,28 @@ final class LiveCards {
             .build();
     }
 
-    private static Notification promoted(Context c, JSONObject card, String title, String line, String sub, long since, int done, String agent, Icon small,
-                                         PendingIntent tap, PendingIntent gone, List<Notification.Action> actions, int noteId) {
+    private static Notification promoted(Context c, JSONObject card, String title, String said, String meta, String chip, long since, int done, String agent, Icon small,
+                                         PendingIntent tap, PendingIntent gone, List<Notification.Action> actions) {
+        // One segment per checkpoint closed and the open one after them, all in the agent's colour: the
+        // closed ones in full, the open one dimmed by the style (styled by progress); the tracker, a
+        // cluster of the field's cells, stands where the turn is. Before a checkpoint closes the bar
+        // moves by itself (indeterminate), in the same colour.
+        int tone = barColor(c, agent);
         Notification.ProgressStyle style = new Notification.ProgressStyle().setStyledByProgress(true);
         if (done == 0) {
             style.setProgressIndeterminate(true);
+            style.addProgressSegment(new Notification.ProgressStyle.Segment(100).setColor(tone));
         } else {
-            for (int i = 0; i <= done; i++) style.addProgressSegment(new Notification.ProgressStyle.Segment(100));
+            for (int i = 0; i <= done; i++) style.addProgressSegment(new Notification.ProgressStyle.Segment(100).setColor(tone));
             style.setProgress(done * 100);
+            style.setProgressTrackerIcon(LiveArt.tracker(c, agent));
         }
-        style.setProgressStartIcon(agentMark(c, agent));
         Notification.Builder b = new Notification.Builder(c, Notes.CH_WORKING)
             .setSmallIcon(small)
+            .setLargeIcon(LiveArt.tile(c, agent, 44))
             .setColor(Notes.IVORY)
             .setContentTitle(title)
-            .setContentText(line)
+            .setContentText(said)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setWhen(since)
@@ -276,7 +223,9 @@ final class LiveCards {
             .setContentIntent(tap)
             .setDeleteIntent(gone)
             .setStyle(style);
-        if (!sub.isEmpty()) b.setSubText(sub);
+        // The status bar chip: the mark and what works now in a word; without one, the turn's clock.
+        if (!chip.isEmpty()) b.setShortCriticalText(chip);
+        if (!meta.isEmpty()) b.setSubText(meta);
         for (Notification.Action a : actions) b.addAction(a);
         Bundle ex = new Bundle();
         // Notification.EXTRA_REQUEST_PROMOTED_ONGOING (public from Android 16 QPR2; read by 16 as well).
@@ -287,34 +236,29 @@ final class LiveCards {
         return b.build();
     }
 
-    private static Notification custom(Context c, String title, String line, String meta, String others, long since, long at, int done, String agent, Icon small,
+    private static Notification custom(Context c, String title, String line, String said, String meta, long since, long at, int done, String agent, Icon small,
                                        PendingIntent tap, PendingIntent gone, List<NotificationCompat.Action> actions, String sid) {
         String pkg = c.getPackageName();
         RemoteViews small1 = new RemoteViews(pkg, R.layout.notif_live);
         small1.setImageViewIcon(R.id.live_agent, agentMark(c, agent));
         small1.setTextViewText(R.id.live_title, title);
-        small1.setTextViewText(R.id.live_line, line);
+        small1.setTextViewText(R.id.live_line, said);
 
         RemoteViews big = new RemoteViews(pkg, R.layout.notif_live_big);
-        big.setImageViewIcon(R.id.live_agent, agentMark(c, agent));
+        big.setImageViewIcon(R.id.live_agent, LiveArt.tile(c, agent, 40));
         big.setTextViewText(R.id.live_title, title);
-        big.setTextViewText(R.id.live_line, line);
-        big.setImageViewBitmap(R.id.live_meter, meter(c, done, meterWidth(c)));
+        big.setTextViewText(R.id.live_line, said);
+        big.setImageViewBitmap(R.id.live_meter, LiveArt.strip(c, agent, done, meterWidth(c)));
         big.setTextViewText(R.id.live_meta, meta.isEmpty() ? "Working" : meta);
         // The checkpoint's own clock (the header's counts the whole turn).
         long from = at > 0 ? at : since;
         big.setChronometer(R.id.live_clock, SystemClock.elapsedRealtime() - Math.max(0, System.currentTimeMillis() - from), null, true);
-        if (others.isEmpty()) {
-            big.setViewVisibility(R.id.live_others, android.view.View.GONE);
-        } else {
-            big.setViewVisibility(R.id.live_others, android.view.View.VISIBLE);
-            big.setTextViewText(R.id.live_others, others);
-        }
 
         NotificationCompat.Builder b = new NotificationCompat.Builder(c, Notes.CH_WORKING)
             .setSmallIcon(androidx.core.graphics.drawable.IconCompat.createFromIcon(c, small))
             .setColor(Notes.IVORY)
             .setContentTitle(title)
+            // What a collapsed group lists under its summary: the line alone (each card there says the rest of the live set again otherwise).
             .setContentText(line)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -337,5 +281,85 @@ final class LiveCards {
         b.getExtras().putBoolean(EXTRA_LIVE, true);
         b.getExtras().putString(EXTRA_SESSION, sid);
         return b.build();
+    }
+
+    /** The picture the focus template names (the chat's tile, in `miui.focus.pics`). */
+    static final String FOCUS_PIC = "miui.focus.pic_tile";
+    /** Whether HyperOS shows this app's focus notifications, asked once per service start (a provider call). */
+    private static Boolean focus;
+
+    static void askFocusAgain() {
+        focus = null;
+    }
+
+    /**
+     * Xiaomi's focus template (dev.mi.com/xiaomihyperos, Super Island's development guide:
+     * `miui.focus.param`, `param_v2`) on a chat's own card, where HyperOS says it shows this app's
+     * focus notifications: then the card is the chat's island, with the chat's tile as its picture, the
+     * chat's name and what works now beside it, and the card's line in its expanded state. Nothing
+     * else asks to be an island (2.46: the service's summary carried the template with the bare title
+     * "Sable" and no text, an island with nothing in it beside each chat's own).
+     */
+    static void focus(Context c, Notification n, String title, String state, String said, String agent) {
+        if (!focusAllowed(c)) return;
+        try {
+            String param = focusParam(title, state, said);
+            if (param == null) return;
+            Bundle pics = new Bundle();
+            pics.putParcelable(FOCUS_PIC, LiveArt.tile(c, agent, 44));
+            n.extras.putString("miui.focus.param", param);
+            n.extras.putBundle("miui.focus.pics", pics);
+        } catch (Exception ignored) {
+            // a template that cannot be written: the plain notification
+        }
+    }
+
+    /** The template's text: every field the island shows is filled; null when it would pass the 3072 bytes Xiaomi allows. */
+    static String focusParam(String title, String state, String said) throws Exception {
+        String t = Notes.cut(title, 40);
+        String s = Notes.cut(state, 40);
+        JSONObject pic = new JSONObject().put("type", 1).put("pic", FOCUS_PIC);
+        JSONObject island = new JSONObject()
+            .put("islandProperty", 1)
+            .put("bigIslandArea", new JSONObject()
+                .put("imageTextInfoLeft", new JSONObject().put("type", 1).put("picInfo", pic)
+                    .put("textInfo", new JSONObject().put("title", t).put("content", s))))
+            .put("smallIslandArea", new JSONObject().put("picInfo", pic));
+        JSONObject v2 = new JSONObject()
+            .put("protocol", 1)
+            .put("business", "sable_working")
+            .put("updatable", true)
+            .put("islandFirstFloat", false)
+            .put("enableFloat", false)
+            .put("ticker", t + " · " + s)
+            .put("aodTitle", t)
+            .put("param_island", island)
+            .put("baseInfo", new JSONObject().put("type", 2).put("title", t).put("content", Notes.cut(said, 80)));
+        String param = new JSONObject().put("param_v2", v2).toString();
+        return param.getBytes("UTF-8").length > 3072 ? null : param;
+    }
+
+    /**
+     * Only where HyperOS says it shows focus notifications from this app (the setting
+     * `notification_focus_protocol`, then `canShowFocus` for the package): that permission comes from
+     * Xiaomi's review of an app listed in its store or the person's own switch, so most phones never
+     * see the template.
+     */
+    static boolean focusAllowed(Context c) {
+        if (focus == null) focus = readFocus(c);
+        return focus;
+    }
+
+    private static boolean readFocus(Context c) {
+        if (!"xiaomi".equalsIgnoreCase(Build.MANUFACTURER)) return false;
+        try {
+            if (android.provider.Settings.System.getInt(c.getContentResolver(), "notification_focus_protocol", 0) < 1) return false;
+            Bundle extras = new Bundle();
+            extras.putString("package", c.getPackageName());
+            Bundle r = c.getContentResolver().call(Uri.parse("content://miui.statusbar.notification.public"), "canShowFocus", null, extras);
+            return r != null && r.getBoolean("canShowFocus", false);
+        } catch (Exception e) {
+            return false;
+        }
     }
 }

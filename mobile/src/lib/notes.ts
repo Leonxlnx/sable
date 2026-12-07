@@ -2,7 +2,7 @@ import type { PermissionRequest, QuestionRequest, SessionMeta, TimelineItem } fr
 import { hasWork, workLabel } from '@shared/work-label';
 import { syntheticOf } from '@shared/synthetic';
 import { permissionKeys, scopeOf } from './asks';
-import { activityLine, doingLine, liveCard, type LiveCard, type TurnLive } from './note-live';
+import { activityLine, doingLine, liveCard, turnFromMeta, type LiveCard, type TurnLive } from './note-live';
 import { limitWaitWords, limitWaits, waitsOnYou } from './chat-rules';
 
 /**
@@ -310,7 +310,8 @@ export function liveOf(
     const got = own ? steps(s.id) : undefined;
     // A reading that is gone keeps the last one: the turn's end item lands a moment before the chat
     // says it is idle, and that moment's card is the one the result ("Finished · 3 files changed") reads.
-    const turn = typeof got === 'object' ? got : got === undefined && own ? lastTurn.get(s.id) : undefined;
+    // Without the conversation, the bridge's own reading of the turn (counts and kinds only).
+    const turn = typeof got === 'object' ? got : got === undefined && own ? (turnFromMeta(s.live) ?? lastTurn.get(s.id)) : undefined;
     const n = typeof got === 'number' ? got : turn?.steps;
     // What it does: the kind of step, never its content (a file name, a command or a search term).
     const fromItems = turn && turn.doing.kind !== 'working' ? doingLine(turn.doing) : undefined;

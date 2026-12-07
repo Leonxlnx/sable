@@ -15,7 +15,7 @@ describe('the payload for Notes.live', () => {
     const card = (id: string, line: string, extra: object = {}) => expect.objectContaining({ id, title: id, line, since: 100, ...extra });
     expect(payload([meta('A', { status: 'running', activity: 'Editing' })])).toEqual({ chats: 1, waiting: 0, title: 'A', chat: 'A', text: 'Editing', since: 100, sub: '3 steps', cards: [card('A', 'Editing', { steps: 3, meta: '3 steps', keys: ['open', 'stop'] })] });
     expect(payload([meta('B', { background: 2, commands: 1 }), meta('C', { archived: true, commands: 4 })])).toEqual({ chats: 1, waiting: 0, title: 'B', chat: 'B', text: '2 sub-agents, 1 command', since: 100, cards: [card('B', '2 sub-agents, 1 command', { keys: ['open'] })] });
-    expect(payload([meta('B', { status: 'awaiting', background: 1 }), meta('C', { status: 'starting' })])).toEqual({ chats: 2, waiting: 1, title: '2 chats working', text: 'B: 1 sub-agent working\nC: Starting', since: 100, sub: '1 waiting', cards: [card('B', '1 sub-agent working', { others: '1 other chat working · 1 waiting' }), card('C', 'Starting')] });
+    expect(payload([meta('B', { status: 'awaiting', background: 1 }), meta('C', { status: 'starting' })])).toEqual({ chats: 2, waiting: 1, title: '2 chats working', text: 'B: 1 sub-agent working\nC: Starting', since: 100, sub: '1 waiting', cards: [card('B', '1 sub-agent working', { others: '1 more chat · 1 waiting' }), card('C', 'Starting')] });
     expect(payload([meta('B', { status: 'awaiting' })])).toEqual({ chats: 0, waiting: 1 });
     expect(payload([meta('C')])).toBeNull();
   });

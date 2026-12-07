@@ -14,7 +14,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { SessionMeta, TimelineItem } from '@shared/protocol';
-import { activityLine, cardKeys, checkpointLine, doingLine, liveCard, noteStop, othersLine, resultLine, turnLive, SEGMENTS_MAX } from '../mobile/src/lib/note-live';
+import { activityLine, cardKeys, checkpointLine, chipWord, doingLine, liveCard, noteStop, othersLine, resultLine, turnFromMeta, turnLive, SEGMENTS_MAX } from '../mobile/src/lib/note-live';
 import { liveOf, livePayload } from '../mobile/src/lib/notes';
 
 let clock = 0;
@@ -134,6 +134,7 @@ describe('one card per chat at work', () => {
       title: 'Sable v1',
       agent: 'claude',
       line: 'Reading 1 file',
+      chip: 'Reading',
       since: 100,
       at: turn.at,
       meta: 'Checkpoint 2 · 1 step',
@@ -150,11 +151,13 @@ describe('one card per chat at work', () => {
     const list = [meta('a', { status: 'running' }), meta('b', { status: 'idle', background: 2 }), meta('c', { status: 'starting' }), meta('d', { status: 'awaiting' })];
     const p = livePayload(settings, liveOf(list, [], 1))!;
     expect(p.cards!.map((c) => [c.id, c.others, c.keys])).toEqual([
-      ['a', '2 other chats working · 1 waiting', ['open', 'stop']],
-      ['b', '2 other chats working · 1 waiting', ['open']],
-      ['c', '2 other chats working · 1 waiting', ['open', 'stop']],
+      ['a', '2 more chats · 1 waiting', ['open', 'stop']],
+      ['b', '2 more chats · 1 waiting', ['open']],
+      ['c', '2 more chats · 1 waiting', ['open', 'stop']],
     ]);
     expect(p.cards![1].line).toBe('2 sub-agents working');
+    // Background work alone has no word for the chip: the chip shows the clock.
+    expect(p.cards!.map((c) => c.chip)).toEqual(['', '', '']);
   });
 
   it('keeps the last reading through the moment the turn has ended but the chat is not idle yet', () => {
@@ -189,11 +192,43 @@ describe('one card per chat at work', () => {
 describe('the small rules', () => {
   it('says the rest of the live set from one card', () => {
     expect(othersLine(0, 0)).toBe('');
-    expect(othersLine(1, 0)).toBe('1 other chat working');
-    expect(othersLine(2, 0)).toBe('2 other chats working');
-    expect(othersLine(0, 1)).toBe('1 chat waiting for you');
-    expect(othersLine(0, 2)).toBe('2 chats waiting for you');
-    expect(othersLine(1, 2)).toBe('1 other chat working · 2 waiting');
+    expect(othersLine(1, 0)).toBe('1 more chat');
+    expect(othersLine(2, 0)).toBe('2 more chats');
+    expect(othersLine(0, 1)).toBe('1 chat waiting');
+    expect(othersLine(0, 2)).toBe('2 chats waiting');
+    expect(othersLine(1, 2)).toBe('1 more chat · 2 waiting');
+  });
+
+  it("gives the status bar's chip one short word of what works now, or nothing (then the clock)", () => {
+    // The chip is 96dp at most with its icon: a word of under 7 characters shows whole, a longer one is cut or dropped.
+    const kinds = ['edit', 'read', 'command', 'commands', 'agents', 'search', 'web', 'browser', 'plan', 'tasks', 'share', 'thinking', 'writing', 'widget', 'stopping'] as const;
+    for (const kind of kinds) {
+      const w = chipWord({ kind, files: 2, count: 2 } as never);
+      expect(w.length, kind).toBeGreaterThan(0);
+      expect(w.length, kind).toBeLessThanOrEqual(8);
+      expect(w).toMatch(/^[A-Z][a-z]+$/);
+    }
+    expect(chipWord({ kind: 'edit', files: 3 })).toBe('Editing');
+    expect(chipWord({ kind: 'commands', count: 3 })).toBe('Running');
+    for (const kind of ['working', 'starting', 'waiting', 'compacting', 'tool', 'device'] as const) expect(chipWord({ kind } as never)).toBe('');
+    expect(chipWord(undefined)).toBe('');
+    // From the activity line's verb when the phone has no reading of the turn.
+    const card = liveCard({ id: 'a', title: 'A', line: 'Running a command', since: 1 }, { status: 'running', provider: 'claude' }, 1, 0);
+    expect(card.chip).toBe('Running');
+    expect(liveCard({ id: 'a', title: 'A', line: '2 jobs running', since: 1 }, { status: 'idle', provider: 'claude' }, 1, 0).chip).toBe('');
+  });
+
+  it("reads the bridge's own reading of the turn for a chat whose conversation the phone has not opened", () => {
+    const l = { startedAt: 50, steps: 26, checkpoints: 2, checkpointAt: 90, checkpointSteps: 4, files: 3, doing: 'edit' as const, doingCount: 2 };
+    expect(turnFromMeta(l)).toEqual({ steps: 26, done: 2, cpSteps: 4, at: 90, startedAt: 50, files: 3, doing: { kind: 'edit', files: 2 } });
+    expect(turnFromMeta(undefined)).toBeUndefined();
+    // The live set takes it when the conversation is not here (2.46: such a card had no segments and said only a verb).
+    const live = liveOf([meta('a', { status: 'running', activity: 'Thinking', live: l })], [], 100, () => undefined);
+    const card = livePayload(settings, live)!.cards![0];
+    expect([card.line, card.chip, card.done, card.steps, card.meta, card.files]).toEqual(['Editing 2 files', 'Editing', 2, 26, 'Checkpoint 3 · 4 steps', 3]);
+    // The conversation's own reading wins where the phone has it.
+    const own = turnLive(page([user('u'), tool('r', 'read', { status: 'running' })]))!;
+    expect(liveOf([meta('a', { status: 'running', live: l })], [], 100, () => own).chats[0].turn).toBe(own);
   });
 
   it('says the checkpoint once one has closed, the steps before', () => {
