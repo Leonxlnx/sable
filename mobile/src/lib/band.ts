@@ -304,8 +304,10 @@ export function freeCell(up: number, reach: number, lift: number, grain: number,
  * comes from below and reaches the edge, dimmer there. At the screen's foot it keeps `FOOT_KEEP` of itself on the edge
  * and is whole `FOOT_RAMP` px over it; at the keys it eases to `KEY_KEEP` over the long `KEY_RAMP` (longer than the
  * pane is tall: no strip of ink under the pane, no bright row against the keys).
+ * (`KEY_KEEP` is the higher share: the strip between the pane and the keys lies in the pane's own shade, measured 8 of
+ * 255 at 0.5 and 6 with plain ink.)
  */
-export const KEY_KEEP = 0.5;
+export const KEY_KEEP = 0.65;
 export const KEY_RAMP = 120;
 export const FOOT_KEEP = 0.55;
 export const FOOT_RAMP = 64;

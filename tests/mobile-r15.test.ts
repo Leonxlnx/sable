@@ -19,8 +19,9 @@ describe('the lower edge: dimmer, never black, never the brightest cells cut', (
   });
 
   it('the keys: a low level on the edge over a ramp longer than a pane is tall, no step anywhere', () => {
+    // (more than at the screen's foot: the strip between the pane and the keys lies in the pane's own shade)
     expect(KEY_KEEP).toBeGreaterThanOrEqual(0.4);
-    expect(KEY_KEEP).toBeLessThan(FOOT_KEEP);
+    expect(KEY_KEEP).toBeLessThanOrEqual(0.7);
     expect(KEY_RAMP).toBeGreaterThanOrEqual(110);
     let last = footFade(0, true);
     for (let up = 2; up <= KEY_RAMP; up += 2) {
@@ -76,13 +77,21 @@ describe('pairing: a source low in the frame, a band of its own on its side', ()
   });
 });
 
-describe('the press: a send\'s first frames are urgent for the field', () => {
-  it('no FIELD_FRAME_MS wait for about a tenth of a second after the press', () => {
+describe('the press: its own frames go first', () => {
+  it('the field holds what can wait for the first frames of a send', () => {
     const f = src('ui/Field.tsx');
-    const ms = Number(/export const SEND_URGENT_MS = (\d+);/.exec(f)?.[1]);
-    expect(ms).toBeGreaterThanOrEqual(90);
-    expect(ms).toBeLessThanOrEqual(160);
-    expect(f).toContain("const due = whole || urgent || (!!beat && beat.kind === 'send' && at - beat.at < SEND_URGENT_MS) || at - drawnAt >= FIELD_FRAME_MS - 1;");
+    const ms = Number(/export const SEND_HOLD_MS = (\d+);/.exec(f)?.[1]);
+    expect(ms).toBeGreaterThanOrEqual(32);
+    expect(ms).toBeLessThanOrEqual(64);
+    expect(f).toContain("const due = whole || urgent || (at - drawnAt >= FIELD_FRAME_MS - 1 && !(beat && beat.kind === 'send' && at - beat.at < SEND_HOLD_MS));");
+  });
+
+  it('less free ink clears the rows the cells left and draws the rest with the next frame, never a whole draw in the frame a line arrives', () => {
+    const f = src('ui/Field.tsx');
+    expect(f).toContain('if (!less || (only && cutFree())) return kick();');
+    expect(f).toContain('const only = f < freePx && floor === freeFloor && rimRows() >= rimDrawn;');
+    // the cut clears alpha only, over whole rows above the new reach, and puts just those rows
+    expect(f).toMatch(/for \(let i = from \* cols \* 4 \+ 3, end = row \* cols \* 4; i < end; i \+= 4\) d\[i\] = 0;\s+ctx\.putImageData\(img, 0, 0, 0, from, cols, row - from\);/);
   });
 });
 

@@ -172,7 +172,8 @@ describe('the field\'s cost while a chat streams', () => {
     expect(f).toMatch(/const due = whole \|\| urgent \|\| .*at - drawnAt >= FIELD_FRAME_MS - 1;/);
     // a frame that is not due asks for the next one (nothing asked for is lost)
     expect(f).toMatch(/if \(!due\) \{\s+raf = requestAnimationFrame\(loop\);\s+return;/);
-    expect(f).toContain('if (f < freePx || floor !== freeFloor || rimRows() < rimDrawn) urgent = true;');
+    // (cook r15: unless clearing the rows the cells left is enough for that frame, `cutFree`)
+    expect(f).toContain('if (less && !(only && !live.current.hidden && cutFree())) urgent = true;');
     expect(f).toContain('if (!less) return kick();');
   });
 

@@ -134,8 +134,8 @@ const LIFE: Record<BeatKind, number> = { send: 1.15, done: 1.3, pulse: 1.0, open
  * (the free ink shrank) is never held back.
  */
 export const FIELD_FRAME_MS = 30;
-/** cook r15: for this long after a send's press the field draws on every frame it is asked for (no `FIELD_FRAME_MS` wait). */
-export const SEND_URGENT_MS = 110;
+/** cook r15: for this long after a send's press the field draws nothing that can wait (the press's own frames go first). */
+export const SEND_HOLD_MS = 48;
 /** cook r14: the free ink over the bar is followed in steps of this many px (the cells keep 10 to 26 px under the content's end). */
 export const FREE_STEP = 16;
 
@@ -984,9 +984,12 @@ export function Field({
       // cook r14: no more often than every `FIELD_FRAME_MS` (the whole image and an urgent draw go at once); a frame
       // that is not due yet asks for the next one, so nothing asked for is lost
       const at = performance.now();
-      // (cook r15: a send's first `SEND_URGENT_MS` are urgent: the key gives and the wave starts in those frames, and a
-      // draw held back there was the one frame gap left at the press, 58 ms at 120 Hz)
-      const due = whole || urgent || (!!beat && beat.kind === 'send' && at - beat.at < SEND_URGENT_MS) || at - drawnAt >= FIELD_FRAME_MS - 1;
+      // cook r15: the press. A send's first frames belong to the key's give, the words' dissolve and the card: the
+      // field's first draw of the beat (20 to 23 ms, the band and the free ink whole) fell into the frame of the press
+      // and made the one frame gap left there (58 ms at 120 Hz). It waits `SEND_HOLD_MS`; the wave is 1.15 s long and
+      // starts at nothing, so it loses no frame anyone sees. (Drawing on every frame there instead, 8 to 12 ms a draw,
+      // gave two gaps of 50 ms at 120 Hz.)
+      const due = whole || urgent || (at - drawnAt >= FIELD_FRAME_MS - 1 && !(beat && beat.kind === 'send' && at - beat.at < SEND_HOLD_MS));
       if (!due) {
         raf = requestAnimationFrame(loop);
         return;
@@ -1098,6 +1101,23 @@ export function Field({
     if (list) listMo!.observe(list, { childList: true });
     // r08: the free ink over the bar follows the conversation: read where the layout is already made (an observer's
     // callback), drawn in that frame, so a line that arrives never has a cell under it.
+    // cook r15: less free ink (a line arrived) needs no whole draw in that frame. Only the rows the cells may no longer
+    // reach are cleared at once (a millisecond); what is left of them thins to its new shape with the field's next frame.
+    // The whole draw (20 ms: the band and the free ink) fell twice into the frame of a send's press, where the card
+    // arrives: the 42 to 58 ms frame gap there. False where it cannot be done so (the caller draws as before).
+    const cutFree = (): boolean => {
+      const band = live.current.band;
+      if (!band || !img || !ctx || !freeWander.length) return false;
+      const barRow = cutRow + Math.round(band.rise / CELL);
+      const top = freeReach(freePx - freeFloor, box.height, liftNow);
+      const row = Math.min(cutRow, top > 0 ? Math.max(0, Math.floor(barRow - (freeFloor + top) / CELL) - 1) : cutRow);
+      const from = Math.min(freeDrawn, cutRow);
+      if (row <= from) return true;
+      const d = img.data;
+      for (let i = from * cols * 4 + 3, end = row * cols * 4; i < end; i += 4) d[i] = 0;
+      ctx.putImageData(img, 0, 0, 0, from, cols, row - from);
+      return true;
+    };
     const refree = () => {
       // (the foot moved with its size, as when the system's insets change: the band follows it first)
       if (cutOf() !== cutRow) {
@@ -1111,9 +1131,10 @@ export function Field({
       // cook r14: only less free ink is drawn in this frame (a line arrived: no cell may stand under it); more of it
       // (the content went up or away) waits for the field's next frame
       const less = f < freePx || floor !== freeFloor || rimRows() < rimDrawn;
+      const only = f < freePx && floor === freeFloor && rimRows() >= rimDrawn;
       freePx = f;
       if (live.current.hidden) return;
-      if (!less) return kick();
+      if (!less || (only && cutFree())) return kick();
       draw();
       drawnAt = performance.now();
     };
@@ -1124,8 +1145,10 @@ export function Field({
       const floor = freeFloor;
       const f = freeOf();
       if (f === freePx && floor === freeFloor && rimRows() === rimDrawn) return;
-      if (f < freePx || floor !== freeFloor || rimRows() < rimDrawn) urgent = true;
+      const only = f < freePx && floor === freeFloor && rimRows() >= rimDrawn;
+      const less = f < freePx || floor !== freeFloor || rimRows() < rimDrawn;
       freePx = f;
+      if (less && !(only && !live.current.hidden && cutFree())) urgent = true;
       kick();
     };
     // review r08 #2: the canvas's glide with the keyboard ended: the free ink is read once more where it stands now

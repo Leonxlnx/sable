@@ -331,7 +331,7 @@ describe('the field ends in ink on a hard edge (cook r14)', () => {
   it("a share of it on the keys' top edge and the screen's foot, never nothing, never whole; whole higher up", async () => {
     const band = await load();
     expect(band.footFade(0, true)).toBeGreaterThanOrEqual(0.4);
-    expect(band.footFade(0, true)).toBeLessThanOrEqual(0.55);
+    expect(band.footFade(0, true)).toBeLessThanOrEqual(0.7);
     expect(band.footFade(0)).toBeGreaterThanOrEqual(0.4);
     expect(band.footFade(0)).toBeLessThanOrEqual(0.65);
     expect(band.footFade(200, true)).toBe(1);
