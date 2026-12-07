@@ -929,11 +929,15 @@ textarea.field.ch-commit-field {
 }
 
 .ch-diff .dv-code {
+  /* A wrapped line goes on a clear step past the line's own indent (`--ind`, DiffView `indentOf`): at 2
+     characters from the code's edge it began on the indent of the statements round it and read as one of
+     them (r27 D04). No mark beside it: a hairline there read as the code's own `|`; the gutter has no
+     number on a continuation. */
+  --hang: calc(var(--ind, 0ch) + 4ch);
   flex: 1;
   min-width: 0;
-  /* A wrapped line goes on 2 characters in, so where a line of the file begins stays plain. */
-  padding-left: 2ch;
-  text-indent: -2ch;
+  padding-left: var(--hang);
+  text-indent: calc(-1 * var(--hang));
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

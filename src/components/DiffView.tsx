@@ -49,19 +49,50 @@ interface Model {
   digits: number;
 }
 
+/**
+ * The unchanged lines a hunk skips, in the numbers the gutter shows: the file after the change (the side
+ * panel's one column, the right one of two), before it for a file that is gone. A zero-length range
+ * points at the line before it (unified convention), so a pure insertion's run ends on its old start.
+ * Before 0.3.13 the run was counted in the old file's numbers beside the new ones ("Lines 5–7
+ * unchanged" between 5 and 9), as the phone's `diff-rows.ts` never did.
+ */
+export function hiddenRuns(diff: Pick<FileDiff, 'status' | 'hunks'>): (string | null)[] {
+  const byOld = diff.status === 'deleted';
+  let oldNext = 1;
+  let newNext = 1;
+  return diff.hunks.map((h) => {
+    const oldFirst = h.oldLines === 0 ? h.oldStart + 1 : h.oldStart;
+    const newFirst = h.newLines === 0 ? h.newStart + 1 : h.newStart;
+    const [a, b] = byOld ? [oldNext, oldFirst - 1] : [newNext, newFirst - 1];
+    oldNext = oldFirst + h.oldLines;
+    newNext = newFirst + h.newLines;
+    if (b < a) return null;
+    return a === b ? `Line ${a} unchanged` : `Lines ${a}–${b} unchanged`;
+  });
+}
+
+/** Leading white space of a line in columns (tab-size 2, as `.dv-body`), held to `INDENT_MAX` so a deep line keeps room to wrap. */
+export function indentOf(text: string): number {
+  let n = 0;
+  for (const c of text) {
+    if (c === ' ') n++;
+    else if (c === '\t') n += 2;
+    else break;
+  }
+  return Math.min(n, INDENT_MAX);
+}
+export const INDENT_MAX = 16;
+
 function build(diff: FileDiff): Model {
   const rows: Row[] = [];
   const oldSide: string[] = [];
   const newSide: string[] = [];
-  let prevEnd = 1;
+  const gaps = hiddenRuns(diff);
   let maxNo = 1;
   let lines = 0;
-  for (const h of diff.hunks) {
-    const gap = h.oldStart - prevEnd;
-    if (gap > 0 && h.oldLines > 0) {
-      rows.push({ t: 'sep', text: gap === 1 ? `Line ${prevEnd} unchanged` : `Lines ${prevEnd}–${h.oldStart - 1} unchanged` });
-    }
-    prevEnd = h.oldStart + h.oldLines;
+  for (const [hi, h] of diff.hunks.entries()) {
+    const gap = gaps[hi];
+    if (gap) rows.push({ t: 'sep', text: gap });
     let o = h.oldStart;
     let n = h.newStart;
     const start = rows.length;
@@ -110,6 +141,14 @@ function build(diff: FileDiff): Model {
     }
   }
   return { rows, lines, oldSide: oldSide.join('\n'), newSide: newSide.join('\n'), digits: String(maxNo).length };
+}
+
+const INDENTS: CSSProperties[] = [];
+/** The line's own indent for a wrapped continuation (`--ind`, read only where lines wrap: the side panel); one object per depth. */
+function indentStyle(text: string): CSSProperties | undefined {
+  const n = indentOf(text);
+  if (!n) return undefined;
+  return (INDENTS[n] ??= { ['--ind' as string]: `${n}ch` } as CSSProperties);
 }
 
 function splitPath(path: string): [dir: string, base: string] {
@@ -188,7 +227,9 @@ export const DiffView = memo(function DiffView({ diff, defaultOpen = true, maxLi
             <span className="dv-sign" aria-hidden>
               {row.t === ' ' ? '' : row.t === '+' ? '+' : '−'}
             </span>
-            <span className="dv-code">{markedLine(row.text, toks, row.marks, 'dv-mark')}</span>
+            <span className="dv-code" style={indentStyle(row.text)}>
+              {markedLine(row.text, toks, row.marks, 'dv-mark')}
+            </span>
           </div>
         );
       }),
