@@ -571,7 +571,10 @@ html[data-web][data-touch] .cmp-stop-sq {
 html[data-web][data-touch][data-keys] .cmp-hint {
   display: none;
 }
-html[data-web][data-touch] :is(.cmp-hint, .cmp-hint::before, .cmp-hint-in) {
+/* A pseudo-element is no selector inside :is() (the whole list item is dropped), so the hint's strut is its own rule:
+   left at 28 px it made the first flex line 28 tall, and a hint too wide wrapped onto the bar instead of off it. */
+html[data-web][data-touch] :is(.cmp-hint, .cmp-hint-in),
+html[data-web][data-touch] .cmp-hint::before {
   height: 44px;
   line-height: 44px;
 }

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { Backdrop } from '@/art/Backdrop';
-import { groundNarrow, READING_COLUMN } from '@/art/ground';
+import { groundNarrow, pictureFeather, READING_COLUMN } from '@/art/ground';
 import { Composer } from '@/features/composer/Composer';
 import { PromptDock } from '@/features/prompts/PromptDock';
 import { Timeline } from '@/features/timeline/Timeline';
@@ -128,7 +128,20 @@ export function SessionLight({ sessionId }: { sessionId: string }) {
   return (
     <>
       <div className="session-light" data-status={status}>{light && <Backdrop surface="session" provider={provider} status={status} />}</div>
-      <div className="session-ground" ref={ground} data-bloom={bloom ? '' : undefined} style={bloom ? ({ '--bloom-y': `${bloom[0]}px`, '--bloom-ry': `${bloom[1]}px`, '--bloom-x': `${bloom[3]}px`, '--bloom-rx': `${bloom[4]}px` } as CSSProperties) : undefined}>
+      <div
+        className="session-ground"
+        ref={ground}
+        data-bloom={bloom ? '' : undefined}
+        style={
+          bloom || picture
+            ? ({
+                ...(bloom ? { '--bloom-y': `${bloom[0]}px`, '--bloom-ry': `${bloom[1]}px`, '--bloom-x': `${bloom[3]}px`, '--bloom-rx': `${bloom[4]}px` } : null),
+                // The picture's feather for the grid's mask (session.css), the field's own for this stage.
+                ...(picture ? { '--picture-feather': `${pictureFeather(stage, reading)}px` } : null),
+              } as CSSProperties)
+            : undefined
+        }
+      >
         {light && <Backdrop surface="ground" provider={provider} status={status} narrow={narrow} bloom={bloom} reading={reading} stageWidth={picture ? stage : 0} />}
       </div>
     </>

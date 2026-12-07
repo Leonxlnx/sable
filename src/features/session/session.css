@@ -99,11 +99,13 @@
   mask-image: linear-gradient(to right, #000 calc(50% - var(--far)), transparent calc(50% - var(--edge)), transparent calc(50% + var(--edge)), #000 calc(50% + var(--far)));
 }
 
-/* A picture keeps its own air and feather beside the column (art/ground.ts GROUND_IMAGE_AIR, _FEATHER):
-   with a pattern's, the hairlines stood at full strength where the picture was at about half. */
+/* A picture keeps its own air and feather beside the column (art/ground.ts GROUND_IMAGE_AIR, `pictureFeather`):
+   with a pattern's, the hairlines stood at full strength where the picture was at about half. The feather is the
+   field's own for the stage's width (`--picture-feather`, SessionView.tsx), so the grid comes up where the picture
+   does; a fixed 190 px was wider than a 1146 px stage's flank. */
 :root[data-picture] .session-ground > .dither-grid::after {
   --edge: calc(var(--column) / 2 + 24px);
-  --far: calc(var(--column) / 2 + 24px + 190px);
+  --far: calc(var(--column) / 2 + 24px + var(--picture-feather, 190px));
 }
 
 /* The low light under a short conversation (session/void.ts) is the field's own cells: the screen

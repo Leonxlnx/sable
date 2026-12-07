@@ -1355,7 +1355,10 @@ export class Field {
     if (this.reach === Infinity) {
       out[0] = -1e9;
       out[1] = 1e9;
-      // The spot leaves everything past its radius dark (unless it blends into even light).
+      // The spot leaves everything past its radius dark (unless it blends into even light). A picture under a spot
+      // keeps a floor of its light everywhere (SPOT_PICTURE_FLOOR), so no row is culled: home over a picture with a
+      // moving effect and a short Reach shades the whole canvas every frame. That is bounded (the canvas is the
+      // window's cells, as with even light) and is what the governor sheds first under load.
       if (this.spotOn && this.spEven <= 0 && this.spFloor <= 0) {
         const dy = py - this.spY;
         const r2 = this.spR * this.spR - dy * dy;

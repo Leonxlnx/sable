@@ -234,7 +234,11 @@ describe('touch', () => {
     const tph = Number(/padding: 0 (\d+)px;/.exec(rule(web, 'html[data-web][data-touch] .tb-chip:not(.ux)'))?.[1]);
     expect(tdisc).toBe(44);
     expect(web).not.toContain('html[data-web][data-touch] .ux:not([data-on])::after');
-    expect(tdisc + gap + tph - tdisc).toBeGreaterThanOrEqual(4);
+    // The reach (`max(100%, 44px)`, centred) overhangs a disc narrower than 44 by half the difference on each side;
+    // what stands between its end and the phrase's first word is the bar's gap and the chip's padding less that.
+    const overhang = (Math.max(tdisc, 44) - tdisc) / 2;
+    expect(gap).toBeGreaterThan(0);
+    expect(gap + tph - overhang).toBeGreaterThanOrEqual(4);
   });
 
   it('ultracode on is quieter than the mode chip: no fill at rest, the lit hairline', () => {

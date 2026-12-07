@@ -157,8 +157,10 @@ export const GROUND_WAITING_CLEAR = 0.6;
  * a chat is never a sheet of flat ink above a lit foot (round 8). Behind the text only a share of it, as tone
  * (field.ts `UPPER_IN`; tests/ground-contrast.test.ts holds 14:1 with it). While the chat waits on the person
  * the waiting tone keeps to the band's shape alone: faint light in its crisp amber cells was loose specks over the stage.
- * Of two strengths side by side (0.46 and 0.62, cook stills r10 strength-sheet) this one: at 0.62 the flanks of a wide
- * stage stood as a lit frame round a dark column again.
+ * Round 10 chose 0.46 of 0.46 and 0.62 (cook stills r10 strength-sheet): at 0.62 the flanks of a wide stage stood as a
+ * lit frame round a column of flat ink. Round 11 lets the field into the column too (one atmosphere), so the frame is
+ * gone at any strength, and at 0.46 the wide flanks read as dark as the column: 0.58 carries them at a visible,
+ * calm level, the same on both sides (field.ts `corner`).
  */
 export const GROUND_UPPER = 0.58;
 export const GROUND_UPPER_WAITING = 0;
