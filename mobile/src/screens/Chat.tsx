@@ -6,7 +6,7 @@ import { baseName } from '@desk/lib/format';
 import { useComments } from '@m/lib/comments';
 import { conn } from '@m/lib/conn';
 import { onKeyboard } from '@m/lib/keyboard';
-import { cardLid, coverHeight, footCover, headCover, headMayLay, lineAt, plainZone, probeXs, readStream, STREAM_READ_MS, streamCover, streamStale, wipeShare, type Stream } from '@m/lib/whole-lines';
+import { cardLid, coverHeight, footCover, headCover, headMayLay, LEAD_MAX, lineAt, PACE_GAP_MS, plainZone, probeXs, readStream, STREAM_READ_MS, streamInk, streamLead, streamStale, WIPE_MS, type Ink, type Stream } from '@m/lib/whole-lines';
 import { haptic, openExternal } from '@m/lib/native';
 import { nav } from '@m/lib/nav';
 import { homeFolder, openRace, swapTo } from '@m/lib/race';
@@ -687,9 +687,10 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
     return probeXs(cr.left + pad - 20, cr.width - 2 * (pad - 20));
   };
   // cook r12: the head's whole-line edge while a turn streams under a following view (lib/whole-lines.ts `readStream`,
-  // `streamCover`): lines read after a frame, at most once a frame and only when spent; the ink written from them
-  // whenever the conversation writes its offset (`put`), with no read.
-  const stream = useRef({ on: false, s: null as Stream | null, head: null as HTMLElement | null, hx: 0, ask: 0, raf: 0, readAt: 0, cut: Number.NaN, since: 0, shown: -1, fade: -1, lid: '' });
+  // `streamInk`): lines read after a frame, at most once a frame and only when the view has travelled through them; the
+  // ink written from them whenever the conversation writes its offset (`put`), with no read. It leads: the next line is
+  // wiped from its top in the moment before it reaches the edge, at the view's own pace (`streamLead`).
+  const stream = useRef({ on: false, s: null as Stream | null, head: null as HTMLElement | null, hx: 0, ask: 0, raf: 0, readAt: 0, ink: { from: 0, to: 0, since: 0 } as Ink, v: 0, wroteAt: 0, wrotePos: 0, fresh: false, shown: -1, fade: -1, lid: '' });
   const streamLive = () => busyRef.current && atBottom.current && !gestureHolds(touch.current);
   const streamAsk = () => {
     const st = stream.current;
@@ -706,10 +707,17 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
     const pos = sc.scrollTop;
     const xs = columnXs(sc);
     const hb = head.getBoundingClientRect();
-    st.s = readStream(sc, xs.slice(0, 2), xs[2], hb.bottom, pos);
+    st.s = readStream(sc, xs.slice(0, 3), xs[2], hb.bottom, pos);
     st.head = head;
     st.hx = hb.left;
     st.readAt = performance.now();
+    // (turned on again: the ink starts at the edge, never at a line's foot from before)
+    if (!st.on) {
+      st.ink = { from: hb.bottom + pos, to: hb.bottom + pos, since: 0 };
+      st.v = 0;
+      st.wroteAt = 0;
+      st.fresh = true;
+    }
     st.on = true;
     streamWrite(pos);
   };
@@ -719,15 +727,21 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
     const head = st.head;
     if (!st.on || !s || !head || !streamLive()) return;
     if (pos <= 2) s.lines = [];
-    const want = streamCover(s, pos);
     const now = performance.now();
-    const key = want.cut ? want.cut.top : Number.NaN;
-    if (!(Math.abs(key - st.cut) < 1)) {
-      st.cut = key;
-      st.since = now;
+    // the view's pace (px a ms) from its own writes, for the lead; a write after a pause starts it again. A jump past any
+    // lead (a block landing) and the first write once the stream turns on lay the ink at once, as the view itself changes
+    let jumped = false;
+    if (pos !== st.wrotePos) {
+      const dt = now - st.wroteAt;
+      jumped = pos - st.wrotePos > LEAD_MAX && dt < PACE_GAP_MS;
+      st.v = dt > 0 && dt < PACE_GAP_MS ? st.v * 0.6 + (Math.max(0, pos - st.wrotePos) / dt) * 0.4 : 0;
+      st.wroteAt = now;
+      st.wrotePos = pos;
     }
-    const k = reduced() ? 1 : wipeShare(now - st.since);
-    const cover = want.cover ? Math.round(want.cover * k) : 0;
+    const fresh = st.fresh;
+    st.fresh = false;
+    const want = streamInk(st.ink, s, pos, streamLead(st.v), now, reduced() || jumped || fresh);
+    const cover = want.cover;
     // a card the ink cuts keeps its rim (at rest the same, `cardLid`)
     const c = s.card;
     const lid = c && cardLid(s.edge + cover, { top: c.top - pos, bottom: c.bottom - pos }) ? (c.table ? 'table' : 'code') : '';
@@ -746,8 +760,8 @@ function Thread({ id, at, seq, find }: { id: string; at?: string; seq?: number; 
       head.toggleAttribute('data-lines', true);
       laid.current = head;
     }
-    // a cover still coming down goes on by the clock when nothing writes the offset meanwhile
-    if (want.cover && k < 1 && !st.raf)
+    // the ink still on its way goes on by the clock when nothing writes the offset meanwhile
+    if (now - st.ink.since < WIPE_MS && !st.raf)
       st.raf = requestAnimationFrame(() => {
         st.raf = 0;
         streamWrite(travel.current.wrote);

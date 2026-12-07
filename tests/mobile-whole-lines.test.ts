@@ -119,7 +119,8 @@ describe('the ink ends on a whole line', () => {
     expect(measure.indexOf('moveCover(gap);')).toBeGreaterThan(measure.indexOf('jumpShown.current = gap > 600 || !newest;'));
     expect(measure.indexOf('moveCover(gap);')).toBeLessThan(900);
     // M2: a line arriving under a reader scrolled up drops nothing: only a follow (the view will move) does
-    expect(chat).toMatch(/if \(atBottom\.current\) \{\s+followEnd\(\);\s+(keepClear\(\);\s+)?linesApi\.current\.settle\(\);\s+\} else linesApi\.current\.rest\(\);/);
+    // (cook r12: while a turn streams the stream's head keeps the edge, so a line arriving only asks for the foot's measure)
+    expect(chat).toMatch(/if \(atBottom\.current\) \{\s+followEnd\(\);\s+(keepClear\(\);\s+)?(\/\/.*\s+)?if \(linesApi\.current\.stream\(\)\) linesApi\.current\.rest\(\);\s+else linesApi\.current\.settle\(\);\s+\} else linesApi\.current\.rest\(\);/);
     const rest = chat.slice(chat.indexOf('const restLines = '), chat.indexOf('const settleLines = () => {'));
     expect(rest).not.toContain('dropHead');
     // S3: measured again once the keyboard's glide has ended

@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { PHONE_METHODS } from '@shared/protocol';
 import { liftEnds, liftTarget } from '../mobile/src/lib/follow';
-import { STREAM_READ_MS, WIPE_MS, headCover, streamCover, streamStale, wipeShare, type Stream } from '../mobile/src/lib/whole-lines';
+import { GAP_FADE, LEAD_MAX, LEAD_MIN, LINE_AIR, LINE_MAX, STREAM_LOOK, STREAM_READ_MS, WIPE_MS, streamInk, streamLead, streamPick, streamStale, wipeShare, type Ink, type Stream } from '../mobile/src/lib/whole-lines';
 import { heldWhen, mayCancelMove, waitingMove } from '../mobile/src/lib/chat-rules';
 import { RIDGE_PEAK, ridgePeak, ridgeRaise, ridgeScale, ridgeTops, seedOf } from '../mobile/src/lib/ridge';
 import { freeCell, FREE_FLOOR } from '../mobile/src/lib/band';
@@ -53,33 +53,60 @@ describe('the lift is heard on the touch’s own target', () => {
 
 describe('the head’s whole-line edge while a turn streams', () => {
   const edge = 100;
-  // two lines in the conversation's coordinates: one at 1090-1110, the next at 1116-1136
-  const s: Stream = { edge, lines: [{ top: 1090, bottom: 1110 }, { top: 1116, bottom: 1136 }], clearTo: 1100, card: null };
+  // three lines in the conversation's coordinates, 20 px tall with 6 px between them
+  const L = [{ top: 1090, bottom: 1110 }, { top: 1116, bottom: 1136 }, { top: 1142, bottom: 1162 }];
+  const s: Stream = { edge, lines: L, reachTo: 1160, card: null };
 
-  it('covers the line the edge cuts whole, wherever the view has moved since it was read', () => {
-    expect(streamCover(s, 1000)).toMatchObject({ cover: headCover(edge, { top: 90, bottom: 110 }).cover, cut: s.lines[0] });
-    // 6 px on: the same line, 6 px less of it under the edge
-    expect(streamCover(s, 1006).cover).toBe(streamCover(s, 1000).cover - 6);
-    // past it, before the next one reaches the edge: a clean edge
-    expect(streamCover(s, 1012).cover).toBe(0);
-    // the next one cut: covered whole from what was read before (no read in between)
-    expect(streamCover(s, 1018)).toMatchObject({ cut: s.lines[1] });
+  it('picks the line the edge cuts, or the next one once it comes within the lead', () => {
+    // at 1000 the first line is cut (top 90, bottom 110)
+    expect(streamPick(s, 1000, LEAD_MIN)).toBe(L[0]);
+    // at 1006 the second line's top stands 10 px under the edge: not yet within a lead of 2, within one of 12
+    expect(streamPick(s, 1006, LEAD_MIN)).toBe(L[0]);
+    expect(streamPick(s, 1006, 12)).toBe(L[1]);
+    // past the first, the second not yet near: none
+    expect(streamPick(s, 1011, LEAD_MIN)).toBe(null);
+    expect(streamLead(0)).toBe(LEAD_MIN);
+    expect(streamLead(0.42)).toBeCloseTo(0.42 * WIPE_MS, 6);
+    expect(streamLead(5)).toBe(LEAD_MAX);
   });
 
-  it('reads again only when its lines are spent', () => {
+  it('the ink glides from where it stands to the next line’s foot, by the clock, and never shows a line cut once it has come', () => {
+    const ink: Ink = { from: 1100, to: 1100, since: 0 };
+    // the first line cut at 1000: the ink sets off from the edge (1100) to its foot (1113)
+    let r = streamInk(ink, s, 1000, LEAD_MIN, 0);
+    expect(ink).toMatchObject({ from: 1100, to: 1113, since: 0 });
+    expect(r.cover).toBe(0);
+    r = streamInk(ink, s, 1000, LEAD_MIN, WIPE_MS);
+    expect(r.cover).toBe(13);
+    expect(r.fade).toBe(GAP_FADE);
+    // the view moves on 8 px with a lead of 12: the second line (top 108 now) is wiped from where the ink stands (1113)
+    r = streamInk(ink, s, 1008, 12, 100);
+    expect(ink).toMatchObject({ from: 1113, to: 1139, since: 100 });
+    expect(r.cover).toBe(5);
+    // a wipe's time later its top has not reached the edge (top 1116 - 1012 = 104) and it is covered whole
+    r = streamInk(ink, s, 1012, 12, 100 + WIPE_MS);
+    expect(100 + r.cover).toBeGreaterThanOrEqual(1136 - 1012);
+    // the same at 120 frames a second: the share by the clock, never by the frame
+    expect(wipeShare(WIPE_MS / 2)).toBeCloseTo(0.75, 6);
+    // reduced motion: at once
+    const quick: Ink = { from: 1100, to: 1100, since: 0 };
+    expect(streamInk(quick, s, 1000, LEAD_MIN, 0, true).cover).toBe(13);
+    // a jump of the view (a block landing) lays it at once and leaves it standing: the next write does not glide again
+    const jump: Ink = { from: 1100, to: 1100, since: 0 };
+    expect(streamInk(jump, s, 1000, LEAD_MIN, 500, true).cover).toBe(13);
+    expect(jump).toMatchObject({ from: 1113, to: 1113 });
+    expect(streamInk(jump, s, 1000, LEAD_MIN, 501).cover).toBe(13);
+    // never more than a line's cover
+    const far: Ink = { from: 1100, to: 1400, since: 0 };
+    expect(streamInk(far, { ...s, lines: [] }, 1000, LEAD_MIN, 1000).cover).toBeLessThanOrEqual(LINE_MAX + LINE_AIR);
+  });
+
+  it('reads again once the lead would reach past what was read', () => {
     expect(streamStale(s, 1000)).toBe(false);
-    expect(streamStale(s, 1015)).toBe(false);
-    expect(streamStale(s, 1016)).toBe(true);
-    expect(streamStale({ ...s, lines: [{ top: 1090, bottom: 1110 }], clearTo: 1140 }, 1030)).toBe(false);
-    expect(streamStale({ ...s, lines: [{ top: 1090, bottom: 1110 }], clearTo: 1140 }, 1040)).toBe(true);
+    expect(streamStale(s, 1160 - edge - LEAD_MAX - 1)).toBe(false);
+    expect(streamStale(s, 1160 - edge - LEAD_MAX)).toBe(true);
     expect(STREAM_READ_MS).toBeLessThanOrEqual(400);
-  });
-
-  it('a line is covered over the wipe’s time, by the clock (the same at 60 and 120 frames a second)', () => {
-    expect(wipeShare(0)).toBe(0);
-    expect(wipeShare(WIPE_MS)).toBe(1);
-    for (let t = 0; t < WIPE_MS; t += 4) expect(wipeShare(t + 4)).toBeGreaterThan(wipeShare(t));
-    expect(WIPE_MS).toBeLessThanOrEqual(120);
+    expect(STREAM_LOOK).toBeGreaterThan(LEAD_MAX + LINE_MAX / 2);
   });
 
   it('the conversation lays it from its own offset writes, reads after a frame, and keeps the soft fade under a finger', () => {
@@ -87,6 +114,7 @@ describe('the head’s whole-line edge while a turn streams', () => {
     expect(chat).toMatch(/const put = useCallback\(\(sc: HTMLElement, top: number\) => \{\s*sc\.scrollTop = top;\s*travel\.current\.wrote = sc\.scrollTop;\s*headHook\.current\(travel\.current\.wrote\);/);
     expect(chat).toContain('st.ask = requestAnimationFrame(() => void window.setTimeout(streamRead, 0));');
     expect(chat).toContain('const streamLive = () => busyRef.current && atBottom.current && !gestureHolds(touch.current);');
+    expect(chat).toContain('const want = streamInk(st.ink, s, pos, streamLead(st.v), now, reduced() || jumped || fresh);');
     // the write reads nothing of the layout
     const write = chat.slice(chat.indexOf('const streamWrite = (pos: number) => {'), chat.indexOf('/** While a turn streams under a following view'));
     expect(write).not.toMatch(/getBoundingClientRect|offsetHeight|scrollTop|getComputedStyle|elementFromPoint|caretRange/);
