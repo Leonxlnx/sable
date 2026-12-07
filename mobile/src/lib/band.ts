@@ -305,10 +305,10 @@ export function freeCell(up: number, reach: number, lift: number, grain: number,
  * and is whole `FOOT_RAMP` px over it; at the keys it eases to `KEY_KEEP` over the long `KEY_RAMP` (longer than the
  * pane is tall: no strip of ink under the pane, no bright row against the keys).
  */
-export const KEY_KEEP = 0.3;
+export const KEY_KEEP = 0.5;
 export const KEY_RAMP = 120;
 export const FOOT_KEEP = 0.55;
-export const FOOT_RAMP = 44;
+export const FOOT_RAMP = 64;
 export function footFade(up: number, keyboard = false): number {
   return keyboard ? KEY_KEEP + (1 - KEY_KEEP) * sm(up / KEY_RAMP) : FOOT_KEEP + (1 - FOOT_KEEP) * sm(up / FOOT_RAMP);
 }
@@ -377,9 +377,10 @@ export function axisSource(u: number, v: number): number {
 /**
  * cook r15: a phone on its side. The pool's distances shrank with the short height until a few stray cells were left
  * (critic r27 P07-landscape). There the `axis` light is a band of its own along the bottom: `landBand` is its light
- * `v` up the screen (a share of its height): whole at the foot, nothing from `LAND_REACH` up.
+ * `v` up the screen (a share of its height): `LAND_FULL` at the foot, nothing from `LAND_REACH` up (under the words).
  */
-export const LAND_REACH = 0.5;
+export const LAND_REACH = 0.36;
+export const LAND_FULL = 0.62;
 export function landBand(v: number): number {
-  return v >= LAND_REACH ? 0 : (1 - Math.max(0, v) / LAND_REACH) ** 1.5;
+  return v >= LAND_REACH ? 0 : LAND_FULL * (1 - Math.max(0, v) / LAND_REACH) ** 1.5;
 }

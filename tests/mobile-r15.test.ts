@@ -5,7 +5,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { axisSource, CALM_GAP, CALM_KEEP, CALM_UNDER, calmRow, FOOT_KEEP, footFade, footGain, HOME_BAND, KEY_KEEP, KEY_RAMP, LAND_REACH, landBand, SOURCE_GAIN, SOURCE_U } from '../mobile/src/lib/band';
+import { axisSource, CALM_GAP, CALM_KEEP, CALM_UNDER, calmRow, FOOT_KEEP, footFade, footGain, HOME_BAND, KEY_KEEP, KEY_RAMP, LAND_FULL, LAND_REACH, landBand, SOURCE_GAIN, SOURCE_U } from '../mobile/src/lib/band';
 
 const src = (rel: string) => readFileSync(new URL(`../mobile/src/${rel}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
@@ -19,7 +19,7 @@ describe('the lower edge: dimmer, never black, never the brightest cells cut', (
   });
 
   it('the keys: a low level on the edge over a ramp longer than a pane is tall, no step anywhere', () => {
-    expect(KEY_KEEP).toBeGreaterThanOrEqual(0.2);
+    expect(KEY_KEEP).toBeGreaterThanOrEqual(0.4);
     expect(KEY_KEEP).toBeLessThan(FOOT_KEEP);
     expect(KEY_RAMP).toBeGreaterThanOrEqual(110);
     let last = footFade(0, true);
@@ -64,8 +64,9 @@ describe('pairing: a source low in the frame, a band of its own on its side', ()
     expect(calmRow(-80)).toBeCloseTo(CALM_KEEP, 9);
   });
 
-  it('a phone on its side: a band from the foot to half the height', () => {
-    expect(landBand(0)).toBe(1);
+  it('a phone on its side: a band from the foot to a third of the height, under the words', () => {
+    expect(landBand(0)).toBe(LAND_FULL);
+    expect(LAND_REACH).toBeLessThanOrEqual(0.37);
     expect(landBand(LAND_REACH)).toBe(0);
     expect(landBand(0.9)).toBe(0);
     expect(landBand(0.1)).toBeGreaterThan(landBand(0.3));

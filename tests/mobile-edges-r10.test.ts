@@ -327,11 +327,11 @@ describe('the field ends in ink on a hard edge (cook r14)', () => {
   const BAND = '../mobile/src/lib/band';
   const load = async () => (await import(/* @vite-ignore */ BAND)) as { footFade: (up: number, keyboard?: boolean) => number; HOME_BAND: { rise: number; solid: number; cells: number } };
   // cook r15: dimmer at the edge, never black (r14's plain ink there was a black floor under every pane), and never
-  // its fullest: under a third on the keys, about a half on the screen's foot, whole well over either
+  // its fullest: about a half on the keys and on the screen's foot (its cells dimmer there too), whole well over either
   it("a share of it on the keys' top edge and the screen's foot, never nothing, never whole; whole higher up", async () => {
     const band = await load();
-    expect(band.footFade(0, true)).toBeGreaterThanOrEqual(0.2);
-    expect(band.footFade(0, true)).toBeLessThanOrEqual(0.35);
+    expect(band.footFade(0, true)).toBeGreaterThanOrEqual(0.4);
+    expect(band.footFade(0, true)).toBeLessThanOrEqual(0.55);
     expect(band.footFade(0)).toBeGreaterThanOrEqual(0.4);
     expect(band.footFade(0)).toBeLessThanOrEqual(0.65);
     expect(band.footFade(200, true)).toBe(1);
