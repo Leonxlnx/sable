@@ -2337,9 +2337,18 @@ export const GROUND_IMAGE_LEVELS = 32;
  * Tone levels of a picture in the Dither style on a full stage: the pattern's own few and two more, so the
  * picture is visibly dithered as a pattern is (the owner, 7 Dec: at 128 levels and fine smoothed cells the
  * Dither style showed no dither on a picture at all; Soft is the picture without cells). Behind a chat's
- * reading column it is tone as a pattern's ground is there (`Field.levelsAt`).
+ * reading column it is tone (GROUND_IMAGE_LEVELS), faded into across the column's feather (the renderer's `pic`).
  */
 export const IMAGE_LEVELS = 8;
+/**
+ * A picture's dither gives way to tone in its darkest light: between these two (the light in steps of
+ * IMAGE_LEVELS) the cells' steps fade into tone, and under the first the light is tone. Below half a step the
+ * dither was lone lit cells far apart on the dark, specks rather than a picture.
+ */
+export const IMAGE_DOT_FLOOR: readonly [number, number] = [0.12, 0.5];
+const DOT_A = IMAGE_DOT_FLOOR[0];
+const DOT_B = IMAGE_DOT_FLOOR[1];
+const DOT_K = 1 / (DOT_B - DOT_A);
 /** Tone levels of a pattern beside a chat's reading column. */
 export const GROUND_LEVELS = 12;
 const NONE: [number, number] = [1, 0];
@@ -2409,12 +2418,17 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
       const levels = look.full ? (field.hasImage ? IMAGE_LEVELS : look.column ? GROUND_LEVELS : LEVELS + 2) : LEVELS;
       // Behind a reading column a pattern is tone too (Field.levelsAt): per column of cells.
       const byX = look.full && !!look.column && !field.hasImage;
-      // A picture beside a reading column: dithered beside it, tone behind the text (the same per-column
-      // levels, none of a pattern's weave, wait or bloom steps).
+      // A picture beside a reading column: dithered beside it, tone behind the text (none of a pattern's
+      // weave, wait or bloom steps).
       const picX = look.full && !!look.column && field.hasImage;
+      // A picture on a full stage: its dither fades into tone toward the column and in its darkest light (below).
+      const pic = look.full && field.hasImage;
       if (byX || picX) {
         if (tones.length < w) tones = new Float32Array(w);
-        for (let x = 0; x < w; x++) tones[x] = field.levelsAt(((x + 0.5) / w) * aspect, levels);
+        // A picture: how far each column of cells stands out of the reading column (0 behind the text, 1 past the
+        // feather), the share of the dither's steps its cells keep over the tone (below).
+        if (picX) for (let x = 0; x < w; x++) tones[x] = 1 - field.inColumn(((x + 0.5) / w) * aspect);
+        else for (let x = 0; x < w; x++) tones[x] = field.levelsAt(((x + 0.5) / w) * aspect, levels);
       }
       // The waiting tone beside the column: fewer cells, each a clearer step (WAIT_STEPS), so they read as
       // amber; at the weave's steps they were many dim ones, brown. Behind the text it is tone as ever.
@@ -2519,7 +2533,7 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
             continue;
           }
           // Light above the ground is never negative, so truncation is the floor.
-          let lv = bloomRow ? field.bloomLevels(((x + 0.5) / w) * aspect, py, tones[x], levels) : byX ? tones[x] + (levels - tones[x]) * footK : picX ? tones[x] : rowLv;
+          let lv = bloomRow ? field.bloomLevels(((x + 0.5) / w) * aspect, py, tones[x], levels) : byX ? tones[x] + (levels - tones[x]) * footK : rowLv;
           // Faint light in finer steps (FAINT_STEPS): the same mean, a dim weave in place of a checker of holes.
           if (byX) {
             // ditherSteps, its common case written out (no wait): this loop runs for every cell of the stage.
@@ -2530,7 +2544,21 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
             }
           }
           const s = m * lv;
-          const q = (((s + BAYER[brow + (x & 7)] + 0.5) | 0) * 255) / s;
+          const n = BAYER[brow + (x & 7)] + 0.5;
+          let q = (((s + n) | 0) * 255) / s;
+          if (pic) {
+            // A picture's dither gives way to its tone (the column's GROUND_IMAGE_LEVELS) across the reading column's
+            // feather and in its darkest light: each cell's step eases from the dither's toward the tone's, so the
+            // cells fade into the tone evenly and the light stays the light. Choosing cells for dither or tone by an
+            // ordered pattern biased it: on the same 8 x 8 grid as the threshold, the chosen cells round down more
+            // often, a dark band down the feather.
+            const share = (s <= DOT_A ? 0 : s >= DOT_B ? 1 : (s - DOT_A) * DOT_K) * (picX ? tones[x] : 1);
+            if (share < 1) {
+              const st = m * GROUND_IMAGE_LEVELS;
+              const qt = (((st + n) | 0) * 255) / st;
+              q = qt + (q - qt) * share;
+            }
+          }
           data[o] = R0 + lr * q;
           data[o + 1] = G0 + lg * q;
           data[o + 2] = B0 + lb * q;
