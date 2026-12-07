@@ -154,16 +154,21 @@ describe('a picture in the Dither style is dithered', () => {
   const texture = (f: { data: Uint8ClampedArray; width: number; height: number }, x0: number, x1: number) => {
     let steps = 0;
     let pairs = 0;
+    let size = 0;
+    let differ = 0;
     const values = new Set<number>();
     for (let y = Math.floor(f.height * 0.3); y < f.height * 0.7; y++)
       for (let x = Math.floor(f.width * x0); x < f.width * x1 - 1; x++) {
         const i = (y * f.width + x) * 4;
         const a = sum(f.data, i);
         values.add(a);
-        if (Math.abs(a - sum(f.data, i + 4)) >= 12) steps++;
+        const d = Math.abs(a - sum(f.data, i + 4));
+        if (d >= 12) steps++;
+        if (d > 0) (size += d, differ++);
         pairs++;
       }
-    return { steps: steps / pairs, values: values.size };
+    // `step`: how far apart two neighbours that differ stand (the dither's step, or the tone's finer one).
+    return { steps: steps / pairs, values: values.size, step: differ ? size / differ : 0 };
   };
 
   it('on home: an even picture is an ordered pattern of a few levels, neighbours a visible step apart', () => {
@@ -177,7 +182,9 @@ describe('a picture in the Dither style is dithered', () => {
     const flank = texture(f, 0.02, 0.12);
     const column = texture(f, 0.4, 0.6);
     expect(flank.steps).toBeGreaterThan(0.1);
-    expect(column.steps).toBeLessThan(flank.steps);
+    // Behind the text the steps are the tone's, a fraction of the dither's (a grey picture lights all three
+    // channels, so how often neighbours differ says nothing: how far apart they stand does).
+    expect(column.step).toBeLessThan(flank.step * 0.6);
   });
 
   /** Per column of cells over the middle rows: the share of cells a visible step from the cell under them. */

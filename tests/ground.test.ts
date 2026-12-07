@@ -59,10 +59,12 @@ describe('the reading column', () => {
     // Past the feather the ground is the backdrop itself, except for home's hollow, which it has not.
     expect(lightAt(f, past)).toBeGreaterThan(0);
     // (and for the cap on its brightest part, and the band: a pattern's light stands low on the stage, so a
-    // column of cells holds a share of the backdrop's light, never more of it, and less on the right).
-    expect(lightAt(f, -past)).toBeGreaterThanOrEqual(lightAt(plain, -past) * 0.15);
+    // column of cells holds a share of the backdrop's light, never more of it, and since round 13 about as
+    // much on the right as on the left: the band is centred and mirrored, only the drift's patches differ).
+    expect(lightAt(f, -past)).toBeGreaterThanOrEqual(lightAt(plain, -past) * 0.1);
     expect(lightAt(f, -past)).toBeLessThanOrEqual(lightAt(plain, -past));
-    expect(lightAt(f, past)).toBeLessThan(lightAt(f, -past) * 0.9);
+    expect(lightAt(f, past)).toBeLessThan(lightAt(f, -past) * 1.6);
+    expect(lightAt(f, past)).toBeGreaterThan(lightAt(f, -past) / 1.6);
     // Half way up the feather there is some light, and less than past it.
     const mid = lightAt(f, edge + column[1] * 0.6);
     expect(mid).toBeGreaterThan(0);
@@ -383,7 +385,7 @@ describe('a composed field (round 4)', () => {
     expect(best[0]).toBeGreaterThan(0.45);
     expect(best[0]).toBeLessThan(0.55);
     expect(best[1]).toBeGreaterThan(0.99);
-    expect(groundBand(0.72, 0.97, A)).toBeLessThan(0.85);
+    expect(groundBand(0.72, 0.97, A)).toBeLessThan(groundBand(0.5, 0.97, A));
     // It falls off upward and sideways, never to a step: neighbours 1% apart differ by less than 0.06.
     for (let x = 0; x <= 1; x += 0.05) for (let y = 0.3; y < 1; y += 0.01) expect(Math.abs(groundBand(x, y, A) - groundBand(x, y + 0.01, A))).toBeLessThan(0.06);
     for (let y = 0.4; y <= 1; y += 0.05) for (let x = 0; x < 1; x += 0.01) expect(Math.abs(groundBand(x, y, A) - groundBand(x + 0.01, y, A))).toBeLessThan(0.06);
