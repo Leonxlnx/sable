@@ -75,11 +75,9 @@ describe('fades', () => {
     // The same fade across the whole column (a radial one was weak at the column's edges, where lines begin):
     // solid from the pane to 4 px over the pill's top (the pill stands 16 to 46 px up), gone 90 px up, so no
     // line stands half lit at the pill's height and no ring of ink lies round the pill.
-    // Round 11: at rest the solid ink is laid to a whole line (whole-edges.ts `--tl-foot-x`, 0 while it moves).
-    const solid = Number(/linear-gradient\(to top, var\(--sheet\) calc\((\d+)px \+ var\(--tl-foot-x, 0px\)\)/.exec(shade)?.[1]);
+    const solid = Number(/linear-gradient\(to top, var\(--sheet\) (\d+)px/.exec(shade)?.[1]);
     expect(solid).toBeGreaterThanOrEqual(46 + 4);
-    expect(shade).toContain('height: calc(50px + var(--tl-foot-x, 0px) + var(--tl-foot-fade, 42px));');
-    expect(shade).toContain('transparent calc(50px + var(--tl-foot-x, 0px) + var(--tl-foot-fade, 42px) * 0.95)) 50% 100% / min(var(--column), calc(100% - 240px)) 100% no-repeat');
+    expect(shade).toContain('transparent 90px) 50% 100% / min(var(--column), calc(100% - 240px)) 92px no-repeat');
     expect(shade).not.toMatch(/ellipse \d+px \d+px at 50%/);
     // Only away from the end, and no element with an animation of its own over the scroller.
     expect(rule(css, '.tl[data-away]::after')).toContain('visibility: visible');

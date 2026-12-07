@@ -1,4 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+// The notice's module reaches the usage store, which hangs a dev helper on `window`; the limit and sign-in
+// cards are not what is read here.
+vi.mock('../src/features/accounts', () => ({ LimitNotice: () => null }));
+vi.mock('../src/features/accounts/AuthNotice', () => ({ AuthNotice: () => null }));
+// The step row's clock subscribes to time with no server snapshot: a fixed time renders the same row.
+vi.mock('../src/features/timeline/util', async (load) => ({ ...(await load<typeof import('../src/features/timeline/util')>()), useTick: () => 0 }));
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createElement } from 'react';

@@ -186,10 +186,11 @@ describe('one set of numbers', () => {
     expect(mask).toContain(`--edge: calc(var(--column) / 2 + ${GROUND_AIR}px)`);
     expect(mask).toContain(`--far: calc(var(--column) / 2 + ${GROUND_AIR}px + ${GROUND_FEATHER}px)`);
     expect(mask).toContain('#000 calc(50% - var(--far)), transparent calc(50% - var(--edge)), transparent calc(50% + var(--edge)), #000 calc(50% + var(--far))');
-    // A picture's hairlines come up with the picture: its own air and feather.
+    // A picture's hairlines come up with the picture: its own air and the field's feather for the stage
+    // (`--picture-feather`, SessionView.tsx from `pictureFeather`; the widest when it is not known).
     const picture = /:root\[data-picture\] \.session-ground > \.dither-grid::after \{([^}]*)\}/.exec(css)?.[1] ?? '';
     expect(picture).toContain(`--edge: calc(var(--column) / 2 + ${GROUND_IMAGE_AIR}px)`);
-    expect(picture).toContain(`--far: calc(var(--column) / 2 + ${GROUND_IMAGE_AIR}px + ${GROUND_IMAGE_FEATHER}px)`);
+    expect(picture).toContain(`--far: calc(var(--column) / 2 + ${GROUND_IMAGE_AIR}px + var(--picture-feather, ${GROUND_IMAGE_FEATHER}px))`);
   });
 
   it('the ground keeps clear the column the stage has: a tablet’s 600 px, not the default’s 760', () => {

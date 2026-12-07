@@ -60,7 +60,8 @@ export const PANE_INSET = 34;
  * both kept 1 px clear of the next line, the air a third of what there is.
  */
 export function fitGap(gap: number | null): { air: number; fade: number } {
-  const room = gap == null ? LINE_AIR + GAP_FADE : Math.max(0, Math.min(LINE_AIR + GAP_FADE, gap - 1));
+  // Whole px: a cover's edges stand on whole px from the line's own whole edge.
+  const room = gap == null ? LINE_AIR + GAP_FADE : Math.max(0, Math.min(LINE_AIR + GAP_FADE, Math.floor(gap - 1 + 0.01)));
   const air = Math.min(LINE_AIR, Math.floor(room / 3));
   return { air, fade: room - air };
 }
