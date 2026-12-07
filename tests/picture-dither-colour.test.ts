@@ -7,7 +7,7 @@ import { groundColumn, READING_COLUMN } from '../src/art/ground';
  * ramp a tinted picture (the owner's ink painting in Demo's forest) came out an olive mosaic a quarter brighter
  * than the plain picture style at the same Amount, and a sunset in its own colours in a chat lost half its chroma
  * to brown dots. A cell now asks for the colour the plain picture style (Soft) shows there (`Field.pictureAt` under
- * the field's even light at Soft's strength) and the dither keeps it: the same mean light and chroma, the same hue,
+ * the field's light at Soft's strength) and the dither keeps it: the same mean light and chroma, the same hue,
  * the dark parts dark and the light parts light. Run through the real renderer on a fake canvas, with a fixed
  * test picture: a dark sky over a warm horizon, a bright disc (a moon) and dark ridges.
  */

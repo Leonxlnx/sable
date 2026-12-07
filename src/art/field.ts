@@ -1620,7 +1620,7 @@ export class Field {
    * b, 0..1): in its own colours (a quarter quieter, as sampled), or tinted as Soft tints it, the light stop's hue
    * over the picture's luminosity (the 'color' composite, `softImageRenderer`). Behind a chat's reading column the
    * picture's light is its own blurred wide and its sides are evened out, as `image` reads it. The Dither style
-   * draws a picture as this colour under the field's even light and dithers that (round 13, `ditherRenderer`):
+   * draws a picture as this colour at Soft's strength under the field's light and dithers that (round 13, `ditherRenderer`):
    * through the palette's ramp a tinted picture turned an olive mosaic a quarter brighter than the picture, and
    * the chat's calm drained a sunset to brown dots.
    */
