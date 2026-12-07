@@ -298,16 +298,12 @@
     var(--bg);
   box-shadow: var(--rim-inner), var(--shadow-glass);
   pointer-events: auto;
-  /* Beside the short list it is as tall as the menu at least (its head on the menu's head, its last
-     row on the menu's last row), and taller by whole rows when it has more to show. Beside the long
-     list it keeps its own height, bottoms on one line. */
+  /* One rule beside the short list and the long one (round 14): the pane stands on its foot, bottoms on
+     one line, and its rows are counted up from there on the menu's rows, so its head lands on a row of
+     the menu (the menu's head when the two have as many rows). It used to be as tall as the short menu at
+     least, its rows hung from the head: then the head was on the menu's head only at equal counts. */
   display: flex;
   flex-direction: column;
-  min-height: 100%;
-}
-
-.acs-peek[data-many] {
-  min-height: 0;
 }
 
 .acs-peek-in {
@@ -437,14 +433,27 @@
   margin: 0;
 }
 
-/* The pane's last row stands on the menu's last row; the hairline before it is the menu's
-   (menu-sep: 1px, 4px either side). */
-.acs-peek .ul-glance-foot {
-  margin-top: auto;
+/* The pane's last row stands on the menu's last row, and the row above it on "Add account": the menu
+   has two rows under its hairline and the pane one, so the pane's hairline lies on its foot row's top
+   edge (no air of its own) and the menu's separator air (menu-sep: 4px, 1px, 4px) stands above the
+   pane's last window instead. Laid out as before (8px of air, the line, the foot row) and the last row
+   drawn 9px lower, onto the menu's row; it stood 9px off "Add account" (round 14, acct2 stills). */
+.acs-peek .ul-glance-foot::before {
+  margin: 8px 2px 0;
 }
 
-.acs-peek .ul-glance-foot::before {
-  margin: 4px 2px;
+.acs-peek .ul-glance > :not(.ulw-list):has(+ .ul-glance-foot),
+.acs-peek .ul-glance > .ulw-list:has(+ .ul-glance-foot) > :last-child:not(:has(.ulw-note)),
+.acs-peek .ul-glance > .ulw-list:has(+ .ul-glance-foot) > :last-child .ulw-note {
+  position: relative;
+  top: 9px;
+}
+
+/* Its fill stops a pixel short of the hairline it now touches (the text where it was: 1 + 2 = the 3px). */
+.acs-peek .ul-glance-open {
+  border-top: 1px solid transparent;
+  padding-top: 2px;
+  background-clip: padding-box;
 }
 
 /* ── the home composer's agent menu: an agent's accounts nested under it ── */
