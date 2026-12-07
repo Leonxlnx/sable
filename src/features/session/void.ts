@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore, type RefObject } from 'react';
+import { BLOOM_HILL } from '@/art/field';
 
 /**
  * The empty part of a short conversation: the stage between its last line and the composer. The chat's
@@ -21,17 +22,20 @@ export const BLOOM_CLEAR = 72;
  * and 186 px, was 0.4 and 150, so a short answer stands over a light that rises softly from the dock; still three times
  * as wide as it is tall, and its top 72 px under the last line). Round 18 (the r31 critic: 300 to 600 px of flat ink over
  * the band in a chat at rest): a share of 0.6 under the same cap (three times as wide as tall, never round), and a little
- * more let through (`BLOOM_DEPTH`), only where no words stand.
+ * more let through (`BLOOM_DEPTH`), only where no words stand. Round 19 (the r35 critic: the light lives in the bottom
+ * 150 px, a soft rectangle with a straight top in S03b and S06b): 0.64 of the room up to 208 px, a little wider
+ * (`BLOOM_WIDE`, still about three times as wide as tall), and its top a soft skyline whose crest rises `BLOOM_HILL`
+ * over the ellipse (art/field.ts `bloomHill`); the crest, not the ellipse, keeps `BLOOM_CLEAR` under the last line.
  */
-export const BLOOM_LOW = 0.6;
-export const BLOOM_RY = 186;
+export const BLOOM_LOW = 0.64;
+export const BLOOM_RY = 208;
 /**
  * Its centre right of the column's middle and its horizontal radius, as shares of the column's width. Centred since
  * round 14: shifted right and tilted it lit the dock's row a sixth brighter on the right (r21 D03 0.85, D03e 0.88 left
  * to right), the one lean left on a stage whose ground is now read mirrored (field.ts `mirrorX`).
  */
 export const BLOOM_SHIFT = 0;
-export const BLOOM_WIDE = 0.74;
+export const BLOOM_WIDE = 0.8;
 /** Where its centre stands over the void's lower edge (the dock's top), in its own vertical radii. */
 export const BLOOM_SEAT = 0.5;
 /** Its tilt in degrees: none since round 14 (it followed the band's low arm, gone since round 13); wide and low, it
@@ -60,10 +64,10 @@ export function voidOf(end: number, foot: number, height: number): Void | null {
   return { y: Math.round(height - foot + h / 2), h };
 }
 
-/** How far a tilted ellipse reaches up from its centre. */
+/** How far a tilted ellipse reaches up from its centre, its skyline's crest counted (art/field.ts `bloomHill`). */
 export const bloomReach = (rx: number, ry: number, tilt = BLOOM_TILT) => {
   const t = (tilt * Math.PI) / 180;
-  return Math.sqrt(ry * ry * Math.cos(t) ** 2 + rx * rx * Math.sin(t) ** 2);
+  return Math.sqrt(ry * ry * Math.cos(t) ** 2 + rx * rx * Math.sin(t) ** 2) * (1 + BLOOM_HILL);
 };
 
 /**
