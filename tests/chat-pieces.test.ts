@@ -320,7 +320,7 @@ describe('time and light', () => {
     expect(read('src/features/timeline/timeline.css')).not.toContain('.tl-item > .stamp');
   });
 
-  it('the ground has no bloom while the chat waits on the person, as the field has none', () => {
-    expect(read('src/features/session/SessionView.tsx')).toContain("const bloom = status === 'awaiting' ? null : bloomOf(");
+  it('the ground has no void bloom while the chat waits on the person: only the light under a risen card (round 19)', () => {
+    expect(read('src/features/session/SessionView.tsx')).toContain("const bloom = status === 'awaiting' ? seatBloom(seat, reading) : bloomOf(");
   });
 });
