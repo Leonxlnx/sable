@@ -114,10 +114,10 @@ describe('a retry is a warning', () => {
 });
 
 describe('a Demo widget’s figures', () => {
-  it('ivory digits, only the sign coloured', () => {
-    expect(REPORT_WIDGET).toContain('<span class="stat-value"><span class="rw-add">+</span>212 <span class="rw-del">−</span>340</span>');
-    // No figure wears the colour whole.
-    expect(REPORT_WIDGET).not.toMatch(/<span class="rw-(add|del)">[+−]\d/);
+  it('line counts are diff figures, coloured whole, as every turn row’s +42 -12 (round 13)', () => {
+    // Only the signs coloured, "+212 -340" read as a range (212 to 340) with a red dash between two white numbers.
+    expect(REPORT_WIDGET).toContain('<span class="stat-value"><span class="rw-add">+212</span> <span class="rw-del">−340</span></span>');
+    expect(REPORT_WIDGET).not.toMatch(/<span class="rw-(add|del)">[+−]<\/span>/);
     // The table's figures line up on their digits (one width each, right-aligned), the sign right before them.
     expect(REPORT_WIDGET).toContain('.rw-l{display:inline-block;min-width:3.6ch;text-align:right}');
   });

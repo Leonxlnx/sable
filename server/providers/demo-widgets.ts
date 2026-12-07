@@ -610,7 +610,12 @@ export const gallery = async ({ s }: ScenarioContext): Promise<ScenarioResult> =
 
 // ───────────────────────────── pictures, tall layouts, a report ─────────────────────────────
 
-/** A gallery of picture files in the chat's folder, pointed at by path, and a strip of earlier passes (one missing). */
+/**
+ * A gallery of picture files in the chat's folder, pointed at by path, and a strip of earlier passes. Every one
+ * of them is a file the Demo wrote (round 13: the strip's fourth pointed at a file that was never written, so
+ * every pictures widget showed a broken tile; the missing picture's placeholder is proven by
+ * tests/genui-pictures.test.ts and scripts/widget-sandbox-check.mjs, not by the showcase).
+ */
 export function picturesWidget(dir: string): string {
   return `<h3>Three renders, final pass</h3>
 <p class="muted">1920 by 1200, 64 samples, denoised. Each one in its own lighting.</p>
@@ -624,7 +629,7 @@ export function picturesWidget(dir: string): string {
   <figure><img src="${dir}/tide-glass.png" alt=""><figcaption>Tide glass, first light pass</figcaption></figure>
   <figure><img src="${dir}/ember-pass.png" alt=""><figcaption>Ember pass with the warm grade</figcaption></figure>
   <figure><img src="${dir}/glasswater.png" alt=""><figcaption>Glasswater before the water fix</figcaption></figure>
-  <figure><img src="${dir}/sun-warden-v1.png" alt="The Sun Warden, v1"><figcaption>The Sun Warden, first pass</figcaption></figure>
+  <figure><img src="${dir}/sun-warden.png" alt=""><figcaption>The Sun Warden, first pass</figcaption></figure>
   <figure><img src="${dir}/lantern-market.png" alt=""><figcaption>Lantern Market, lights only</figcaption></figure>
 </div>`;
 }
@@ -695,7 +700,7 @@ export const REPORT_WIDGET = `<style>
     <div class="card stat"><span class="stat-label">Routes changed</span><span class="stat-value">7</span></div>
     <div class="card stat"><span class="stat-label">Bodies by hand</span><span class="stat-value">0</span></div>
     <div class="card stat"><span class="stat-label">Tests</span><span class="stat-value">148</span></div>
-    <div class="card stat"><span class="stat-label">Lines</span><span class="stat-value"><span class="rw-add">+</span>212 <span class="rw-del">−</span>340</span></div>
+    <div class="card stat"><span class="stat-label">Lines</span><span class="stat-value"><span class="rw-add">+212</span> <span class="rw-del">−340</span></span></div>
   </div>
   <ul class="rw-checks">
     <li><i></i><span>Every error leaves through <code>errorHandler</code></span><em>7 of 7 routes</em></li>
@@ -706,9 +711,9 @@ export const REPORT_WIDGET = `<style>
   <table>
     <thead><tr><th>File</th><th>Change</th><th class="num">Lines</th></tr></thead>
     <tbody>
-      <tr><td>src/server/admin.ts</td><td>Throws HttpError(403)</td><td class="num"><span class="rw-l"><span class="rw-add">+</span>4</span><span class="rw-l"><span class="rw-del">−</span>11</span></td></tr>
-      <tr><td>src/server/errors.ts</td><td>One body shape, codes typed</td><td class="num"><span class="rw-l"><span class="rw-add">+</span>38</span><span class="rw-l"><span class="rw-del">−</span>22</span></td></tr>
-      <tr><td>src/server/routes.ts</td><td>Five handlers stop writing bodies</td><td class="num"><span class="rw-l"><span class="rw-add">+</span>18</span><span class="rw-l"><span class="rw-del">−</span>64</span></td></tr>
+      <tr><td>src/server/admin.ts</td><td>Throws HttpError(403)</td><td class="num"><span class="rw-l"><span class="rw-add">+4</span></span><span class="rw-l"><span class="rw-del">−11</span></span></td></tr>
+      <tr><td>src/server/errors.ts</td><td>One body shape, codes typed</td><td class="num"><span class="rw-l"><span class="rw-add">+38</span></span><span class="rw-l"><span class="rw-del">−22</span></span></td></tr>
+      <tr><td>src/server/routes.ts</td><td>Five handlers stop writing bodies</td><td class="num"><span class="rw-l"><span class="rw-add">+18</span></span><span class="rw-l"><span class="rw-del">−64</span></span></td></tr>
     </tbody>
   </table>
 </div>`;
