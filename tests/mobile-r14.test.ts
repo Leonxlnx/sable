@@ -174,7 +174,7 @@ describe('the field\'s cost while a chat streams', () => {
     expect(f).toMatch(/if \(!due\) \{\s+raf = requestAnimationFrame\(loop\);\s+return;/);
     // (cook r15: unless clearing the rows the cells left is enough for that frame, `cutFree`)
     expect(f).toContain('if (less && !(only && !live.current.hidden && cutFree())) urgent = true;');
-    expect(f).toContain('if (!less) return kick();');
+    expect(f).toContain('if (!less || (only && cutFree())) return kick();');
   });
 
   it('the free ink is followed in steps, rounded down (never more room than there is)', () => {
