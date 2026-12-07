@@ -190,8 +190,10 @@ describe('the field over a sheet', () => {
   it('its cells keep to the strip where the shade over a sheet is whole (58 px), sparse', () => {
     expect(haze.SHEET_CELLS_UP).toBeLessThanOrEqual(58);
     expect(haze.sheetCells(haze.SHEET_CELLS_UP, 206, 412)).toBe(0);
-    expect(haze.sheetCells(0, 206, 412)).toBeLessThanOrEqual(0.2);
-    expect(haze.sheetCells(0, 206, 412)).toBeGreaterThan(haze.sheetCells(30, 206, 412));
+    expect(haze.sheetCells(20, 206, 412)).toBeLessThanOrEqual(0.2);
+    // (cook r16: none on the sheet's edge itself, the fullest a little over it: tests/mobile-r16.test.ts)
+    expect(haze.sheetCells(0, 206, 412)).toBe(0);
+    expect(haze.sheetCells(20, 206, 412)).toBeGreaterThan(haze.sheetCells(40, 206, 412));
   });
 });
 

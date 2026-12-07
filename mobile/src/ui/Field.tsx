@@ -3,7 +3,7 @@ import type { ProviderId } from '@shared/protocol';
 import { onScreen, onScreenChange } from '@m/lib/screen';
 import { onSaver, saver } from '@m/lib/saver';
 import { across, acrossTint, BEAT_OVER_WORDS, hazeAt, hazeRise, hazeRiseUp, reach, SHEET_CELLS_UP, SHEET_LIGHT_UP, sheetCells, sheetTint, side } from '@m/lib/haze';
-import { axisLight, axisSource, landBand, bandCell, bandInk, bandLight, barGlow, beatCell, calmRow, featherGain, footFade, footGain, gutter, hill, freeCell, freeReach, freeTint, freeVisible, FREE_GAP, rimCell, rimReach, groundCover, groundMix, inkRows, litRows, paneCells, underlight, type PaneBox } from '@m/lib/band';
+import { axisLight, axisSource, AXIS_TOP_STEP, landBand, sourceCap, bandCell, bandInk, bandLight, barGlow, beatCell, calmRow, featherGain, footFade, footGain, gutter, hill, freeCell, freeReach, freeTint, freeVisible, FREE_GAP, rimCell, rimReach, groundCover, groundMix, inkRows, litRows, paneCells, underlight, type PaneBox } from '@m/lib/band';
 import { keyboardLift, onEdges, onKeyboard } from '@m/lib/keyboard';
 import { ridgeFree, ridgeImage, ridgeStep, ridgeThreshold, seedOf, type RidgeImage } from '@m/lib/ridge';
 
@@ -297,6 +297,40 @@ export function Field({
     let flow = new Float32Array(0);
     // The horizon's share of each cell (stage only).
     let high = new Float32Array(0);
+    // cook r16: the streaks' and the free cells' phases per cell, as sine and cosine (`fillPhase`): a draw turns them by
+    // the clock with two products instead of a sine per cell (the look is the same, to float precision)
+    let phS = new Float32Array(0);
+    let phC = new Float32Array(0);
+    let frS = new Float32Array(0);
+    let frC = new Float32Array(0);
+    let phKey = '';
+    const fillPhase = () => {
+      const mul = live.current.stage ? 9 : 12;
+      const mir = !!(live.current.band || live.current.axis);
+      phKey = `${mul}|${mir}|${cols}|${rows}`;
+      const n = cols * rows;
+      if (phS.length !== n) {
+        phS = new Float32Array(n);
+        phC = new Float32Array(n);
+        frS = new Float32Array(n);
+        frC = new Float32Array(n);
+      }
+      const ca = Math.cos(0.61);
+      const sa = Math.sin(0.61);
+      for (let y = 0; y < rows; y++) {
+        const ny = y / rows;
+        for (let x = 0, i = y * cols; x < cols; x++, i++) {
+          const nx = x / cols;
+          const g = flow[i];
+          const a = ((mir ? 0.5 - Math.abs(nx - 0.5) : nx) * ca + ny * sa) * mul + g * 5.4;
+          phS[i] = Math.sin(a);
+          phC[i] = Math.cos(a);
+          const b = nx * 9 + g * 5.4 + y * 0.03;
+          frS[i] = Math.sin(b);
+          frC[i] = Math.cos(b);
+        }
+      }
+    };
     let img: ImageData | null = null;
     // The drift's own clock: it runs only while frames are drawn, quicker while a turn runs.
     let phase = 0;
@@ -553,6 +587,7 @@ export function Field({
           for (let x = 0; x < cols; x++) paneK[y * cols + x] = calm;
         }
       }
+      let axisPeak = 0;
       for (let y = 0; y < rows; y++) {
         const ny = y / rows;
         for (let x = 0; x < cols; x++) {
@@ -578,7 +613,9 @@ export function Field({
             if (onAxis) {
               const up = 1 - (y + 0.5) / rows;
               if (cols > rows) base[i] = y < cutRow ? 0 : landBand(up);
-              base[i] *= axisLight((x + 0.5) / cols) * axisSource((x + 0.5) / cols, up) * footK[y];
+              // (cook r16: the source is laid on after this loop, capped at the light's own peak, `sourceCap`)
+              base[i] *= axisLight((x + 0.5) / cols) * footK[y];
+              if (base[i] > axisPeak) axisPeak = base[i];
             }
             else if (live.current.indicator) base[i] *= paneCells((x + 0.5) * CELL, (y + 0.5) * CELL, null, box.width, box.height) ** 1.5;
           }
@@ -589,6 +626,14 @@ export function Field({
           flow[i] = 0.68 * noise2(u * 2.6 + 3.1, v * 2.6 + 7.7) + 0.32 * noise2(u * 6.3 + 11.4, v * 6.3 + 1.9);
         }
       }
+      // cook r16: the source a glow, never a flame (critic r31 P07k: a near-ivory cone of cells at the bottom centre,
+      // the brightest thing on the screen): its gain is eased into the light's own peak without it (lib/band.ts `sourceCap`)
+      if (onAxis)
+        for (let y = 0; y < rows; y++) {
+          const up = 1 - (y + 0.5) / rows;
+          for (let x = 0, i = y * cols; x < cols; x++, i++) if (base[i] > 0) base[i] = sourceCap(base[i] * axisSource((x + 0.5) / cols, up), axisPeak);
+        }
+      fillPhase();
       const st = live.current.stage;
       whole = true;
       if (!st) {
@@ -664,6 +709,7 @@ export function Field({
         return;
       }
       const topStops = alert ? PALETTES.amber : stops;
+      const onAxisNow = !live.current.band && !!live.current.axis;
       const now = performance.now();
       // The stage's drift has its own clock (it does not jump after a rest); a turn at work quickens it.
       if (stage && !reduced) phase += Math.min(0.25, (now - (lastDraw || now)) / 1000) * (active ? 2.1 : 1);
@@ -674,8 +720,10 @@ export function Field({
       const breath = stage && !reduced ? 1 + 0.07 * Math.sin(phase * 0.8) : 1;
       const hasHigh = !!stage && high.length === cols * rows;
       const data = img.data;
-      const ca = Math.cos(0.61);
-      const sa = Math.sin(0.61);
+      // (cook r16: the clock's turn of every cell's phase, `fillPhase`)
+      if (phKey !== `${stage ? 9 : 12}|${!!(live.current.band || live.current.axis)}|${cols}|${rows}`) fillPhase();
+      const turnC = Math.cos(t * 0.3);
+      const turnS = Math.sin(t * 0.3);
       const aspect = rows / Math.max(1, cols);
       let wave = 0;
       let waveR = 0;
@@ -720,6 +768,9 @@ export function Field({
       }
       // A chat's beat may reach any row; otherwise only the rows the light reaches.
       const all = !!wave && !stage && !(live.current.band && !BEAT_OVER_WORDS);
+      // cook r16: where a chat's wave can still move a cell (its crest within 4 widths, the send's trough too)
+      const ringIn = waveR - (kind === 'send' ? 0.29 : 0.22);
+      const ringOut = waveR + 0.22;
       // How many rows the band's ink takes to come in (0: no band).
       // (over 20 px at the most: a longer rise left half-faded lines standing over the bar)
       const inkRise = inkRows(live.current.band, CELL);
@@ -766,7 +817,7 @@ export function Field({
             const tint = stops[0];
             for (let x = 0, i = y * cols; x < cols; x++, i++) {
               const reachX = freeTop * freeWander[x];
-              const kf = up >= 0 && up < reachX ? freeCell(up, reachX, liftNow, sideCells[i] * (0.55 + 0.9 * flow[i]) * (0.8 + 0.4 * Math.sin((x / cols) * 9 + flow[i] * 5.4 + y * 0.03 - t * 0.3)), ridgeThreshold(x, y)) : 0;
+              const kf = up >= 0 && up < reachX ? freeCell(up, reachX, liftNow, sideCells[i] * (0.55 + 0.9 * flow[i]) * (0.8 + 0.4 * (frS[i] * turnC - frC[i] * turnS)), ridgeThreshold(x, y)) : 0;
               if (!kf) {
                 // cook r13: the free ink's own glow under its cells (lib/band.ts `freeTint`), dithered per cell
                 const a = freeTint(up + freeFloor, reachX + freeFloor, liftNow, riseUp) * tintCols[x] * 255 + BAYER[(y & 3) * 4 + (x & 3)] - 0.5;
@@ -827,24 +878,31 @@ export function Field({
           const lightAt = b * amt + h;
           let k = 0;
           let top = false;
-          if (!((!wave || stage) && (lightAt + floor) * (wave ? 7.5 : 4.8) + thr < 1)) {
-            const nx = x / cols;
+          // cook r16: a chat's wave is worked out only near its ring (`ringIn` to `ringOut`); further off its crest and
+          // trough are under a ten millionth, so the cell is drawn as with no wave (and may be skipped as too dark)
+          const nx = x / cols;
+          let d = 0;
+          let waveHere = wave;
+          if (wave) {
+            const dx = nx - bx;
+            const dy = (ny - by) * aspect;
+            d = Math.sqrt(dx * dx + dy * dy);
+            if (!stage && (d < ringIn || d > ringOut)) waveHere = 0;
+          }
+          if (!((!waveHere || stage) && (lightAt + floor) * (waveHere ? 7.5 : 4.8) + thr < 1)) {
             // r07: a band's currents are mirrored about the middle, so its two sides match (the pane hides the seam)
-            const u = (live.current.band || live.current.axis ? 0.5 - Math.abs(nx - 0.5) : nx) * ca + ny * sa;
             // (the stage's streaks are softer: it is looked at, not only glimpsed under a list)
             // Slow currents, as the desktop's field: diagonal bands bent by the grain, thin where the grain is
             // low (2.18; the old two crossed sines read as stripes on a blob).
+            // (cook r16: sin(phase - t * 0.3) from the cell's own phase, `fillPhase`, turned by the clock)
             const g = flow[i];
-            const band = 0.5 + 0.5 * Math.sin(u * (stage ? 9 : 12) + g * 5.4 - t * 0.3);
+            // (never under 0: float sines may turn a hair past -1, and the root of a negative is NaN)
+            const band = Math.max(0, 0.5 + 0.5 * (phS[i] * turnC - phC[i] * turnS));
             const streak = even + (1 - even) * (0.1 + 0.9 * band * band * Math.sqrt(band)) * (0.4 + 1.15 * g);
             // The horizon leads here: its palette (amber while something waits on you).
             top = h > b * amt;
             b = lightAt * streak * swell * breath + floor * (0.35 + streak);
-            let d = 0;
-            if (wave) {
-              const dx = nx - bx;
-              const dy = (ny - by) * aspect;
-              d = Math.sqrt(dx * dx + dy * dy);
+            if (waveHere) {
               const crest = Math.exp(-(((d - waveR) / 0.055) ** 2));
               // A trough just inside the crest: the pattern seems to bend as it passes.
               const trough = kind === 'send' ? Math.exp(-(((d - waveR + 0.09) / 0.05) ** 2)) * 0.45 : 0;
@@ -875,11 +933,11 @@ export function Field({
           const upBar = (barRow - y - 0.5) * CELL;
           if (k <= 0 && freeTop > 0 && (upBar >= freeFloor || (freeFloor <= 0 && upBar < 0))) {
             const up = Math.max(0, upBar - freeFloor);
-            k = freeCell(up, freeTop * freeWander[x], liftNow, sideCells[i] * paneK[i] * (0.55 + 0.9 * flow[i]) * (0.8 + 0.4 * Math.sin((x / cols) * 9 + flow[i] * 5.4 + y * 0.03 - t * 0.3)), thr);
+            k = freeCell(up, freeTop * freeWander[x], liftNow, sideCells[i] * paneK[i] * (0.55 + 0.9 * flow[i]) * (0.8 + 0.4 * (frS[i] * turnC - frC[i] * turnS)), thr);
           }
           // cook r13: the light's own cells rising over the bar (lib/band.ts `rimCell`) where its band lit none, and
           // under the bar's top at their fullest, for the same reason
-          if (k <= 0 && cellsUp > 0 && y >= cellRow) k = rimCell(Math.max(0, upBar), cellsUp * hillCols[x], sideCells[i] * paneK[i] * (0.55 + 0.9 * flow[i]), thr);
+          if (k <= 0 && cellsUp > 0 && y >= cellRow) k = rimCell(upBar, cellsUp * hillCols[x], sideCells[i] * paneK[i] * (0.55 + 0.9 * flow[i]), thr);
           if (k <= 0) {
             // No cell here (too dark, or between the streaks): the underlight alone. The same light before its
             // currents, as a tint of the deepest step (dithered per cell: no rings at 8 bits). In a band the
@@ -906,6 +964,8 @@ export function Field({
             data[i * 4 + 3] = a;
             continue;
           }
+          // (cook r16: on an `axis` screen no cell takes the palette's top step, near ivory: `AXIS_TOP_STEP`)
+          if (onAxisNow && k > AXIS_TOP_STEP) k = AXIS_TOP_STEP;
           const c = (top ? topStops : stops)[k - 1];
           // (cook r13: over the bar the light's cells dim as they rise: its top is feathered, never a row of loose cells)
           // (cook r14: and before the edge the canvas ends on, lib/band.ts `footGain`)

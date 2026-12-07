@@ -129,9 +129,14 @@ export function sheetTint(up: number, x: number, width: number): number {
   const k = 1 - Math.max(0, up) / SHEET_LIGHT_UP;
   return SHEET_LIGHT_FULL * k * k * k * acrossTint(x, width);
 }
-/** The cells' density there (0 over `SHEET_CELLS_UP`). */
+/**
+ * The cells' density there (0 over `SHEET_CELLS_UP`). cook r16: none on the edge itself; they come in over the
+ * `SHEET_EDGE` px over it, so the field falls off before the sheet's edge instead of being cut by it (critic r31
+ * X06-mode, P04b, P05: "a hard band of dots ending exactly at its top edge"); the tint still reaches the edge.
+ */
+export const SHEET_EDGE = 24;
 export function sheetCells(up: number, x: number, width: number): number {
-  if (up >= SHEET_CELLS_UP) return 0;
-  const k = 1 - Math.max(0, up) / SHEET_CELLS_UP;
-  return SHEET_CELLS_FULL * k ** 1.5 * across(x, width);
+  if (up >= SHEET_CELLS_UP || up <= 0) return 0;
+  const k = 1 - up / SHEET_CELLS_UP;
+  return SHEET_CELLS_FULL * k ** 1.5 * smooth(up / SHEET_EDGE) * across(x, width);
 }

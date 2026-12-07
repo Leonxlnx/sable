@@ -45,7 +45,12 @@ export function inkRows(band: { rise: number; ink?: boolean; solid?: number; ram
  * 24 px and is whole for the 14 px over the bar, the cells rise no higher than the whole ink (12 px), so a row is
  * still ink before the first cell and a row that ends `rise` px over the bar is whole.
  */
-export const HOME_BAND = { rise: 38, haze: true, cells: 12, solid: 14, ramp: 24 } as const;
+/*
+ * cook r16: its cells rise 28 px (critic r31 P01, X04, X05: at 12 they were a fringe on the pill's top edge): sparse and
+ * dimmed as they rise (`rimCell`, `featherGain`), where a row is seven tenths ink and more, and still 10 px under a
+ * row that ends `rise` px over the bar, which stays whole.
+ */
+export const HOME_BAND = { rise: 38, haze: true, cells: 28, solid: 14, ramp: 24 } as const;
 
 /**
  * The band's light at row `y` before its currents: nothing above `cutRow`, then from nothing at its top
@@ -176,11 +181,24 @@ export function featherGain(t: number): number {
  * the grain there (`grain`, about 0..1.5), against the cell's threshold `thr` (0..1). 0 none, else the palette's step.
  */
 export const RIM_FULL = 0.42;
+/*
+ * cook r16: a ramp, not a hem (critic r31 P01, P02, X04, X05: "only a ragged fringe of single cells sits on the pane's
+ * top edge, frayed trim, not light"). The cells were fullest right on the edge, with the middle step's brighter cells
+ * there, and thinned within a few rows: a dense row hugging the glass. Now the density rises behind the edge: whole
+ * `RIM_UNDER` px under it (`up` negative), `RIM_EDGE` of that on the edge, and over it on a shoulder that thins to
+ * nothing at the reach, so the light seems to come from behind the pane. Over the edge no cell takes the middle step.
+ */
+export const RIM_EDGE = 0.66;
+export const RIM_UNDER = 18;
 export function rimCell(up: number, reach: number, grain: number, thr: number): 0 | 1 | 2 {
   if (reach <= 0 || up >= reach) return 0;
-  const t = Math.max(0, up) / reach;
-  const d = RIM_FULL * (1 - t) ** 1.4 * grain;
-  return d > thr ? (thr < d * 0.05 && t < 0.25 ? 2 : 1) : 0;
+  if (up < 0) {
+    const d = RIM_FULL * (RIM_EDGE + (1 - RIM_EDGE) * sm(-up / RIM_UNDER)) * grain;
+    return d > thr ? (thr < d * 0.05 && up <= -RIM_UNDER ? 2 : 1) : 0;
+  }
+  const t = up / reach;
+  const d = RIM_FULL * RIM_EDGE * (1 - sm(t)) ** 1.2 * grain;
+  return d > thr ? 1 : 0;
 }
 
 /**
@@ -309,8 +327,11 @@ export function freeCell(up: number, reach: number, lift: number, grain: number,
  */
 export const KEY_KEEP = 0.65;
 export const KEY_RAMP = 120;
-export const FOOT_KEEP = 0.55;
-export const FOOT_RAMP = 64;
+/* cook r16: the screen's foot keeps less (critic r31 P02: under the pane "an even carpet to the screen's edge as bright
+ as above it"): 0.4 on the edge, whole 104 px over it, so the strip under the pane is about half the light behind its
+ upper part, dimmer under the pane than over it, never black. */
+export const FOOT_KEEP = 0.4;
+export const FOOT_RAMP = 104;
 export function footFade(up: number, keyboard = false): number {
   return keyboard ? KEY_KEEP + (1 - KEY_KEEP) * sm(up / KEY_RAMP) : FOOT_KEEP + (1 - FOOT_KEEP) * sm(up / FOOT_RAMP);
 }
@@ -375,6 +396,22 @@ export const SOURCE_GAIN = 0.5;
 export const SOURCE_U = 0.57;
 export function axisSource(u: number, v: number): number {
   return 1 + SOURCE_GAIN * Math.exp(-(((u - SOURCE_U) / 0.17) ** 2) - (Math.max(0, v) / 0.16) ** 2);
+}
+/**
+ * cook r16: the source is a glow, never a flame (critic r31 P07k: "a near-ivory cone of cells at the bottom centre, the
+ * brightest thing on the screen"). `sourceCap`: the light with the source's gain (`light`) eased into `peak`, the
+ * light's own peak without the source: whole up to `SOURCE_KNEE` of it, then on an ease that never passes it, so the
+ * source widens the brightest part into a soft plateau instead of raising a core above the band. And no cell of an
+ * `axis` screen takes the palette's top step (near ivory): `AXIS_TOP_STEP`.
+ */
+export const SOURCE_KNEE = 0.7;
+export const AXIS_TOP_STEP = 2;
+export function sourceCap(light: number, peak: number): number {
+  if (!(peak > 0)) return light;
+  const knee = SOURCE_KNEE * peak;
+  if (light <= knee) return light;
+  const room = peak - knee;
+  return knee + room * (1 - Math.exp(-(light - knee) / room));
 }
 /**
  * cook r15: a phone on its side. The pool's distances shrank with the short height until a few stray cells were left

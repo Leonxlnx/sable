@@ -71,7 +71,8 @@ describe('sheets on one edge', () => {
   const css = src('styles/sheets.css');
   // cook r11 (CLAUDE.md, phone 2.18, as the desktop's panel): every model leads with its agent's mark, the names on one edge
   it("the model in use is a flat pill; every model leads with its agent's mark", () => {
-    expect(rule(css, ".mp-row[data-on]")).toContain('box-shadow: var(--press-up);');
+    // (cook r16: the flat pill and the check, no hairline: tests/mobile-r16.test.ts)
+    expect(rule(css, ".mp-row[data-on]")).toContain('background-color: var(--fill-2);');
     const tsx = src('screens/Setup.tsx');
     // cook r13: the chat's own models lead with the agent's mark only where agents differ (tests/mobile-r13.test.ts)
     expect(tsx).toContain('<PanelRow key={m.id} mark={panelMarks(s.others) ? s.agent : undefined} on={m.id === s.model} onPick={() => s.onModel(m.id)}>');

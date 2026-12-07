@@ -23,6 +23,19 @@ describe('liveWords', () => {
     expect(liveWords(meta({ live: { startedAt: 1, steps: 0, checkpoints: 0, checkpointSteps: 0, files: 0, doing: 'thinking' } })).line).toBe('Thinking');
   });
 
+  it('names the kind between two steps from the activity line (cook r16), "Working" only when nothing says it', () => {
+    const live = { startedAt: 1, steps: 6, checkpoints: 0, checkpointSteps: 6, files: 0, doing: 'other' } as const;
+    expect(liveWords(meta({ activity: 'Run npm test -- --grep secret', live })).line).toBe('Running a command');
+    expect(liveWords(meta({ activity: 'Reading routes.ts', live })).line).toBe('Reading');
+    expect(liveWords(meta({ activity: 'Search for HttpError', live })).line).toBe('Searching the code');
+    expect(liveWords(meta({ live })).line).toBe('Working');
+    expect(liveWords(meta({ activity: 'Pondering the options', live })).line).toBe('Working');
+    // counts and the clock are the reading's, whatever names the kind
+    expect(liveWords(meta({ activity: 'Run npm test', live }))).toMatchObject({ since: 1, steps: 6, open: 6 });
+    // a kind the reading knows wins over the activity line
+    expect(liveWords(meta({ activity: 'Run npm test', live: { ...live, doing: 'edit', doingCount: 2 } })).line).toBe('Editing 2 files');
+  });
+
   it('falls back to the activity line verb when the desktop gives no reading', () => {
     const w = liveWords(meta({ activity: 'Run npm test -- --grep secret' }));
     expect(w.line).toBe('Running a command');

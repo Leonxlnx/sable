@@ -2232,10 +2232,18 @@ button.bg-line:active .bg-line-text {
 
 .md-table th,
 .md-table td {
-  padding: 10px 14px;
+  padding: 10px;
   border-bottom: 1px solid var(--line);
   text-align: left;
-  white-space: nowrap;
+  /* cook r16: a cell wraps at its words (and a code word after its underscores and slashes, lib/md.ts
+     `tableBreaks`), so a table fits its card on a phone and no word is cut at its edge (critic r31 M06-end: "No
+     cookie or bearer t" under the card's fade). Only a table whose narrowest columns still pass the card scrolls. */
+  white-space: normal;
+  vertical-align: top;
+}
+
+.md-table code {
+  white-space: normal;
 }
 
 .md-table th {

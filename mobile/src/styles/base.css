@@ -1189,6 +1189,7 @@ html[data-saver] .shimmer {
      flat slab) */
   :root .sheet::before {
     inset: 0;
+    border-radius: inherit;
     box-shadow: var(--rim-ring);
   }
 

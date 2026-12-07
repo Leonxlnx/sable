@@ -78,7 +78,9 @@ describe('one sheet spec', () => {
     expect(tsx).not.toContain('{at + 1} of {n}');
     const css = src('styles/sheets.css');
     expect(rule(css, '.q-skip')).toContain('margin: 0 0 0 -12px;');
-    expect(css).toContain('.q-later {' + (css.includes(String.fromCharCode(13)) ? String.fromCharCode(13) : '') + String.fromCharCode(10) + '  margin: 0 -12px 0 auto;');
+    // (cook r16: Later in the head's third column, on its right end: tests/mobile-r16.test.ts measures the centre)
+    const nl = String.fromCharCode(10);
+    expect(css.split(String.fromCharCode(13)).join('')).toContain(['.q-later {', '  grid-column: 3;', '  justify-self: end;', '  margin: 0 -12px 0 0;'].join(nl));
     expect(css).not.toContain('.q-count {');
   });
 

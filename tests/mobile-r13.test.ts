@@ -8,7 +8,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { LimitPace, RateLimit } from '@shared/protocol';
-import { CHAT_BAND, featherGain, FEATHER_LOW, freeCell, freeTint, freeVisible, FREE_TINT, FREE_TINT_LIVE, INK_SOLID, paneCells, rimCell, rimReach, RIM_FULL, TINT_IN } from '../mobile/src/lib/band';
+import { CHAT_BAND, featherGain, FEATHER_LOW, freeCell, freeTint, freeVisible, FREE_TINT, FREE_TINT_LIVE, INK_SOLID, paneCells, rimCell, rimReach, RIM_EDGE, RIM_FULL, RIM_UNDER, TINT_IN } from '../mobile/src/lib/band';
 import { curlyQuotes, pairRow } from '../mobile/src/lib/asks';
 import { panelMarks } from '../mobile/src/lib/chat-rules';
 import { moreThanLine } from '../mobile/src/lib/live-words';
@@ -72,8 +72,11 @@ describe('the field behind the glass', () => {
   });
 
   it('the light’s own cells over the bar thin to none at their top, with no floor', () => {
-    expect(rimCell(0, 36, 1, RIM_FULL - 0.01)).toBeGreaterThan(0);
-    expect(rimCell(0, 36, 1, RIM_FULL + 0.01)).toBe(0);
+    // (cook r16: fullest RIM_UNDER px under the bar's top edge, RIM_EDGE of it on the edge: a ramp, not a hem)
+    expect(rimCell(-RIM_UNDER, 36, 1, RIM_FULL - 0.01)).toBeGreaterThan(0);
+    expect(rimCell(-RIM_UNDER, 36, 1, RIM_FULL + 0.01)).toBe(0);
+    expect(rimCell(0, 36, 1, RIM_FULL * RIM_EDGE - 0.01)).toBeGreaterThan(0);
+    expect(rimCell(0, 36, 1, RIM_FULL * RIM_EDGE + 0.01)).toBe(0);
     expect(rimCell(36, 36, 1, 0)).toBe(0);
     expect(rimCell(10, 0, 1, 0)).toBe(0);
     // the share of cells lit falls as they rise (thresholds spread evenly over 0..1)
@@ -82,7 +85,7 @@ describe('the field behind the glass', () => {
       for (let i = 0; i < 1000; i++) if (rimCell(up, 36, 1, (i + 0.5) / 1000)) n++;
       return n / 1000;
     };
-    expect(share(0)).toBeCloseTo(RIM_FULL, 2);
+    expect(share(0)).toBeCloseTo(RIM_FULL * RIM_EDGE, 2);
     expect(share(12)).toBeLessThan(share(0));
     expect(share(24)).toBeLessThan(share(12));
     expect(share(34)).toBeGreaterThan(0);
@@ -125,7 +128,7 @@ describe('the field behind the glass', () => {
     expect(f).toMatch(/const g = gainAt\(x, y\);\n\s+data\[i \* 4\] = INK\[0\] \+ \(c\[0\] - INK\[0\]\) \* g;/);
     expect(f).toContain('const g = (y < barRow && !stage ? gainAt(x, y) : 1) * (footK.length ? footGain(footK[y]) : 1);');
     expect(f).toContain('freeFloor + freeTop * freeWander[x] * freeVis');
-    expect(f).toContain('k = rimCell(Math.max(0, upBar), cellsUp * hillCols[x],');
+    expect(f).toContain('k = rimCell(upBar, cellsUp * hillCols[x],');
     // the free cells and the rim go on under the bar's top while no row stands over it (no step along the bar's top)
     expect(f).toContain('(upBar >= freeFloor || (freeFloor <= 0 && upBar < 0))');
     // the sheet's strip too

@@ -73,11 +73,13 @@
   content: '';
   position: absolute;
   z-index: 5;
-  inset: 0 0 -2px;
-  border-radius: inherit;
-  /* r05: no rim: over the dimmed screen the sheet's ink and its shadow make the edge (a faint line along the
-     top read as a rim lit from above) */
-  box-shadow: none;
+  /* (its two sides run on with the sheet's ink below the screen, `::after`: a sheet pulled up shows no lower line) */
+  inset: 0 0 -100lvh;
+  border-radius: var(--r-sheet) var(--r-sheet) 0 0;
+  /* cook r16: the glass's one even hairline (critic r31: "opaque grey slabs with no rim", P04b, P05, X06): the same
+     strength along the top, round the corners and down both sides, never brighter at the top; the depth is the
+     sheet's shadow alone (r05 had taken the rim off when it was a line lit from above) */
+  box-shadow: var(--rim-ring);
   pointer-events: none;
 }
 
@@ -483,9 +485,9 @@
 }
 
 .mp-row[data-on] {
-  /* 2.37: the row in use is a flat pill (one fill step and its hairline), as a chosen answer */
+  /* 2.37: the row in use is a flat pill, as a chosen answer; cook r16: the pill and the check, no hairline (critic r31
+     X06-mode: a fill, a hairline, a check and the red flame were four signals for one state) */
   background-color: var(--fill-2);
-  box-shadow: var(--press-up);
   color: var(--text);
 }
 
@@ -1416,7 +1418,10 @@
 
 /* the head of a question: where it stands, and its one quiet action at the far end */
 .q-head {
-  display: flex;
+  /* cook r16: three columns, the outer two of one width, so the bars stand on the sheet's centre whatever the two words
+     measure (critic r31 P05b: centred between Skip and Later they stood 32 px left of it) */
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
   gap: 8px;
   min-height: 44px;
@@ -1439,15 +1444,19 @@
 /* cook r10: the head's two ends: Skip (answered with none, no way back) on the sheet's text edge at the left, Later
    (put aside, harmless) on it at the right, the question's bars between them */
 .q-later {
-  margin: 0 -12px 0 auto;
+  grid-column: 3;
+  justify-self: end;
+  margin: 0 -12px 0 0;
 }
 
 .q-skip {
+  grid-column: 1;
+  justify-self: start;
   margin: 0 0 0 -12px;
 }
 
 .q-head > .q-steps {
-  margin-inline: auto;
+  grid-column: 2;
 }
 
 .q-skip:active {
