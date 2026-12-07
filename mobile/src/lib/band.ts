@@ -39,8 +39,13 @@ export function inkRows(band: { rise: number; ink?: boolean; solid?: number; ram
  * X05, wide P01). Here the ink comes in over 72 px and is whole for the 44 px over the bar (`solid`), more than the
  * cells' rise: a row is ink before the first cell. (A chat keeps `CHAT_BAND`: its cells never rise over a line,
  * `rimReach`.)
+ *
+ * cook r15: that band faded whole rows that nothing covers (critic r27 P01, X04, X05: an unread row at half strength 60
+ * to 85 px over the bar, on open ground). The fade belongs where rows meet the bar: the ink comes in over the last
+ * 24 px and is whole for the 14 px over the bar, the cells rise no higher than the whole ink (12 px), so a row is
+ * still ink before the first cell and a row that ends `rise` px over the bar is whole.
  */
-export const HOME_BAND = { rise: 116, haze: true, cells: 36, solid: 44, ramp: 72 } as const;
+export const HOME_BAND = { rise: 38, haze: true, cells: 12, solid: 14, ramp: 24 } as const;
 
 /**
  * The band's light at row `y` before its currents: nothing above `cutRow`, then from nothing at its top
@@ -293,11 +298,21 @@ export function freeCell(up: number, reach: number, lift: number, grain: number,
  * So behind the glass the light is fullest at the pane's upper part and gone at the edge, as r20's was, and it still
  * passes behind the pane.
  */
-export const KEY_INK = 4;
-export const KEY_RAMP = 58;
-export const FOOT_RAMP = 44;
+/*
+ * cook r15: never to black. r14's fall to plain ink left every pane on a black floor (critic r27: 5 to 7 levels at the
+ * edge, "the light comes from nowhere"); r13's full band was cut by the keys in a ruled line. Both hold now: the light
+ * comes from below and reaches the edge, dimmer there. At the screen's foot it keeps `FOOT_KEEP` of itself on the edge
+ * and is whole `FOOT_RAMP` px over it; at the keys it eases to `KEY_KEEP` over the long `KEY_RAMP` (longer than the
+ * pane is tall: no strip of ink under the pane, no bright row against the keys).
+ * (`KEY_KEEP` is the higher share: the strip between the pane and the keys lies in the pane's own shade, measured 8 of
+ * 255 at 0.5 and 6 with plain ink.)
+ */
+export const KEY_KEEP = 0.65;
+export const KEY_RAMP = 120;
+export const FOOT_KEEP = 0.55;
+export const FOOT_RAMP = 64;
 export function footFade(up: number, keyboard = false): number {
-  return keyboard ? sm((up - KEY_INK) / (KEY_RAMP - KEY_INK)) : sm(up / FOOT_RAMP);
+  return keyboard ? KEY_KEEP + (1 - KEY_KEEP) * sm(up / KEY_RAMP) : FOOT_KEEP + (1 - FOOT_KEEP) * sm(up / FOOT_RAMP);
 }
 /** A cell near that edge is also drawn dimmer (never a few loose cells at full colour over the ink): its colour's share. */
 export function footGain(fade: number): number {
@@ -345,6 +360,29 @@ export function axisLight(u: number): number {
 export const CALM_KEEP = 0.45;
 export const CALM_GAP = 18;
 export const CALM_RAMP = 90;
-export function calmRow(over: number): number {
-  return CALM_KEEP + (1 - CALM_KEEP) * sm((over - CALM_GAP) / CALM_RAMP);
+/** cook r15: the calm lies round the controls only: `under` px under their lower edge (negative: over it) the cells are whole again `CALM_UNDER` px lower. */
+export const CALM_UNDER = 70;
+export function calmRow(over: number, under = -Infinity): number {
+  return CALM_KEEP + (1 - CALM_KEEP) * Math.max(sm((over - CALM_GAP) / CALM_RAMP), sm((under - CALM_GAP) / CALM_UNDER));
+}
+/**
+ * cook r15: an `axis` light has a source (critic r27 P07k: "the light lost its source, brightest red 116 against 230";
+ * P07b: "a drawn pyramid: break the crest's symmetry"). `axisSource` is the light's gain at `u` (0..1 across) and `v`
+ * (the height over the screen's foot as a share of the screen's): up to `1 + SOURCE_GAIN` low in the frame, a little
+ * right of the middle, 1 away from it.
+ */
+export const SOURCE_GAIN = 0.5;
+export const SOURCE_U = 0.57;
+export function axisSource(u: number, v: number): number {
+  return 1 + SOURCE_GAIN * Math.exp(-(((u - SOURCE_U) / 0.17) ** 2) - (Math.max(0, v) / 0.16) ** 2);
+}
+/**
+ * cook r15: a phone on its side. The pool's distances shrank with the short height until a few stray cells were left
+ * (critic r27 P07-landscape). There the `axis` light is a band of its own along the bottom: `landBand` is its light
+ * `v` up the screen (a share of its height): `LAND_FULL` at the foot, nothing from `LAND_REACH` up (under the words).
+ */
+export const LAND_REACH = 0.36;
+export const LAND_FULL = 0.62;
+export function landBand(v: number): number {
+  return v >= LAND_REACH ? 0 : LAND_FULL * (1 - Math.max(0, v) / LAND_REACH) ** 1.5;
 }

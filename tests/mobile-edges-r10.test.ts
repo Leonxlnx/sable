@@ -326,16 +326,26 @@ describe.skipIf(!EDGE)('edges, measured with the phone\'s own stylesheets (cook 
 describe('the field ends in ink on a hard edge (cook r14)', () => {
   const BAND = '../mobile/src/lib/band';
   const load = async () => (await import(/* @vite-ignore */ BAND)) as { footFade: (up: number, keyboard?: boolean) => number; HOME_BAND: { rise: number; solid: number; cells: number } };
-  it("nothing of it on the keys' top edge or the screen's foot; whole a pane's bar row higher", async () => {
+  // cook r15: dimmer at the edge, never black (r14's plain ink there was a black floor under every pane), and never
+  // its fullest: about a half on the keys and on the screen's foot (its cells dimmer there too), whole well over either
+  it("a share of it on the keys' top edge and the screen's foot, never nothing, never whole; whole higher up", async () => {
     const band = await load();
-    expect(band.footFade(0, true)).toBe(0);
-    expect(band.footFade(0)).toBe(0);
-    expect(band.footFade(64, true)).toBe(1);
+    expect(band.footFade(0, true)).toBeGreaterThanOrEqual(0.4);
+    expect(band.footFade(0, true)).toBeLessThanOrEqual(0.7);
+    expect(band.footFade(0)).toBeGreaterThanOrEqual(0.4);
+    expect(band.footFade(0)).toBeLessThanOrEqual(0.65);
+    expect(band.footFade(200, true)).toBe(1);
     expect(band.footFade(64)).toBe(1);
+    // the strip between the pane and the keys (about 11 px) is no brighter than the edge by a tenth: no bright row there
+    expect(band.footFade(12, true) - band.footFade(0, true)).toBeLessThan(0.1);
+  });
+  it('home: the fade stands where rows meet the bar (cook r15): a row 40 px over the bar is whole', async () => {
+    const band = await load();
+    expect(band.HOME_BAND.rise).toBeLessThanOrEqual(40);
   });
   it("home: the ink is whole over the bar higher than any cell stands, and the list's room covers the ink's rise", async () => {
     const band = await load();
-    expect(band.HOME_BAND.solid).toBeGreaterThan(band.HOME_BAND.cells);
+    expect(band.HOME_BAND.solid).toBeGreaterThanOrEqual(band.HOME_BAND.cells);
     const css = readFileSync(new URL('../mobile/src/styles/home.css', import.meta.url), 'utf8');
     const pad = Number(/\.home-pad \{[^}]*\+ (\d+)px\);/.exec(css)?.[1]);
     expect(pad).toBeGreaterThanOrEqual(band.HOME_BAND.rise - 14);

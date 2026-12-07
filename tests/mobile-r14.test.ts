@@ -6,14 +6,14 @@
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { AXIS_SIDE, axisLight, CALM_GAP, CALM_KEEP, CALM_RAMP, calmRow, CHAT_BAND, FEATHER_LOW, FOOT_RAMP, footFade, footGain, gutter, GUTTER_KEEP, GUTTER_MIN, hill, HILL_LOW, HOME_BAND, INK_SOLID, inkRows, bandInk, KEY_INK, KEY_RAMP } from '../mobile/src/lib/band';
+import { AXIS_SIDE, axisLight, CALM_GAP, CALM_KEEP, CALM_RAMP, calmRow, CHAT_BAND, FEATHER_LOW, FOOT_RAMP, footFade, footGain, gutter, GUTTER_KEEP, GUTTER_MIN, hill, HILL_LOW, HOME_BAND, INK_SOLID, inkRows, bandInk, FOOT_KEEP, KEY_KEEP, KEY_RAMP } from '../mobile/src/lib/band';
 
 const src = (rel: string) => readFileSync(new URL(`../mobile/src/${rel}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
 describe('the light falls to ink before an edge it cannot pass', () => {
-  it('over the keys: plain ink on the edge, whole KEY_RAMP px over it, never fuller lower down', () => {
-    expect(footFade(0, true)).toBe(0);
-    expect(footFade(KEY_INK, true)).toBe(0);
+  // cook r15: never to black. The light is dimmer at an edge, not gone (tests/mobile-r15.test.ts has the levels).
+  it('over the keys: a low level on the edge, whole KEY_RAMP px over it, never fuller lower down', () => {
+    expect(footFade(0, true)).toBeCloseTo(KEY_KEEP, 9);
     expect(footFade(KEY_RAMP, true)).toBe(1);
     expect(footFade(400, true)).toBe(1);
     let last = -1;
@@ -22,17 +22,14 @@ describe('the light falls to ink before an edge it cannot pass', () => {
       expect(f).toBeGreaterThanOrEqual(last);
       last = f;
     }
-    // the strip between the pane and the keys (12 px) holds a twentieth of the light at the most
-    expect(footFade(12, true)).toBeLessThan(0.08);
-    // and half way up a pane's bar row the light is back above a half: it still passes behind the glass
-    expect(footFade(36, true)).toBeGreaterThan(0.5);
+    // half way up a pane the light is back above a half: it still passes behind the glass
+    expect(footFade(60, true)).toBeGreaterThan(0.5);
   });
 
-  it('at the screen\'s foot: nothing on the edge, whole FOOT_RAMP px over it; the pane\'s lower edge keeps most of it', () => {
-    expect(footFade(0)).toBe(0);
+  it('at the screen\'s foot: a share on the edge, whole FOOT_RAMP px over it; the pane\'s lower edge keeps most of it', () => {
+    expect(footFade(0)).toBeCloseTo(FOOT_KEEP, 9);
     expect(footFade(FOOT_RAMP)).toBe(1);
-    expect(footFade(32)).toBeGreaterThan(0.8);
-    expect(footFade(6)).toBeLessThan(0.06);
+    expect(footFade(32)).toBeGreaterThan(0.75);
     expect(FOOT_RAMP).toBeGreaterThanOrEqual(36);
     expect(KEY_RAMP).toBeGreaterThan(FOOT_RAMP);
   });
@@ -96,9 +93,9 @@ describe('a wide screen keeps the cells off the empty margins', () => {
 });
 
 describe('home: a list goes into ink before the first cell', () => {
-  it('the ink is whole higher over the bar than the cells rise, and comes in over a taller ramp than a chat\'s', () => {
-    expect(HOME_BAND.solid).toBeGreaterThanOrEqual(HOME_BAND.cells + 8);
-    expect(HOME_BAND.ramp).toBeGreaterThan(48);
+  // cook r15: the ink no longer reaches up over rows nothing covers; it is still whole where the first cell stands
+  it('the ink is whole over the bar at least as high as the cells rise', () => {
+    expect(HOME_BAND.solid).toBeGreaterThanOrEqual(HOME_BAND.cells);
     expect(HOME_BAND.rise).toBe(HOME_BAND.solid + HOME_BAND.ramp);
     const CELL = 2;
     const rows = inkRows(HOME_BAND, CELL);
@@ -145,7 +142,7 @@ describe('pairing: the light under the content\'s axis, its controls on calm gro
     const pair = src('screens/Pair.tsx');
     expect(pair.match(/fine indicator axis="\.pair-actions" active=\{busy\} \/>/g)?.length).toBe(2);
     const f = src('ui/Field.tsx');
-    expect(f).toContain('if (onAxis) base[i] *= axisLight((x + 0.5) / cols) * footK[y];');
+    expect(f).toContain('base[i] *= axisLight((x + 0.5) / cols) * axisSource((x + 0.5) / cols, up) * footK[y];');
     expect(f).toContain('live.current.band || live.current.axis ? 0.5 - Math.abs(nx - 0.5) : nx');
   });
 });
@@ -171,11 +168,13 @@ describe('the field\'s cost while a chat streams', () => {
   it('no draw sooner than FIELD_FRAME_MS after the last, but one that takes cells from under words', () => {
     const f = src('ui/Field.tsx');
     expect(f).toContain('export const FIELD_FRAME_MS = 30;');
-    expect(f).toContain('const due = whole || urgent || at - drawnAt >= FIELD_FRAME_MS - 1;');
+    // (cook r15: and a send's first frames, tests/mobile-r15.test.ts)
+    expect(f).toMatch(/const due = whole \|\| urgent \|\| \(at - drawnAt >= FIELD_FRAME_MS - 1 /);
     // a frame that is not due asks for the next one (nothing asked for is lost)
     expect(f).toMatch(/if \(!due\) \{\s+raf = requestAnimationFrame\(loop\);\s+return;/);
-    expect(f).toContain('if (f < freePx || floor !== freeFloor || rimRows() < rimDrawn) urgent = true;');
-    expect(f).toContain('if (!less) return kick();');
+    // (cook r15: unless clearing the rows the cells left is enough for that frame, `cutFree`)
+    expect(f).toContain('if (less && !(only && !live.current.hidden && cutFree())) urgent = true;');
+    expect(f).toContain('if (!less || (only && cutFree())) return kick();');
   });
 
   it('the free ink is followed in steps, rounded down (never more room than there is)', () => {
