@@ -88,7 +88,6 @@
 .home[data-leaving] .home-mark,
 .home[data-leaving] .home-title,
 .home[data-leaving] .home-chips-row,
-.home[data-leaving] .home-center > .connect-banner,
 .home[data-leaving] .home-center > :last-child:not(.home-composer) {
   opacity: 0 !important;
   transition: opacity 80ms linear;

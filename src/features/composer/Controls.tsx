@@ -3,7 +3,7 @@ import { mayCall, useDangerModes } from '@/lib/remote';
 import { DropdownMenu as RM } from 'radix-ui';
 import { useShallow } from 'zustand/react/shallow';
 import type { ModelInfo, ProviderId } from '@shared/protocol';
-import { isSignedIn } from '@/features/connect/plan';
+import { connectableAgents, isSignedIn } from '@/features/connect/plan';
 import { ProviderMark, PROVIDER_NAME } from '@/art/Logo';
 import { Icon, MODE_ICON } from '@/icons';
 import { baseName, tildePath } from '@/lib/format';
@@ -23,7 +23,7 @@ import { seenCaps } from './caps-seen';
 import { Chip, type ChipPart } from './Chip';
 import { Later } from './later';
 import { GAP, placeMenu, type Placed } from './menu-place';
-import { signedOut } from '@/lib/sign-in';
+import { anyChecking, signedOut } from '@/lib/sign-in';
 
 /**
  * A chip of an agent nothing is known of yet (never seen on this machine, caps-seen.ts): a still,
@@ -596,7 +596,34 @@ function SignInChip() {
   );
 }
 
-/** Agent, folder and branch for the next session, under the home composer. Each chip subscribes to its own slice. */
+/**
+ * While no agent that signs in (Claude Code, Codex) is signed in: the first one there is, as the row's last chip,
+ * one step to Settings › Accounts. It was a line of its own under the row (`ConnectBanner`): two rows of chips on
+ * two rhythms under the pane (the r20 critic). Never beside the agent's own Sign in (`SignInChip`): one call at a time.
+ * Not known yet (a first start, before the agents answered): no call to sign in that goes a moment later.
+ */
+export function connectAgent(s: Pick<ReturnType<typeof useStore.getState>, 'ready' | 'ui' | 'providers'>): ProviderId | null {
+  if (!s.ready || homeSignedOut(s)) return null;
+  const ids = connectableAgents(s.providers);
+  if (ids.some((id) => isSignedIn(s.providers[id])) || anyChecking(s.providers, ids)) return null;
+  return ids.find((id) => s.providers[id]?.installed) ?? ids[0] ?? null;
+}
+
+function ConnectChip() {
+  const agent = useStore(connectAgent);
+  if (!agent) return null;
+  return (
+    <button type="button" className="hc hc-connect" onClick={() => openSettings('accounts')} aria-label={`Sign in to ${PROVIDER_NAME[agent]}`}>
+      <ProviderMark provider={agent} size={14} />
+      <span className="hc-signin">
+        Sign in<span className="hc-connect-name"> to {PROVIDER_NAME[agent]}</span>
+      </span>
+      <Icon name="arrow-right" size={12} className="hc-caret hc-connect-arrow" />
+    </button>
+  );
+}
+
+/** Agent, folder and branch for the next session, under the home composer, and the call to sign in: one row on the pane's text edge. Each chip subscribes to its own slice. */
 export const HomeChips = memo(function HomeChips({ onClosed }: { onClosed: () => void }) {
   return (
     <div className="home-chips-row">
@@ -604,6 +631,7 @@ export const HomeChips = memo(function HomeChips({ onClosed }: { onClosed: () =>
       <SignInChip />
       <FolderMenu onClosed={onClosed} />
       <BranchChip onClosed={onClosed} />
+      <ConnectChip />
     </div>
   );
 });
