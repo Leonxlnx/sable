@@ -61,8 +61,9 @@ describe('the reading column', () => {
     // (and for the cap on its brightest part, and the band: a pattern's light stands low on the stage, so a
     // column of cells holds a share of the backdrop's light, never more of it, and since round 13 about as
     // much on the right as on the left: the band is centred and mirrored, only the drift's patches differ).
-    // (round 15: the band falls off faster toward the stage's sides, BAND_REACH 0.15: past the feather about a twelfth)
-    expect(lightAt(f, -past)).toBeGreaterThanOrEqual(lightAt(plain, -past) * 0.08);
+    // (round 15: the band falls off faster toward the stage's sides, BAND_REACH 0.15: past the feather about a twelfth;
+    // round 18: and before the stage's foot, field.ts `footEdge`, where most of a column's light stood: about a twentieth)
+    expect(lightAt(f, -past)).toBeGreaterThanOrEqual(lightAt(plain, -past) * 0.05);
     expect(lightAt(f, -past)).toBeLessThanOrEqual(lightAt(plain, -past));
     expect(lightAt(f, past)).toBeLessThan(lightAt(f, -past) * 1.6);
     expect(lightAt(f, past)).toBeGreaterThan(lightAt(f, -past) / 1.6);

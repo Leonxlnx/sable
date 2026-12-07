@@ -33,6 +33,12 @@ describe('the turn’s end lands on the band’s own light', () => {
     expect(DONE_TROUGH).toBe(0);
     expect(read('src/art/field.ts')).toContain('this.front(cx, cy + R, r, 0.26, 0.06, amp, -0.02, false, false, DONE_TROUGH);');
   });
+
+  it('lifts what the column lets through without the bloom: the crest never lights the void as a bar in mid-air', () => {
+    const src = read('src/art/field.ts');
+    expect(src).toMatch(/colBeat = colK;\s+if \(open > 0\) colK \+= \(1 - colK\) \* open;/);
+    expect(src).toContain('(colK >= 0 ? (colBeat >= 0 ? colBeat : colK) : 1) * (this.colD > 0 ? 1 - this.glassAt(px, py) : 1)');
+  });
 });
 
 describe('the band falls off before the stage’s foot', () => {
@@ -70,7 +76,7 @@ describe('a chat’s picture is calmed behind the column only', () => {
     expect(pictureCalm(0.1)).toBe(0.1);
     expect(pictureCalm(CALM_KNEE)).toBe(CALM_KNEE);
     expect(pictureCalm(0.7)).toBeCloseTo(CALM_KNEE + (0.7 - CALM_KNEE) * CALM_SLOPE, 9);
-    expect(pictureCalm(0.7)).toBeLessThan(0.45);
+    expect(pictureCalm(0.7)).toBeLessThan(0.3);
     // Monotonic: a brighter part is never darker than a dimmer one.
     expect(pictureCalm(0.9)).toBeGreaterThan(pictureCalm(0.6));
   });
@@ -85,7 +91,8 @@ describe('a chat’s picture is calmed behind the column only', () => {
     expect(src).toContain('let w = sstep(CALM_FROM, CALM_WHOLE, 1 - this.columnAt(px));');
     expect(src).toContain('w *= 1 - this.footAt(py);');
     expect(src).toContain('if (!(this.sides > 0) || this.colD <= 0 || !this.px) return 0;');
-    // The renderer scales the cell's colour as a whole (its hue kept).
+    // The picture's own colour is scaled as a whole (its hue kept), for Soft and Dither alike (Field.pictureAt).
+    expect(src).toContain('const calm = this.calmAt(px, py);');
     expect(src).toContain('const f = 1 - calm * (1 - pictureCalm(l) / l);');
   });
 });
@@ -96,7 +103,7 @@ describe('one form for a checkpoint’s line one level in', () => {
     expect(view).toContain('const bare = !thought && !took && run.count > 0;');
     expect(view).toContain('<span className="work-label num" data-bare={bare || undefined}>');
     const css = read('src/features/timeline/timeline.css');
-    expect(css).toMatch(/\.fold-run\.nest \.work-word,\n\.fold-run\.nest \.work-label\[data-bare\] \{\s*display: none;/);
+    expect(css).toMatch(/\.fold-run\.nest \.work-word,\s*\.fold-run\.nest \.work-label\[data-bare\] \{\s*display: none;/);
     expect(rule(css, '.fold-run.nest .work-label[data-bare] + .work-time::before')).toContain('display: none');
     expect(rule(css, '.fold-run.nest .work-line .work-time')).toContain('color: var(--text-3)');
     expect(css).not.toMatch(/\.fold-run\.nest \.work-line \{\s*color: var\(--text-4\)/);
