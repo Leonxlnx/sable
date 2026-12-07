@@ -92,6 +92,20 @@ export function doingOf({ doing, doingCount = 1 }: BridgeTurnLive): Doing {
   }
 }
 
+/**
+ * The bridge's own reading of a running turn (`SessionMeta.live`, kinds and counts only) as the card
+ * reads a turn: for a chat whose conversation the phone has not opened (2.46: such a card had no steps,
+ * no checkpoints and no segments, and said only the activity line's verb).
+ */
+export function turnFromMeta(l: BridgeTurnLive | undefined): TurnLive | undefined {
+  if (!l) return;
+  return {
+    steps: l.steps, done: l.checkpoints, cpSteps: l.checkpointSteps,
+    ...(l.checkpointAt !== undefined && { at: l.checkpointAt }),
+    startedAt: l.startedAt, files: l.files, doing: doingOf(l),
+  };
+}
+
 /** Read just the current turn. A partial page without its boundary has no reliable count. */
 export function turnLive(page: Page): TurnLive | undefined {
   const { roots, items, children } = page;
@@ -208,12 +222,56 @@ export function activityLine(activity: string | undefined, fallback = 'Working')
   return doingLine(d);
 }
 
-/** "2 other chats working · 1 waiting": the rest of the live set, from one card's view. */
+/**
+ * "2 more chats · 1 waiting": the rest of the live set, from one card's view, short enough to stand on
+ * the card's one line after what this chat does ("2 jobs running · 2 more chats"; 2.46: it was a line of
+ * its own, "2 other chats working", under the line, and the card read as two lines that said one thing).
+ */
 export function othersLine(otherWorking: number, waiting: number): string {
   const parts: string[] = [];
-  if (otherWorking > 0) parts.push(`${otherWorking} other ${otherWorking === 1 ? 'chat' : 'chats'} working`);
-  if (waiting > 0) parts.push(otherWorking > 0 ? `${waiting} waiting` : `${plural(waiting, 'chat')} waiting for you`);
+  if (otherWorking > 0) parts.push(`${otherWorking} more ${otherWorking === 1 ? 'chat' : 'chats'}`);
+  if (waiting > 0) parts.push(otherWorking > 0 ? `${waiting} waiting` : `${plural(waiting, 'chat')} waiting`);
   return parts.join(' · ');
+}
+
+/**
+ * The word the status bar's chip says beside the mark (Android 16 `setShortCriticalText`): what works
+ * now in one word that fits the chip (96dp at most with its icon: the system shows a text of under 7
+ * characters whole and cuts or drops a longer one), or nothing, and the chip shows the turn's clock.
+ * Never a file, a command or a search term, like the line.
+ */
+export function chipWord(d: Doing | undefined): string {
+  switch (d?.kind) {
+    case 'edit':
+      return 'Editing';
+    case 'share':
+      return 'Sharing';
+    case 'read':
+      return 'Reading';
+    case 'command':
+    case 'commands':
+      return 'Running';
+    case 'agents':
+      return 'Agents';
+    case 'search':
+      return 'Search';
+    case 'web':
+    case 'browser':
+      return 'Web';
+    case 'plan':
+      return 'Plan';
+    case 'tasks':
+      return 'Tasks';
+    case 'thinking':
+      return 'Thinking';
+    case 'writing':
+    case 'widget':
+      return 'Writing';
+    case 'stopping':
+      return 'Stopping';
+    default:
+      return '';
+  }
 }
 
 /** The checkpoint as the card's meta line says it: "Checkpoint 3 · 5 steps", "12 steps" before any closed. */
@@ -256,6 +314,8 @@ export interface LiveCard {
   agent?: ProviderId;
   /** What it does now (the kind of step) or what still works ("2 sub-agents working"). */
   line: string;
+  /** The status bar chip's word (`chipWord`), or empty: the chip shows the clock. */
+  chip: string;
   /** When the phone first saw this work (the chip's and the header's clock). */
   since: number;
   /** When the open checkpoint began. */
@@ -268,7 +328,7 @@ export interface LiveCard {
   done: number;
   /** Files changed so far. */
   files: number;
-  /** The other chats at work or waiting. */
+  /** The other chats at work or waiting, short ("2 more chats · 1 waiting"). */
   others: string;
   keys: ('open' | 'stop')[];
   /** What the notification says once the turn ends, by how it ended. */
@@ -294,6 +354,7 @@ export function liveCard(chat: CardChat, meta: Pick<SessionMeta, 'status' | 'pro
     title: chat.title,
     ...(meta?.provider ? { agent: meta.provider } : {}),
     line: chat.line,
+    chip: chipWord(t?.doing ?? activityDoing(chat.line) ?? undefined),
     since: chat.since,
     ...(t?.at ? { at: t.at } : {}),
     meta: t ? checkpointLine(t) : chat.steps ? plural(chat.steps, 'step') : '',
