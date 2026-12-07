@@ -97,12 +97,15 @@ function draw(own: boolean, chat: boolean) {
   return { f: frame!, field };
 }
 
-/** The plain picture style at a cell: Soft's mask (1.25 of the field's even light) over the picture's own colour. */
+/**
+ * The plain picture style's colour at a cell, as the Dither style asks for it: the picture's own colour
+ * (`Field.pictureAt`) under Soft's mask (1.25 of the even light, 0.62), the field's light over the picture's own
+ * level standing in for the even light so the field's floor still takes the darkest parts to the ground.
+ */
 function soft(field: Field, px: number, py: number, c: Float32Array, pc: Float32Array) {
-  field.flat = true;
   field.shade(px, py, c);
-  field.flat = false;
-  const a = Math.min(1, c[3] * 1.25);
+  const lv = field.imgLevel;
+  const a = c[3] > 0 ? Math.min(1, (c[3] * 1.25 * 0.62) / (lv > 0.03 ? lv : 0.03)) : 0;
   const lut = field.lut;
   field.pictureAt(px, py, pc);
   for (let j = 0; j < 3; j++) c[j] = (a > 0 ? lut[j] + (pc[j] - lut[j]) * a : lut[j]) * 255;
@@ -165,7 +168,8 @@ describe('Dither over a picture keeps the picture', () => {
       const ground = 0.2126 * 12 + 0.7152 * 12 + 0.0722 * 14;
       // The light above the stage's ink: what the dither shares out among its cells.
       expect(Math.abs((got.lum - ground) / (want.lum - ground) - 1)).toBeLessThan(0.04);
-      expect(Math.abs(got.chroma / want.chroma - 1)).toBeLessThan(0.08);
+      // Within 8%, or a unit of 255 where the chroma is a few units (a dim tint in a chat: an 8-bit cell rounds it).
+      expect(Math.abs(got.chroma - want.chroma)).toBeLessThan(Math.max(0.08 * want.chroma, 1));
       expect(Math.abs(((got.hue - want.hue + 540) % 360) - 180)).toBeLessThan(6);
       // The darkest twentieth stays as dark as the picture's; the brightest cells reach at least its light.
       expect(got.dark).toBeLessThanOrEqual(want.dark + 2);

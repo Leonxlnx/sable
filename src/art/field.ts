@@ -1769,8 +1769,13 @@ export class Field {
       const x = px / this.aspect;
       g = x < 0.5 ? 1 + (this.sideL - 1) * sstep(0.5, 0.82, 1 - x) : 1 + (this.sideR - 1) * sstep(0.5, 0.82, x);
     }
-    return lum * g * (0.84 + 0.32 * n);
+    const out = lum * g * (0.84 + 0.32 * n);
+    this.imgLevel = out;
+    return out;
   }
+
+  /** The picture's own level the last `image` read (before the field's light): `ditherRenderer`'s mask divides by it. */
+  imgLevel = 0;
 
   private streaks(px: number, py: number): number {
     const A = this.A;
@@ -2501,19 +2506,21 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
   let tones = new Float32Array(0);
   /** The buffer holds a whole frame of this size (see `Field.bloomSpan`). */
   let whole = false;
-  /** Drawing a picture: the field's light is even (`Field.flat`) and each cell takes the picture's colour under it (`shadeAt`). */
+  /** Drawing a picture: each cell takes the picture's own colour under the field's light (`shadeAt`). */
   let picture = false;
   /**
    * The colour a cell asks for. A picture is the plain picture style's colour (`Field.pictureAt`) under the
-   * field's even light at Soft's strength (its mask: 1.25 of the light, `softImageRenderer`), so the dither keeps
-   * the picture's mean light and its hue, its dark parts dark and its light parts light; the dither's steps
-   * (below) scale a cell's colour as a whole, so no cell turns another hue.
+   * field's light at Soft's strength (Soft's mask is 1.25 of the even light, 0.62: here the field's light over
+   * the picture's own level, so the field's floor still takes the darkest parts to the ground), so the dither
+   * keeps the picture's hue, its dark parts dark and its light parts light; the dither's steps (below) scale a
+   * cell's colour as a whole, so no cell turns another hue.
    */
   const shadeAt = (field: Field, px: number, py: number, out: Float32Array) => {
     field.shade(px, py, out);
     if (!picture) return;
     const lut = field.lut;
-    const a = out[3] * 1.25;
+    const lv = field.imgLevel;
+    const a = out[3] > 0 ? (out[3] * 1.25 * 0.62) / (lv > 0.03 ? lv : 0.03) : 0;
     if (!(a > 0)) {
       out[0] = lut[0];
       out[1] = lut[1];
@@ -2599,9 +2606,8 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
       // amber; at the weave's steps they were many dim ones, brown. Behind the text it is tone as ever.
       // Eased with the palette (Field.waitK), so the texture turns as the colour does, never in one frame.
       const wait = byX ? field.waitK : 0;
-      // A picture (not the Soft texture of a pattern): even light, the picture's colour under it (`shadeAt`).
+      // A picture (not the Soft texture of a pattern): the picture's colour under the field's light (`shadeAt`).
       picture = !soft && field.hasImage;
-      if (picture) field.flat = true;
       if (smooth) {
         const cw = (w >> 1) + 2;
         const ch = (h >> 1) + 2;
@@ -2736,7 +2742,6 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
           data[o + 3] = 255;
         }
       }
-      if (picture) field.flat = false;
       picture = false;
       const y0 = span ? ya : 0;
       const n = span ? yb - ya + 1 : h;
