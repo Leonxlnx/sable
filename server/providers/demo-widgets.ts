@@ -675,7 +675,12 @@ html,body{overflow-x:hidden}
   </div>
 </div>`;
 
-/** A report after a long piece of work: the checks, the figures, the files, in one view. */
+/**
+ * A report after a piece of work: the checks, the figures, the files, in one view. Its figures agree with each other
+ * and with the turn above it (round 17, r27 G-wrapup: "18 minutes · 23 steps" under "Worked 7s · 3 steps", a Lines card
+ * of +212 −340 over rows adding to +60 −97): six routes (the grep's six hits), 157 lines (the table's sum), the card's
+ * figure in the stat's own ink with the coloured split small under it.
+ */
 export const REPORT_WIDGET = `<style>
 .rw{display:grid;gap:16px}
 .rw-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
@@ -691,19 +696,20 @@ export const REPORT_WIDGET = `<style>
 .rw-del{color:var(--del-text)}
 .rw-l{display:inline-block;min-width:3.6ch;text-align:right}
 .rw-l+.rw-l{margin-left:.6ch}
+.rw-split{font-size:12px;font-variant-numeric:tabular-nums}
 .rw-checks em{font-style:normal;color:var(--text-3);font-size:12px;font-variant-numeric:tabular-nums}
 @media (max-width:560px){.rw-stats{grid-template-columns:repeat(2,1fr)}}
 </style>
 <div class="rw">
-  <div class="rw-head"><h2>Error bodies, unified</h2><span>18 minutes · 23 steps</span></div>
+  <div class="rw-head"><h2>Error bodies, unified</h2><span>3 files</span></div>
   <div class="rw-stats">
-    <div class="card stat"><span class="stat-label">Routes changed</span><span class="stat-value">7</span></div>
+    <div class="card stat"><span class="stat-label">Routes changed</span><span class="stat-value">6</span></div>
     <div class="card stat"><span class="stat-label">Bodies by hand</span><span class="stat-value">0</span></div>
     <div class="card stat"><span class="stat-label">Tests</span><span class="stat-value">148</span></div>
-    <div class="card stat"><span class="stat-label">Lines</span><span class="stat-value"><span class="rw-add">+212</span> <span class="rw-del">−340</span></span></div>
+    <div class="card stat"><span class="stat-label">Lines changed</span><span class="stat-value">157</span><span class="rw-split"><span class="rw-add">+60</span> <span class="rw-del">−97</span></span></div>
   </div>
   <ul class="rw-checks">
-    <li><i></i><span>Every error leaves through <code>errorHandler</code></span><em>7 of 7 routes</em></li>
+    <li><i></i><span>Every error leaves through <code>errorHandler</code></span><em>6 of 6 routes</em></li>
     <li><i></i><span>Test suite</span><em>148 passed</em></li>
     <li><i></i><span>Type check</span><em>clean</em></li>
     <li><i class="note"></i><span>Webhooks keep their own retry body for Stripe</span><em>by design</em></li>
@@ -756,6 +762,9 @@ export const wrapUp = async ({ s }: ScenarioContext): Promise<ScenarioResult> =>
     "src/server/admin.ts:14:    return res.status(403).json({ message: 'Forbidden' });",
     "src/server/routes.ts:41:  res.status(404).json({ message: 'Not found' });",
     "src/server/routes.ts:77:  res.status(409).json({ message: 'Conflict' });",
+    "src/server/routes.ts:102:  res.status(400).json({ message: 'Bad request' });",
+    "src/server/routes.ts:131:  res.status(422).json({ message: 'Invalid body' });",
+    "src/server/routes.ts:158:  res.status(404).json({ message: 'No such session' });",
   ]);
   await s.pause(900, 1300);
   await s.bash('npm test', { description: 'Run the test suite', lines: ['', ' Test Files  31 passed (31)', '      Tests  148 passed (148)', '   Duration  9.84s'], activity: 'Running the test suite' });
