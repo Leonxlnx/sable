@@ -85,7 +85,7 @@ async function demoAccount(app: App, label: string, profile: Profile) {
   return account;
 }
 
-function start(opts: { capped?: boolean; ms?: { settle: number; max: number }; home?: string; returnAtStartMs?: { first: number; gap: number } } = {}) {
+function start(opts: { capped?: boolean; ms?: { settle: number; max: number }; home?: string; returnAtStartMs?: { first: number; gap: number }; capGraceMs?: number } = {}) {
   const home = opts.home ?? temp('sable-limit-bg-');
   const cwd = path.join(home, 'proj');
   mkdirSync(cwd, { recursive: true });
@@ -97,6 +97,7 @@ function start(opts: { capped?: boolean; ms?: { settle: number; max: number }; h
     providers: [(ctx) => (opts.capped ? new CappedDemo(ctx, sent) : new RecordingDemo(ctx, sent))],
     backgroundLimitMs: opts.ms ?? { settle: 60, max: 400 },
     returnAtStartMs: opts.returnAtStartMs,
+    capGraceMs: opts.capGraceMs,
   });
   cleanups.push(() => app.dispose());
   return { app, cwd, sent, home };
@@ -142,6 +143,45 @@ async function crewOnMax3(opts: { capped?: boolean; ultra?: boolean; ms?: { sett
 }
 
 const hit = (i: number) => ({ stepId: `toolu_${i}`, window: '5-hour limit', resetsAt: Date.now() + 38 * 60_000, detail: "You've hit your 5-hour limit" });
+
+describe('background agents past a cap the person set', { timeout: 20_000 }, () => {
+  // 7 Dec 2026: a chat on Ultra1, set to "use up to 90%", ran to 99%. Every turn after the cap was
+  // begun by a sub-agent's report, and the agents still running held the move at each turn's end.
+  it('waits a short grace for them, then stops them at the cap, moves, and tells the agent on the next account', async () => {
+    const h = start({ capGraceMs: 1500 });
+    const max3 = await demoAccount(h.app, 'Max3', 'light');
+    const ultra3 = await demoAccount(h.app, 'Ultra3', 'light');
+    await h.app.call('provider.limits', { provider: 'demo', force: true });
+    await h.app.call('app.setSettings', { patch: { accountCaps: { [`demo:${max3.id}`]: { weekly: 70 } } } });
+    const snap = await h.app.call('session.create', { provider: 'demo', cwd: h.cwd, accountId: max3.id, mode: 'bypassPermissions' });
+    const rt = h.app.runtime(snap.session.id);
+    await h.app.call('session.send', { sessionId: rt.id, text: 'hi' });
+    await until(() => rt.meta.status === 'idle' && rt.items.some((i) => i.type === 'text'), 'first answer');
+    rt.add<UserItem>({ type: 'user', text: 'audit two parts in the background', state: 'sent' });
+    for (let i = 1; i <= 2; i++) rt.add<ToolItem>(agentStep(i));
+    expect(rt.meta.background).toBe(2);
+    // Max3's week climbs past the cap while they work (74% against 70%).
+    await setProfile(h.app, max3, 'Max3', 'near');
+    h.sent.length = 0;
+    // Within the grace the agents hold the move: the next message still goes out on Max3.
+    await h.app.call('session.send', { sessionId: rt.id, text: 'how far are they?' });
+    await until(() => rt.meta.status === 'idle' && h.sent.length === 1, 'the answer on Max3');
+    expect(h.sent[0].account).toBe(max3.id);
+    expect(rt.meta.accountId).toBe(max3.id);
+    expect(rt.meta.background).toBe(2);
+    // The grace is over: they stop at the cap, the chat moves, and the agent hears of them there.
+    await until(() => rt.meta.accountId === ultra3.id, 'the move after the grace', 8000);
+    expect(notices(rt.items).some((n) => n.text === 'Moved to Ultra3: Max3 reached its 70% cap')).toBe(true);
+    expect(rt.meta.background).toBe(0);
+    for (const id of ['toolu_1', 'toolu_2']) expect(rt.get<ToolItem>(id)!.result!.agent).toMatchObject({ background: 'stopped', limit: { window: '70% weekly limit' } });
+    expect(agentLine(rt.get<ToolItem>('toolu_1')!, 0)).toMatchObject({ state: 'Stopped', why: expect.stringMatching(/^70% weekly limit reached/) });
+    await until(() => h.sent.some((s) => s.account === ultra3.id), 'the agent told on Ultra3', 8000);
+    const told = h.sent.find((s) => s.account === ultra3.id)!.text;
+    for (let i = 1; i <= 2; i++) expect(told).toContain(`Audit part ${i}`);
+    // Nothing more went out on the account past its cap.
+    expect(h.sent.filter((s) => s.account === max3.id)).toHaveLength(1);
+  });
+});
 
 describe('seven background agents refused at a limit with the turn ended', { timeout: 20_000 }, () => {
   it('rechecks continue-at-limit after the background stop', async () => {

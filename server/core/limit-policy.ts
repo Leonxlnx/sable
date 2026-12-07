@@ -209,6 +209,20 @@ export function capReached(limits: RateLimit[] | undefined, cap: AccountCap | un
   return undefined;
 }
 
+/**
+ * How long background work may hold a move off an account past its cap. A cap is the person's own
+ * limit: after this, what still runs stops there as at a plan limit and the chat moves. Without it a
+ * chat whose sub-agents kept reporting never rested, and on 7 Dec 2026 one ran an account set to 90%
+ * up to 99%.
+ */
+export const CAP_GRACE_MS = 5 * 60_000;
+
+/** The window a step stopped at a cap names ("90% weekly limit", "Weekly · Fable"), as `limitTitle` words it. */
+export function capStopWindow(r: CapReached): string {
+  if (r.kind === 'model') return r.label;
+  return `${r.cap}% ${r.kind === 'session' ? '5-hour' : 'weekly'} limit`;
+}
+
 /** The line in the chat when a session moves (or cannot): "Ultra1 reached its 95% cap". */
 export function capReason(name: string, r: CapReached): string {
   if (r.kind === 'model') return `${name} used up ${r.label}`;

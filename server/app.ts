@@ -68,7 +68,7 @@ import { chatRecord } from './core/state-recovery';
 import { DiskCache } from './core/cache';
 import { amended, isGuess } from './core/caps-guess';
 import { isLight, recentStart, RECENT_TURNS, sessionPatchForJson, SNAPSHOT_THRESHOLD, snapshotEnd, snapshotPage } from './core/trim';
-import { BACKGROUND_LIMIT_SETTLE_MS, backgroundLimitDue, capReached, capReason, creditsKey, decideAtLimit, dueResets, hasCap, heldMove, limitStoppedAgents, nextResetAlert, readingShowsRoom, RETURN_AT_START_MS, RETURN_RECHECK_MS, returnRetryMs, returnsAtStart, returnTarget, runningOnCredits } from './core/limit-policy';
+import { BACKGROUND_LIMIT_SETTLE_MS, backgroundLimitDue, CAP_GRACE_MS, capReached, capReason, capStopWindow, creditsKey, decideAtLimit, dueResets, hasCap, heldMove, limitStoppedAgents, nextResetAlert, readingShowsRoom, RETURN_AT_START_MS, RETURN_RECHECK_MS, returnRetryMs, returnsAtStart, returnTarget, runningOnCredits } from './core/limit-policy';
 import { rankAccount } from '../shared/use-first';
 import { defaultChatsRoot, makeChatFolder, removeEmptyChatFolder } from './core/chats';
 import { speedFor, startSpeedFor } from '../shared/speed';
@@ -219,6 +219,12 @@ interface MoveOptions {
    * when the chat rests): work it loses wakes the agent on the new account, as for any move Sable decides.
    */
   sable?: boolean;
+  /**
+   * A move off an account past its cap whose grace for background work is over: what still runs
+   * stops at the cap as at a plan limit (steps say this window), and work the close takes with it
+   * (a command, a wake-up) is named to the agent on the next account.
+   */
+  capStop?: { window: string; resetsAt?: number };
 }
 
 /** A message's words and pictures as a send or a queue edit takes them: words a string, pictures a list or nothing. */
@@ -248,6 +254,8 @@ export interface AppOptions {
   compactTimeoutMs?: number;
   /** How long a limit met by background work waits for the next refusal, and at most (`core/limit-policy.ts`; tests shorten them). */
   backgroundLimitMs?: { settle: number; max: number };
+  /** Tests: how long background work may hold a move off an account past its cap (`CAP_GRACE_MS`). */
+  capGraceMs?: number;
   /** Tests: when the returns chats still owe are looked at after a start (`RETURN_AT_START_MS`). */
   returnAtStartMs?: { first: number; gap: number };
   /** Tests: how tracked work's processes are looked at (`core/track.ts`; default: the system's own answers). */
@@ -377,6 +385,12 @@ export class App {
   private loginTimeoutMs: number;
   private compactTimeoutMs: number;
   private backgroundLimitMs?: { settle: number; max: number };
+  private capGraceMs: number;
+  /**
+   * Per chat past its account's cap whose move background work holds: since when (per account and
+   * window), and the timer that looks again once the grace is over (`moveOffCap`).
+   */
+  private capHeld = new Map<string, { key: string; since: number; timer?: NodeJS.Timeout }>();
   /** Chats compacting on the account they leave, before a move: their compaction turn ends here, not in `afterTurn`. */
   private compacting = new Map<string, (error?: string) => void>();
   /** Chats moving to another account right now: a message sent meanwhile waits in the queue (`queuedWhileMoving`). */
@@ -617,6 +631,7 @@ export class App {
     this.loginTimeoutMs = opts.loginTimeoutMs ?? LOGIN_TIMEOUT_MS;
     this.compactTimeoutMs = opts.compactTimeoutMs ?? COMPACT_TIMEOUT_MS;
     this.backgroundLimitMs = opts.backgroundLimitMs;
+    this.capGraceMs = opts.capGraceMs ?? CAP_GRACE_MS;
     this.store = new Store(opts.home, (session, id) => this.sessions.get(session)?.get(id));
     this.tracker = new WorkTracker({ session: id => this.sessions.get(id), log: (...args) => this.log(...args) }, opts.trackProbe);
     this.self = new SelfControl({
@@ -3576,29 +3591,63 @@ export class App {
     const model = this.chatModel(rt);
     const known = await this.knownLimits(provider);
     const reached = capReached(known.get(from)?.limits, this.capOf(provider, from), model);
-    if (!reached) return;
+    if (!reached) return this.releaseCapHold(rt);
     // The next account in the person's order, never an API key (a cap does not start paying per token).
     const next = await this.nextAccount(provider, from, { rt, byCap: true }).catch(() => undefined);
     // Never mid-turn: a turn that started meanwhile runs on, and its end checks again.
     if (this.limitPending(rt) || rt.turnActive || (rt.meta.accountId ?? DEFAULT_ACCOUNT) !== from || this.sessions.get(rt.id) !== rt) return;
     const name = this.accountLabel(provider, from);
     if (!next) {
+      this.releaseCapHold(rt);
       const key = `${rt.id}:${from}:${reached.kind}:${reached.resetsAt ?? ''}`;
       if (this.capWarned.has(key)) return;
       this.capWarned.add(key);
       rt.notice('info', capReason(name, reached), 'No other account is under its cap, so this chat stays here');
       return;
     }
-    // Sable's own move, which can wait: never under work that still runs in the process it would
-    // close (a sub-agent, a young command); the end of that work looks again (`restMoves`).
-    if (this.holdsMove(this.workOf(rt, true))) return this.recheckWhenFree(rt);
+    // Sable's own move, which can wait a little: never at once under work that still runs in the
+    // process it would close (a sub-agent, a young command, a wake-up due). The end of that work
+    // looks again (`restMoves`); after the grace what runs stops at the cap as at a plan limit and
+    // the chat moves, so a chat its sub-agents keep waking cannot run on past the cap.
+    let stopAt: { window: string; resetsAt?: number } | undefined;
+    const work = this.workOf(rt, true);
+    if (this.holdsMove(work)) {
+      if (work.turn) return this.recheckWhenFree(rt);
+      const key = `${from}:${reached.kind}:${reached.resetsAt ?? ''}`;
+      const held = this.capHeld.get(rt.id);
+      const since = held?.key === key ? held.since : Date.now();
+      const left = since + this.capGraceMs - Date.now();
+      if (left > 0) {
+        if (held?.key !== key || !held.timer) {
+          clearTimeout(held?.timer);
+          const timer = setTimeout(() => {
+            const own = this.capHeld.get(rt.id);
+            if (own?.timer === timer) own.timer = undefined;
+            this.restMoves(rt);
+          }, left + 50);
+          timer.unref?.();
+          this.capHeld.set(rt.id, { key, since, timer });
+        }
+        return this.recheckWhenFree(rt);
+      }
+      stopAt = { window: capStopWindow(reached), ...(reached.resetsAt ? { resetsAt: reached.resetsAt } : {}) };
+    }
     const label = this.accountLabel(provider, next);
     try {
       // What the move leaves behind (where it goes back, where new chats start) only once it happened.
-      await this.switchAccount(rt, next, { line: `Moved to ${label}: ${capReason(name, reached)}`, waits: true, limitReturn: { at: reached.resetsAt } });
+      await this.switchAccount(rt, next, { line: `Moved to ${label}: ${capReason(name, reached)}`, waits: true, capStop: stopAt, limitReturn: { at: reached.resetsAt } });
+      if ((rt.meta.accountId ?? DEFAULT_ACCOUNT) !== from) this.releaseCapHold(rt);
     } catch (err) {
       this.autoMoveFailed(rt, err, `Could not move to ${label}`);
     }
+  }
+
+  /** The chat is no longer held past a cap (it moved, the window reset, it closed): its grace is forgotten. */
+  private releaseCapHold(rt: SessionRuntime) {
+    const held = this.capHeld.get(rt.id);
+    if (!held) return;
+    clearTimeout(held.timer);
+    this.capHeld.delete(rt.id);
   }
 
   /**
@@ -4203,6 +4252,7 @@ export class App {
     this.returnTimers.delete(rt.id);
     clearTimeout(this.workTimers.get(rt.id));
     this.workTimers.delete(rt.id);
+    this.releaseCapHold(rt);
     this.scheduleLossWake(rt);
   }
 
@@ -5144,13 +5194,15 @@ export class App {
     // One transition at a time, never under work (review wave 8, #10; D-moves).
     await this.settleLiveTurn(rt);
     live();
-    this.refuseBusy(rt, opts.waits);
+    // Past a cap with its grace over, background work does not hold the move: it stops below.
+    const stopsWork = !!opts.capStop;
+    this.refuseBusy(rt, opts.waits, false, stopsWork);
     // A message already on its way to the agent goes first (D6): the move never closes the process it
     // is being handed to. Then everything is looked at again (it has usually begun a turn).
     if (this.dispatching.has(rt.id)) {
       await this.untilDispatched(rt);
       live();
-      this.refuseBusy(rt, opts.waits, true);
+      this.refuseBusy(rt, opts.waits, true, stopsWork);
     }
     // At a limit (the notice's move, by itself or by the click): what still runs works on the account
     // at its limit and is refused with its next request, so it stops at the limit and the chat moves.
@@ -5167,8 +5219,10 @@ export class App {
     let moving = false;
     const attempt: MoveAttempt = { stops, live, compacted: false, remote: false, sourceClosed: false, lostSteps: [] };
     try {
-      if (atLimit?.limit && rt.items.some((i) => worksInBackground(i) && !this.unstoppable.get(rt.id)?.has(i.id)) && (rt.meta.accountId ?? DEFAULT_ACCOUNT) !== accountId && !this.moving.has(rt.id)) {
-        await this.stopLiveBackground(rt, atLimit.limit, !!opts.automatic);
+      // Past a cap whose grace is over, the same: what runs stops at the cap the person set.
+      const stopAt = atLimit?.limit ?? opts.capStop;
+      if (stopAt && rt.items.some((i) => worksInBackground(i) && !this.unstoppable.get(rt.id)?.has(i.id)) && (rt.meta.accountId ?? DEFAULT_ACCOUNT) !== accountId && !this.moving.has(rt.id)) {
+        await this.stopLiveBackground(rt, stopAt, !!opts.automatic || !!opts.capStop);
         live();
         // A turn began while they were stopped (a notification woke the agent): the move waits for
         // that turn's end, which is refused at the limit too and decides again (D2).
@@ -5182,7 +5236,7 @@ export class App {
         return { ok: true, carried: 'none' };
       }
       // Anything that began while the background work was stopped (another move, a message): one at a time.
-      this.refuseBusy(rt, opts.waits, true);
+      this.refuseBusy(rt, opts.waits, true, stopsWork);
       if (opts.retry && requested !== this.openLimit(rt, opts.refusalId)?.id) throw new NotNow('The refusal was already handled.');
       this.moving.add(rt.id);
       // The header's account menu shows the move for as long as it runs (D8).
@@ -5248,19 +5302,20 @@ export class App {
    * held while sub-agents work or a young background command runs; one the person asks for, or one at
    * a limit, goes ahead beside commands, which are lost with the process (the switch line names them).
    */
-  private refuseBusy(rt: SessionRuntime, waits = false, sent = false) {
+  private refuseBusy(rt: SessionRuntime, waits = false, sent = false, stopsWork = false) {
     const w = this.workOf(rt, waits);
     if (w.turn) throw new NotNow('The agent is still working. Stop it first.');
     if (this.moving.has(rt.id)) throw new NotNow('This chat is moving to another account already.');
     if (this.opening.has(rt.id) || this.delivering.has(rt.id)) throw new NotNow('The agent is still starting. Move when it is ready.');
     if (this.switching.has(rt.id)) throw new NotNow('This chat is switching agent. Move when it is done.');
     if (sent && this.dispatching.has(rt.id)) throw new NotNow('A message is on its way to the agent. Move once it is sent.');
-    if (waits) this.checkWaitable(rt, w);
+    if (waits) this.checkWaitable(rt, w, stopsWork);
   }
 
-  private checkWaitable(rt: SessionRuntime, w: ChatWork) {
+  /** `stopsWork`: a move past a cap whose grace is over, where background work stops instead of holding it. */
+  private checkWaitable(rt: SessionRuntime, w: ChatWork, stopsWork = false) {
     if (this.limitPending(rt)) throw new NotNow('The move waits for the plan limit decision.');
-    if (this.holdsMove(w)) throw new NotNow(w.agents ? 'Background work is still running in this chat. It moves once that is done.' : 'A background command is still running in this chat. It moves once that is done.');
+    if (!stopsWork && this.holdsMove(w)) throw new NotNow(w.agents ? 'Background work is still running in this chat. It moves once that is done.' : 'A background command is still running in this chat. It moves once that is done.');
   }
 
   /** Per chat, sends past their own checks and on their way to the agent (`deliverNow`): no move or agent switch begins under one. */
@@ -5668,7 +5723,7 @@ export class App {
     const check = () => {
       live();
       const work = this.workOf(rt, opts.waits);
-      if (opts.waits) this.checkWaitable(rt, work);
+      if (opts.waits) this.checkWaitable(rt, work, !!opts.capStop);
       if (work.turn) throw new NotNow('The agent is still working. Stop it first.');
       return work;
     };
