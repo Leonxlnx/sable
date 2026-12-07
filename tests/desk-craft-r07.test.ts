@@ -40,9 +40,9 @@ describe('the Worked line', () => {
     expect(view.indexOf('className="work-end-caret"')).toBeGreaterThan(view.indexOf('className="work-changes num"'));
   });
 
-  it('one bracket per checkpoint: a note ends its guide at its words, the next checkpoint starts at its line', () => {
-    expect(rule(css, '.tg > .fold-text.nest::before')).toContain('bottom: 12px');
-    expect(rule(css, '.tg > .fold-text.nest + .fold-run.nest::before')).toContain('top: 19px');
+  it('one guide down the opened turn (round 17: the brackets per checkpoint read as a dashed rule)', () => {
+    expect(css).not.toContain('.tg > .fold-text.nest::before {');
+    expect(css).not.toContain('.tg > .fold-text.nest + .fold-run.nest::before {');
     const first = rule(css, '.tg > .fold-run > .collapse-inner > .seg-work > .tl-fold.nest::before');
     expect(first).toContain("content: ''");
     expect(first).toContain('left: calc(var(--gutter) + 5px)');

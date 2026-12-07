@@ -877,7 +877,11 @@ function WorkHead({ mode, run, from, until, cap, first, seg, turn, open, onToggl
   );
 }
 
-/** "Worked 45s · 5 steps": one closed checkpoint, opening to its steps. */
+/**
+ * "Worked 45s · 5 steps": one closed checkpoint, opening to its steps. One level in, in an opened turn, the word
+ * goes (`.work-word`, timeline.css: "6s · 2 commands", a tone under the turn's own line), so the turn's summary
+ * and its checkpoints are told apart at a glance; the element is the same from the live line to the fold.
+ */
 function RunLine({ run, from, until, cap, open, onToggle, landed }: { run: StepsChunk; from: string | null; until: string | null; cap?: string; open: boolean; onToggle?: () => void; landed: boolean }) {
   const { sessionId } = useTimeline();
   const { span, thought, noun, thoughtSpan } = useMemo(() => {
@@ -892,7 +896,18 @@ function RunLine({ run, from, until, cap, open, onToggle, landed }: { run: Steps
   return (
     <div className="work-head" data-landed={landed || undefined}>
       <button type="button" className="work-line" aria-expanded={open} onClick={onToggle}>
-        <span className="work-label num">{thought ? (mused ? `Thought for ${mused}` : 'Thought') : took ? `Worked ${took}` : 'Worked'}</span>
+        <span className="work-label num">
+          {thought ? (
+            mused ? `Thought for ${mused}` : 'Thought'
+          ) : took ? (
+            <>
+              <span className="work-word">Worked </span>
+              {took}
+            </>
+          ) : (
+            'Worked'
+          )}
+        </span>
         {run.count > 0 && <span className="work-time num">{plural(run.count, noun)}</span>}
         <Icon name="caret-right" size={10} className="row-caret" />
       </button>

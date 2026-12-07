@@ -82,11 +82,12 @@ it('renders the stopped checkpoint, the resumed live clock and the opened Worked
   };
   state.sessions[''].status = 'running';
   const taken = render();
-  expect(taken).toContain('Worked 45s');
+  // A closed checkpoint's word stands in a span of its own (`.work-word`), hidden one level in (round 17).
+  expect(taken).toContain('<span class="work-word">Worked </span>45s');
   expect(taken.slice(taken.indexOf('role="status"'))).not.toContain('work-time num');
   rows.push({ type: 'notice', id: 'info', ts: 50_000, variant: 'info', text: 'Mode changed' },
     { type: 'thinking', id: 'h', ts: 150_000, text: 'Thinking', streaming: true });
-  expect(render()).toMatch(/Worked 45s.*role="status".*work-time num">8s</);
+  expect(render()).toMatch(/Worked <\/span>45s.*role="status".*work-time num">8s</);
   rows.push({ type: 'text', id: 'a', ts: 159_000, text: 'Here is the answer.', streaming: false },
     { type: 'turn', id: 'r', ts: 160_000, durationMs: 11_000 });
   state.sessions[''].status = 'idle';
@@ -94,7 +95,7 @@ it('renders the stopped checkpoint, the resumed live clock and the opened Worked
   try {
     const opened = render();
     expect(opened).toContain('Worked 56s');
-    expect(opened).toContain('Worked 45s');
+    expect(opened).toContain('<span class="work-word">Worked </span>45s');
     expect(opened).toContain('Thought for 10s');
   } finally {
     state.open = false;

@@ -898,6 +898,17 @@ button.bg-line:active .bg-line-text {
   color: var(--text-3);
 }
 
+/* A checkpoint one level in is the quiet tail of the turn's line ("6s · 2 commands", the desktop's round 17):
+   no second "Worked", its time a tone under the turn's own line. */
+:is(.tp, .tp-in)[data-nest] .work-word {
+  display: none;
+}
+
+:is(.tp, .tp-in)[data-nest] .work:not([data-live]) .work-title {
+  font-weight: var(--w-regular, 400);
+  color: var(--text-3);
+}
+
 /* live: the checkpoint's time reads first, its steps a step quieter (two equal dim figures read as three things) */
 .work[data-live] .work-meta {
   color: var(--text-2);

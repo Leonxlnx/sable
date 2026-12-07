@@ -677,7 +677,18 @@ function RunLine({ sid, run, from, until, cap, open, onToggle, landed }: { sid: 
   return (
     <div className="work" data-landed={landed || undefined} data-open={open || undefined}>
       <button type="button" className="work-line" aria-expanded={open} onClick={onToggle}>
-        <span className="work-title">{workedLabel(thought, took, mused)}</span>
+        {/* One level in, in an opened turn, the word goes (`.work-word`, chat.css; the desktop's rule, round 17):
+            "6s · 2 commands" under the turn's own "Worked 22s · 9 steps". */}
+        <span className="work-title">
+          {!thought && took ? (
+            <>
+              <span className="work-word">Worked </span>
+              {took}
+            </>
+          ) : (
+            workedLabel(thought, took, mused)
+          )}
+        </span>
         {run.count > 0 && <span className="work-meta num">{plural(run.count, noun)}</span>}
         <Icon name="caretDown" size={12} weight="bold" className="work-caret" />
       </button>

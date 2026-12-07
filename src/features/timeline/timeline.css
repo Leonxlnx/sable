@@ -2357,18 +2357,10 @@ button:hover > .row-caret {
   pointer-events: none;
 }
 
-/* One bracket per checkpoint: its guide runs from its own line through its steps to the end of the
-   note that closed it, and the next checkpoint's begins at that one's line. One guide down the whole
-   opened block put a later checkpoint's line ("Worked 5s") inside the bracket of the one before, and
-   left the first checkpoint's line above its own. The lines' words start 7 px into their row, a note's
-   last words end 12 px above its box's foot (its 8 px of padding and the line's own leading). */
-.tg > .fold-text.nest::before {
-  bottom: 12px;
-}
-
-.tg > .fold-text.nest + .fold-run.nest::before {
-  top: 19px;
-}
+/* One guide down the whole opened block (round 17): each nested piece draws its length of it, end to end,
+   so the opened turn reads as one container. One bracket per checkpoint, cut 12 px above a note's foot and
+   19 px into the next line, read as a dashed rule (r27 X-steps); the checkpoints' lines are told apart by
+   their words now (".work-word" below), not by a gap in the rule. */
 
 /* The first checkpoint's line stands inside the turn's own line, which draws no guide: it draws its
    length (its row), and its opened steps (`.tl-steps.nest` above) and its note carry it on. */
@@ -2393,6 +2385,21 @@ button:hover > .row-caret {
    start; at 18 it crowded the line. */
 .tg > :is(.fold-line, .fold-run) ~ .fold-text:not(.nest) > .collapse-inner > .tl-item[data-t='text'] .md > :is(h1, h2, h3):first-child {
   margin-top: 4px;
+}
+
+/* A checkpoint one level in is the quiet tail of the turn's line: "6s · 2 commands", no second "Worked"
+   (four in 200 px, r27 X-steps and X-error), a tone under the turn's own line at rest and when opened. */
+.fold-run.nest .work-word {
+  display: none;
+}
+
+.fold-run.nest .work-line {
+  color: var(--text-4);
+}
+
+.fold-run.nest .work-line:not([data-static]):hover,
+.fold-run.nest .tl-work[data-open] .work-line {
+  color: var(--text-3);
 }
 
 /* A checkpoint's line belongs to the note under it: more air above it than below. */
