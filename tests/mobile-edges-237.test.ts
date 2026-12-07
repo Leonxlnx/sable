@@ -48,15 +48,14 @@ describe('the prompt bar', () => {
     expect(mode).not.toContain('box-shadow');
     expect(rule(css, '.tool-key')).toContain('box-shadow: var(--press-up);');
   });
-  it('over the keyboard the pane stands 12 px clear, and the light beside it goes into ink at its lower edge', () => {
+  it('over the keyboard the pane stands 12 px clear, and the light runs on to the keys (cook r13: no ink under the pane)', () => {
     expect(src('styles/base.css')).toContain('--pane-lift: calc(var(--kb) + var(--sab) + 12px - var(--pane-foot));');
     const css = src('styles/chat.css');
-    const ink = rule(css, '.chat-foot::before');
-    // r06: the ink starts at the pane's lower edge, so a band of the light stays behind the pane's lower half
-    expect(ink).toContain('background: linear-gradient(rgb(7 7 8 / 0), var(--bg) 10px);');
-    expect(ink).toContain('height: calc(var(--pane-lift) + var(--pane-foot) + 8px);');
-    expect(css).toMatch(/:root\[data-kb\] \.chat-foot::before \{\n  opacity: 1;/);
+    // critic r20 P04: the page's ink from the pane's lower edge to the keys was a black band that cut the light off
+    expect(css).not.toContain('.chat-foot::before');
     expect(css).not.toContain('.composer[data-focus]::before');
+    // the field rides up with the pane, so its foot stands at the keys
+    expect(rule(css, '.chat > .field')).toContain('translate: 0 calc(-1 * var(--pane-lift));');
   });
   it('the foot band is held level under the bar: no hot core', () => {
     // r05: no lean to the focus at all; the side fade is lib/haze.ts (tests/mobile-design-r05.test.ts). What the

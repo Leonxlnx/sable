@@ -33,8 +33,6 @@ const band = (await import(/* @vite-ignore */ BAND)) as {
   INK_SOLID: number;
   INDICATOR_H: number;
   INDICATOR_KEEP: number;
-  KB_CLEAR: number;
-  SIDE_FALL: number;
   inkRows: (band: { rise: number; ink?: boolean } | undefined, cell: number) => number;
   bandInk: (y: number, cutRow: number, inkRise: number) => number;
   paneCells: (px: number, py: number, pane: Pane | null, width: number, height: number, keyboard?: boolean) => number;
@@ -174,24 +172,21 @@ describe('the bar screens\' cells against the pane', () => {
   const pane = { left: 10, right: 402, top: 771, bottom: 883 };
   const mid = (pane.top + pane.bottom) / 2;
 
-  it('beside the pane: none above its mid height, fuller toward its lower corners, the same both sides', () => {
+  // cook r13: the pane carves nothing any more (critic r20: a dark box round the pane with a straight top and a one-cell
+  // column at its sides on a tablet, and a black band between the pane and the keys). Beside it, over it and with the
+  // keyboard up the cells are the light's own; only the home indicator thins them.
+  it('beside the pane: the light's own cells at every height, the same both sides', () => {
     for (const x of [2, 6]) {
-      expect(band.paneCells(x, mid - 10, pane, W, H)).toBe(0);
-      expect(band.paneCells(x, pane.top, pane, W, H)).toBe(0);
-      const a = band.paneCells(x, mid + 20, pane, W, H);
-      const b = band.paneCells(x, pane.bottom - 4, pane, W, H);
-      expect(b).toBeGreaterThan(a);
-      expect(band.paneCells(W - x, mid + 20, pane, W, H)).toBeCloseTo(a, 9);
-      expect(band.paneCells(W - x, pane.bottom - 4, pane, W, H)).toBeCloseTo(b, 9);
+      for (const y of [pane.top, mid - 10, mid + 20, pane.bottom - 4]) {
+        expect(band.paneCells(x, y, pane, W, H)).toBe(1);
+        expect(band.paneCells(W - x, y, pane, W, H)).toBe(1);
+      }
     }
   });
 
-  it('on a tablet the cells beside the pane fall off toward the screen\'s edges', () => {
+  it('on a tablet the pane leaves no box round itself: the same share near it and far from it', () => {
     const tab = { left: 100, right: 720, top: 1040, bottom: 1140 };
-    const near = band.paneCells(90, 1110, tab, 820, 1180);
-    const far = band.paneCells(10, 1110, tab, 820, 1180);
-    expect(near).toBeGreaterThan(far);
-    expect(band.paneCells(810, 1110, tab, 820, 1180)).toBeCloseTo(far, 9);
+    for (const y of [1030, 1060, 1110]) expect(band.paneCells(90, y, tab, 820, 1180)).toBe(band.paneCells(10, y, tab, 820, 1180));
   });
 
   it('under the home indicator the cells stay thin; off the middle they do not', () => {
@@ -202,10 +197,10 @@ describe('the bar screens\' cells against the pane', () => {
     expect(band.paneCells(W / 2, H - band.INDICATOR_H - 30, null, W, H)).toBe(1);
   });
 
-  it('with the keyboard up: nothing under the pane, and beside it the cells end over its lower edge', () => {
-    expect(band.paneCells(W / 2, pane.bottom + 4, pane, W, H, true)).toBe(0);
-    expect(band.paneCells(4, pane.bottom - band.KB_CLEAR + 1, pane, W, H, true)).toBe(0);
-    expect(band.paneCells(4, pane.bottom - 30, pane, W, H, true)).toBeGreaterThan(0);
+  it('with the keyboard up the light runs on to the keys: under the pane and beside it (cook r13)', () => {
+    expect(band.paneCells(W / 2, pane.bottom + 4, pane, W, H, true)).toBe(1);
+    expect(band.paneCells(4, pane.bottom - 2, pane, W, H, true)).toBe(1);
+    expect(band.paneCells(4, pane.bottom - 30, pane, W, H, true)).toBe(1);
   });
 });
 

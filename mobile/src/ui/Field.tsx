@@ -2,8 +2,8 @@ import { createContext, useContext, useEffect, useRef } from 'react';
 import type { ProviderId } from '@shared/protocol';
 import { onScreen, onScreenChange } from '@m/lib/screen';
 import { onSaver, saver } from '@m/lib/saver';
-import { across, acrossTint, BEAT_OVER_WORDS, hazeAt, hazeRise, hazeRiseUp, reach, SHEET_LIGHT_UP, sheetCells, sheetTint, side } from '@m/lib/haze';
-import { bandCell, bandInk, bandLight, beatCell, freeCell, freeReach, FREE_GAP, groundCover, groundMix, inkRows, litRows, paneCells, underlight, type PaneBox } from '@m/lib/band';
+import { across, acrossTint, BEAT_OVER_WORDS, hazeAt, hazeRise, hazeRiseUp, reach, SHEET_CELLS_UP, SHEET_LIGHT_UP, sheetCells, sheetTint, side } from '@m/lib/haze';
+import { bandCell, bandInk, bandLight, beatCell, featherGain, freeCell, freeReach, freeTint, freeVisible, FREE_GAP, rimCell, groundCover, groundMix, inkRows, litRows, paneCells, underlight, type PaneBox } from '@m/lib/band';
 import { keyboardLift, onKeyboard } from '@m/lib/keyboard';
 import { ridgeFree, ridgeImage, ridgeStep, ridgeThreshold, seedOf, type RidgeImage } from '@m/lib/ridge';
 
@@ -369,6 +369,9 @@ export function Field({
     // review r08 #3: the free cells end at the foot's first row, not at the bar: what stands in the foot over the bar
     // (the queue tray's bare words, the "more queued" line) has no cell behind it. CSS px over the bar's top edge.
     let freeFloor = 0;
+    // cook r13: how far the foot's rows stand over the bar (CSS px; 0: none, the bar is the foot's first row). While any
+    // stand there (the queue tray's words, a waiting line) the light's cells do not rise over the bar.
+    let footOver = 0;
     // review r08 #7: the content's end, its scroller and the foot are found once (`hookFree`), never per scroll
     let freeAt: HTMLElement | null = null;
     let freeSc: HTMLElement | null = null;
@@ -407,6 +410,7 @@ export function Field({
       }
       // (and the cells' own gap under it, as under the content's end: none stands on the tray's words)
       freeFloor = stop < barNow - 1 ? Math.ceil(barNow - stop) + FREE_GAP : 0;
+      footOver = stop < barNow - 4 ? Math.ceil(barNow - stop) : 0;
       const barTop = barNow - liftAhead(c.top - host.getBoundingClientRect().top);
       return Math.max(0, Math.floor(barTop - el.getBoundingClientRect().top));
     };
@@ -625,13 +629,29 @@ export function Field({
       const inkRise = inkRows(live.current.band, CELL);
       // Where the light thins out no cell is lit (a band's tail is longer: more of it is tint alone).
       const tail = !glow ? 0 : live.current.band ? 0.1 : 0.045;
-      const cellRow = live.current.band ? cutRow + Math.round((live.current.band.rise - (live.current.band.cells ?? 0)) / CELL) : 0;
+      // The bar's top row (the free cells' origin) and the row the band's own cells start in: cook r13, `cells` px over the
+      // bar, so the light passes behind the glass and stands a little over it (not while the foot holds rows over the bar:
+      // no cell behind the queue tray's words, review r08 #3).
+      const barRow = live.current.band ? cutRow + Math.round(live.current.band.rise / CELL) : 0;
+      const cellsUp = live.current.band?.cells && footOver <= 0 ? live.current.band.cells : 0;
+      const cellRow = live.current.band ? cutRow + Math.round((live.current.band.rise - cellsUp) / CELL) : 0;
+      const riseUp = live.current.band?.rise ?? 0;
       const clearIn = CLEAR_RAMP / CELL;
       const dissolve = !!live.current.band || live.current.fine;
       // r08: how far over the foot's first row the free cells reach now (CSS px; 0: none), and from how far over the bar
       const freeTop = freeWander.length ? freeReach(freePx - freeFloor, box.height, liftNow) : 0;
       // review r08 #7: their rows are drawn only while they reach somewhere, and once more as they go (to clear them)
-      const freeRow = freeTop > 0 ? Math.max(0, Math.floor(cellRow - (freeFloor + freeTop) / CELL) - 1) : cutRow;
+      const freeRow = freeTop > 0 ? Math.max(0, Math.floor(barRow - (freeFloor + freeTop) / CELL) - 1) : cutRow;
+      // cook r13: the light's top at a column (px over the bar's top edge): the band's own cells, or the free cells where
+      // they reach higher. A cell over the bar is drawn at `featherGain` of its colour by how far up it stands.
+      // (the free cells' top where they can still stand, `freeVisible`: their highest cells are the dimmest)
+      const freeVis = freeTop > 0 ? freeVisible(liftNow) : 0;
+      const topAt = (x: number) => Math.max(cellsUp, freeTop > 0 ? freeFloor + freeTop * freeWander[x] * freeVis : 0);
+      const gainAt = (x: number, y: number) => {
+        const up = (barRow - y - 0.5) * CELL;
+        const top = up > 0 ? topAt(x) : 0;
+        return top > 0 ? featherGain(Math.min(1, up / top)) : 1;
+      };
       const freeFromNow = Math.min(freeRow, freeDrawn, cutRow);
       freeDrawn = freeRow;
       const drawn: [number, number][] = all ? [[0, rows]] : freeFromNow < cutRow && !(lit.length && lit[0][0] <= freeFromNow) ? [[freeFromNow, cutRow], ...lit] : lit;
@@ -645,17 +665,29 @@ export function Field({
         if (!stage && y < cutRow) {
           // r08: the free ink over the bar: the band's sparse cells rise into it (lib/band.ts `freeCell`)
           if (freeTop > 0 && live.current.band) {
-            const up = (cellRow - y - 0.5) * CELL - freeFloor;
+            const up = (barRow - y - 0.5) * CELL - freeFloor;
+            const tint = stops[0];
             for (let x = 0, i = y * cols; x < cols; x++, i++) {
-              const kf = up >= 0 && up < freeTop * freeWander[x] ? freeCell(up, freeTop * freeWander[x], liftNow, sideCells[i] * (0.55 + 0.9 * flow[i]) * (0.8 + 0.4 * Math.sin((x / cols) * 9 + flow[i] * 5.4 + y * 0.03 - t * 0.3)), ridgeThreshold(x, y)) : 0;
+              const reachX = freeTop * freeWander[x];
+              const kf = up >= 0 && up < reachX ? freeCell(up, reachX, liftNow, sideCells[i] * (0.55 + 0.9 * flow[i]) * (0.8 + 0.4 * Math.sin((x / cols) * 9 + flow[i] * 5.4 + y * 0.03 - t * 0.3)), ridgeThreshold(x, y)) : 0;
               if (!kf) {
-                data[i * 4 + 3] = 0;
+                // cook r13: the free ink's own glow under its cells (lib/band.ts `freeTint`), dithered per cell
+                const a = freeTint(up + freeFloor, reachX + freeFloor, liftNow, riseUp) * tintCols[x] * 255 + BAYER[(y & 3) * 4 + (x & 3)] - 0.5;
+                if (a < 1) {
+                  data[i * 4 + 3] = 0;
+                  continue;
+                }
+                data[i * 4] = tint[0];
+                data[i * 4 + 1] = tint[1];
+                data[i * 4 + 2] = tint[2];
+                data[i * 4 + 3] = a;
                 continue;
               }
               const c = stops[kf - 1];
-              data[i * 4] = c[0];
-              data[i * 4 + 1] = c[1];
-              data[i * 4 + 2] = c[2];
+              const g = gainAt(x, y);
+              data[i * 4] = INK[0] + (c[0] - INK[0]) * g;
+              data[i * 4 + 1] = INK[1] + (c[1] - INK[1]) * g;
+              data[i * 4 + 2] = INK[2] + (c[2] - INK[2]) * g;
               data[i * 4 + 3] = 255;
             }
             continue;
@@ -740,10 +772,12 @@ export function Field({
             k = top && stage && stage.cells === false ? 0 : bandCell(y, cellRow + (topOff.length ? topOff[x] : 0), level, beatHere);
           }
           // r08: over the bar's top edge, where the band lights no cell of its own, the free cells go on down to it
-          if (k <= 0 && freeTop > 0 && y < cellRow + (topOff.length ? topOff[x] : 0) && (cellRow - y - 0.5) * CELL >= freeFloor) {
-            const up = Math.max(0, (cellRow - y - 0.5) * CELL - freeFloor);
+          if (k <= 0 && freeTop > 0 && y < barRow + (topOff.length ? topOff[x] : 0) && (barRow - y - 0.5) * CELL >= freeFloor) {
+            const up = Math.max(0, (barRow - y - 0.5) * CELL - freeFloor);
             k = freeCell(up, freeTop * freeWander[x], liftNow, sideCells[i] * (0.55 + 0.9 * flow[i]) * (0.8 + 0.4 * Math.sin((x / cols) * 9 + flow[i] * 5.4 + y * 0.03 - t * 0.3)), thr);
           }
+          // cook r13: the light's own cells rising over the bar (lib/band.ts `rimCell`), where its band lit none
+          if (k <= 0 && cellsUp > 0 && y < barRow && y >= cellRow) k = rimCell((barRow - y - 0.5) * CELL, cellsUp, sideCells[i] * (0.55 + 0.9 * flow[i]), thr);
           if (k <= 0) {
             // No cell here (too dark, or between the streaks): the underlight alone. The same light before its
             // currents, as a tint of the deepest step (dithered per cell: no rings at 8 bits). In a band the
@@ -768,9 +802,11 @@ export function Field({
             continue;
           }
           const c = (top ? topStops : stops)[k - 1];
-          data[i * 4] = c[0];
-          data[i * 4 + 1] = c[1];
-          data[i * 4 + 2] = c[2];
+          // (cook r13: over the bar the light's cells dim as they rise: its top is feathered, never a row of loose cells)
+          const g = y < barRow && !stage ? gainAt(x, y) : 1;
+          data[i * 4] = INK[0] + (c[0] - INK[0]) * g;
+          data[i * 4 + 1] = INK[1] + (c[1] - INK[1]) * g;
+          data[i * 4 + 2] = INK[2] + (c[2] - INK[2]) * g;
           data[i * 4 + 3] = 255;
         }
       }
@@ -1220,7 +1256,8 @@ export function SheetLight({ fallback }: { fallback: Palette }) {
           const px = (x + 0.5) * CELL;
           const cell = sheetCells(up, px, width) * (0.5 + noise2(px / 37 + 1.7, (y * CELL) / 29 + 4.1)) > ridgeThreshold(x, y);
           const c = stops[0];
-          const a = cell ? 255 : sheetTint(up, px, width) * 255 + BAYER[(y & 3) * 4 + (x & 3)] - 0.5;
+          // (cook r13: its cells dim as they rise, so the strip's top is a feather, never a ragged row of loose cells)
+          const a = cell ? 255 * featherGain(Math.max(0, up) / SHEET_CELLS_UP) : sheetTint(up, px, width) * 255 + BAYER[(y & 3) * 4 + (x & 3)] - 0.5;
           if (a < 1) continue;
           d[i] = c[0];
           d[i + 1] = c[1];

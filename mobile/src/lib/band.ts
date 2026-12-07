@@ -18,7 +18,12 @@ export const INK_SOLID = 10;
  * r07: the ink fades over 48 px and is whole for the last 10 (`inkRows`); the conversation's own room under its last
  * turn keeps the newest line above it (chat.css `.thread-content`).
  */
-export const CHAT_BAND = { rise: 58, haze: true } as const;
+/*
+ * cook r13: the light's own cells rise `cells` px over the bar's top edge (where the ink is whole or nine tenths), so the
+ * field passes behind the glass and stands a little over it, feathered (`featherGain`), never a strip under the pane or
+ * a row of cells stuck on its rim. Not while the foot holds rows over the bar (the queue tray's words): Field.tsx.
+ */
+export const CHAT_BAND = { rise: 58, haze: true, cells: 36 } as const;
 /**
  * How many rows the band's ink takes to come in: its rise less `INK_SOLID`, 48 px at the most (0: a band with no
  * ink). r07: a whole line's height and more, on an ease (`bandInk`), so a line cut by the solid ink stands there at
@@ -114,46 +119,70 @@ export function litRows(base: ArrayLike<number>, cols: number, rows: number, ink
 }
 
 /**
- * r07 of the design run: where the band's cells may stand against the prompt bar's pane, as a share (0..1) of the
- * light's cells at a point (`px`, `py`, CSS px in the field's own box, `width` x `height`, whose bottom is the
- * screen's). The tint under them is not touched: this shapes the grain only.
+ * Where the band's cells may stand, as a share (0..1) of the light's cells at a point (`px`, `py`, CSS px in the
+ * field's own box, `width` x `height`, whose bottom is the screen's). The tint under them is not touched: this shapes
+ * the grain only.
  *
- * - Beside the pane (outside its left and right edge) the cells climb from its lower corners no higher than its
- *   mid height, thinning as they rise: a dotted column up a narrow margin read as a border drawn round the pane.
- *   The farther from the pane, the lower they reach (`SIDE_FALL` px out, only under it), so a tablet's wide
- *   margins fall off toward the screen's edges instead of standing as two flat-topped blocks.
  * - Under the home indicator (the last `INDICATOR_H` px, the middle of the width) at most `INDICATOR_KEEP` of the
  *   cells remain: the field's fullest cells never lie under the system's bar; the light peaks off the middle.
- * - With the keyboard up (`keyboard`) the keyboard cuts the field just under the pane: no cell under the pane's
- *   lower edge, and beside it the cells end `KB_CLEAR` px over that edge (never a strip cut flat by the keys).
+ * - cook r13: the pane carves nothing. The light passes behind the glass as on the desktop: beside the pane, over it and
+ *   with the keyboard up down to the keys (r07 kept the cells beside the pane under its mid height and none under it
+ *   over the keyboard: on a tablet that was a dark box round the pane with a straight top and a one-cell column at its
+ *   sides, critic r20, and a black band between the pane and the keys). `pane` is kept for the callers' shape.
  */
 export const INDICATOR_H = 48;
 export const INDICATOR_HALF = 92;
 export const INDICATOR_KEEP = 0.55;
-export const SIDE_FALL = 170;
-export const KB_CLEAR = 10;
 const sm = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 export type PaneBox = { left: number; right: number; top: number; bottom: number };
-export function paneCells(px: number, py: number, pane: PaneBox | null, width: number, height: number, keyboard = false): number {
-  let k = 1;
-  if (!keyboard) {
-    const up = height - py;
-    const dx = Math.abs(px - width / 2) / INDICATOR_HALF;
-    const low = 1 - sm((up - INDICATOR_H) / 24);
-    k *= 1 - (1 - INDICATOR_KEEP) * sm(1 - dx) * low;
-  }
-  if (!pane || pane.right <= pane.left || pane.bottom <= pane.top) return k;
-  const out = px < pane.left ? pane.left - px : px > pane.right ? px - pane.right : 0;
-  const end = keyboard ? pane.bottom - KB_CLEAR : pane.bottom;
-  if (out > 0) {
-    const mid = (pane.top + pane.bottom) / 2;
-    // how high the cells reach here: the pane's mid height beside it, its lower edge SIDE_FALL px out
-    const reachTop = mid + (pane.bottom - mid) * Math.min(1, out / SIDE_FALL);
-    const span = Math.max(8, pane.bottom + (keyboard ? 0 : 28) - reachTop);
-    k *= sm((py - reachTop) / span);
-  }
-  if (keyboard) k *= 1 - sm((py - (end - 12)) / 12);
-  return k;
+export function paneCells(px: number, py: number, _pane: PaneBox | null, width: number, height: number, keyboard = false): number {
+  if (keyboard) return 1;
+  const up = height - py;
+  const dx = Math.abs(px - width / 2) / INDICATOR_HALF;
+  const low = 1 - sm((up - INDICATOR_H) / 24);
+  return 1 - (1 - INDICATOR_KEEP) * sm(1 - dx) * low;
+}
+
+/**
+ * cook r13: the light's top is feathered by strength as well as by density. A cell over the bar's top edge is drawn at
+ * `featherGain(t)` of its colour (the rest is the page's ink), `t` how far up the light it stands at that column (0 the
+ * bar's top edge, 1 the light's top): whole at the bar, `FEATHER_LOW` at the top, on an ease. Thin cells at full
+ * colour read as loose cells over black (critic r20: "a pixel histogram, not a soft light"); dimmed as they thin, the top
+ * goes into the ink as light does.
+ */
+export const FEATHER_LOW = 0.26;
+export function featherGain(t: number): number {
+  return 1 - (1 - FEATHER_LOW) * sm(t);
+}
+
+/**
+ * cook r13: the light's own cells over the bar (`CHAT_BAND.cells` px of them, where the band's ink is whole or nine
+ * tenths): the band's light itself is under its tail there and lit none, so the field stopped at the pane's rim. A cell
+ * `up` px over the bar's top edge, the rise `reach` px tall: fullest at the bar (`RIM_FULL`, the band's own fullness),
+ * thinning to nothing at the top with no floor (no ragged edge: the top cells are few and `featherGain` dims them), times
+ * the grain there (`grain`, about 0..1.5), against the cell's threshold `thr` (0..1). 0 none, else the palette's step.
+ */
+export const RIM_FULL = 0.42;
+export function rimCell(up: number, reach: number, grain: number, thr: number): 0 | 1 | 2 {
+  if (reach <= 0 || up >= reach) return 0;
+  const t = Math.max(0, up) / reach;
+  const d = RIM_FULL * (1 - t) ** 1.4 * grain;
+  return d > thr ? (thr < d * 0.05 && t < 0.25 ? 2 : 1) : 0;
+}
+
+/**
+ * cook r13: the free ink's own tint (a cover of the palette's deepest step, 0..1) `up` px over the bar's top edge, the
+ * free cells reaching `reach` px there: the light the cells stand in, so their top fades into a glow and never stops on
+ * plain black. It comes in over `TINT_IN` px above the band's own ink (`from`, its rise: below that the band's ink is the
+ * ground and carries the haze), and thins to nothing at the reach. Low: it is seen through no scrim.
+ */
+export const FREE_TINT = 0.09;
+export const FREE_TINT_LIVE = 0.13;
+export const TINT_IN = 40;
+export function freeTint(up: number, reach: number, lift: number, from: number): number {
+  if (reach <= 0 || up >= reach || up <= from) return 0;
+  const k = 1 - up / reach;
+  return (FREE_TINT + (FREE_TINT_LIVE - FREE_TINT) * lift) * k ** 1.6 * sm((up - from) / TINT_IN);
 }
 
 /**
@@ -196,6 +225,18 @@ export function freeReach(free: number, height: number, lift = 0): number {
  * only low): its density falls from `FREE_FULL` at the bar to nothing at `reach`, times the grain there (`grain`,
  * about 0..1.5: the side fade and the currents), against the cell's threshold `thr` (0..1).
  */
+/**
+ * cook r13: how far up its reach the free cells can stand at all (0..1) with an even grain: above it their density is
+ * under the floor. The light's top for `featherGain` (Field.tsx), so the highest cells are the dimmest ones: at rest
+ * they end some 60% up their reach, while a turn runs almost at it.
+ */
+export function freeVisible(lift: number): number {
+  const full = FREE_FULL + (FREE_FULL_LIVE - FREE_FULL) * lift;
+  const fall = FREE_FALL + (FREE_FALL_LIVE - FREE_FALL) * lift;
+  const floor = FREE_FLOOR * (1 - 0.5 * lift);
+  return 1 - (floor / full) ** (1 / fall);
+}
+
 export function freeCell(up: number, reach: number, lift: number, grain: number, thr: number): 0 | 1 | 2 {
   if (reach <= 0 || up >= reach) return 0;
   const t = Math.max(0, up) / reach;
