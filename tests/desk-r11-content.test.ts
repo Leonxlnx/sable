@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import type { TimelineItem, ToolItem } from '@shared/protocol';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import type { NoticeItem, TimelineItem, ToolItem } from '@shared/protocol';
+import { useStore } from '@/state/store';
+import { TimelineCtx } from '@/features/timeline/ctx';
+import { ToolView } from '@/features/timeline/Tool';
+import { Notice } from '@/features/timeline/Notice';
+import { WidgetView } from '@/features/genui/WidgetBlock';
 import { noticeLevel } from '@shared/notice';
 import { WIDGET_NOT_SHOWN, WIDGET_REDRAWN, widgetRedrawn } from '@shared/widget';
 import { ownsTitle } from '@/features/genui/partial';
@@ -12,7 +19,7 @@ import { DASHBOARD_WIDGET, picturesWidget, REPORT_WIDGET, STEP_CARDS_WIDGET } fr
 /**
  * Desk round 11, item 5 (the critic of r16): what a conversation's content says is what happened. A widget
  * drawn again says so above the widget it became; a widget with a heading of its own has no second title in
- * its head; a notification run has one row of acts and one time; a retry wears the warning's mark; a Demo
+ * its head; a retry wears the warning's mark; a Demo
  * widget's figures are ivory with only their signs coloured.
  */
 const read = (p: string) => readFileSync(resolve(__dirname, '..', p), 'utf8').replace(/\r\n/g, '\n');
@@ -44,11 +51,20 @@ describe('a widget drawn again', () => {
     expect(rowText(items.w1 as ToolItem, '/', '/').verb).toBe(WIDGET_NOT_SHOWN);
   });
 
-  it('the step row asks for it only for a failed widget call', () => {
-    const tool = read('src/features/timeline/Tool.tsx');
-    expect(tool).toContain("const failedWidget = item.kind === 'widget' && widgetFailed(item);");
-    expect(tool).toContain('if (!failedWidget) return false;');
-    expect(tool).toContain('const t = rowText(item, cwd, home, redrawn);');
+  it('the step row of the failed call says so, rendered over the chat’s items', () => {
+    const data = useStore.getState().data;
+    const roots = ['w1', 't1', 'w2'];
+    useStore.setState({ data: { ...data, s1: { ...(data.s1 ?? {}), loaded: true, items: items as never, rev: 1, roots, children: Object.create(null), permissions: [], questions: [], todos: [], queue: [] } as never } });
+    const row = (item: ToolItem) => renderToStaticMarkup(createElement(TimelineCtx.Provider, { value: { sessionId: 's1', cwd: '/', home: '/', live: { current: false }, stuck: { current: true }, scrolled: { current: 0 } } }, createElement(ToolView, { item })));
+    try {
+      expect(row(items.w1 as ToolItem)).toContain(WIDGET_REDRAWN);
+      expect(row(items.w1 as ToolItem)).not.toContain(WIDGET_NOT_SHOWN);
+      // Nothing after it: still not shown.
+      useStore.setState({ data: { ...useStore.getState().data, s1: { ...useStore.getState().data.s1, roots: ['w1'], rev: 2 } } });
+      expect(row(items.w1 as ToolItem)).toContain(WIDGET_NOT_SHOWN);
+    } finally {
+      useStore.setState({ data });
+    }
   });
 });
 
@@ -69,19 +85,23 @@ describe('a widget’s own title', () => {
   });
 
   it('its head on hover then shows no label over it; the name stays the toolbar’s', () => {
-    const view = read('src/features/genui/WidgetBlock.tsx');
-    expect(view).toContain('const titled = useMemo(() => final && ownsTitle(code), [final, code]);');
-    expect(view).toContain('<span className="gw-title truncate">{titled ? null : name}</span>');
-    expect(view).toContain("aria-label={name || 'Widget'}");
+    const head = (code: string, final = true) => renderToStaticMarkup(createElement(WidgetView, { cacheKey: 'k', title: 'Renders', code, final }));
+    const own = head(picturesWidget('renders'));
+    expect(own).toContain('<span class="gw-title truncate"></span>');
+    expect(own).toContain('aria-label="Renders"');
+    // A widget with no heading of its own keeps its name in the head; one still streaming too.
+    expect(head('<p>Three renders</p>')).toContain('<span class="gw-title truncate">Renders</span>');
+    expect(head(picturesWidget('renders'), false)).toContain('<span class="gw-title truncate">Renders</span>');
   });
 });
 
 describe('a retry is a warning', () => {
   it('its line wears the warning’s amber mark, never the grey glyph of a step that passed', () => {
     expect(noticeLevel({ variant: 'retry', text: 'API overloaded · retrying in 2s (attempt 1 of 10)' })).toBe('warn');
-    const notice = read('src/features/timeline/Notice.tsx');
-    expect(notice).toContain("const warns = noticeLevel(item) === 'warn';");
-    expect(notice).toContain("<Icon name={warns ? MARK.warn : (ICON[item.variant] ?? 'info')} size={13} />");
+    const line = (item: Partial<NoticeItem>) => renderToStaticMarkup(createElement(Notice, { item: { id: 'n', type: 'notice', ts: 1, ...item } as NoticeItem }));
+    const retry = line({ variant: 'retry', text: 'API overloaded · retrying in 2s (attempt 1 of 10)' });
+    expect(retry).toContain('data-icon="warning"');
+    expect(retry).not.toContain('data-icon="refresh"');
     expect(rule(read('src/features/timeline/timeline.css'), ".notice[data-level='warn'] .notice-label svg")).toContain('color: var(--amber)');
   });
 });

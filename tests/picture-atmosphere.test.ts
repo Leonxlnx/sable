@@ -1,18 +1,20 @@
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Field, SPOT_PICTURE_FLOOR, type Look } from '../src/art/field';
-import { GROUND_IMAGE_AIR, GROUND_IMAGE_CALM, GROUND_IMAGE_DEPTH, GROUND_IMAGE_FEATHER, GROUND_IMAGE_FEATHER_MIN, groundColumn, pictureFeather, READING_COLUMN } from '../src/art/ground';
-import { FOOT_AWAY, FOOT_NEAR, footCover, headCover, HEAD_FADE, LINE_AIR } from '../src/features/timeline/whole-edges';
+import { GROUND_COLUMN, GROUND_IMAGE_AIR, GROUND_IMAGE_CALM, GROUND_IMAGE_DEPTH, GROUND_IMAGE_FEATHER, GROUND_IMAGE_FEATHER_MIN, GROUND_IMAGE_LEVEL, groundColumn, pictureFeather, READING_COLUMN } from '../src/art/ground';
 
 /**
  * Round 11, one atmosphere: a picture in a chat is one picture across the stage, not a lit frame round a black
  * tunnel (r16: the stage's sides at 32-42 of 255, the column at 13). It passes behind the column at a little
  * under half its light, comes up beside it through a feather that is done by the flank's middle (so the outer
  * part of a flank is never brighter than its middle), and body text over it is full ivory, so it keeps its
- * contrast. Home over a picture keeps its Reach but never goes to black at an edge; the sheet's rim is drawn
- * over the picture as a light hairline. And the conversation's fades end on whole lines at rest.
+ * contrast, and the secondary words step up with it (review r11 S5). Home over a picture keeps its Reach but
+ * never goes to black at an edge; the sheet's rim is drawn over the picture as a light hairline. (The fades'
+ * whole-line covers: tests/whole-edges.test.ts; the markdown tones through the cascade: picture-md-cascade.test.ts.)
  */
 
+/** The grey the fake picture is drawn in (0..255): an even mid grey, or a bright one for the column's worst case. */
+let grey = 90;
 class FakeCanvas {
   constructor(public width: number, public height: number) {}
   getContext() {
@@ -20,7 +22,7 @@ class FakeCanvas {
       imageSmoothingQuality: 'low',
       drawImage() {},
       // One even grey: whatever the field draws darker or lighter is the field's, not the picture's.
-      getImageData: (_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4).fill(90) }),
+      getImageData: (_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4).fill(grey) }),
     };
   }
 }
@@ -115,18 +117,68 @@ describe('a picture’s feather fits the stage’s flank', () => {
 
 describe('the text keeps its contrast over the picture', () => {
   const lin = (c: number) => ((c /= 255) <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
-  const L = (r: number, g: number, b: number) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
-  it('an answer’s body text is full ivory over a picture', () => {
-    const css = readFileSync(new URL('../src/features/timeline/timeline.css', import.meta.url), 'utf8');
-    expect(css).toMatch(/:root\[data-picture\] \.tl-content \.md \{\s*--md-fg: var\(--text\);/);
-    const tokens = readFileSync(new URL('../src/styles/tokens.css', import.meta.url), 'utf8');
-    expect(tokens).toContain('--text: #f2f1ee;');
-    // What that buys: the ground behind the text measured in r16 (L 0.0043 under --md-fg, 14.6:1) may rise to
-    // L 0.0115 under full ivory at the same contrast; r17 measures 0.006 to 0.008 at 1440.
-    const mdfg = L(226, 224, 218);
-    const ivory = L(242, 241, 238);
-    const before = (mdfg + 0.05) / (0.0043 + 0.05);
-    expect((ivory + 0.05) / (0.0115 + 0.05)).toBeGreaterThanOrEqual(before - 0.05);
+  const L = ([r, g, b]: number[]) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  const contrast = (fg: number, bg: number) => (fg + 0.05) / (bg + 0.05);
+  const tokens = readFileSync(new URL('../src/styles/tokens.css', import.meta.url), 'utf8');
+  const hex = (name: string) => {
+    const h = new RegExp(`${name}: #([0-9a-f]{6});`).exec(tokens)![1];
+    return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
+  };
+  /** A `color-mix(in srgb, var(--a) p%, var(--b))` token, mixed as the browser mixes it (srgb, by channel). */
+  const mixed = (name: string) => {
+    const m = new RegExp(`${name}: color-mix\\(in srgb, var\\((--[\\w-]+)\\) (\\d+)%, var\\((--[\\w-]+)\\)\\);`).exec(tokens)!;
+    const a = hex(m[1]);
+    const b = hex(m[3]);
+    const p = Number(m[2]) / 100;
+    return a.map((v, i) => v * p + b[i] * (1 - p));
+  };
+
+  // The column's light under a bright picture, shaded by the field itself: 0.3.4's ground (a tenth of the picture
+  // behind the column, at home's level) against this one's (GROUND_IMAGE_DEPTH, at GROUND_IMAGE_LEVEL of home's).
+  const W = 1440;
+  const H = 900;
+  const aspect = W / H;
+  const columnLight = (depth: number, gain: number) => {
+    const col = [READING_COLUMN + 2 * 40, GROUND_IMAGE_FEATHER, depth, 190, 0.6];
+    const look: Look = { variant: 'streaks', palette: 'mint', focus: [0.5, 0.5], gain, speed: 0, seed: 3.7, full: true, react: 0, spot: [0.5, 0.542, 1], imageSides: GROUND_IMAGE_CALM, imageColour: true, column: [col[0] / 2 / H, col[1] / H, col[2], col[3] / H, col[4]] };
+    const f = new Field(look);
+    f.setImage(picture);
+    for (let t = 0; t <= 3000; t += 50) f.step(look, t, aspect);
+    // The column's right part (where r16 and r17 D02-owner measured its brightest spot), its upper two thirds.
+    let s = 0;
+    let n = 0;
+    for (let i = 0; i <= 8; i++)
+      for (let j = 0; j <= 20; j++) {
+        f.shade(aspect / 2 + 0.12 + (0.14 * i) / 8, 0.2 + (0.45 * j) / 20, out);
+        s += out[3];
+        n++;
+      }
+    return s / n;
+  };
+
+  it('the secondary words over a picture keep at least 0.3.4’s contrast on the column’s brightest ground', () => {
+    grey = 230;
+    let ratio: number;
+    try {
+      ratio = columnLight(GROUND_IMAGE_DEPTH, GROUND_IMAGE_LEVEL) / columnLight(0.9, 1);
+    } finally {
+      grey = 90;
+    }
+    // More of the picture reaches the column now, by about the measured step (r16 to r17 D02-owner: the picture's
+    // part of the brightest column spot went from L 0.0012 to 0.0036 over the sheet's own 0.0028).
+    expect(ratio).toBeGreaterThan(1.5);
+    const INK = 0.0028;
+    const then = 0.004;
+    const now = INK + (then - INK) * Math.max(ratio, 3);
+    for (const [tone, lift] of [['--text-3', '--text-3-lift'], ['--text-2', '--text-2-lift']] as const) {
+      const before = contrast(L(hex(tone)), then);
+      expect(contrast(L(mixed(lift)), now), tone).toBeGreaterThanOrEqual(before);
+      // A step, not a new tone: still under the next tone up.
+      expect(L(mixed(lift))).toBeLessThan(L(tone === '--text-3' ? hex('--text-2') : hex('--text')));
+    }
+    // The body: full ivory over the picture keeps the contrast the softer body had on 0.3.4's ground.
+    const body = L(hex('--text-2')) * 0.14 + L(hex('--text')) * 0.86;
+    expect(contrast(L(hex('--text')), now)).toBeGreaterThanOrEqual(contrast(body, then) - 0.05);
   });
 });
 
@@ -163,45 +215,29 @@ describe('home over a picture and the sheet’s rim', () => {
     expect(css).toMatch(/:root\[data-picture\] \.stage::before,\s*:root\[data-picture\] \.stage::after \{\s*border-color:/);
   });
 
-  it('a pattern’s light beside a chat’s column rises toward the top on both sides alike (the wide flanks leaned right)', () => {
-    const src = readFileSync(new URL('../src/art/field.ts', import.meta.url), 'utf8');
-    expect(src).toContain('const corner = (this.colD > 0 ? 0.5 : px / this.aspect) * 0.55 + (1 - py) * 0.45;');
-  });
-});
-
-describe('the conversation’s fades end on whole lines', () => {
-  it('under the bar a line the fade cuts is covered whole; one clear of it is left', () => {
-    const edge = 60;
-    expect(headCover(edge, null)).toBe(0);
-    // A line whose lower half stands in the fade: covered to its lower edge and a little air.
-    expect(headCover(edge, { top: edge - 9, bottom: edge + 8 })).toBe(Math.ceil(8 - 2) + LINE_AIR);
-    // Only its descenders in the fade (X-agent's tails): covered too.
-    expect(headCover(edge, { top: edge - 14, bottom: edge + 4 })).toBeGreaterThan(0);
-    // Wholly under the fade, or wholly above it: left alone.
-    expect(headCover(edge, { top: edge + HEAD_FADE, bottom: edge + HEAD_FADE + 17 })).toBe(0);
-    expect(headCover(edge, { top: edge - 30, bottom: edge + 1 })).toBe(0);
-    // A tall block is no line.
-    expect(headCover(edge, { top: edge - 100, bottom: edge + 40 })).toBe(0);
-  });
-
-  it('above the dock the line the fade would cut is covered from its upper edge', () => {
-    const pane = 800;
-    // "Request flow" at a third of its ink over "Jump to latest": in the away fade (50 to 90 px above the pane).
-    const line = { top: pane - 82, bottom: pane - 64 };
-    expect(footCover(pane, FOOT_AWAY, line)).toBe(Math.ceil(pane - FOOT_AWAY.solid - line.top) + LINE_AIR);
-    // Wholly in the solid ink, or wholly above the fade: nothing more.
-    expect(footCover(pane, FOOT_AWAY, { top: pane - 45, bottom: pane - 28 })).toBe(0);
-    expect(footCover(pane, FOOT_AWAY, { top: pane - 120, bottom: pane - 95 })).toBe(0);
-    // Short of the end the fade is 28 px: a diff's row in it is covered from its top.
-    expect(footCover(pane, FOOT_NEAR, { top: pane - 20, bottom: pane - 4 })).toBe(Math.ceil(pane - FOOT_NEAR.solid - (pane - 20)) + LINE_AIR);
-  });
-
-  it('the fades read the covers from custom properties: nothing is measured in a frame', () => {
-    const css = readFileSync(new URL('../src/features/timeline/timeline.css', import.meta.url), 'utf8');
-    expect(css).toContain('linear-gradient(to bottom, var(--sheet) calc(2px + var(--tl-head, 0px)), transparent)');
-    expect(css).toContain('var(--sheet) calc(50px + var(--tl-foot-x, 0px))');
-    expect(css).toContain('var(--sheet) calc(3px + var(--tl-foot-x, 0px))');
-    const src = readFileSync(new URL('../src/features/timeline/whole-edges.ts', import.meta.url), 'utf8');
-    expect(src).not.toContain('requestAnimationFrame');
+  it('a pattern’s light beside a chat’s column is the same on both sides (the wide flanks leaned right)', () => {
+    // A 1920 x 1080 window: the field over both flanks of the column, mirrored, over several seeds.
+    const W = 1920;
+    const H = 1080;
+    const aspect = W / H;
+    const col = GROUND_COLUMN;
+    let left = 0;
+    let right = 0;
+    for (const seed of [1.3, 2.9, 3.7, 5.1, 7.7, 9.2]) {
+      const look: Look = { variant: 'streaks', palette: 'mint', focus: [0.5, 0.5], gain: 1, speed: 0, seed, full: true, react: 0, spot: null, upper: 0.58, column: [col[0] / 2 / H, col[1] / H, col[2], col[3] / H, col[4]] };
+      const f = new Field(look);
+      for (let t = 0; t <= 1000; t += 50) f.step(look, t, aspect);
+      for (let i = 0; i <= 10; i++)
+        for (let j = 0; j <= 20; j++) {
+          const dx = 0.05 + (0.35 * i) / 10;
+          const y = 0.15 + (0.45 * j) / 20;
+          f.shade(dx, y, out);
+          left += out[3];
+          f.shade(aspect - dx, y, out);
+          right += out[3];
+        }
+    }
+    expect(right / left).toBeGreaterThan(0.85);
+    expect(right / left).toBeLessThan(1.15);
   });
 });

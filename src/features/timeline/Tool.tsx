@@ -124,14 +124,17 @@ function useDevServer(item: ToolItem) {
 function ToolRow({ item }: { item: ToolItem }) {
   const { cwd, home, sessionId } = useTimeline();
   // A widget call that showed nothing, drawn again by a later call of the same title in its turn: its step
-  // says so (one scan of the turn after it, and only for such a rare row; every other row reads false).
+  // says so (one scan of the turn after it, and only for such a rare row; every other row reads false). Read
+  // again only when the chat's items change (`rev`), never on every store commit.
   const failedWidget = item.kind === 'widget' && widgetFailed(item);
-  const redrawn = useStore((s) => {
+  const rev = useStore((s) => (failedWidget ? s.data[sessionId]?.rev : undefined));
+  const redrawn = useMemo(() => {
     if (!failedWidget) return false;
-    const d = s.data[sessionId];
+    const d = useStore.getState().data[sessionId];
     const list = d && (item.parentId ? d.children[item.parentId] : d.roots);
     return !!list && widgetRedrawn(list, d.items, item.id);
-  });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [failedWidget, rev, sessionId, item.id, item.parentId]);
   const [choice, setChoice] = useState<boolean | null>(null);
   const expandable = hasDetails(item);
   const open = expandable && (choice ?? autoOpen(item));
