@@ -171,6 +171,20 @@ export function rimCell(up: number, reach: number, grain: number, thr: number): 
 }
 
 /**
+ * cook r13: how high the light's own cells rise over the bar (CSS px, at most `cells`) with the content's end `end` px
+ * over the bar's top edge (negative: under it; Infinity: no content followed). Never over a line: with the end over the
+ * bar they stop `FREE_GAP` under it, as the free cells do, and with the end under the bar (a reader further up, or the
+ * conversation's last lines for the length of a keyboard's glide: review r08 #2) there are none; the light stays beside,
+ * behind and under the pane.
+ */
+export function rimReach(cells: number, end: number): number {
+  // (as the free cells, `freeReach`: under FREE_MIN px of room nothing; a content that jumps under the bar in a keyboard's
+  // first frame then finds no cell drawn just under its last line)
+  const room = end - FREE_GAP;
+  return room >= FREE_MIN ? Math.min(cells, room) : 0;
+}
+
+/**
  * cook r13: the free ink's own tint (a cover of the palette's deepest step, 0..1) `up` px over the bar's top edge, the
  * free cells reaching `reach` px there: the light the cells stand in, so their top fades into a glow and never stops on
  * plain black. It comes in over `TINT_IN` px above the band's own ink (`from`, its rise: below that the band's ink is the

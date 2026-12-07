@@ -3,7 +3,7 @@ import type { ProviderId } from '@shared/protocol';
 import { onScreen, onScreenChange } from '@m/lib/screen';
 import { onSaver, saver } from '@m/lib/saver';
 import { across, acrossTint, BEAT_OVER_WORDS, hazeAt, hazeRise, hazeRiseUp, reach, SHEET_CELLS_UP, SHEET_LIGHT_UP, sheetCells, sheetTint, side } from '@m/lib/haze';
-import { bandCell, bandInk, bandLight, beatCell, featherGain, freeCell, freeReach, freeTint, freeVisible, FREE_GAP, rimCell, groundCover, groundMix, inkRows, litRows, paneCells, underlight, type PaneBox } from '@m/lib/band';
+import { bandCell, bandInk, bandLight, beatCell, featherGain, freeCell, freeReach, freeTint, freeVisible, FREE_GAP, rimCell, rimReach, groundCover, groundMix, inkRows, litRows, paneCells, underlight, type PaneBox } from '@m/lib/band';
 import { keyboardLift, onKeyboard } from '@m/lib/keyboard';
 import { ridgeFree, ridgeImage, ridgeStep, ridgeThreshold, seedOf, type RidgeImage } from '@m/lib/ridge';
 
@@ -372,6 +372,12 @@ export function Field({
     // cook r13: how far the foot's rows stand over the bar (CSS px; 0: none, the bar is the foot's first row). While any
     // stand there (the queue tray's words, a waiting line) the light's cells do not rise over the bar.
     let footOver = 0;
+    // cook r13: where the content's end stands over the bar's top edge (CSS px, under it negative; no content: Infinity),
+    // for how high the light's own cells may rise (lib/band.ts `rimReach`)
+    let freeEnd = Infinity;
+    // (the rows the light's own cells rose last frame: a scroll that changes them draws again)
+    let rimDrawn = 0;
+    const rimRows = () => (live.current.band?.cells && footOver <= 0 ? Math.round(rimReach(live.current.band.cells, freeEnd) / CELL) : 0);
     // review r08 #7: the content's end, its scroller and the foot are found once (`hookFree`), never per scroll
     let freeAt: HTMLElement | null = null;
     let freeSc: HTMLElement | null = null;
@@ -395,7 +401,10 @@ export function Field({
     const freeOf = () => {
       const el = freeAt;
       const host = canvas.parentElement;
-      if (!el || !el.isConnected || !host || !freeSc || !live.current.band) return 0;
+      if (!el || !el.isConnected || !host || !freeSc || !live.current.band) {
+        freeEnd = Infinity;
+        return 0;
+      }
       // the bar's top edge where the canvas stands now (review r08 #2: not where the keyboard's lift will put it, nor
       // `--kb`, which is 12 px short of the field's own lift on a gesture phone)
       const c = canvas.getBoundingClientRect();
@@ -412,7 +421,8 @@ export function Field({
       freeFloor = stop < barNow - 1 ? Math.ceil(barNow - stop) + FREE_GAP : 0;
       footOver = stop < barNow - 4 ? Math.ceil(barNow - stop) : 0;
       const barTop = barNow - liftAhead(c.top - host.getBoundingClientRect().top);
-      return Math.max(0, Math.floor(barTop - el.getBoundingClientRect().top));
+      freeEnd = barTop - el.getBoundingClientRect().top;
+      return Math.max(0, Math.floor(freeEnd));
     };
     const clearOf = () => {
       const el = clearEl();
@@ -633,7 +643,8 @@ export function Field({
       // bar, so the light passes behind the glass and stands a little over it (not while the foot holds rows over the bar:
       // no cell behind the queue tray's words, review r08 #3).
       const barRow = live.current.band ? cutRow + Math.round(live.current.band.rise / CELL) : 0;
-      const cellsUp = live.current.band?.cells && footOver <= 0 ? live.current.band.cells : 0;
+      const cellsUp = live.current.band?.cells && footOver <= 0 ? rimReach(live.current.band.cells, freeEnd) : 0;
+      rimDrawn = Math.round(cellsUp / CELL);
       const cellRow = live.current.band ? cutRow + Math.round((live.current.band.rise - cellsUp) / CELL) : 0;
       const riseUp = live.current.band?.rise ?? 0;
       const clearIn = CLEAR_RAMP / CELL;
@@ -771,13 +782,18 @@ export function Field({
                 : 0;
             k = top && stage && stage.cells === false ? 0 : bandCell(y, cellRow + (topOff.length ? topOff[x] : 0), level, beatHere);
           }
-          // r08: over the bar's top edge, where the band lights no cell of its own, the free cells go on down to it
-          if (k <= 0 && freeTop > 0 && y < barRow + (topOff.length ? topOff[x] : 0) && (barRow - y - 0.5) * CELL >= freeFloor) {
-            const up = Math.max(0, (barRow - y - 0.5) * CELL - freeFloor);
+          // r08: over the bar's top edge, where the band lights no cell of its own, the free cells go on down to it.
+          // cook r13: and on beside and behind the pane at their fullest while no row stands over the bar, so their
+          // density meets the band's under the pane with no step at the bar's top (on a tablet the margins beside
+          // the pane stood sparser than the free ink over it, along a straight line)
+          const upBar = (barRow - y - 0.5) * CELL;
+          if (k <= 0 && freeTop > 0 && (upBar >= freeFloor || (freeFloor <= 0 && upBar < 0))) {
+            const up = Math.max(0, upBar - freeFloor);
             k = freeCell(up, freeTop * freeWander[x], liftNow, sideCells[i] * (0.55 + 0.9 * flow[i]) * (0.8 + 0.4 * Math.sin((x / cols) * 9 + flow[i] * 5.4 + y * 0.03 - t * 0.3)), thr);
           }
-          // cook r13: the light's own cells rising over the bar (lib/band.ts `rimCell`), where its band lit none
-          if (k <= 0 && cellsUp > 0 && y < barRow && y >= cellRow) k = rimCell((barRow - y - 0.5) * CELL, cellsUp, sideCells[i] * (0.55 + 0.9 * flow[i]), thr);
+          // cook r13: the light's own cells rising over the bar (lib/band.ts `rimCell`) where its band lit none, and
+          // under the bar's top at their fullest, for the same reason
+          if (k <= 0 && cellsUp > 0 && y >= cellRow) k = rimCell(Math.max(0, upBar), cellsUp, sideCells[i] * (0.55 + 0.9 * flow[i]), thr);
           if (k <= 0) {
             // No cell here (too dark, or between the streaks): the underlight alone. The same light before its
             // currents, as a tint of the deepest step (dithered per cell: no rings at 8 bits). In a band the
@@ -972,7 +988,7 @@ export function Field({
       }
       const floor = freeFloor;
       const f = freeOf();
-      if (f === freePx && floor === freeFloor) return;
+      if (f === freePx && floor === freeFloor && rimRows() === rimDrawn) return;
       freePx = f;
       if (live.current.hidden) return;
       draw();
@@ -983,7 +999,7 @@ export function Field({
     const onFreeScroll = () => {
       const floor = freeFloor;
       const f = freeOf();
-      if (f === freePx && floor === freeFloor) return;
+      if (f === freePx && floor === freeFloor && rimRows() === rimDrawn) return;
       freePx = f;
       kick();
     };
