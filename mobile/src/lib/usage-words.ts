@@ -30,7 +30,8 @@ export const usedWords = (pct: number) => (pct >= 100 ? 'used up' : `${pct}% use
 /** "resets in 3h 20m" within a day, "resets Tue 14:00" further out; undefined when no reset is ahead. */
 export function resetsText(resetsAt: number | undefined, now: number): string | undefined {
   if (!resetsAt || resetsAt <= now) return undefined;
-  return resetsAt - now < 86_400_000 ? `resets in ${resetIn(resetsAt, now)}` : `resets ${clock(resetsAt, now)}`;
+  // (cook r13: a zero part is left out, "resets in 2h", never "2h 0m": critic r20 wide P06b)
+  return resetsAt - now < 86_400_000 ? `resets in ${resetIn(resetsAt, now).replace(/ 0[mh]$/, '')}` : `resets ${clock(resetsAt, now)}`;
 }
 
 /** Amber near a cap, red at it: the only colours a limit uses, and only on its meter. */
@@ -41,20 +42,21 @@ export function windowLevel(l: RateLimit, now: number): 'amber' | 'red' | undefi
   return undefined;
 }
 
-/** One sentence about where the pace leads, or nothing (the desktop's paceText, lower case: it follows the reset). */
-export function paceText(l: RateLimit, p: LimitPace | undefined, now: number): { text: string; warn: boolean } | undefined {
-  if (!p || l.percent >= 100 || (l.resetsAt && l.resetsAt <= now)) return undefined;
-  if (p.fullAt) return { text: `runs out ${clock(p.fullAt, now)}`, warn: true };
-  if (p.perHour <= 0.01) return l.resetsAt ? { text: 'steady', warn: false } : undefined;
-  if (p.atReset !== undefined) return { text: `on pace for ${Math.round(p.atReset)}%`, warn: false };
-  return undefined;
-}
+/** "at 17:44" today, "Tue 03:40" or "17 Nov, 09:00" on another day: a moment inside a line (the desktop's `atClock`). */
+const atClock = (ts: number, now: number) => (sameDay(ts, now) ? `at ${timeOf(ts)}` : clock(ts, now));
 
-/** Where an even pace would stand now (0..1) when the window's length and reset are known: the pace mark on the meter. */
-export function evenPace(l: RateLimit, now: number): number | undefined {
-  if (!l.windowMins || !l.resetsAt || l.resetsAt <= now) return undefined;
-  const u = 1 - (l.resetsAt - now) / (l.windowMins * 60_000);
-  return u > 0.02 && u < 0.98 ? u : undefined;
+/**
+ * cook r13, the desktop's rule of 0.3.7 (src/features/usage/format.ts `windowLine`): the one line a window may carry,
+ * only what its meter, figure and reset do not say. A window on pace to run out before its reset says when (`warn`: the
+ * amber mark); a window used up says when it is free again. Nothing otherwise: where a calm pace leads, or an even
+ * pace's place on the meter, restates the meter (the phone's "on pace for 66%" and its tick are gone).
+ */
+export function windowLine(l: RateLimit, p: LimitPace | undefined, now: number): { text: string; warn: boolean } | undefined {
+  // A reset that has passed reads 0% on the meter until the agent reports the new window.
+  if (l.resetsAt && l.resetsAt <= now) return undefined;
+  if (l.percent >= 100) return l.resetsAt ? { text: `Free again ${atClock(l.resetsAt, now)}`, warn: false } : undefined;
+  if (p?.fullAt && p.fullAt > now && (!l.resetsAt || p.fullAt < l.resetsAt)) return { text: `On pace to run out ${atClock(p.fullAt, now)}`, warn: true };
+  return undefined;
 }
 
 /** The window an account is nearest its limit in (the one used most; among equals the later reset). */

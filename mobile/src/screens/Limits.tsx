@@ -11,7 +11,7 @@ import { nav } from '@m/lib/nav';
 import { veilFirst } from '@m/ui/screen-veil';
 import { getState, refreshLimits, useStore } from '@m/lib/store';
 import { useNow } from '@m/lib/useNow';
-import { clock, evenPace, paceText, resetsText, usedPercent, usedWords, windowLevel } from '@m/lib/usage-words';
+import { clock, resetsText, usedPercent, usedWords, windowLevel, windowLine } from '@m/lib/usage-words';
 import { Icon } from '@m/ui/icons';
 import { PROVIDER_NAME, ProviderMark } from '@m/ui/marks';
 import { Pull } from '@m/ui/Pull';
@@ -104,9 +104,10 @@ export async function readAll(force: boolean, onReading?: (keys: Set<string>) =>
  * (2.22, the desktop's switcher order), the one in use with the switcher's check, those signed out
  * as quiet rows after them; per
  * account each window as one exact row: its name and the share used ("62% used"), one thin meter that
- * fills as it is used (the dithered head; amber near the cap, red at it, the only colours), an even
- * pace's place as a tick on the meter, and under it when it resets and where the pace leads. One
- * gutter, the six type sizes, no cards inside the page. Pull to read every account again.
+ * fills as it is used (the dithered head; amber near the cap, red at it, the only colours), and under it
+ * when it resets and at most one line (cook r13, the desktop's `windowLine` of 0.3.7: on pace to run out
+ * at a time, with the amber mark, or free again at a time; no even pace's tick or words). One gutter,
+ * the six type sizes, no cards inside the page. Pull to read every account again.
  */
 export function LimitsScreen() {
   const now = useNow();
@@ -197,9 +198,8 @@ export function LimitsScreen() {
                         windows.map((w) => {
                           const pct = usedPercent(w, now);
                           const level = windowLevel(w, now);
-                          const pace = paceText(w, report?.pace?.[w.id], now);
-                          const reset = resetsText(w.resetsAt, now) ?? (w.resetsAt && w.resetsAt <= now ? `reset at ${clock(w.resetsAt, now)}` : pct === 0 ? 'starts with your next message' : undefined);
-                          const tick = evenPace(w, now);
+                          const line = windowLine(w, report?.pace?.[w.id], now);
+                          const reset = resetsText(w.resetsAt, now) ?? (w.resetsAt && w.resetsAt <= now ? `reset at ${clock(w.resetsAt, now)}` : undefined);
                           return (
                             <div key={w.id} className="lm-win">
                               <div className="lm-line">
@@ -213,15 +213,14 @@ export function LimitsScreen() {
                                 <span className="lm-track">
                                   <span className="lm-fill" style={{ '--p': Math.max(pct, pct > 0 ? 1.5 : 0) / 100 } as CSSProperties} />
                                 </span>
-                                {tick !== undefined && <i className="lm-tick" style={{ left: `${(tick * 100).toFixed(1)}%` }} aria-hidden />}
                               </span>
-                              {(reset || pace) && (
+                              {(reset || line) && (
                                 <div className="lm-note num">
                                   <span>{reset && reset.charAt(0).toUpperCase() + reset.slice(1)}</span>
-                                  {pace && (
-                                    <span className="lm-pace" data-warn={pace.warn || undefined}>
-                                      {pace.warn && <i className="lm-pace-mark" aria-hidden />}
-                                      {pace.text}
+                                  {line && (
+                                    <span className="lm-says" data-warn={line.warn || undefined}>
+                                      {line.warn && <i className="lm-says-mark" aria-hidden />}
+                                      {line.text}
                                     </span>
                                   )}
                                 </div>
