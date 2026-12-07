@@ -3,7 +3,7 @@ import { STANDARD_SPEED, type Effort, type ModeInfo, type ModeTone, type Provide
 import { effortName } from '@desk/lib/models';
 import { haptic } from '@m/lib/native';
 import { onKeyboard } from '@m/lib/keyboard';
-import { sheetModelName } from '@m/lib/chat-rules';
+import { panelMarks, sheetModelName } from '@m/lib/chat-rules';
 import { Icon, type IconName } from '@m/ui/icons';
 import { PROVIDER_NAME, ProviderMark } from '@m/ui/marks';
 import { Sheet } from '@m/ui/Sheet';
@@ -298,8 +298,9 @@ export function ModelSheet({ open, onClose, s }: { open: boolean; onClose: () =>
           {s.models.length ? (
             s.models.map((m) => (
               // cook r11 (CLAUDE.md, phone 2.18, the desktop's panel): every model leads with its agent's mark, the names
-              // on one edge; the row in use is a flat pill with its check.
-              <PanelRow key={m.id} mark={s.agent} on={m.id === s.model} onPick={() => s.onModel(m.id)}>
+              // on one edge; the row in use is a flat pill with its check. cook r13: only where agents differ (another
+              // agent's models are listed); four rows of one agent's mark said nothing and read as bullets (critic r20 P04b).
+              <PanelRow key={m.id} mark={panelMarks(s.others) ? s.agent : undefined} on={m.id === s.model} onPick={() => s.onModel(m.id)}>
                 {m.id === s.model ? (name ?? m.name) : m.name}
               </PanelRow>
             ))

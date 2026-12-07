@@ -42,17 +42,19 @@ describe('the ink ends on a whole line', () => {
 
   it('over the bar: the line the zone\'s top would cut is covered from its upper edge, else the zone alone', () => {
     const pane = 700;
+    // (cook r13: in terms of the zone, 64 px since the jump key has its own air)
+    const edge = pane - w.FOOT_ZONE;
     expect(w.footCover(pane, w.FOOT_ZONE, null)).toBe(w.FOOT_ZONE);
-    // a line across the zone's top (644): covered from its top
-    expect(w.footCover(pane, w.FOOT_ZONE, { top: 636, bottom: 655 })).toBe(64 + w.LINE_AIR);
+    // a line across the zone's top: covered from its top
+    expect(w.footCover(pane, w.FOOT_ZONE, { top: edge - 8, bottom: edge + 11 })).toBe(w.FOOT_ZONE + 8 + w.LINE_AIR);
     // a line wholly above the zone stays; one wholly inside it is under the zone already
-    expect(w.footCover(pane, w.FOOT_ZONE, { top: 620, bottom: 644 })).toBe(w.FOOT_ZONE);
-    expect(w.footCover(pane, w.FOOT_ZONE, { top: 650, bottom: 669 })).toBe(w.FOOT_ZONE);
+    expect(w.footCover(pane, w.FOOT_ZONE, { top: edge - 24, bottom: edge })).toBe(w.FOOT_ZONE);
+    expect(w.footCover(pane, w.FOOT_ZONE, { top: edge + 6, bottom: edge + 25 })).toBe(w.FOOT_ZONE);
     for (let top = 600; top < 700; top += 0.5) {
       const c = w.footCover(pane, w.FOOT_ZONE, { top, bottom: top + 22 });
       expect(c).toBeGreaterThanOrEqual(w.FOOT_ZONE);
       // nothing of a line shows between the cover's edge and the zone
-      if (top < 643.5 && top + 22 > 644.5) expect(pane - c).toBeLessThanOrEqual(top);
+      if (top < edge - 0.5 && top + 22 > edge + 0.5) expect(pane - c).toBeLessThanOrEqual(top);
     }
   });
 
@@ -60,10 +62,10 @@ describe('the ink ends on a whole line', () => {
     const css = src('styles/chat.css');
     const jump = /\.jump \{[^}]*\}/.exec(css)![0];
     expect(jump).toContain('right: var(--gutter);');
-    expect(jump).toContain('bottom: calc(var(--foot-h, 0px) + 10px);');
+    expect(jump).toContain('bottom: calc(var(--foot-h, 0px) + 18px);');
     expect(jump).toContain('height: 36px;');
-    // 10 px over the pane, the 36 px key, and air under the ink's edge
-    expect(w.FOOT_ZONE).toBeGreaterThanOrEqual(10 + 36 + 8);
+    // cook r13: 18 px over the pane, the 36 px key, and air under the ink's edge
+    expect(w.FOOT_ZONE).toBeGreaterThanOrEqual(18 + 36 + 8);
     // no dark zone of its own any more
     expect(css).not.toContain('.jump.glass-liquid {');
     // a tablet: on the column's text edge, not out in the margin

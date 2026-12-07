@@ -564,20 +564,22 @@
   padding: 14px 0 0;
 }
 
-/* the hairline over the foot runs on the sheet's gutter, as its rows' words and the speeds do (2.37) */
+/* cook r13: one inset for what the panel draws: the row's pill, this hairline and the speeds stand 12 px from the sheet's
+   edge; the words and the slider's track on the 20 px text edge inside them (three insets read as three panels: critic
+   r20 P04b) */
 .mp-foot::before {
   content: '';
   position: absolute;
   top: 0;
-  left: 12px;
-  right: 12px;
+  left: 4px;
+  right: 4px;
   height: 1px;
   background: var(--line);
 }
 
 /* the speeds: one row of choices, a darker track and a flat pill (the sheet's corner less their insets) */
 .mp-foot .seg {
-  margin: 0 12px;
+  margin: 0 4px;
   border-radius: calc(var(--r-sheet) - 12px);
 }
 
@@ -755,10 +757,15 @@
   grid-area: 1 / 2;
 }
 
-/* cook r11: the description on the sheet's text edge, under the mark too, as the card and the keys below it (it
-   started under the title's words, 30 px in: critic r16 P05) */
+/* cook r13: the description on the title's own edge (r11 put it back on the sheet's edge, under the mark: the title and
+   its description stood on two edges, critic r20 P05); the mark hangs in its own column, the card and the keys below
+   keep the sheet's edge. Everything the titles hold under the title stands on that edge too. */
 .ask-head .ask-sub {
-  grid-area: 2 / 1 / 3 / -1;
+  grid-area: 2 / 2 / 3 / -1;
+}
+
+.ask-head > .ask-titles > :not(.ask-title) {
+  grid-column: 2 / -1;
 }
 
 .ask-head > .ask-count {
@@ -864,8 +871,10 @@
   max-height: 200px;
   overflow: auto;
   border-radius: var(--r-lg);
-  background: rgb(0 0 0 / 0.45);
-  box-shadow: inset 0 0 0 1px var(--line);
+  /* cook r13: one step clearer than the sheet, as its other wells (the command is what is asked; darker than the sheet
+     with a hairline that barely showed, it was the weakest surface: critic r20 P05-plain) */
+  background: var(--fill-1);
+  box-shadow: inset 0 0 0 1px var(--line-2);
   font-family: var(--mono);
   font-size: var(--t-small);
   line-height: 1.6;
@@ -1280,11 +1289,14 @@
      medium weight, so "Allow for this session" no longer outweighs "Decline" (critic r16 #5) */
   font-size: var(--t-body);
   font-weight: var(--w-medium);
-  color: var(--text);
+  /* cook r13: every word under the ivory key in one tone, a grant as quiet as a refusal (critic r20 P05: "Allow all
+     edits this session" stood brighter than Deny, the broadest grant read as the second-strongest action) */
+  color: var(--text-2);
 }
 
 .ask-word:active {
   background-color: var(--fill-2);
+  color: var(--text);
 }
 
 /* every answer but the first (cook r09: one label size for every key in a sheet; the ivory key speaks by its fill and
@@ -1308,6 +1320,27 @@
   white-space: nowrap;
   line-height: 48px;
   text-align: center;
+}
+
+/* cook r13: the plain sheet (lib/asks.ts `pairRow`): the refusal on the ivory key's line, its word on the left text
+   edge, the key filling the rest (the order in the page stays the key's first). A tablet's card has its own row
+   (base.css), which wins. */
+.ask-actions[data-pair] {
+  flex-direction: row-reverse;
+  align-items: center;
+}
+
+.ask-actions[data-pair] > .btn-block {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.ask-actions[data-pair] > .ask-split {
+  flex: none;
+}
+
+.ask-actions[data-pair] .ask-denials {
+  margin-inline: -12px 0;
 }
 
 /* deny with a note: Back and the refusal stay two equal parts of one row */
@@ -1553,9 +1586,11 @@
      8 px right of them): the well 8 px out from the radios' edge, the pencil 8 px in from its round end */
   /* cook r11: the well on the column's text edge at both sides, as every field of the app (it stood on the answers'
      pill edge, 8 px outside the column, the one control off the gutter: critic r16 P05b) */
+  /* cook r13: the well on the answers' pill edge (8 px out from the column), its pencil in the radios' column and its
+     words on the answers' own edge (on the column edge both stood off the grid: critic r20 P05b) */
   width: auto;
-  margin: 16px 8px 0;
-  padding: 4px 4px 4px 10px !important;
+  margin: 16px 0 0;
+  padding: 4px 4px 4px 8px !important;
   min-height: 48px;
   border-radius: var(--r-pill) !important;
   background: rgb(0 0 0 / 0.34);

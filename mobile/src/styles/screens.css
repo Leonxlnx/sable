@@ -661,15 +661,15 @@ button.set-row:active {
   color: var(--text);
 }
 
-/* r07: with a link written, scanning instead is a quiet text link under the field */
+/* r07: with a link written, scanning instead is a quiet text link under the field. cook r13: a bare text key (r08's pill
+   of ink read as a hole in the field: critic r20 P07k); the field's light is centred low, under the keys, so the words
+   stand on ink. 48 px to the finger. */
 .pair-scan-link {
   align-self: center;
-  height: 44px;
-  /* r08: the field is cleared behind it (the page's ink, a pill as wide as its words): over the cells the dim words
-     could not be read at arm's length */
-  padding: 0 18px;
+  height: 48px;
+  padding: 0 16px;
   border-radius: var(--r-pill);
-  background: rgb(7 7 8 / 0.86);
+  background: none;
   font-size: var(--t-small);
   color: var(--text-2);
 }
@@ -898,9 +898,10 @@ button.set-row:active {
   top: 4px;
   bottom: 4px;
   left: 44px;
-  /* r07: 16 px */
-  width: 16px;
-  background: linear-gradient(90deg, rgb(10 10 12), rgb(10 10 12 / 0));
+  /* r07: 16 px; cook r13: whole ink for its first 8 px and out over 30, so a glyph the field's edge cuts never shows half
+     (critic r20 P07k: a clipped ":" and a half-faded "j" after the link mark) */
+  width: 30px;
+  background: linear-gradient(90deg, rgb(10 10 12) 8px, rgb(10 10 12 / 0));
   pointer-events: none;
 }
 
@@ -1385,21 +1386,6 @@ button.set-row:active {
   --meter: var(--red);
 }
 
-/* where an even pace would stand now: a notch across the track, in full ink (2.37: in the second tone and
-   12 px it read as a seam in the meter) */
-.lm-tick {
-  position: absolute;
-  top: -4px;
-  bottom: -4px;
-  /* r07: a 1 px line in the second tone: it comments on the fill and never outweighs it */
-  width: 1px;
-  margin-left: -0.5px;
-  border-radius: 0.5px;
-  background: var(--text-2);
-  /* parted from the fill it may stand in by the card's own ink */
-  box-shadow: 0 0 0 1.5px var(--ink-2);
-}
-
 .lm-note {
   display: flex;
   justify-content: space-between;
@@ -1408,18 +1394,19 @@ button.set-row:active {
   font-size: var(--t-caption);
 }
 
-.lm-pace {
+.lm-says {
   display: inline-flex;
   align-items: center;
   gap: 7px;
   white-space: nowrap;
 }
 
-.lm-pace[data-warn] {
+/* (cook r13: the window's one line, Limits.tsx `windowLine`; amber marks a run-out ahead, the words keep their ink) */
+.lm-says[data-warn] {
   color: var(--text-2);
 }
 
-.lm-pace-mark {
+.lm-says-mark {
   width: 5px;
   height: 5px;
   border-radius: var(--r-pill);

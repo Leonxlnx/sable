@@ -1979,7 +1979,8 @@ button.bg-line:active .bg-line-text {
   background: var(--fill-2);
   box-shadow: inset 0 0 0 1px var(--line);
   font-size: 0.88em;
-  font-weight: var(--w-medium);
+  /* cook r13: the body's weight, as the code chips beside it (medium, a bullet line held three styles: critic r20 P02b) */
+  font-weight: 400;
   margin: 0 1px;
   white-space: nowrap;
   color: var(--text);
@@ -2285,9 +2286,10 @@ button.bg-line:active .bg-line-text {
   /* r07: 12 px over the bar, where the band's ink is nine tenths or more. r08: over the bar's middle (on the column's
      right edge it stood on a line's last word and across a card's round edge; in the middle it is inside any card,
      in the ink of its own shade) */
-  /* cook r10: on the right text edge, inside the ink over the bar (10 px over the pane, 10 under the ink's edge) */
+  /* cook r10: on the right text edge, inside the ink over the bar (10 under the ink's edge); cook r13: 18 px over the
+     pane, air of its own (at 10 it nearly touched the pane's rim: critic r20 P02b) */
   right: var(--gutter);
-  bottom: calc(var(--foot-h, 0px) + 10px);
+  bottom: calc(var(--foot-h, 0px) + 18px);
   translate: 0 calc(-1 * var(--pane-lift));
   display: grid;
   place-items: center;
@@ -2338,30 +2340,9 @@ button.bg-line:active .bg-line-text {
   pointer-events: auto;
 }
 
-/* Lifted over the keyboard, the bar's foot down to the keys is the page's ink (no line of the conversation
-   between the bar and the keyboard). 2.37: the light beside the pane goes into that ink over the pane's
-   last 28 px, so it ends at the pane's lower edge with no seam (2.36 left 8 px of the band's brightest cells
-   under the pane, cut by a straight line). Drawn behind the pane, inside the foot: the glass shows the
-   field's light above and ink at its foot, as the band does at rest. */
-.chat-foot::before {
-  content: '';
-  position: absolute;
-  z-index: -1;
-  left: 0;
-  right: 0;
-  bottom: calc(-1 * var(--pane-lift) - 2px);
-  /* r06: the ink starts at the pane's lower edge: a thin band of the light stays behind the pane's lower half
-     while typing (with the ink 28 px up, the screen was black and grey the one time the bar is looked at) */
-  height: calc(var(--pane-lift) + var(--pane-foot) + 8px);
-  background: linear-gradient(rgb(7 7 8 / 0), var(--bg) 10px);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 160ms var(--ease-out);
-}
-
-:root[data-kb] .chat-foot::before {
-  opacity: 1;
-}
+/* cook r13: lifted over the keyboard, the field runs on down to the keys beside and under the pane (lib/band.ts
+   `paneCells`; the field rides up with the pane, .chat > .field). 2.37 to r12 laid the page's ink from the pane's
+   lower edge to the keys: a black band between the pane and the keyboard that cut the light off (critic r20 P04). */
 
 /* the room the foot takes, after the last line (the content's own 28 px stay above the bar) */
 .thread-foot {
@@ -2401,7 +2382,10 @@ button.bg-line:active .bg-line-text {
 /* the prompt bar: the main pane of glass (base.css "the panes") */
 .composer {
   position: relative;
-  padding: 2px 6px 6px;
+  /* cook r13: the tool key and the send key concentric in their corners: 6 px from the pane's side and from its foot
+     (the bar's row is 44 px for a 40 px key, so 4 under it; at 6 under they stood 6 from the side and 8 from the foot,
+     high and out of their corners: critic r20 P04). The pane keeps its height: 2 px more over the words. */
+  padding: 4px 6px 4px;
   border-radius: var(--r-pane);
 }
 
@@ -2413,8 +2397,8 @@ button.bg-line:active .bg-line-text {
   min-height: 50px;
   max-height: 168px;
   /* the words start 16 px in (the pane's 6 and 10), a hair inside the tool key's edge, as the desktop's
-     field sits just inside its attach disc; one 22 px line, the desktop's */
-  padding: 14px 10px 10px;
+     field sits just inside its attach disc; one 22 px line, the desktop's (cook r13: 12 over them, under the pane's 4) */
+  padding: 12px 10px 10px;
   background: none;
   border: 0;
   outline: none;

@@ -48,15 +48,14 @@ describe('the prompt bar', () => {
     expect(mode).not.toContain('box-shadow');
     expect(rule(css, '.tool-key')).toContain('box-shadow: var(--press-up);');
   });
-  it('over the keyboard the pane stands 12 px clear, and the light beside it goes into ink at its lower edge', () => {
+  it('over the keyboard the pane stands 12 px clear, and the light runs on to the keys (cook r13: no ink under the pane)', () => {
     expect(src('styles/base.css')).toContain('--pane-lift: calc(var(--kb) + var(--sab) + 12px - var(--pane-foot));');
     const css = src('styles/chat.css');
-    const ink = rule(css, '.chat-foot::before');
-    // r06: the ink starts at the pane's lower edge, so a band of the light stays behind the pane's lower half
-    expect(ink).toContain('background: linear-gradient(rgb(7 7 8 / 0), var(--bg) 10px);');
-    expect(ink).toContain('height: calc(var(--pane-lift) + var(--pane-foot) + 8px);');
-    expect(css).toMatch(/:root\[data-kb\] \.chat-foot::before \{\n  opacity: 1;/);
+    // critic r20 P04: the page's ink from the pane's lower edge to the keys was a black band that cut the light off
+    expect(css).not.toContain('.chat-foot::before');
     expect(css).not.toContain('.composer[data-focus]::before');
+    // the field rides up with the pane, so its foot stands at the keys
+    expect(rule(css, '.chat > .field')).toContain('translate: 0 calc(-1 * var(--pane-lift));');
   });
   it('the foot band is held level under the bar: no hot core', () => {
     // r05: no lean to the focus at all; the side fade is lib/haze.ts (tests/mobile-design-r05.test.ts). What the
@@ -74,14 +73,16 @@ describe('sheets on one edge', () => {
   it("the model in use is a flat pill; every model leads with its agent's mark", () => {
     expect(rule(css, ".mp-row[data-on]")).toContain('box-shadow: var(--press-up);');
     const tsx = src('screens/Setup.tsx');
-    expect(tsx).toContain('<PanelRow key={m.id} mark={s.agent} on={m.id === s.model} onPick={() => s.onModel(m.id)}>');
+    // cook r13: the chat's own models lead with the agent's mark only where agents differ (tests/mobile-r13.test.ts)
+    expect(tsx).toContain('<PanelRow key={m.id} mark={panelMarks(s.others) ? s.agent : undefined} on={m.id === s.model} onPick={() => s.onModel(m.id)}>');
     expect(tsx).toContain('<h4 className="mp-away-head">{PROVIDER_NAME[o.provider]}</h4>');
     expect(tsx).toMatch(/<ProviderMark provider=\{o\.provider\} size=\{18\} \/>\s*<span className="mp-name">\{m\.name\}<\/span>/);
   });
   it('the foot\'s hairline runs on the gutter', () => {
+    // cook r13: on the row's pill edge (4 px in the body's 8: 12 from the sheet's), as the speeds (tests/mobile-edges-r10.test.ts)
     const line = rule(css, '.mp-foot::before');
-    expect(line).toContain('left: 12px;');
-    expect(line).toContain('right: 12px;');
+    expect(line).toContain('left: 4px;');
+    expect(line).toContain('right: 4px;');
   });
   it('a question: its quiet action at the head\'s end, and "Something else" has its own key once written', () => {
     const tsx = src('screens/Prompts.tsx');

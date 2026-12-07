@@ -16,8 +16,10 @@
   --ink-2: #141417;
   --ink-3: #1b1b1f;
   --ink-4: #232328;
-  /* cook r11: what steps back behind a sheet, one strength everywhere (sheets.css .sheet-scrim, home.css .peek-scrim) */
-  --scrim: rgb(0 0 0 / 0.95);
+  /* cook r11: what steps back behind a sheet, one strength everywhere (sheets.css .sheet-scrim, home.css .peek-scrim);
+     cook r13: 0.89, the conversation's words behind it at about 26 / 255 (at 0.95 about 13: the screen above a sheet
+     read as a dead black void, critic r20), still far enough back that the sheet is the one thing lit */
+  --scrim: rgb(0 0 0 / 0.89);
   --scrim-foot: rgb(0 0 0 / 0.7);
   --fill-1: rgb(255 255 255 / 0.035);
   --fill-2: rgb(255 255 255 / 0.06);

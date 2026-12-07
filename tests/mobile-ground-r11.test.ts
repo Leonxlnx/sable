@@ -48,7 +48,7 @@ describe('whole lines and whole cards at the fades', () => {
   });
 
   it('one scrim under which no word reads', () => {
-    expect(src('styles/base.css')).toContain('--scrim: rgb(0 0 0 / 0.95);');
+    expect(src('styles/base.css')).toContain('--scrim: rgb(0 0 0 / 0.89);');
   });
 });
 
@@ -78,6 +78,7 @@ describe('the ground', () => {
       expect(off).toBeGreaterThanOrEqual(0.18);
       expect(off).toBeLessThanOrEqual(0.26 + 1e-9);
     }
-    expect(src('screens/Pair.tsx')).toContain('<Field key="up" palette="ember" amount={1.15} focusX={0.9} focusY={1.4}');
+    // cook r13: the pairing screen's light centred under the mark and the keys, its core under the screen's edge
+    expect(src('screens/Pair.tsx')).toContain('<Field key="up" palette="ember" amount={1.3} focusX={0.5} focusY={1.42}');
   });
 });

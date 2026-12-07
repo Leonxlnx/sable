@@ -1,3 +1,4 @@
+import { CHAT_BAND } from '@m/lib/band';
 import { animate } from 'motion';
 import { AnimatePresence, motion } from 'motion/react';
 import { createContext, lazy, memo, Suspense, useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -93,7 +94,8 @@ const horizon = (at: number, h: number, empty: boolean): Horizon =>
 
 /** The foot's light: one band from the bottom edge to this far above the new-chat bar, where the list goes into ink. */
 // r07: the ink over the bar fades over 48 px and is whole for the last 10 (lib/band.ts inkRows)
-const FOOT_BAND = { rise: 58, haze: true };
+// (cook r13: the chat's band, its light passing behind the dock's glass and rising a little over it: lib/band.ts `CHAT_BAND`)
+const FOOT_BAND = CHAT_BAND;
 
 /** The folder a chat belongs to on home: its own (a lane's chat: the folder it came from), or "Chats" for chats without one. */
 export const folderKey = (s: SessionMeta) => (s.chat ? '::chats' : norm(homeFolder(s)));

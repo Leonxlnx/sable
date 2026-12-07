@@ -86,7 +86,7 @@ describe('one sheet spec', () => {
     const sheets = src('styles/sheets.css');
     // cook r11: one token, darker (base.css --scrim)
     expect(rule(sheets, '.sheet-scrim')).toContain('var(--scrim)');
-    expect(src('styles/base.css')).toContain('--scrim: rgb(0 0 0 / 0.95);');
+    expect(src('styles/base.css')).toContain('--scrim: rgb(0 0 0 / 0.89);');
     const base = src('styles/base.css');
     expect(base).toContain(':root:not([data-split]) .sheet-layer:has(> .mp-sheet) > .sheet-scrim {');
     expect(base).toContain('margin-bottom: var(--mp-foot, calc(var(--pane-foot) + 104px));');
@@ -108,9 +108,9 @@ describe('one sheet spec', () => {
   it('"Something else" starts where the answers start', () => {
     const css = src('styles/sheets.css');
     const other = rule(css, '.q-other');
-    // cook r11: the well on the column's text edge
-    expect(other).toContain('margin: 16px 8px 0;');
-    expect(other).toContain('padding: 4px 4px 4px 10px !important;');
+    // cook r13: the well on the answers' pill edge, its pencil in the radios' column (tests/mobile-edges-r10.test.ts)
+    expect(other).toContain('margin: 16px 0 0;');
+    expect(other).toContain('padding: 4px 4px 4px 8px !important;');
   });
 });
 

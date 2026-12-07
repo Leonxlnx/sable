@@ -206,7 +206,7 @@ final class LiveCards {
         }
         Notification.Builder b = new Notification.Builder(c, Notes.CH_WORKING)
             .setSmallIcon(small)
-            .setLargeIcon(LiveArt.tile(c, agent, 44))
+            .setLargeIcon(LiveArt.largeIcon(c, agent))
             .setColor(Notes.IVORY)
             .setContentTitle(title)
             .setContentText(said)
@@ -306,7 +306,7 @@ final class LiveCards {
             String param = focusParam(title, state, said);
             if (param == null) return;
             Bundle pics = new Bundle();
-            pics.putParcelable(FOCUS_PIC, LiveArt.tile(c, agent, 44));
+            pics.putParcelable(FOCUS_PIC, LiveArt.largeIcon(c, agent));
             n.extras.putString("miui.focus.param", param);
             n.extras.putBundle("miui.focus.pics", pics);
         } catch (Exception ignored) {

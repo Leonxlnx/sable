@@ -16,8 +16,8 @@ export interface Line {
   bottom: number;
 }
 
-/** The ink over the bar while the jump key shows (px): the 36 px key, 10 under it and 10 over it. */
-export const FOOT_ZONE = 56;
+/** The ink over the bar while the jump key shows (px): the 36 px key, 18 under it (cook r13: its own air over the pane) and 10 over it. */
+export const FOOT_ZONE = 64;
 /** The ink over the bar otherwise (px): a line that would only show its upper half over the pane. */
 export const FOOT_NEAR = 14;
 /** Within this many px of the end a view that keeps the end has nothing passing under the bar (lib/follow.ts `END_NEAR`). */

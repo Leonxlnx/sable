@@ -312,3 +312,10 @@ export function foldTarget(turn: Pick<TurnLike, 'segments'>, id: string): FoldTa
 export function sheetModelName(barName: string | undefined, rows: readonly { id: string; name: string }[], checked: string | undefined): string | undefined {
   return barName || rows.find((m) => m.id === checked)?.name;
 }
+
+/**
+ * cook r13: the model panel (Setup.tsx `ModelSheet`) leads its rows with the agents' marks only where they differ, when
+ * another agent's models are listed under the chat's own; with one agent the same mark on every row said nothing and
+ * read as bullets (critic r20 P04b).
+ */
+export const panelMarks = (others: readonly unknown[] | undefined): boolean => !!others?.length;

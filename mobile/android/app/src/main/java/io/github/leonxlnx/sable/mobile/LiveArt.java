@@ -107,12 +107,43 @@ final class LiveArt {
         return Math.max(0, Math.min(0.6, v));
     }
 
+    /**
+     * cook r13: how much of the band stands at (u, w) against the system's own cut of the icon (a circle on a Pixel, a
+     * rounded square elsewhere): whole inside, thinning over the last stretch to nothing at the inscribed circle, so no
+     * solid band meets a corner the system cuts (its foot stood cut by the round corners).
+     */
+    static double edge(double u, double w) {
+        double dx = u - 0.5;
+        double dy = w - 0.5;
+        double t = (0.49 - Math.sqrt(dx * dx + dy * dy)) / 0.1;
+        return t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
+    }
+
     /** The agent's mark on ink with the field's band under it, `dp` square, its corners the system's own cut. */
-    static synchronized Icon tile(Context c, String agent, int dp) {
+    static Icon tile(Context c, String agent, int dp) {
+        return tilePx(c, agent, Math.round(dp * c.getResources().getDisplayMetrics().density));
+    }
+
+    /**
+     * cook r13: the large icon at the size the system draws it (`notification_large_icon_width`), so it is shown 1:1:
+     * made at 44dp it was scaled up and read soft on a Pixel.
+     */
+    static Icon largeIcon(Context c, String agent) {
+        int px = 0;
+        try {
+            px = c.getResources().getDimensionPixelSize(android.R.dimen.notification_large_icon_width);
+        } catch (Exception ignored) {
+        }
+        return px > 0 ? tilePx(c, agent, px) : tile(c, agent, 44);
+    }
+
+    /** The tile `size` device px square: whole cells, centred (the remainder of a cell split round them). */
+    static synchronized Icon tilePx(Context c, String agent, int size) {
         float d = c.getResources().getDisplayMetrics().density;
         int cell = cellPx(d);
-        int n = Math.max(12, Math.round(dp * d / cell));
-        int size = n * cell;
+        int n = Math.max(12, size / cell);
+        size = Math.max(size, n * cell);
+        int off = (size - n * cell) / 2;
         String key = "tile|" + agent + "|" + size;
         Object hit = cache.get(key);
         if (hit instanceof Icon) return (Icon) hit;
@@ -133,10 +164,12 @@ final class LiveArt {
         int[] ramp = {INK, color, mix(color, IVORY, 0.5)};
         for (int y = 0; y < n; y++) {
             for (int x = 0; x < n; x++) {
-                int col = cell(ramp, band((x + 0.5) / n, (y + 0.5) / n), x, y);
+                double u = (x + 0.5) / n;
+                double w = (y + 0.5) / n;
+                int col = cell(ramp, band(u, w) * edge(u, w), x, y);
                 if (col == 0) continue;
                 cp.setColor(col);
-                cv.drawRect(x * cell, y * cell, (x + 1) * cell, (y + 1) * cell, cp);
+                cv.drawRect(off + x * cell, off + y * cell, off + (x + 1) * cell, off + (y + 1) * cell, cp);
             }
         }
         cv.restore();

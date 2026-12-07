@@ -183,6 +183,18 @@ export function sheetRows(grants: string[], denials: string[], width: number): 1
 }
 
 /**
+ * cook r13: the plain sheet (one grant, one refusal, nothing standing): the refusal stands as a quiet word on the ivory
+ * key's own line, at the left text edge, the key filling the rest (alone at the foot's left under a full-width key, the
+ * pair read lopsided: critic r20 P05-plain). Only while both fit a phone's line with room to spare: a long refusal
+ * keeps the row of its own under the key. `width` is the sheet's text width (CSS px).
+ */
+export function pairRow(grants: string[], denials: string[], width: number): boolean {
+  if (grants.length !== 1 || denials.length !== 1) return false;
+  // the refusal's word and its padding, 8 px, and an ivory key that keeps at least 60% of the line
+  return denials[0].length * 8.4 + 12 + 8 <= width * 0.4 && grants[0].length * 8.6 + 32 <= width * 0.6;
+}
+
+/**
  * r08: a tablet's own rule (the sheet there is a card as wide as the prompt bar, `WIDE_ROW` px of keys): whether
  * the ivory key and every quieter answer stand in ONE row, each key as wide as its words. Reckoned from the words
  * (about 8 px a character on the ivory key, 7.6 on a quiet one, the keys' own padding, 8 px between, and a gap
@@ -195,4 +207,12 @@ export function keysInWideRow(first: string | undefined, rest: string[], denials
   const keys = (first ? first.length * 8 + 44 : 0) + rest.reduce((a, l) => a + l.length * 7.6 + 36, 0);
   const n = rest.length + (first ? 1 : 0);
   return keys + Math.max(0, n - 1) * 8 + (denials > 0 && n > denials ? WIDE_APART : 0) <= WIDE_ROW;
+}
+
+/**
+ * cook r13: a choice's words with typographic quotes ("npm test" reads as “npm test”): an agent's own labels come with
+ * straight ones (Codex: Always allow "npm test"). Only paired quotes, around words; anything else stands as written.
+ */
+export function curlyQuotes(label: string): string {
+  return label.replace(/"([^"\n]+)"/g, '\u201c$1\u201d').replace(/(^|[\s(])'([^'\n]+)'(?=$|[\s).,;:])/g, '$1\u2018$2\u2019');
 }
