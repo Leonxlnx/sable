@@ -90,14 +90,15 @@ export function hazeAt(up: number, height: number, s: number, lift = 0, width = 
   // chat it stood at under 2% cover, and the 300 device px under that line read black (r17 P03); still no edge at its top
   return (HAZE_FULL + lift * (HAZE_FULL_UP - HAZE_FULL)) * s * k ** (2 - HAZE_HOLD_UP * lift) * (1.6 - 0.6 * k);
 }
-/** cook r12: how much flatter the haze's fall is while a turn runs (its power goes from 2 down by this). */
-export const HAZE_HOLD_UP = 0.5;
+/** cook r12: how much flatter the haze's fall is while a turn runs (its power goes from 2 down by this; 0.6 keeps it under 0.1% four px from its top). */
+export const HAZE_HOLD_UP = 0.6;
 
 /**
  * While a turn runs the haze stands higher and a little fuller (`lift` 1 in `hazeAt`): to just over half the
  * screen, so with the bar's own height taken off it shows over about a third of it, low in contrast.
  */
-export const HAZE_UP_SHARE = 0.56;
+/* cook r12, second start: 0.575 (from 0.56), as high as a third and a little over the bar allows (tests/mobile-design-r06) */
+export const HAZE_UP_SHARE = 0.575;
 export const HAZE_MAX_UP_LIVE = 560;
 export const HAZE_FULL_UP = 0.4;
 export const hazeRiseUp = (height: number, width = 0) => Math.min(width >= HAZE_WIDE ? HAZE_MAX_UP_WIDE_LIVE : HAZE_MAX_UP_LIVE, height * HAZE_UP_SHARE);

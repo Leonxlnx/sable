@@ -182,6 +182,9 @@ describe('the working band reaches the live line', () => {
   it('while a turn runs the free cells reach most of their way up; at rest they stay low', () => {
     const reach = 260;
     expect(freeCell(reach * 0.85, reach, 1, 1, 0.01)).toBeGreaterThan(0);
+    // (second start) still lit 92% of the way up while a turn runs, at the floor's density at most near the top
+    expect(freeCell(reach * 0.92, reach, 1, 1, 0.05)).toBeGreaterThan(0);
+    expect(freeCell(reach * 0.99, reach, 1, 1, 0)).toBe(0);
     for (let thr = 0; thr < 1; thr += 0.05) expect(freeCell(reach * 0.85, reach, 0, 1, thr)).toBe(0);
     // the floor still holds: no lone cells over the bar at rest
     expect(FREE_FLOOR).toBeGreaterThan(0.04);
