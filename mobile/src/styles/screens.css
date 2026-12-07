@@ -1513,9 +1513,12 @@ button.set-row:active {
   transition: background-color 160ms var(--ease-out);
 }
 
+/* cook r16: the one in use is the menu's plain check in the row's ink (critic r31 X01-accounts: an ivory disc with a
+   dark check was the brightest thing on the screen, for a quiet setting) */
 .ac-start[data-on] .ac-dot {
-  background: var(--text);
+  background: none;
   box-shadow: none;
+  color: var(--text-2);
 }
 
 .ac-use {
