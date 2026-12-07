@@ -29,6 +29,16 @@ export function readingAge(readAt: number | undefined, now: number): string | un
   return h < 48 ? `${h}h` : `${Math.round(h / 24)}d`;
 }
 
+/** The least the account's name column takes, in px: "Backup" and its plan's first letters, whatever the columns. */
+export const ULX_NAME = 84;
+/** The least a window's cell takes, in px: a short meter and "100%". */
+export const ULX_CELL_MIN = 56;
+
+/** The table's columns with `models` model weeks: mark, name, 5-hour, week, the model weeks, week ends, the caret. */
+export function ulxColumns(models: number): string {
+  return `16px minmax(${ULX_NAME}px, 1fr) repeat(${2 + models}, minmax(${ULX_CELL_MIN}px, var(--ulx-cell))) 64px 12px`;
+}
+
 /**
  * Settings › Usage: every account in one table, by agent, in the order every list uses. The columns
  * are the switcher's and more: the 5-hour window, the week of all models, each model week the plans
@@ -46,7 +56,9 @@ export function LimitsTable({ refs, pending }: { refs: AccountRef[]; pending: Re
   const models = useMemo(() => modelWeekColumns(inputs.map((i) => i.limits)), [inputs]);
   const totals = useMemo(() => new Map(poolTotals(inputs, now).map((t) => [t.provider, t])), [inputs, now]);
   const cols = models.length;
-  const style = { '--ulx-cols': `16px minmax(0, 1fr) repeat(${2 + cols}, var(--ulx-cell)) 64px 12px` } as CSSProperties;
+  // The name keeps its room (ULX_NAME): with three model weeks the cells took it and "Backup" read "Bac..."; the
+  // cells give instead, down to ULX_CELL_MIN (a short meter and its figure), and grow back to --ulx-cell.
+  const style = { '--ulx-cols': ulxColumns(cols) } as CSSProperties;
   const creditsOn = refs.filter((r) => r.account.auth.loggedIn && settings.creditsAtLimit?.[`${r.provider}:${r.account.id}`]).map((r) => ((r.info?.accounts?.length ?? 0) > 1 ? accountName(r.account) : PROVIDER_NAME[r.provider]));
   const several = agents.some((p) => (providers[p]?.accounts?.length ?? 0) > 1);
 

@@ -213,10 +213,13 @@ describe('a picture in the Dither style is dithered', () => {
       const flank = Math.max(...half.slice(0, 6));
       expect(flank, `${W}`).toBeGreaterThan(0.15);
       // From the flank to the column no step between two neighbouring columns of cells takes more than a quarter
-      // of the flank's grain: the change is spread over several columns.
+      // of the change's own reach (the flank's grain or the column tone's, whichever is more): the change is spread
+      // over several columns. Since round 14 a bright picture's upper steps are halved (field.ts `PICTURE_WIDE`), so
+      // this grey's flank has the finer grain of the two (0.28 to the column's 0.69 at 1440).
+      const column = Math.max(...half.slice(-6));
       let worst = 0;
       for (let x = 1; x < half.length; x++) worst = Math.max(worst, Math.abs(half[x] - half[x - 1]));
-      expect(worst / flank, `${W}`).toBeLessThan(0.25);
+      expect(worst / Math.max(flank, column), `${W}`).toBeLessThan(0.25);
     }
   });
 

@@ -2783,6 +2783,34 @@ button.hc:is(:active, [aria-expanded='true']) {
   color: inherit;
 }
 
+/* The call to sign in, the row's last chip (Controls.tsx ConnectChip): the chips' height, gap and baseline;
+   it arrives by opacity alone, a beat after the row, so nothing beside it moves. Narrow, "Sign in" and the mark. */
+.hc-connect {
+  animation: hc-connect-in 360ms var(--ease-out) 180ms both;
+}
+
+button.hc-connect:hover .hc-connect-arrow {
+  color: var(--text-2);
+}
+
+@keyframes hc-connect-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hc-connect {
+    animation: none;
+  }
+}
+
+@container chips (max-width: 460px) {
+  .hc-connect-name {
+    display: none;
+  }
+}
+
 .cm-check .hc-signin {
   font-size: var(--t-small);
   color: var(--text-3);

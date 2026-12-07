@@ -46,16 +46,26 @@ describe('the limits pane on the menu’s 28px grid', () => {
     expect(rule(accounts, '.acs-peek .ulw-meter .meter-fill::after {')).toContain('display: none;');
   });
 
-  it('ends as the menu ends: the menu’s hairline, then its last row, on the menu’s last row', () => {
+  it('stands on its foot with every row counted up from there on the menu’s rows (round 14)', () => {
+    // The menu has two rows under its hairline (Add account, Manage accounts), the pane one (Usage): the pane's
+    // hairline lies on its foot row's top edge and the menu's separator air (4 + 1 + 4) stands above the pane's
+    // last row instead, so that row is on "Add account" (it stood 9px off) and every row above on an account's row.
     expect(rule(ui, '.menu-sep {')).toContain('margin: 4px 2px;');
-    expect(rule(accounts, '.acs-peek .ul-glance-foot::before {')).toContain('margin: 4px 2px;');
-    expect(rule(accounts, '.acs-peek .ul-glance-foot {')).toContain('margin-top: auto;');
-    // Beside the short list at least as tall as the menu (head on head), beside the long list its own height.
+    expect(rule(accounts, '.acs-peek .ul-glance-foot::before {')).toContain('margin: 8px 2px 0;');
+    const last = rule(accounts, '.acs-peek .ul-glance > :not(.ulw-list):has(+ .ul-glance-foot),');
+    expect(last).toContain('top: 9px;');
+    expect(last).toContain('position: relative;');
+    expect(accounts).toContain('.acs-peek .ul-glance > .ulw-list:has(+ .ul-glance-foot) > :last-child:not(:has(.ulw-note)),');
+    expect(accounts).toContain('.acs-peek .ul-glance > .ulw-list:has(+ .ul-glance-foot) > :last-child .ulw-note {');
+    // One rule beside the short list and the long one: bottoms on one line, no height of the menu's.
     const peek = rule(accounts, '.acs-peek {');
     expect(peek).toContain('bottom: 0;');
-    expect(peek).toContain('min-height: 100%;');
-    expect(rule(accounts, '.acs-peek[data-many] {')).toContain('min-height: 0;');
-    expect(read('../src/features/accounts/Switcher.tsx')).toMatch(/className="acs-peek glass-rim"\s+data-many=\{many \|\| undefined\}/);
+    expect(peek).not.toContain('min-height');
+    expect(accounts).not.toContain('.acs-peek[data-many] {');
+    // The foot row's fill stops short of the hairline it touches, its words where they were.
+    const open = rule(accounts, '.acs-peek .ul-glance-open {');
+    expect(open).toContain('border-top: 1px solid transparent;');
+    expect(open).toContain('background-clip: padding-box;');
   });
 });
 

@@ -10,12 +10,12 @@ import { openAddAccount } from '@/features/accounts/model';
 import { windowLevel } from '@/features/usage/format';
 import { resetsText, usedPercent, usedText } from '@/features/usage/words';
 import { LoginCode } from './LoginCode';
-import { cancelLogin, login, logout, moveAccount, openSettings, readLimitsNow, refreshProvider, removeAccount, renameAccount, setDefaultAccount } from '@/state/actions';
+import { cancelLogin, login, logout, moveAccount, readLimitsNow, refreshProvider, removeAccount, renameAccount, setDefaultAccount } from '@/state/actions';
 import { useAccounts } from '@/state/hooks';
 import { accountKey, useStore, type AuthFlow } from '@/state/store';
 import { cx, IconButton, Menu, MenuContent, MenuItem, MenuSep, MenuTrigger, Spinner } from '@/ui';
-import { anyChecking, signedOut } from '@/lib/sign-in';
-import { INSTALL, connectableAgents, isSignedIn, planBeside, planLabel } from './plan';
+import { signedOut } from '@/lib/sign-in';
+import { INSTALL, planBeside, planLabel } from './plan';
 import './connect.css';
 
 export { planLabel } from './plan';
@@ -530,24 +530,3 @@ export function AutoHeight({ children, className }: { children: ReactNode; class
   );
 }
 
-/** A slim call to action for the home screen while no agent is signed in. */
-export function ConnectBanner() {
-  const ready = useStore((s) => s.ready);
-  const signedIn = useStore((s) => connectableAgents(s.providers).some((id) => isSignedIn(s.providers[id])));
-  // Not known yet (a first start, before the agents answered): no call to sign in that goes a moment later.
-  const checking = useStore((s) => anyChecking(s.providers, connectableAgents(s.providers)));
-  // The first agent there is to sign in to (Claude Code where it is installed, else Codex).
-  const agent = useStore((s) => connectableAgents(s.providers).find((id) => s.providers[id]?.installed) ?? connectableAgents(s.providers)[0]);
-  if (!ready || signedIn || checking || !agent) return null;
-  // One quiet line under the composer, no box: the agent's mark and its words as one bare chip that
-  // opens Accounts (a box of its own read as an opaque slab under the glass).
-  return (
-    <motion.div className="connect-banner" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, delay: 0.18, ease }}>
-      <button type="button" className="chip cbn-chip" onClick={() => openSettings('accounts')}>
-        <ProviderMark provider={agent} size={14} />
-        <span>Sign in to {PROVIDER_NAME[agent]}</span>
-        <Icon name="arrow-right" size={12} className="cbn-arrow" />
-      </button>
-    </motion.div>
-  );
-}

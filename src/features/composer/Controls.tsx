@@ -3,7 +3,7 @@ import { mayCall, useDangerModes } from '@/lib/remote';
 import { DropdownMenu as RM } from 'radix-ui';
 import { useShallow } from 'zustand/react/shallow';
 import type { ModelInfo, ProviderId } from '@shared/protocol';
-import { isSignedIn } from '@/features/connect/plan';
+import { connectAgent, isSignedIn } from '@/features/connect/plan';
 import { ProviderMark, PROVIDER_NAME } from '@/art/Logo';
 import { Icon, MODE_ICON } from '@/icons';
 import { baseName, tildePath } from '@/lib/format';
@@ -596,7 +596,25 @@ function SignInChip() {
   );
 }
 
-/** Agent, folder and branch for the next session, under the home composer. Each chip subscribes to its own slice. */
+/**
+ * The call to sign in (`connectAgent` in connect/plan.ts) as the row's last chip, one step to Settings › Accounts. It
+ * was a line of its own under the row (`ConnectBanner`): two rows of chips on two rhythms under the pane (the r20 critic).
+ */
+function ConnectChip() {
+  const agent = useStore((s) => connectAgent(s, homeSignedOut(s)));
+  if (!agent) return null;
+  return (
+    <button type="button" className="hc hc-connect" onClick={() => openSettings('accounts')} aria-label={`Sign in to ${PROVIDER_NAME[agent]}`}>
+      <ProviderMark provider={agent} size={14} />
+      <span className="hc-signin">
+        Sign in<span className="hc-connect-name"> to {PROVIDER_NAME[agent]}</span>
+      </span>
+      <Icon name="arrow-right" size={12} className="hc-caret hc-connect-arrow" />
+    </button>
+  );
+}
+
+/** Agent, folder and branch for the next session, under the home composer, and the call to sign in: one row on the pane's text edge. Each chip subscribes to its own slice. */
 export const HomeChips = memo(function HomeChips({ onClosed }: { onClosed: () => void }) {
   return (
     <div className="home-chips-row">
@@ -604,6 +622,7 @@ export const HomeChips = memo(function HomeChips({ onClosed }: { onClosed: () =>
       <SignInChip />
       <FolderMenu onClosed={onClosed} />
       <BranchChip onClosed={onClosed} />
+      <ConnectChip />
     </div>
   );
 });

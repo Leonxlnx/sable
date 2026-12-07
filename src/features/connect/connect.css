@@ -436,56 +436,6 @@
   }
 }
 
-/* ── banner (home screen) ──
-   One quiet line under the composer, no box: the agent's mark and "Sign in to Claude Code" as one
-   bare chip on the home chips' edge (the mark on the field's text edge), the hover fill its only
-   ground. A box of its own read as an opaque slab under the glass. */
-
-.connect-banner {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  margin-top: 2px;
-  padding: 0 4px 0 7px;
-}
-
-.cbn-chip {
-  gap: 7px;
-  padding: 0 10px 0 8px;
-  border-radius: var(--r-pill);
-  font-size: var(--t-small);
-  color: var(--text-2);
-  transition:
-    background-color var(--d-1) var(--ease),
-    color var(--d-1) var(--ease),
-    scale var(--d-spring-soft) var(--spring-soft);
-}
-
-.cbn-chip:hover {
-  color: var(--text);
-  background-color: var(--fill-2);
-}
-
-.cbn-chip:active {
-  background-color: var(--fill-3);
-  scale: var(--press);
-  transition-duration: 70ms;
-}
-
-.cbn-chip:focus-visible {
-  outline: var(--focus-w) solid var(--focus);
-  outline-offset: 1px;
-}
-
-.cbn-arrow {
-  color: var(--text-3);
-  transition: color var(--d-1) var(--ease);
-}
-
-.cbn-chip:hover .cbn-arrow {
-  color: var(--text-2);
-}
-
 /* ── a sign-in finished with a code the browser shows (LoginCode) ── */
 
 .login-code {

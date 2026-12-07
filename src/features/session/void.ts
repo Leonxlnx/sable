@@ -11,22 +11,26 @@ export const VOID_MIN = 220;
 export const VOID_FULL = 420;
 /**
  * The bloom is a low light, not a blob: a wide, flat ellipse low in the void, resting on the dock (round 8:
- * at 62% of the room, up to 260 px tall, it stood as a round spotlight in the middle of the empty stage), right of the column's
- * middle, tilted so its left end rises toward the app's one light (top left), where the light falls.
+ * at 62% of the room, up to 260 px tall, it stood as a round spotlight in the middle of the empty stage), under the column's
+ * middle and level (round 14).
  * Its top edge stays `BLOOM_CLEAR` under the last line, so nothing of it lies under text.
  */
 export const BLOOM_CLEAR = 56;
 /** Its vertical radius: this share of the room between that clear line and the composer, at most `BLOOM_RY`. */
 export const BLOOM_LOW = 0.4;
 export const BLOOM_RY = 150;
-/** Its centre right of the column's middle and its horizontal radius, as shares of the column's width. */
-export const BLOOM_SHIFT = 0.17;
+/**
+ * Its centre right of the column's middle and its horizontal radius, as shares of the column's width. Centred since
+ * round 14: shifted right and tilted it lit the dock's row a sixth brighter on the right (r21 D03 0.85, D03e 0.88 left
+ * to right), the one lean left on a stage whose ground is now read mirrored (field.ts `mirrorX`).
+ */
+export const BLOOM_SHIFT = 0;
 export const BLOOM_WIDE = 0.74;
 /** Where its centre stands over the void's lower edge (the dock's top), in its own vertical radii. */
 export const BLOOM_SEAT = 0.5;
-/** Its tilt in degrees: the left end higher, along the band's low arm (field.ts `ARM_*`, about 25° on a desk), so the
- * void's light reads as that arm let through the column, never as a round spotlight. */
-export const BLOOM_TILT = 18;
+/** Its tilt in degrees: none since round 14 (it followed the band's low arm, gone since round 13); wide and low, it
+ * still never reads as a round spotlight. */
+export const BLOOM_TILT = 0;
 /** How much of the light beside the column the bloom lets through at its centre, at rest and while the chat's turn runs. */
 export const BLOOM_DEPTH = 0.54;
 export const BLOOM_DEPTH_WORKING = 0.64;
