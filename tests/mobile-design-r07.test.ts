@@ -175,7 +175,7 @@ describe('the bar screens\' cells against the pane', () => {
   // cook r13: the pane carves nothing any more (critic r20: a dark box round the pane with a straight top and a one-cell
   // column at its sides on a tablet, and a black band between the pane and the keys). Beside it, over it and with the
   // keyboard up the cells are the light's own; only the home indicator thins them.
-  it('beside the pane: the light's own cells at every height, the same both sides', () => {
+  it('beside the pane: the light’s own cells at every height, the same both sides', () => {
     for (const x of [2, 6]) {
       for (const y of [pane.top, mid - 10, mid + 20, pane.bottom - 4]) {
         expect(band.paneCells(x, y, pane, W, H)).toBe(1);

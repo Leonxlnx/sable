@@ -43,7 +43,7 @@ describe('nothing empty in the status bar', () => {
     expect(param).toContain('smallIslandArea');
     expect(param).toContain('> 3072');
     // Its picture is the chat's tile, under the key the template names.
-    expect(body(cards, /static void focus\(/)).toMatch(/pics\.putParcelable\(FOCUS_PIC, LiveArt\.tile\(/);
+    expect(body(cards, /static void focus\(/)).toMatch(/pics\.putParcelable\(FOCUS_PIC, LiveArt\.largeIcon\(/);
   });
 });
 
@@ -57,7 +57,7 @@ describe('the Android 16 card', () => {
   });
 
   it("takes Sable's pictures and the agent's colour, and a word for the chip", () => {
-    expect(promoted).toMatch(/setLargeIcon\(LiveArt\.tile\(c, agent, 44\)\)/);
+    expect(promoted).toMatch(/setLargeIcon\(LiveArt\.largeIcon\(c, agent\)\)/);
     expect(promoted).toMatch(/setProgressTrackerIcon\(LiveArt\.tracker\(c, agent\)\)/);
     expect(promoted).toMatch(/Segment\(100\)\.setColor\(tone\)/);
     expect(promoted).toMatch(/if \(!chip\.isEmpty\(\)\) b\.setShortCriticalText\(chip\)/);
@@ -84,7 +84,8 @@ describe("the pictures: the field's cells", () => {
 
   it('stand on whole device pixels and are cached, never drawn again per redraw', () => {
     expect(art).toMatch(/static int cellPx\(float density\) \{\s*return Math\.max\(2, Math\.round\(1\.5f \* density\)\);/);
-    for (const m of ['tile', 'tracker', 'strip', 'mark']) {
+    // (cook r13: the tile is made at an exact size, `tilePx`)
+    for (const m of ['tilePx', 'tracker', 'strip', 'mark']) {
       const b = body(art, new RegExp(`static synchronized \\w+ ${m}\\(`));
       expect(b, m).toMatch(/cache\.get\(key\)/);
       expect(b, m).toMatch(/cache\.put\(key, /);

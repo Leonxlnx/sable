@@ -319,11 +319,3 @@ export function sheetModelName(barName: string | undefined, rows: readonly { id:
  * read as bullets (critic r20 P04b).
  */
 export const panelMarks = (others: readonly unknown[] | undefined): boolean => !!others?.length;
-
-/**
- * cook r13: a choice's words with typographic quotes ("npm test" reads as “npm test”): an agent's own labels come with
- * straight ones (Codex: Always allow "npm test"). Only paired quotes, around words; anything else stands as written.
- */
-export function curlyQuotes(label: string): string {
-  return label.replace(/"([^"\n]+)"/g, '\u201c$1\u201d').replace(/(^|[\s(])'([^'\n]+)'(?=$|[\s).,;:])/g, '$1\u2018$2\u2019');
-}

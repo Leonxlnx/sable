@@ -208,3 +208,11 @@ export function keysInWideRow(first: string | undefined, rest: string[], denials
   const n = rest.length + (first ? 1 : 0);
   return keys + Math.max(0, n - 1) * 8 + (denials > 0 && n > denials ? WIDE_APART : 0) <= WIDE_ROW;
 }
+
+/**
+ * cook r13: a choice's words with typographic quotes ("npm test" reads as “npm test”): an agent's own labels come with
+ * straight ones (Codex: Always allow "npm test"). Only paired quotes, around words; anything else stands as written.
+ */
+export function curlyQuotes(label: string): string {
+  return label.replace(/"([^"\n]+)"/g, '\u201c$1\u201d').replace(/(^|[\s(])'([^'\n]+)'(?=$|[\s).,;:])/g, '$1\u2018$2\u2019');
+}

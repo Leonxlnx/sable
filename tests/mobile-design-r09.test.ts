@@ -108,9 +108,9 @@ describe('one sheet spec', () => {
   it('"Something else" starts where the answers start', () => {
     const css = src('styles/sheets.css');
     const other = rule(css, '.q-other');
-    // cook r11: the well on the column's text edge
-    expect(other).toContain('margin: 16px 8px 0;');
-    expect(other).toContain('padding: 4px 4px 4px 10px !important;');
+    // cook r13: the well on the answers' pill edge, its pencil in the radios' column (tests/mobile-edges-r10.test.ts)
+    expect(other).toContain('margin: 16px 0 0;');
+    expect(other).toContain('padding: 4px 4px 4px 8px !important;');
   });
 });
 
