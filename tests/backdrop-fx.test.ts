@@ -140,6 +140,17 @@ describe('a picture in the Dither style is dithered', () => {
     return frame!;
   };
   const sum = (d: Uint8ClampedArray, i: number) => d[i] + d[i + 1] + d[i + 2];
+  const pc = new Float32Array(3);
+  /** What the Dither style asks of a picture's cell: the plain picture style's colour (Soft's mask, 1.25 of the even light). */
+  const pictureTarget = (field: Field, px: number, py: number, c: Float32Array) => {
+    field.flat = true;
+    field.shade(px, py, c);
+    field.flat = false;
+    const lut = field.lut;
+    const a = Math.min(1, c[3] * 1.25);
+    field.pictureAt(px, py, pc);
+    for (let j = 0; j < 3; j++) c[j] = a > 0 ? lut[j] + (pc[j] - lut[j]) * a : lut[j];
+  };
   /** Over cells x0..x1 of the middle rows: the share of neighbours a visible step apart, and the distinct values. */
   const texture = (f: { data: Uint8ClampedArray; width: number; height: number }, x0: number, x1: number) => {
     let steps = 0;
@@ -223,7 +234,8 @@ describe('a picture in the Dither style is dithered', () => {
             for (let y = Math.floor(f.height * 0.25); y < Math.floor(f.height * 0.25) + 64; y++)
               for (let x = x0; x < x0 + 8; x++) {
                 got += sum(f.data, (y * f.width + x) * 4) - base;
-                field.shade(((x + 0.5) / f.width) * aspect, (y + 0.5) / f.height, c);
+                // The colour the cell asks for (round 13): the picture's own colour under the field's even light.
+                pictureTarget(field, ((x + 0.5) / f.width) * aspect, (y + 0.5) / f.height, c);
                 const l = Math.max(0, c[0] - lut[0]) + Math.max(0, c[1] - lut[1]) + Math.max(0, c[2] - lut[2]);
                 const m = Math.max(c[0] - lut[0], c[1] - lut[1], c[2] - lut[2]);
                 want += m < 0.002 ? 0 : l * 255;

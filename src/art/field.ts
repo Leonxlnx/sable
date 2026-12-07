@@ -1615,6 +1615,101 @@ export class Field {
   private ogRows = 0;
   private ogCols = 0;
 
+  /**
+   * The picture's own colour at (px, py) as the plain picture style (Soft) draws it, before its light (out: r, g,
+   * b, 0..1): in its own colours (a quarter quieter, as sampled), or tinted as Soft tints it, the light stop's hue
+   * over the picture's luminosity (the 'color' composite, `softImageRenderer`). Behind a chat's reading column the
+   * picture's light is its own blurred wide and its sides are evened out, as `image` reads it. The Dither style
+   * draws a picture as this colour under the field's even light and dithers that (round 13, `ditherRenderer`):
+   * through the palette's ramp a tinted picture turned an olive mosaic a quarter brighter than the picture, and
+   * the chat's calm drained a sunset to brown dots.
+   */
+  pictureAt(px: number, py: number, out: Float32Array) {
+    const P = this.px;
+    if (!P) {
+      out[0] = this.lut[0];
+      out[1] = this.lut[1];
+      out[2] = this.lut[2];
+      return;
+    }
+    const z = this.imgTop;
+    let u = 0.5 + (px / this.aspect - 0.5) * (z || 0.95) - this.par[0] * 0.6;
+    let v = (z ? 0.01 + py * z : 0.5 + (py - 0.5) * 0.95) - this.par[1] * 0.6;
+    u = u < 0 ? 0 : u > 1 ? 1 : u;
+    v = v < 0 ? 0 : v > 1 ? 1 : v;
+    const fx = u * (P.w - 1);
+    const fy = v * (P.h - 1);
+    const x0 = fx | 0;
+    const y0 = fy | 0;
+    const x1 = x0 + 1 < P.w ? x0 + 1 : x0;
+    const y1 = y0 + 1 < P.h ? y0 + 1 : y0;
+    const tx = fx - x0;
+    const ty = fy - y0;
+    const a = y0 * P.w + x0;
+    const b = y0 * P.w + x1;
+    const c = y1 * P.w + x0;
+    const d = y1 * P.w + x1;
+    const L = P.lum;
+    const top = L[a] + (L[b] - L[a]) * tx;
+    const sharp = top + (L[c] + (L[d] - L[c]) * tx - top) * ty;
+    let lum = sharp;
+    const S = this.sides && this.colD > 0 ? P.soft : undefined;
+    if (S) {
+      let k = 1 - this.columnAt(px);
+      if (k > 0 && this.bloomNow[2] > 0) {
+        const q = this.bloomShape(px, py);
+        if (q > 0) k *= 1 - Math.min(1, q * 1.6);
+      }
+      if (k > 0) {
+        const st = S[a] + (S[b] - S[a]) * tx;
+        lum += (st + (S[c] + (S[d] - S[c]) * tx - st) * ty - lum) * k;
+      }
+    }
+    if (this.sides) {
+      const x = px / this.aspect;
+      lum *= x < 0.5 ? 1 + (this.sideL - 1) * sstep(0.5, 0.82, 1 - x) : 1 + (this.sideR - 1) * sstep(0.5, 0.82, x);
+    }
+    const R = P.rgb;
+    const mix = (j: number) => {
+      const t0 = R[a * 3 + j] + (R[b * 3 + j] - R[a * 3 + j]) * tx;
+      return t0 + (R[c * 3 + j] + (R[d * 3 + j] - R[c * 3 + j]) * tx - t0) * ty;
+    };
+    // The colour follows the light read here (blurred behind the column, evened at the sides).
+    const k = sharp > 0.02 ? Math.min(3, lum / sharp) : 1;
+    let r = mix(0) * k;
+    let g = mix(1) * k;
+    let bl = mix(2) * k;
+    if (!this.imgColour) {
+      // Soft's tint: the light stop's hue and saturation over the picture's luminosity (W3C SetLum, ClipColor).
+      const lut = this.lut;
+      const l = 0.3 * r + 0.59 * g + 0.11 * bl;
+      const sr = lut[600];
+      const sg = lut[601];
+      const sb = lut[602];
+      const dl = l - (0.3 * sr + 0.59 * sg + 0.11 * sb);
+      r = sr + dl;
+      g = sg + dl;
+      bl = sb + dl;
+      const n = Math.min(r, g, bl);
+      const m = Math.max(r, g, bl);
+      if (n < 0) {
+        const f = l / (l - n);
+        r = l + (r - l) * f;
+        g = l + (g - l) * f;
+        bl = l + (bl - l) * f;
+      }
+      if (m > 1) {
+        const f = (1 - l) / (m - l);
+        r = l + (r - l) * f;
+        g = l + (g - l) * f;
+        bl = l + (bl - l) * f;
+      }
+    }
+    out[0] = r < 0 ? 0 : r > 1 ? 1 : r;
+    out[1] = g < 0 ? 0 : g > 1 ? 1 : g;
+    out[2] = bl < 0 ? 0 : bl > 1 ? 1 : bl;
+  }
+
   /** An image's brightness, with a slow drift of the threshold so a moving field is never quite still. */
   private image(px: number, py: number): number {
     const P = this.px!;
@@ -2399,12 +2494,38 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
   let small: Surface | null = null;
   let sctx: Ctx | null = null;
   const c = new Float32Array(4);
+  const pc = new Float32Array(3);
   const sp = new Float32Array(2);
   let coarse = new Float32Array(0);
   let coarseW = 0;
   let tones = new Float32Array(0);
   /** The buffer holds a whole frame of this size (see `Field.bloomSpan`). */
   let whole = false;
+  /** Drawing a picture: the field's light is even (`Field.flat`) and each cell takes the picture's colour under it (`shadeAt`). */
+  let picture = false;
+  /**
+   * The colour a cell asks for. A picture is the plain picture style's colour (`Field.pictureAt`) under the
+   * field's even light at Soft's strength (its mask: 1.25 of the light, `softImageRenderer`), so the dither keeps
+   * the picture's mean light and its hue, its dark parts dark and its light parts light; the dither's steps
+   * (below) scale a cell's colour as a whole, so no cell turns another hue.
+   */
+  const shadeAt = (field: Field, px: number, py: number, out: Float32Array) => {
+    field.shade(px, py, out);
+    if (!picture) return;
+    const lut = field.lut;
+    const a = out[3] * 1.25;
+    if (!(a > 0)) {
+      out[0] = lut[0];
+      out[1] = lut[1];
+      out[2] = lut[2];
+      return;
+    }
+    const k = a > 1 ? 1 : a;
+    field.pictureAt(px, py, pc);
+    out[0] = lut[0] + (pc[0] - lut[0]) * k;
+    out[1] = lut[1] + (pc[1] - lut[1]) * k;
+    out[2] = lut[2] + (pc[2] - lut[2]) * k;
+  };
   return {
     resize(m) {
       const { cell, cols, rows } = ditherLayout(m.width, m.height, m.cell, m.cap);
@@ -2478,6 +2599,9 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
       // amber; at the weave's steps they were many dim ones, brown. Behind the text it is tone as ever.
       // Eased with the palette (Field.waitK), so the texture turns as the colour does, never in one frame.
       const wait = byX ? field.waitK : 0;
+      // A picture (not the Soft texture of a pattern): even light, the picture's colour under it (`shadeAt`).
+      picture = !soft && field.hasImage;
+      if (picture) field.flat = true;
       if (smooth) {
         const cw = (w >> 1) + 2;
         const ch = (h >> 1) + 2;
@@ -2495,7 +2619,7 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
             continue;
           }
           for (let i = 0; i < cw; i++, k += 3) {
-            field.shade(((2 * i + 0.5) / w) * aspect, py, c);
+            shadeAt(field, ((2 * i + 0.5) / w) * aspect, py, c);
             coarse[k] = c[0];
             coarse[k + 1] = c[1];
             coarse[k + 2] = c[2];
@@ -2548,7 +2672,7 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
               b = coarse[a + 2] + (coarse[d + 2] - coarse[a + 2]) * fy;
             }
           } else {
-            field.shade(((x + 0.5) / w) * aspect, py, c);
+            shadeAt(field, ((x + 0.5) / w) * aspect, py, c);
             r = c[0];
             g = c[1];
             b = c[2];
@@ -2610,6 +2734,8 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
           data[o + 3] = 255;
         }
       }
+      if (picture) field.flat = false;
+      picture = false;
       const y0 = span ? ya : 0;
       const n = span ? yb - ya + 1 : h;
       if (k > 1 && small && sctx) {
