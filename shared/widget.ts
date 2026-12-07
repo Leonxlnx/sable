@@ -11,6 +11,13 @@ export const WIDGET_MAX = 200_000;
 /** What a failed call's step says (desktop and phone). */
 export const WIDGET_NOT_SHOWN = 'Widget not shown';
 
+/**
+ * What a failed call's step says once a later call of the same title in the same turn shows the widget
+ * (`widgetRedrawn`): the agent drew it again (smaller, by its files) and the widget under the step is that
+ * call's. "Widget not shown" right above a widget that is shown read as a contradiction.
+ */
+export const WIDGET_REDRAWN = 'Widget drawn again';
+
 interface WidgetLike {
   type?: string;
   kind?: string;
@@ -90,3 +97,26 @@ export function tooLargeText(code: string): string {
 
 /** What the agent is told about a call with no code. */
 export const EMPTY_WIDGET_TEXT = 'Nothing to show: `code` was empty. Send the HTML fragment or <svg> in `code`.';
+
+/** How far after a failed call a call that shows it again is looked for (siblings, not characters). */
+const REDRAW_REACH = 2000;
+
+/**
+ * Whether the failed `show_widget` call `id` (one of `siblings`, in order) was drawn again: a later call of
+ * the same title among its siblings, before the next message (the person's or one written in their place),
+ * that shows or is still being drawn. Bounded: a turn's roots after the call, never the whole chat.
+ */
+export function widgetRedrawn(siblings: readonly string[], items: { [id: string]: (WidgetLike & { title?: string }) | undefined }, id: string): boolean {
+  const self = items[id];
+  if (!widgetFailed(self)) return false;
+  const at = siblings.indexOf(id);
+  if (at < 0) return false;
+  for (let i = at + 1; i < siblings.length && i <= at + REDRAW_REACH; i++) {
+    const it = items[siblings[i]];
+    if (!it) continue;
+    if (it.type === 'user') return false;
+    if (it.kind !== 'widget' || it.title !== self?.title || widgetFailed(it)) continue;
+    if (it.status !== 'cancelled' && it.status !== 'denied') return true;
+  }
+  return false;
+}

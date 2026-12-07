@@ -103,6 +103,14 @@
      the two lower corners are drawn by the pieces below. */
 }
 
+/* Over a picture the sheet's rim is drawn over the window's body as a light hairline, not as the sheet's
+   own dark ring: the picture runs to the stage's sides and foot, and beside it the dark ring read as a seam
+   (round 11: 27 of 255 beside a picture at 69). The lower corners' arcs follow (below). */
+:root[data-picture] .stage {
+  background-clip: padding-box;
+  border-color: var(--rim-light);
+}
+
 /* The body clips its sides only: what is wider than the stage (the session's band, a frozen view
    sliding) is cut at its edges, and home's field still reaches up behind the bar's controls
    (home.css), as it did while the stage itself clipped. `overflow: hidden` here cut the field at
@@ -143,6 +151,10 @@
   border: 0 solid color-mix(in srgb, var(--sheet) 94%, white 6%);
   box-shadow: 0 0 0 var(--r-xl) var(--shell);
   clip-path: inset(0);
+}
+:root[data-picture] .stage::before,
+:root[data-picture] .stage::after {
+  border-color: color-mix(in srgb, var(--shell) 90.6%, white 9.4%);
 }
 .stage::before {
   left: -1px;

@@ -80,8 +80,9 @@ describe('pieces that read as one thing', () => {
     expect(away).not.toMatch(/ellipse \d+px \d+px at 50%/);
   });
 
-  it('the drawer’s scrim is 40% ink', () => {
-    expect(read('src/web/web.css')).toContain('0 0 0 100vmax rgb(0 0 0 / 0.4)');
+  // Round 11: 55% ink, and a near cast that takes the half words at the drawer's edge (tests/tablet-fingers.test.ts).
+  it('the drawer’s scrim is 55% ink', () => {
+    expect(read('src/web/web.css')).toContain('0 0 0 100vmax rgb(0 0 0 / 0.55)');
   });
 
   it('the sidebar’s empty state is one row, no sentence', () => {

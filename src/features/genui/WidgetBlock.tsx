@@ -7,7 +7,7 @@ import { Icon } from '@/icons';
 import { useFresh } from '@/features/timeline/ctx';
 import { useStore } from '@/state/store';
 import { Modal } from '@/ui';
-import { guessTitle, isSvg, prepareCode, slug, widgetSource } from './partial';
+import { guessTitle, isSvg, ownsTitle, prepareCode, slug, widgetSource } from './partial';
 import { standaloneHtml } from './theme';
 import { WidgetFrame, type FrameReport } from './WidgetFrame';
 
@@ -54,13 +54,16 @@ export const WidgetView = memo(function WidgetView({ cacheKey, title, code, fina
   const [report, setReport] = useState<FrameReport | null>(null);
   const [large, setLarge] = useState(false);
   const name = title || (final ? guessTitle(code) : '');
+  // A widget that opens with a heading of its own has no second title over it in its head (the name stays
+  // the toolbar's, the dialog's and the saved file's). Read once it is whole: never per streamed chunk.
+  const titled = useMemo(() => final && ownsTitle(code), [final, code]);
   const onReport = useCallback((r: FrameReport) => setReport(r), []);
 
   // The head's row is there from the first frame (so nothing moves when the widget completes); its
   // actions only once the code is whole.
   const head = (
     <div className="gw-head" role="toolbar" aria-label={name || 'Widget'}>
-      <span className="gw-title truncate">{name}</span>
+      <span className="gw-title truncate">{titled ? null : name}</span>
       {final ? (
         <>
           <Flags report={report} />

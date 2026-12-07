@@ -22,7 +22,8 @@ describe('the tablet speaks touch', () => {
     expect(rule(web, 'html[data-web][data-touch] :is(.turn-copy, .turn-fork) svg')).toContain('width: 18px');
     expect(rule(web, 'html[data-web][data-touch] :is(.turn-copy, .turn-fork)::after')).toContain('width: 44px');
     expect(rule(web, 'html[data-web][data-touch] .turn-line')).toContain('min-height: 44px');
-    expect(rule(web, 'html[data-web][data-touch] .cmp-attach svg')).toContain('width: 18px');
+    // Round 11: 22 px in the 44 px disc the composer is drawn with on touch.
+    expect(rule(web, 'html[data-web][data-touch] .cmp-attach svg')).toContain('width: 22px');
     // The discs and chips answer a finger over 44 px (the reach every small control has on touch).
     const reach = rule(web, 'html[data-web][data-touch] :is(.icon-btn, .srow-act, .sgroup-tool, .cq-act, .rail-tab, .chip, .tb-chip, .cmp-attach, .side-tool, .hc, .preview-btn, .ctx-meter)::after');
     expect(reach).toContain('width: max(100%, 44px)');
@@ -42,9 +43,10 @@ describe('the tablet speaks touch', () => {
     expect(rule(css, '.cmp-hint-touch')).toContain('display: none');
   });
 
-  it('the drawer wears the glass of a floating layer: grain over the solid glass ink and a cast that reads', () => {
+  it('the drawer wears the glass of a floating layer: the solid glass ink and a cast that reads', () => {
     const drawer = rule(web, 'html[data-web][data-drawer] .app-side');
-    expect(drawer).toContain('background: var(--grain) 0 0 / var(--grain-size), var(--glass-solid);');
+    // Round 11: one fill (the grain stood only round the opaque list, a lighter band with a step).
+    expect(drawer).toContain('background: var(--glass-solid);');
     expect(drawer).toContain('var(--rim-inner), var(--shadow-glass)');
     expect(drawer).toMatch(/40px 0 96px -12px rgb\(0 0 0 \/ 0\.86\)/);
   });

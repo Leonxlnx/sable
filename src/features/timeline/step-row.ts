@@ -1,12 +1,12 @@
 import type { Attachment, ThinkingItem, ToolItem } from '@shared/protocol';
 import { relPath } from '@/lib/format';
-import { WIDGET_NOT_SHOWN, widgetFailed } from '@shared/widget';
+import { WIDGET_NOT_SHOWN, WIDGET_REDRAWN, widgetFailed } from '@shared/widget';
 
 /**
  * What the row says: the verb, then its target. A file is a path in the interface face (folder dim,
  * name regular); a command or a folder follows as a quieter phrase.
  */
-export function rowText(item: ToolItem, cwd: string, home: string): { verb: string; path?: string; sub?: string } {
+export function rowText(item: ToolItem, cwd: string, home: string, redrawn = false): { verb: string; path?: string; sub?: string } {
   const d = item.detail;
   switch (item.kind) {
     case 'read':
@@ -36,9 +36,10 @@ export function rowText(item: ToolItem, cwd: string, home: string): { verb: stri
       return { verb: item.title, sub: d.description };
     case 'mcp':
       return { verb: item.title, sub: d.server && d.tool && !item.title.includes(d.tool) ? `${d.server} · ${d.tool}` : undefined };
-    // A widget call that showed nothing (too large, empty): a quiet step that says so, the widget's name after.
+    // A widget call that showed nothing (too large, empty): a quiet step that says so, the widget's name after;
+    // drawn again by a later call of the same title (`redrawn`, shared/widget.ts `widgetRedrawn`), it says that.
     case 'widget':
-      return widgetFailed(item) ? { verb: WIDGET_NOT_SHOWN, sub: item.title !== 'Widget' ? item.title : undefined } : { verb: item.title };
+      return widgetFailed(item) ? { verb: redrawn ? WIDGET_REDRAWN : WIDGET_NOT_SHOWN, sub: item.title !== 'Widget' ? item.title : undefined } : { verb: item.title };
     default:
       return { verb: item.title };
   }

@@ -237,6 +237,10 @@ export const DASHBOARD_WIDGET = `<style>
 .dw-stat{padding:12px 14px;border-radius:var(--r-lg);background:var(--surface);box-shadow:inset 0 0 0 1px var(--line)}
 .dw-stat .stat-value{font-size:22px}
 .dw-delta{margin-top:6px;font-size:11.5px;color:var(--text-3);font-variant-numeric:tabular-nums}
+.dw-delta b{font-weight:400;color:var(--text-2)}
+.dw-better{color:var(--add-text)}
+.dw-worse{color:var(--del-text)}
+.dw-better,.dw-worse{font-weight:600}
 .dw-chart{position:relative}
 .dw-chart svg{display:block;width:100%;height:auto}
 .dw-chart-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin:0 0 8px}
@@ -264,9 +268,9 @@ export const DASHBOARD_WIDGET = `<style>
     <p>k6 · 24 minute soak · staging · 4 pods</p>
   </div>
   <div class="dw-stats">
-    <div class="dw-stat stat"><span class="stat-label">Requests</span><span class="stat-value">1.94M</span><div class="dw-delta">+0.6% vs. last run</div></div>
-    <div class="dw-stat stat"><span class="stat-label">Error rate</span><span class="stat-value">0.21%</span><div class="dw-delta">−0.04 pts</div></div>
-    <div class="dw-stat stat"><span class="stat-label">p95 latency</span><span class="stat-value">286 ms</span><div class="dw-delta">+31 ms</div></div>
+    <div class="dw-stat stat"><span class="stat-label">Requests</span><span class="stat-value">1.94M</span><div class="dw-delta"><b>+0.6%</b> vs. last run</div></div>
+    <div class="dw-stat stat"><span class="stat-label">Error rate</span><span class="stat-value">0.21%</span><div class="dw-delta"><span class="dw-better">−</span><b>0.04 pts</b> vs. last run</div></div>
+    <div class="dw-stat stat"><span class="stat-label">p95 latency</span><span class="stat-value">286 ms</span><div class="dw-delta"><span class="dw-worse">+</span><b>31 ms</b> vs. last run</div></div>
     <div class="dw-stat stat"><span class="stat-label">Peak throughput</span><span class="stat-value">1,612</span><div class="dw-delta">requests per second</div></div>
   </div>
   <div class="dw-sec dw-chart">
@@ -680,6 +684,8 @@ export const REPORT_WIDGET = `<style>
 .rw-checks i.note{background:none;box-shadow:inset 0 0 0 1.5px var(--text-3)}
 .rw-add{color:var(--add-text)}
 .rw-del{color:var(--del-text)}
+.rw-l{display:inline-block;min-width:3.6ch;text-align:right}
+.rw-l+.rw-l{margin-left:.6ch}
 .rw-checks em{font-style:normal;color:var(--text-3);font-size:12px;font-variant-numeric:tabular-nums}
 @media (max-width:560px){.rw-stats{grid-template-columns:repeat(2,1fr)}}
 </style>
@@ -689,7 +695,7 @@ export const REPORT_WIDGET = `<style>
     <div class="card stat"><span class="stat-label">Routes changed</span><span class="stat-value">7</span></div>
     <div class="card stat"><span class="stat-label">Bodies by hand</span><span class="stat-value">0</span></div>
     <div class="card stat"><span class="stat-label">Tests</span><span class="stat-value">148</span></div>
-    <div class="card stat"><span class="stat-label">Lines</span><span class="stat-value"><span class="rw-add">+212</span> <span class="rw-del">−340</span></span></div>
+    <div class="card stat"><span class="stat-label">Lines</span><span class="stat-value"><span class="rw-add">+</span>212 <span class="rw-del">−</span>340</span></div>
   </div>
   <ul class="rw-checks">
     <li><i></i><span>Every error leaves through <code>errorHandler</code></span><em>7 of 7 routes</em></li>
@@ -700,9 +706,9 @@ export const REPORT_WIDGET = `<style>
   <table>
     <thead><tr><th>File</th><th>Change</th><th class="num">Lines</th></tr></thead>
     <tbody>
-      <tr><td>src/server/admin.ts</td><td>Throws HttpError(403)</td><td class="num"><span class="rw-add">+4</span> <span class="rw-del">−11</span></td></tr>
-      <tr><td>src/server/errors.ts</td><td>One body shape, codes typed</td><td class="num"><span class="rw-add">+38</span> <span class="rw-del">−22</span></td></tr>
-      <tr><td>src/server/routes.ts</td><td>Five handlers stop writing bodies</td><td class="num"><span class="rw-add">+18</span> <span class="rw-del">−64</span></td></tr>
+      <tr><td>src/server/admin.ts</td><td>Throws HttpError(403)</td><td class="num"><span class="rw-l"><span class="rw-add">+</span>4</span><span class="rw-l"><span class="rw-del">−</span>11</span></td></tr>
+      <tr><td>src/server/errors.ts</td><td>One body shape, codes typed</td><td class="num"><span class="rw-l"><span class="rw-add">+</span>38</span><span class="rw-l"><span class="rw-del">−</span>22</span></td></tr>
+      <tr><td>src/server/routes.ts</td><td>Five handlers stop writing bodies</td><td class="num"><span class="rw-l"><span class="rw-add">+</span>18</span><span class="rw-l"><span class="rw-del">−</span>64</span></td></tr>
     </tbody>
   </table>
 </div>`;

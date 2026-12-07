@@ -79,6 +79,19 @@
   padding: 28px 0 calc(var(--dock-h, 150px) + 6px);
 }
 
+/* Over a picture the ground behind the column carries a little under half of the picture (art/ground.ts
+   GROUND_IMAGE_DEPTH): an answer's body text is full ivory there (on ink it is a step softer), so it keeps at
+   least the contrast it had on ink (tests/picture-atmosphere.test.ts). The token the markdown base reads
+   (`--md-body`, markdown.css), never `--md-fg` itself: the quieter bodies (thinking, a step's prose, the nod,
+   a file's caption) set their own `--md-fg` and keep it. The secondary words (step rows, the Worked line, the
+   acts row) step up a little (tokens.css `--text-2-lift`, `--text-3-lift`): on the lifted ground they keep at
+   least the contrast they had in 0.3.4 (review r11 S5: `--text-3` 4.50:1 at the column's brightest spot). */
+:root[data-picture] .tl-content {
+  --md-body: var(--text);
+  --text-2: var(--text-2-lift);
+  --text-3: var(--text-3-lift);
+}
+
 .tl-content[data-empty] {
   justify-content: center;
   align-items: center;
@@ -2168,6 +2181,11 @@ button:hover > .row-caret {
   color: var(--text-3);
 }
 
+/* A warning's line (a retry) wears the warning's amber mark (Notice.tsx), as its card does. */
+.notice[data-level='warn'] .notice-label svg {
+  color: var(--amber);
+}
+
 .story .notice-detail {
   margin: 0 0 4px 24px;
   text-align: left;
@@ -3351,6 +3369,98 @@ button:hover > .row-caret {
   transition:
     opacity 140ms var(--ease),
     visibility 0s;
+}
+
+/* Whole lines at the fades (whole-edges.ts): at rest a line a fade would cut is covered whole, under the bar
+   down to its lower edge, above the dock from its upper edge, with a dissolve that fits the gap to the next
+   line. The fades above never change. Each cover is a layer of its own, a pseudo-element of a box with no
+   layout of its own (`display: contents`, as "Jump to latest"'s dissolve is: a real element there sent wheel
+   steps to the main thread), that comes and goes by a fade of its opacity on the compositor (140 ms linear,
+   whole-edges.ts COVER_MS), never in one frame. Its measures are written on that box alone and registered not
+   inherited, so a lay restyles the two covers and nothing of the conversation. They lie over the column with a
+   short feather at its sides (the flanks keep the ground's light). */
+@property --tl-head {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --tl-head-fade {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --tl-foot-x {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --tl-foot-fade {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+.tl-covers {
+  display: contents;
+}
+
+.tl-covers::before,
+.tl-covers::after {
+  --tl-head: inherit;
+  --tl-head-fade: inherit;
+  --tl-foot-x: inherit;
+  --tl-foot-fade: inherit;
+  content: '';
+  position: absolute;
+  left: 50%;
+  z-index: 1;
+  width: min(calc(var(--column) + 48px), 100%);
+  translate: -50% 0;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  /* Linear: an eased curve put half of the change in the first frame (filmed), a step the eye reads as a snap. */
+  transition:
+    opacity 140ms linear,
+    visibility 0s linear 140ms;
+}
+
+/* Under the bar: solid from the top to the cut line's lower edge and its air, then the dissolve. */
+.tl-covers::before {
+  top: 0;
+  height: calc(var(--tl-head) + var(--tl-head-fade));
+  background:
+    linear-gradient(to right, transparent, var(--sheet) 24px, var(--sheet) calc(100% - 24px), transparent) 0 0 / 100% var(--tl-head) no-repeat,
+    linear-gradient(to bottom, var(--sheet), transparent) 50% 100% / calc(100% - 48px) var(--tl-head-fade) no-repeat;
+}
+
+/* Above the dock: solid from the pane's top up to the cut line's upper edge and its air, then the dissolve. */
+.tl-covers::after {
+  bottom: calc(var(--dock-h, 150px) - 34px);
+  height: calc(var(--tl-foot-x) + var(--tl-foot-fade));
+  background:
+    linear-gradient(to right, transparent, var(--sheet) 24px, var(--sheet) calc(100% - 24px), transparent) 0 100% / 100% var(--tl-foot-x) no-repeat,
+    linear-gradient(to top, var(--sheet), transparent) 50% 0 / calc(100% - 48px) var(--tl-foot-fade) no-repeat;
+}
+
+.tl-covers[data-head]::before,
+.tl-covers[data-foot]::after {
+  opacity: 1;
+  visibility: visible;
+  transition:
+    opacity 140ms linear,
+    visibility 0s;
+}
+
+.stage-body[data-home] .tl-covers::before {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tl-covers::before,
+  .tl-covers::after {
+    transition: none;
+  }
 }
 
 /* A well in the conversation is ink: over a picture a translucent shade took the picture's colour

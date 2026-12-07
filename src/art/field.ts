@@ -355,6 +355,13 @@ export const IMAGE_CALM = 0.25;
 export const IMAGE_SIDES = 1.45;
 
 /**
+ * A picture under a spot (home's Reach) keeps at least this share of its light at any distance: Reach still
+ * gathers the light round the focus, but never takes a picture to black at the stage's edge (round 11: home's
+ * left edge stood at 13 of 255 where a chat on the same picture runs to its side at 35).
+ */
+export const SPOT_PICTURE_FLOOR = 0.5;
+
+/**
  * The gain of each side of a picture in a chat (left, right) that keeps its brighter side within
  * `IMAGE_SIDES` of the other: the darker side as it is, the brighter one brought down.
  */
@@ -790,6 +797,8 @@ export class Field {
   private spR = 1;
   private spIn = 0;
   private spEven = 0;
+  /** The least of a picture's light the spot leaves anywhere (SPOT_PICTURE_FLOOR; 0 for a pattern). */
+  private spFloor = 0;
   /** Look.rise, or 0. */
   private rise = 0;
   /** Look.hue2, or 0 (a picture never). */
@@ -1016,6 +1025,7 @@ export class Field {
     this.spR = 0.1 + 1.8 * reach ** 1.3;
     this.spIn = 0;
     this.spEven = sstep(0.86, 1, reach);
+    this.spFloor = this.imageSrc ? SPOT_PICTURE_FLOOR : 0;
     this.rise = s.rise && s.rise > 0 && !s.column ? Math.min(1, s.rise) : 0;
     this.hue2 = s.hue2 && s.hue2 > 0 && !this.imageSrc ? Math.min(1, s.hue2) : 0;
     // The clearer band, the faint field and the waiting steps ease with the palette (k): taken at once, the
@@ -1345,8 +1355,11 @@ export class Field {
     if (this.reach === Infinity) {
       out[0] = -1e9;
       out[1] = 1e9;
-      // The spot leaves everything past its radius dark (unless it blends into even light).
-      if (this.spotOn && this.spEven <= 0) {
+      // The spot leaves everything past its radius dark (unless it blends into even light). A picture under a spot
+      // keeps a floor of its light everywhere (SPOT_PICTURE_FLOOR), so no row is culled: home over a picture with a
+      // moving effect and a short Reach shades the whole canvas every frame. That is bounded (the canvas is the
+      // window's cells, as with even light) and is what the governor sheds first under load.
+      if (this.spotOn && this.spEven <= 0 && this.spFloor <= 0) {
         const dy = py - this.spY;
         const r2 = this.spR * this.spR - dy * dy;
         if (r2 <= 0) {
@@ -1533,7 +1546,8 @@ export class Field {
       const ft = qt * qt;
       if (ft > f) f += (ft - f) * this.rise;
     }
-    return f + (1 - f) * this.spEven;
+    const even = this.spEven > this.spFloor ? this.spEven : this.spFloor;
+    return f + (1 - f) * even;
   }
 
   /**
@@ -1680,7 +1694,9 @@ export class Field {
     const bands = n1 * 0.6 + n2 * 0.42 + n3 * 0.16;
     const lit = sstep(0.22, 0.82, bands);
     const L = sample(B, px * 0.16 + sd * 0.5 + t * 0.0016, py * 0.16 - t * 0.0012);
-    const corner = (px / this.aspect) * 0.55 + (1 - py) * 0.45;
+    // Toward the top right on home; beside a chat's reading column the same on both sides (the wide flanks
+    // leaned right, 17.6 against 14.5 of 255), so only its rise toward the top stays.
+    const corner = (this.colD > 0 ? 0.5 : px / this.aspect) * 0.55 + (1 - py) * 0.45;
     v = lit * (0.5 + 0.6 * sstep(0.25, 0.75, L)) * (0.38 + 0.95 * corner) * this.breath;
     this.hue = a * 0.12 + n1 * 0.6 + t * 0.006;
     // The broad light's own drift is where the second hue lies (Look.hue2): where the light pools.
@@ -2208,7 +2224,11 @@ export function asciiLayout(width: number, height: number, dpr: number, cell = G
   const s = (width * height > GLYPH_BIG_AREA ? 1.25 : 1) * k;
   const cw = GLYPH_W * s;
   const ch = GLYPH_H * s;
-  return { dpr: d, font: GLYPH_FONT * s, cols: Math.max(2, Math.ceil(width / cw)), rows: Math.max(2, Math.ceil(height / ch)), gw: Math.round(cw * d), gh: Math.round(ch * d) };
+  const gw = Math.max(1, Math.round(cw * d));
+  const gh = Math.max(1, Math.round(ch * d));
+  // Counted by the cell as drawn (whole device px), not as asked: 6.4 px cells drawn at 6 left the last 66 px
+  // of a 1146 px stage uncovered, a dark band at the right edge (and at the foot).
+  return { dpr: d, font: GLYPH_FONT * s, cols: Math.max(2, Math.ceil((width * d) / gw - 1e-6)), rows: Math.max(2, Math.ceil((height * d) / gh - 1e-6)), gw, gh };
 }
 
 /** At most this many dots: each is a blit when it changes, like a glyph. */
@@ -2218,15 +2238,17 @@ const MAX_DOTS = 9000;
 export function halftoneLayout(width: number, height: number, dpr: number, cell: number) {
   const d = Math.min(2, Math.max(1, dpr || 1));
   let c = Math.max(5, cell * 1.6);
-  let cols = Math.max(2, Math.ceil(width / c));
-  let rows = Math.max(2, Math.ceil(height / c));
-  while (cols * rows > MAX_DOTS) {
+  // Counted by the cell as drawn (whole device px), so the dots always reach the right and lower edges.
+  const count = (cc: number) => {
+    const g = Math.max(1, Math.round(cc * d));
+    return { g, cols: Math.max(2, Math.ceil((width * d) / g - 1e-6)), rows: Math.max(2, Math.ceil((height * d) / g - 1e-6)) };
+  };
+  let L = count(c);
+  while (L.cols * L.rows > MAX_DOTS) {
     c += 1;
-    cols = Math.max(2, Math.ceil(width / c));
-    rows = Math.max(2, Math.ceil(height / c));
+    L = count(c);
   }
-  const g = Math.round(c * d);
-  return { dpr: d, cols, rows, gw: g, gh: g };
+  return { dpr: d, cols: L.cols, rows: L.rows, gw: L.g, gh: L.g };
 }
 
 /** The soft image's canvas resolution: about one device pixel per CSS pixel, capped. */
@@ -2312,11 +2334,12 @@ const LEVELS = 4;
 /** Tone levels of an image drawn as a chat's ground. */
 export const GROUND_IMAGE_LEVELS = 32;
 /**
- * Tone levels of a picture on a full stage: at 32 the ordered pattern stood over a photo as a lattice,
- * a screen door; at this many a cell differs from its neighbour by two steps of 255, and the picture
- * is tone in cells with no grid to see.
+ * Tone levels of a picture in the Dither style on a full stage: the pattern's own few and two more, so the
+ * picture is visibly dithered as a pattern is (the owner, 7 Dec: at 128 levels and fine smoothed cells the
+ * Dither style showed no dither on a picture at all; Soft is the picture without cells). Behind a chat's
+ * reading column it is tone as a pattern's ground is there (`Field.levelsAt`).
  */
-export const IMAGE_LEVELS = 128;
+export const IMAGE_LEVELS = 8;
 /** Tone levels of a pattern beside a chat's reading column. */
 export const GROUND_LEVELS = 12;
 const NONE: [number, number] = [1, 0];
@@ -2386,7 +2409,10 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
       const levels = look.full ? (field.hasImage ? IMAGE_LEVELS : look.column ? GROUND_LEVELS : LEVELS + 2) : LEVELS;
       // Behind a reading column a pattern is tone too (Field.levelsAt): per column of cells.
       const byX = look.full && !!look.column && !field.hasImage;
-      if (byX) {
+      // A picture beside a reading column: dithered beside it, tone behind the text (the same per-column
+      // levels, none of a pattern's weave, wait or bloom steps).
+      const picX = look.full && !!look.column && field.hasImage;
+      if (byX || picX) {
         if (tones.length < w) tones = new Float32Array(w);
         for (let x = 0; x < w; x++) tones[x] = field.levelsAt(((x + 0.5) / w) * aspect, levels);
       }
@@ -2493,7 +2519,7 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
             continue;
           }
           // Light above the ground is never negative, so truncation is the floor.
-          let lv = bloomRow ? field.bloomLevels(((x + 0.5) / w) * aspect, py, tones[x], levels) : byX ? tones[x] + (levels - tones[x]) * footK : rowLv;
+          let lv = bloomRow ? field.bloomLevels(((x + 0.5) / w) * aspect, py, tones[x], levels) : byX ? tones[x] + (levels - tones[x]) * footK : picX ? tones[x] : rowLv;
           // Faint light in finer steps (FAINT_STEPS): the same mean, a dim weave in place of a checker of holes.
           if (byX) {
             // ditherSteps, its common case written out (no wait): this loop runs for every cell of the stage.
@@ -2852,7 +2878,8 @@ const FRAME_MS: Record<DitherTexture, number> = { dither: 60, ascii: 110, halfto
 /** The soft image redraws a stage-sized picture each frame; it moves so slowly that ~12 fps is plenty. */
 const SOFT_IMAGE_MS = 84;
 
-function makeRenderer(surface: Surface, texture: DitherTexture, image: boolean): Renderer | null {
+/** The renderer of a texture (exported for tests/backdrop-fx.test.ts, which runs it on a fake canvas). */
+export function makeRenderer(surface: Surface, texture: DitherTexture, image: boolean): Renderer | null {
   if (texture === 'ascii' || texture === 'halftone') return asciiRenderer(surface, texture);
   if (texture === 'soft' && image) return softImageRenderer(surface);
   return ditherRenderer(surface, texture === 'soft');

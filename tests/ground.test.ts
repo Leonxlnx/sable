@@ -136,7 +136,8 @@ describe('waiting on the person', () => {
     const src = readFileSync(new URL('../src/art/Backdrop.tsx', import.meta.url), 'utf8');
     // A pattern lights fewer cells at their full warmth; only a picture is dimmed as a whole.
     expect(src).toContain('waiting ? gain * GROUND_WAITING : gain}');
-    expect(src).toContain("gain={wantsImage ? gain * groundImageGain(cfg.colour === 'image') : waiting");
+    // (a picture in a chat at GROUND_IMAGE_LEVEL of home's, the Settings miniature too: round 11's review, S4)
+    expect(src).toContain("gain={wantsImage ? gain * groundImageGain(cfg.colour === 'image') * GROUND_IMAGE_LEVEL : waiting");
     expect(src).toContain('speed={moving && !waiting ?');
     expect(src).toContain("palette={waiting && !wantsImage ? 'amber' : palette}");
   });
@@ -185,10 +186,11 @@ describe('one set of numbers', () => {
     expect(mask).toContain(`--edge: calc(var(--column) / 2 + ${GROUND_AIR}px)`);
     expect(mask).toContain(`--far: calc(var(--column) / 2 + ${GROUND_AIR}px + ${GROUND_FEATHER}px)`);
     expect(mask).toContain('#000 calc(50% - var(--far)), transparent calc(50% - var(--edge)), transparent calc(50% + var(--edge)), #000 calc(50% + var(--far))');
-    // A picture's hairlines come up with the picture: its own air and feather.
+    // A picture's hairlines come up with the picture: its own air and the field's feather for the stage
+    // (`--picture-feather`, SessionView.tsx from `pictureFeather`; the widest when it is not known).
     const picture = /:root\[data-picture\] \.session-ground > \.dither-grid::after \{([^}]*)\}/.exec(css)?.[1] ?? '';
     expect(picture).toContain(`--edge: calc(var(--column) / 2 + ${GROUND_IMAGE_AIR}px)`);
-    expect(picture).toContain(`--far: calc(var(--column) / 2 + ${GROUND_IMAGE_AIR}px + ${GROUND_IMAGE_FEATHER}px)`);
+    expect(picture).toContain(`--far: calc(var(--column) / 2 + ${GROUND_IMAGE_AIR}px + var(--picture-feather, ${GROUND_IMAGE_FEATHER}px))`);
   });
 
   it('the ground keeps clear the column the stage has: a tablet’s 600 px, not the default’s 760', () => {
@@ -314,8 +316,9 @@ describe('the edge beside the column', () => {
   it('behind the text a tone is left, far less than beside it, and it is tone: many levels', () => {
     expect(GROUND_COLUMN[2]).toBeGreaterThanOrEqual(0.8);
     expect(GROUND_COLUMN[2]).toBeLessThan(1);
-    expect(GROUND_COLUMN_IMAGE[2]).toBeGreaterThanOrEqual(0.8);
-    expect(GROUND_COLUMN_IMAGE[2]).toBeLessThan(1);
+    // A picture is one picture across the stage (round 11): behind the text a little under half of it, blurred.
+    expect(GROUND_COLUMN_IMAGE[2]).toBeGreaterThanOrEqual(0.5);
+    expect(GROUND_COLUMN_IMAGE[2]).toBeLessThan(0.7);
     expect(GROUND_IMAGE_LEVELS).toBeGreaterThanOrEqual(16);
     const f = field(look(chat));
     expect(f.levelsAt(ASPECT / 2, 6)).toBe(GROUND_IMAGE_LEVELS);
@@ -462,8 +465,9 @@ describe('a composed field (round 4)', () => {
     expect(Number(rule![1])).toBeLessThanOrEqual(100);
   });
 
-  it('a picture has enough tones that the ordered pattern is no lattice', () => {
-    expect(IMAGE_LEVELS).toBeGreaterThanOrEqual(96);
+  it('a picture in the Dither style has a pattern’s few levels and two more (dithered, tests/backdrop-fx.test.ts)', () => {
+    expect(IMAGE_LEVELS).toBeGreaterThanOrEqual(6);
+    expect(IMAGE_LEVELS).toBeLessThanOrEqual(12);
   });
 
   it('finds the void under a short conversation and nothing under a long one', () => {
@@ -560,13 +564,14 @@ describe('a picture in a chat (round 6)', () => {
   /** How much of the picture's light stands `xPx` from the centre: against the same picture with no column worth the name. */
   const shareAt = (col: readonly number[], xPx: number) => vAt(pictureField(even, col), xPx) / vAt(pictureField(even, [0.1, 0.1, 1e-4]), xPx);
 
-  it('keeps the column 90% ink up to 40 px outside the text, and only then comes up', () => {
+  it('keeps the column at its depth up to its air outside the text, and only then comes up', () => {
     const edge = READING_COLUMN / 2;
-    expect(shareAt(GROUND_COLUMN_IMAGE, 0)).toBeLessThanOrEqual(0.1 + 1e-3);
-    expect(shareAt(GROUND_COLUMN_IMAGE, edge)).toBeLessThanOrEqual(0.1 + 1e-3);
-    expect(shareAt(GROUND_COLUMN_IMAGE, edge + GROUND_IMAGE_AIR)).toBeLessThanOrEqual(0.1 + 1e-3);
+    const inside = 1 - GROUND_COLUMN_IMAGE[2];
+    expect(shareAt(GROUND_COLUMN_IMAGE, 0)).toBeLessThanOrEqual(inside + 1e-3);
+    expect(shareAt(GROUND_COLUMN_IMAGE, edge)).toBeLessThanOrEqual(inside + 1e-3);
+    expect(shareAt(GROUND_COLUMN_IMAGE, edge + GROUND_IMAGE_AIR)).toBeLessThanOrEqual(inside + 1e-3);
     // Beyond, it comes up over the feather to the picture's whole light.
-    expect(shareAt(GROUND_COLUMN_IMAGE, edge + GROUND_IMAGE_AIR + GROUND_IMAGE_FEATHER / 2)).toBeGreaterThan(0.4);
+    expect(shareAt(GROUND_COLUMN_IMAGE, edge + GROUND_IMAGE_AIR + GROUND_IMAGE_FEATHER / 2)).toBeGreaterThan(inside + 0.4 * (1 - inside));
     expect(shareAt(GROUND_COLUMN_IMAGE, edge + GROUND_IMAGE_AIR + GROUND_IMAGE_FEATHER + 4)).toBeCloseTo(1, 3);
     // A tablet's narrower column keeps the same air.
     expect(groundColumn(600, true, false)[0]).toBe(600 + 2 * GROUND_IMAGE_AIR);
@@ -577,8 +582,8 @@ describe('a picture in a chat (round 6)', () => {
     const at = groundNarrow(READING_COLUMN, true);
     expect(at).toBe(READING_COLUMN + 2 * (GROUND_IMAGE_AIR + 0.8 * GROUND_IMAGE_FEATHER));
     expect(shareAt(GROUND_COLUMN_IMAGE, at / 2)).toBeGreaterThan(0.85);
-    // With a pattern's threshold a stage of 961 px showed it at a third of its light: two dim strips.
-    expect(shareAt(GROUND_COLUMN_IMAGE, (GROUND_NARROW + 1) / 2)).toBeLessThan(0.4);
+    // Round 11: a picture's feather fits the stage's flank (pictureFeather, tests/picture-atmosphere.test.ts), so a
+    // narrow stage is no special case for it: the narrow column is the roomy one.
     // A narrow stage's picture keeps the dock's foot: the lines just above the composer stand on the column's ink.
     expect(GROUND_COLUMN_IMAGE_NARROW[3]).toBe(GROUND_IMAGE_FOOT);
   });
@@ -638,11 +643,11 @@ describe('the review of round 4', () => {
   });
 
   it('a picture keeps the person’s Style and Detail, on home, in a chat and in both of Settings’ previews', () => {
-    // No texture or cell is forced on a picture any more: the Dither style alone gets the fine tonal cells.
+    // No texture or cell is forced on a picture: the Dither style is the pattern's cells, without the screen.
     expect(backdrop).not.toContain("texture: 'dither' as const");
-    expect(backdrop).not.toContain('GROUND_IMAGE_CELL }');
+    expect(backdrop).not.toContain('GROUND_IMAGE_CELL');
     expect(backdrop).toContain("const tonal = wantsImage && cfg.style === 'dither';");
-    expect(backdrop).toContain("homePicture && cfg.style === 'dither' ? { grid: false, cells: GROUND_IMAGE_CELLS, className: 'dither-fine' }");
+    expect(backdrop).toContain("{...(wantsImage && cfg.style === 'dither' ? { grid: false } : null)}");
     // Settings' home preview is the home path, and the miniature's own column does not turn the picture off.
     expect(backdrop).toContain("surface === 'home' || surface === 'onboarding' || surface === 'preview'");
     expect(backdrop).not.toContain('wantsImage && !column');
@@ -934,16 +939,16 @@ describe('the whole stage carries the field (round 8)', () => {
 });
 
 describe('a picture in a chat (round 8)', () => {
-  it('is scaled up smoothly, never as blocks of its cells, and only a picture is: patterns keep their crisp cells', () => {
+  // 7 Dec: a picture in the Dither style is dithered in crisp cells as a pattern is (the owner saw no dither in the
+  // smoothed fine tone); the dither itself is run in tests/backdrop-fx.test.ts.
+  it('keeps its cells crisp as a pattern does, and only a picture is drawn without the screen', () => {
     const css = readFileSync(new URL('../src/art/art.css', import.meta.url), 'utf8');
-    expect(css).toMatch(/\.dither\[data-texture='dither'\]\.dither-fine canvas \{\s*image-rendering: auto;/);
+    expect(css).not.toContain('dither-fine');
     expect(css).toMatch(/\.dither canvas \{\s*display: block;\s*image-rendering: pixelated;/);
-    // Only a picture is drawn without the screen (Backdrop's `grid: false`).
     const backdrop = readFileSync(new URL('../src/art/Backdrop.tsx', import.meta.url), 'utf8');
     expect(backdrop.match(/grid: false/g)?.length).toBe(2);
     expect(backdrop).toContain('{...(tonal ? { grid: false } : null)}');
-    // Only fine cells (a still picture) are smoothed: a moving effect's cells stay crisp.
-    expect(backdrop).toContain("{...(fine ? { className: 'dither-fine' } : null)}");
+    expect(backdrop).not.toContain('dither-fine');
   });
 
   it('is let through the column under a short conversation at a share of a pattern’s bloom', async () => {

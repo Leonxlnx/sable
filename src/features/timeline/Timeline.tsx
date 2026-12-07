@@ -24,6 +24,7 @@ import { waitForRoom } from './smooth';
 import { drawnOff } from './gather';
 import { useStaged } from '@/features/session/staged';
 import { useTellVoid } from '@/features/session/void';
+import { wholeEdges } from './whole-edges';
 import { veilHold, waitingIn } from '@/art/veil';
 import './timeline.css';
 
@@ -1019,10 +1020,24 @@ export function Timeline({ sessionId }: { sessionId: string }) {
   // The empty stage under a short conversation, for the ground's bloom (session/void.ts): observers only.
   useTellVoid(sessionId, scroller, content, loaded && !ahead);
 
+  // The fades end on whole lines at rest (whole-edges.ts): never while the view follows a turn that streams.
+  const tl = useRef<HTMLDivElement>(null);
+  const covers = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const t = tl.current;
+    const el = scroller.current;
+    const c = covers.current;
+    if (!t || !el || !c || !loaded) return;
+    return wholeEdges(t, el, c, () => {
+      const status = useStore.getState().sessions[sessionId]?.status;
+      return !(stuck.current && (status === 'running' || status === 'starting'));
+    });
+  }, [loaded, sessionId]);
+
   return (
     <TimelineCtx.Provider value={ctx}>
       {/* Away from the end the conversation sinks into ink above the dock (`.tl[data-away]::after`, a layer of the timeline's own that fades by a transition: an element with an animation of its own there sent every wheel step to the main thread). */}
-      <div className="tl" data-away={away || undefined} data-near={(near && !away) || undefined}>
+      <div className="tl" ref={tl} data-away={away || undefined} data-near={(near && !away) || undefined}>
         {sizing && (
           <div className="tl-sizing" aria-hidden>
             <Reading sessionId={sessionId} stall={false} />
@@ -1034,6 +1049,8 @@ export function Timeline({ sessionId }: { sessionId: string }) {
             {loaded && <StandInCards sessionId={sessionId} />}
           </div>
         </div>
+        {/* The whole-line covers (whole-edges.ts): two pseudo-elements of a box with no layout of its own. */}
+        <div className="tl-covers" ref={covers} aria-hidden />
         {!NO_NAV && mapped && whole && !ahead && <Navigator key={sessionId} sessionId={sessionId} feed={feed} scroller={scroller} content={content} hold={hold} />}
         {/* "Jump to latest": the pill of glass is drawn and takes no pointer; the button is a plain box of the
             pill's size laid over it that paints nothing. The glass (a layer of its own, its blur, its shadow

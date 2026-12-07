@@ -176,6 +176,27 @@ export function guessTitle(code: string): string {
   return /^\s*(<\?xml[^>]*>\s*)?<svg\b/i.test(code) ? 'Diagram' : 'Widget';
 }
 
+/** The wrappers a heading may stand in and still be the widget's first thing (`ownsTitle`). */
+const WRAPPER = /^<(div|section|header|main|article|hgroup)\b[^>]*>/i;
+/** A heading with words of its own, perhaps inside one inline element. */
+const HEADING = /^<h[1-4]\b[^>]*>\s*(<(b|strong|span|em)\b[^>]*>\s*)?[^<\s]/i;
+
+/**
+ * Whether a widget opens with a heading of its own (h1 to h4, inside nothing but plain wrappers): its head on
+ * hover then shows no title, since the frame's label stood 12 px over the same words or a near copy of them
+ * ("Renders" over "Three renders, final pass"). Reads only the code's opening, after its styles.
+ */
+export function ownsTitle(code: string): boolean {
+  let rest = code.slice(0, 20000).replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<!--[\s\S]*?-->/g, '');
+  for (let i = 0; i < 12; i++) {
+    rest = rest.trimStart();
+    const wrap = WRAPPER.exec(rest);
+    if (!wrap) break;
+    rest = rest.slice(wrap[0].length);
+  }
+  return HEADING.test(rest.trimStart());
+}
+
 /** Is this code a standalone SVG image (saved as .svg rather than .html)? */
 export function isSvg(code: string): boolean {
   return /^\s*(<\?xml[^>]*>\s*)?<svg\b[\s\S]*<\/svg>\s*$/i.test(code);

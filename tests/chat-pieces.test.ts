@@ -177,41 +177,43 @@ describe('the side panel’s diff', () => {
 describe('touch', () => {
   const px = (r: string, prop: string) => Number(new RegExp(String.raw`(?:^|[;{\s])${prop}: (-?[\d.]+)px`).exec(r)?.[1]);
 
-  it('the composer’s last line keeps the desktop’s 6 px inset all round with its 32 px controls', () => {
+  it('the composer’s last line keeps the desktop’s 6 px inset all round with its 44 px controls', () => {
     const web = read('src/web/web.css');
     const composer = read('src/features/composer/composer.css');
     const bar = rule(web, 'html[data-web][data-touch] .cmp-bar');
     // The line lies in the pane's own padding (10 6 6): no negative margin pulls it toward the rim.
     expect(bar).not.toMatch(/margin:[^;]*-/);
     expect(rule(composer, '.cmp-card')).toContain('padding: 10px 6px 6px');
+    expect(rule(web, 'html[data-web][data-touch] .cmp-card')).toContain('padding: 14px 6px 6px;');
     const h = px(bar, 'height');
-    expect(h).toBe(32);
-    expect(web).toMatch(/html\[data-web\]\[data-touch\] :is\(\.tb-chip, \.chip-skel\) \{\s*height: 32px;/);
-    expect(web).toMatch(/html\[data-web\]\[data-touch\] \.cmp-attach \{\s*width: 32px;\s*height: 32px;/);
-    // The disc's centre within 2 px of the key's (40 px in the card's corner: 20 up), inside the key's height.
-    const key = /\.cmp-keys \{[^}]*height: (\d+)px;/s.exec(composer);
-    expect(Math.abs(6 + h / 2 - Number(key?.[1]) / 2)).toBeLessThanOrEqual(2);
-    expect(6 + h).toBeLessThanOrEqual(Number(key?.[1]));
+    expect(h).toBe(44);
+    expect(web).toMatch(/html\[data-web\]\[data-touch\] :is\(\.tb-chip, \.chip-skel\) \{\s*height: 44px;/);
+    expect(web).toMatch(/html\[data-web\]\[data-touch\] \.cmp-attach \{\s*width: 44px;\s*height: 44px;/);
+    // Round 11: the key grows with them (56 in the card's corner: 28 up) and the disc's centre is the key's.
+    const key = /html\[data-web\]\[data-touch\] :is\(\.cmp-keys, \.cmp-send, \.cmp-stop\) \{\s*width: (\d+)px;\s*height: (\d+)px;/.exec(web);
+    expect(6 + h / 2).toBe(Number(key?.[2]) / 2);
+    expect(6 + h).toBeLessThanOrEqual(Number(key?.[2]));
     // Every control answers a finger over 44 px round it, whatever its paint.
     expect(web).toContain('width: max(100%, 44px);');
     expect(rule(composer, '.tb-chip')).toContain('height: 28px');
-    // The drawer's scrim leaves the stage about three fifths of its light (40% ink); the drawer has the depth of glass
-    // and a shadow on the stage's side.
-    // Round 10: the cast is deeper, since at half strength it did not read over a stage already at 40% ink.
-    expect(web).toContain('var(--shadow-glass), 8px 0 18px -6px rgb(0 0 0 / 0.66), 40px 0 96px -12px rgb(0 0 0 / 0.86), 0 0 0 100vmax rgb(0 0 0 / 0.4)');
+    // The drawer's scrim leaves the stage under half its light (55% ink, round 11); the drawer has the depth of glass
+    // and a near cast on the stage's side dark enough that a line cut at its edge cannot be read.
+    expect(web).toContain('var(--shadow-glass), 120px 0 80px 0 rgb(0 0 0 / 0.95), 40px 0 96px -12px rgb(0 0 0 / 0.86), 0 0 0 100vmax rgb(0 0 0 / 0.55)');
   });
 
-  it('ultracode is a disc of 32 off and keeps its mark’s centre at 16 on; the narrow pane’s discs are 32', () => {
+  it('ultracode is a disc of 44 off and keeps its mark’s centre at 22 on; the narrow pane’s discs are 44', () => {
     const web = read('src/web/web.css');
     // The generic padding leaves ultracode alone (it outranked .ux and .ux[data-on]).
-    expect(rule(web, 'html[data-web][data-touch] .tb-chip:not(.ux)')).toContain('padding: 0 12px;');
-    expect(rule(web, 'html[data-web][data-touch] .ux')).toContain('width: 32px');
-    // Off the mark stands at 32 / 2; on, 9 in plus half the 14 px mark: 16 in both.
+    expect(rule(web, 'html[data-web][data-touch] .tb-chip:not(.ux)')).toContain('padding: 0 16px;');
+    expect(rule(web, 'html[data-web][data-touch] .ux')).toContain('width: 44px');
+    // Off the mark stands at 44 / 2; on, 12 in plus half the 20 px mark: 22 in both.
     const on = rule(web, 'html[data-web][data-touch] .ux[data-on]');
     expect(on).toContain('width: auto');
-    expect(on).toContain('padding: 0 12px 0 9px');
-    expect(web).toMatch(/@container cmp \(max-width: 520px\) \{\s*html\[data-web\]\[data-touch\] \.ux\[data-on\] \{\s*width: 32px;\s*padding: 0;/);
-    expect(web).toMatch(/@container cmp \(max-width: 330px\) \{\s*html\[data-web\]\[data-touch\] \.tb-chip\.cm-mode \{\s*width: 32px;\s*padding: 0;/);
+    expect(on).toContain('padding: 0 16px 0 12px');
+    // The narrow pane sheds in the desktop's order at the widths the larger controls need (560, 470, 400).
+    expect(web).toMatch(/@container cmp \(max-width: 560px\) \{\s*html\[data-web\]\[data-touch\] \.ux\[data-on\] \{\s*width: 44px;\s*padding: 0;/);
+    expect(web).toMatch(/@container cmp \(max-width: 470px\) \{\s*html\[data-web\]\[data-touch\] \.ph\[data-word\] > :is\(\.ph-model, \.ph-dot\) \{\s*display: none;/);
+    expect(web).toMatch(/@container cmp \(max-width: 400px\) \{\s*html\[data-web\]\[data-touch\] \.tb-chip\.cm-mode \{\s*width: 44px;\s*padding: 0;/);
   });
 
   it('ultracode off is a control of its own: the bar’s gap before the phrase, no edge until held', () => {
@@ -223,19 +225,18 @@ describe('touch', () => {
     expect(rule(composer, '.ux[data-on]')).not.toContain('margin');
     // A bare chip has no edge until it is held, open or on: no hover edge (on touch it stuck after a tap).
     expect(composer).not.toMatch(/\.ux:not\(\[data-on\]\):hover[^{]*\{[^}]*--chip-ring/);
-    // Touch: the 44 px reach covers the disc and ends at least 4 px before the phrase's words begin.
+    // Touch: the disc is drawn at 44 (round 11), so its reach is its own box (the generic `max(100%, 44px)`,
+    // centred) and ends at least 4 px before the phrase's words begin.
     const gap = px(rule(composer, '.cmp-agent'), 'gap');
     const tdisc = px(rule(web, 'html[data-web][data-touch] .ux'), 'width');
     const tph = Number(/padding: 0 (\d+)px;/.exec(rule(web, 'html[data-web][data-touch] .tb-chip:not(.ux)'))?.[1]);
-    const reach = rule(web, 'html[data-web][data-touch] .ux:not([data-on])::after');
-    const width = px(reach, 'width');
-    const right = tdisc - px(reach, 'right');
-    const left = right - width;
-    const words = tdisc + gap + tph;
-    expect(width).toBe(44);
-    expect(left).toBeLessThanOrEqual(0);
-    expect(right).toBeGreaterThanOrEqual(tdisc);
-    expect(words - right).toBeGreaterThanOrEqual(4);
+    expect(tdisc).toBe(44);
+    expect(web).not.toContain('html[data-web][data-touch] .ux:not([data-on])::after');
+    // The reach (`max(100%, 44px)`, centred) overhangs a disc narrower than 44 by half the difference on each side;
+    // what stands between its end and the phrase's first word is the bar's gap and the chip's padding less that.
+    const overhang = (Math.max(tdisc, 44) - tdisc) / 2;
+    expect(gap).toBeGreaterThan(0);
+    expect(gap + tph - overhang).toBeGreaterThanOrEqual(4);
   });
 
   it('ultracode on is quieter than the mode chip: no fill at rest, the lit hairline', () => {

@@ -4,7 +4,7 @@ import { backdropCell, DIRECTIONAL } from '@shared/backdrop';
 import { backdropImageBlob, selectBackdrop } from '@/state/actions';
 import { useStore } from '@/state/store';
 import { DitherField, type DitherPalette } from './DitherField';
-import { GROUND_BAND, GROUND_CELLS, GROUND_IMAGE_BLOOM, GROUND_IMAGE_CALM, GROUND_IMAGE_CELLS, GROUND_IMAGE_DEPTH, groundImageGain, GROUND_PACE, GROUND_PACE_WORKING, GROUND_UPPER, GROUND_UPPER_WAITING, GROUND_WAITING, GROUND_WAITING_CLEAR, groundAmount, groundColumn, groundReach, HOME_IMAGE_TOP, READING_COLUMN } from './ground';
+import { GROUND_BAND, GROUND_CELLS, GROUND_IMAGE_BLOOM, GROUND_IMAGE_CALM, GROUND_IMAGE_DEPTH, GROUND_IMAGE_LEVEL, groundImageGain, GROUND_PACE, GROUND_PACE_WORKING, GROUND_UPPER, GROUND_UPPER_WAITING, GROUND_WAITING, GROUND_WAITING_CLEAR, groundAmount, groundColumn, groundReach, HOME_IMAGE_TOP, READING_COLUMN } from './ground';
 import { bandHidden, homeDefault, HOME_RISE_DEFAULT, homeSpot, fieldHue2, fieldPalette, fieldStrength, SESSION_PALETTE, SESSION_REFERENCE } from './backdrop-look';
 
 /**
@@ -114,11 +114,13 @@ interface Props {
   narrow?: boolean;
   /** Ground: a low light in the column's empty part (centre above the stage's lower edge, vertical radius, strength, shift right, horizontal radius, tilt; session/void.ts). */
   bloom?: readonly [number, number, number, number, number, number] | null;
+  /** Ground: the stage's width in px (a picture's feather fits its flank, art/ground.ts `pictureFeather`); 0 unknown. */
+  stageWidth?: number;
   /** Ground: the reading column's width as the stage has it (the `--column` token; a tablet's is narrower). */
   reading?: number;
 }
 
-export function Backdrop({ surface, view = 'home', config, provider, status = 'idle', column, narrow = false, bloom = null, reading = READING_COLUMN }: Props) {
+export function Backdrop({ surface, view = 'home', config, provider, status = 'idle', column, narrow = false, bloom = null, reading = READING_COLUMN, stageWidth = 0 }: Props) {
   const stored = useStore(selectBackdrop);
   const homeProvider = useStore((s) => s.ui.homeProvider);
   // Any turn running anywhere: the home field drifts a little quicker and does not rest meanwhile.
@@ -215,33 +217,31 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
     // holds the field awake: beside a turn that runs for an hour it rests like everything else.
     // While the chat waits on the person it steps back, stills and cools to the waiting tone with the band.
     const waiting = status === 'awaiting';
-    // A picture in the Dither style is tone in fine cells with no seams, drawn once: the person's Detail
-    // sets the cells (4 px at the default), and a still one may have many of them. With a moving effect
-    // over it, it keeps the pattern's cap (a frame of fine cells costs four times as much). Every other
-    // style is the person's choice and is drawn as it is for a pattern (Soft: the picture itself).
+    // A picture in the Dither style is dithered as a pattern is: the pattern's cells, crisp, a few levels
+    // (field.ts IMAGE_LEVELS), tone behind the text; only the screen's hairlines stay off over a picture (a
+    // photo under them was a screen door). Before 7 Dec it was tone in fine smoothed cells, and the owner
+    // saw no dither at all. Every other style is drawn as it is for a pattern (Soft: the picture itself).
     const tonal = wantsImage && cfg.style === 'dither';
-    const fine = tonal && !effect;
     // The Settings miniature gives its own column; a picture passes behind it as it does in a chat.
     const mini = column ? ([column[0], column[1], wantsImage ? GROUND_IMAGE_DEPTH : column[2], column[3], column[4]] as const) : null;
     return (
       <DitherField
         {...common}
-        // No screen over a picture's tone; fine cells (no effect) are scaled up smoothly (art.css `.dither-fine`),
-        // a moving effect's cells at the pattern's cap stay crisp.
+        // No screen over a picture's dither.
         {...(tonal ? { grid: false } : null)}
-        {...(fine ? { className: 'dither-fine' } : null)}
         still={cfg.speed === 0 && !wantsImage}
         pointer={false}
         variant={variant}
         // Waiting, the whole field is the waiting tone: a pattern turns amber with the band (a picture keeps its colours).
         palette={waiting && !wantsImage ? 'amber' : palette}
         full
-        cells={fine ? GROUND_IMAGE_CELLS : GROUND_CELLS}
+        cells={GROUND_CELLS}
         // A pattern is one grid with the band under it (the miniature's band has other measures).
         under={wantsImage || column ? undefined : GROUND_BAND}
         // Waiting, a pattern keeps its cells' full warmth and lights fewer of them (less light in, the same out):
-        // dimmed as a whole the amber went khaki. A picture, which keeps its colours, steps back as a whole.
-        gain={wantsImage ? gain * groundImageGain(cfg.colour === 'image') : waiting ? gain * GROUND_WAITING : gain}
+        // dimmed as a whole the amber went khaki. A picture, which keeps its colours, steps back as a whole, and
+        // at a chat's level (GROUND_IMAGE_LEVEL), the Settings miniature too: it shows the chat's ground as a chat has it.
+        gain={wantsImage ? gain * groundImageGain(cfg.colour === 'image') * GROUND_IMAGE_LEVEL : waiting ? gain * GROUND_WAITING : gain}
         opacity={waiting && wantsImage ? opacity * GROUND_WAITING : opacity}
         // ... and those lit where nothing is read are clearer, so the band reads as amber, never khaki;
         // the canvas keeps its opacity, which would reach the cells behind the text too.
@@ -260,7 +260,7 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
         image={wantsImage ? bitmap : null}
         imageColour={wantsImage && cfg.colour === 'image'}
         overlay={effect ? cfg.effectAmount / 100 : 0}
-        column={mini ?? groundColumn(reading, wantsImage, narrow)}
+        column={mini ?? groundColumn(reading, wantsImage, narrow, stageWidth)}
         hue2={fieldHue2(palette, wantsImage, waiting)}
         // A picture is let through as a pattern is: in the void it keeps its own drawing (field.ts `image`),
         // at about a quarter of its light; at half that, its trees and water were gone under the column.
@@ -269,17 +269,17 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
       />
     );
   }
-  // A picture on home is the picture a chat has behind it: in the Dither style, tone in fine cells with
-  // no screen over it (a photo under the pattern's 8px cells and their hairlines was a screen door), the
-  // person's Detail setting the cells; and stood on its top edge a little larger, so a horizon in its
-  // lower middle lies under the card and is not cut by it. Settings' preview is drawn the same way.
+  // A picture on home is the picture a chat has behind it: in the Dither style, dithered in the pattern's
+  // cells with no screen over it (a photo under the hairlines was a screen door); and stood on its top edge a
+  // little larger, so a horizon in its lower middle lies under the card and is not cut by it. Settings'
+  // preview is drawn the same way.
   const stage = surface === 'home' || surface === 'onboarding' || surface === 'preview';
   const homePicture = wantsImage && !effect && stage;
   return (
     <DitherField
       {...common}
       {...(homePicture ? { imageTop: HOME_IMAGE_TOP } : null)}
-      {...(homePicture && cfg.style === 'dither' ? { grid: false, cells: GROUND_IMAGE_CELLS, className: 'dither-fine' } : null)}
+      {...(wantsImage && cfg.style === 'dither' ? { grid: false } : null)}
       // A pattern on home reaches up the stage at a low strength (field.ts Look.rise): the upper stage
       // was flat black over the light low on it. A picture has its own light there.
       rise={stage && !wantsImage ? (homeDefault(cfg) ? HOME_RISE_DEFAULT : HOME_RISE) : 0}
