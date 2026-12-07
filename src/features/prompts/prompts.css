@@ -236,6 +236,14 @@
   border-radius: 0 0 var(--r-md) var(--r-md);
 }
 
+/* With "Show all" the fade runs into a row of the well's own ink, 30 px over the well's edge, and the button
+   stands in that row: it stood on the last faded line ("emails, reset on success.", r24 X-plan). */
+.pc-plan > .pc-fade[data-row] {
+  height: 70px;
+  margin-top: -70px;
+  background: linear-gradient(to bottom, rgb(0 0 0 / 0), color-mix(in srgb, var(--panel) 70%, #000) 54%);
+}
+
 /* A plan cut by its fade says how to read on: "Show all" stands on the fade, at the well's foot, and
    lets the well grow to the card's own height (the card is capped by the window; past that it scrolls,
    and the fade stays). Gone once the end is in view or the plan is whole. */

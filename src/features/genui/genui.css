@@ -231,10 +231,11 @@
   left: 1px;
   right: 1px;
   bottom: 0;
-  height: 44px;
-  /* The cut lies between two lines (the frame says where, WidgetFrame `cut`): the last of them fades
-     into the block, whole, and nothing ends mid-line. "Show all" stands under the frame on clear ink. */
-  background: linear-gradient(to bottom, color-mix(in srgb, var(--sheet) 0%, transparent), color-mix(in srgb, var(--sheet) 55%, transparent) 55%, color-mix(in srgb, var(--sheet) 88%, transparent) 82%, var(--sheet));
+  height: 24px;
+  /* The cut lies between two lines (the frame says where, WidgetFrame `cut`): the last of them keeps its ink
+     and only the gap under it softens into the block; faded whole it read as a disabled row (r24 G-dashboard).
+     "Show all" stands under the frame on clear ink. */
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--sheet) 0%, transparent), color-mix(in srgb, var(--sheet) 60%, transparent) 70%, color-mix(in srgb, var(--sheet) 85%, transparent));
   pointer-events: none;
 }
 

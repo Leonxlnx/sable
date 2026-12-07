@@ -149,7 +149,8 @@ describe('widgets, the side panel and the sidebar’s foot', () => {
   it('"Show all" stands under the frame; the cut is a short dissolve', () => {
     const css = read('src/features/genui/genui.css');
     // Since genui-r01 the cut lies between two lines (the frame says where): the dissolve takes the last one whole.
-    expect(rule(css, '.gw-fade')).toContain('height: 44px');
+    // Round 15: 24 px, the last line keeps its ink (faded whole it read as a disabled row).
+    expect(rule(css, '.gw-fade')).toContain('height: 24px');
     expect(rule(css, '.gw-more')).toContain('bottom: -36px');
     expect(rule(css, '.gw-frame:has(> .gw-more)')).toContain('margin-bottom: 40px');
   });

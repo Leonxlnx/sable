@@ -61,7 +61,8 @@ export function FadeScroll({ className, children, expand, onEnd }: { className: 
     // tabIndex -1: when "Show all" goes, the focus it held moves to the plan it opened, never to the document.
     <div ref={ref} className={className} onScroll={measure} data-whole={whole || undefined} tabIndex={expand ? -1 : undefined}>
       {children}
-      <div className="pc-fade" data-on={more || undefined} aria-hidden />
+      {/* With "Show all" the fade ends in a row of the well's own ink the button stands in: no line stands under it. */}
+      <div className="pc-fade" data-on={more || undefined} data-row={(expand && more && !whole) || undefined} aria-hidden />
       {expand && more && !whole && (
         <button
           type="button"
