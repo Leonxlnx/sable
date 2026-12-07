@@ -218,12 +218,12 @@ describe('the working band reaches the live line', () => {
     expect(FREE_FLOOR).toBeGreaterThan(0.04);
   });
 
-  it('the lifted haze holds more of its upper half, and still has no edge at its top', () => {
+  it('the working haze keeps its fall: the band’s ground over the bar stays dark behind the queue tray’s words', () => {
+    // (a flatter fall lit it, tests/mobile-review-r08 #3; the cells carry the light up to the live line instead)
     const H = 915;
     const rise = hazeRiseUp(H);
-    // where a running chat's live line stands (some 430 px over the foot) it is a light, not black
-    expect(hazeAt(430, H, 1, 1)).toBeGreaterThan(0.03);
+    const k = 1 - 150 / rise;
+    expect(hazeAt(150, H, 1, 1)).toBeCloseTo(0.4 * k * k * (1.6 - 0.6 * k), 9);
     expect(hazeAt(rise - 4, H, 1, 1)).toBeLessThan(0.001);
-    for (let up = 0; up < rise; up += 20) expect(hazeAt(up, H, 1, 1)).toBeGreaterThan(hazeAt(up, H, 1, 0));
   });
 });
