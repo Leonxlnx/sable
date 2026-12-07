@@ -61,7 +61,8 @@ describe('the reading column', () => {
     // (and for the cap on its brightest part, and the band: a pattern's light stands low on the stage, so a
     // column of cells holds a share of the backdrop's light, never more of it, and since round 13 about as
     // much on the right as on the left: the band is centred and mirrored, only the drift's patches differ).
-    expect(lightAt(f, -past)).toBeGreaterThanOrEqual(lightAt(plain, -past) * 0.1);
+    // (round 15: the band falls off faster toward the stage's sides, BAND_REACH 0.15: past the feather about a twelfth)
+    expect(lightAt(f, -past)).toBeGreaterThanOrEqual(lightAt(plain, -past) * 0.08);
     expect(lightAt(f, -past)).toBeLessThanOrEqual(lightAt(plain, -past));
     expect(lightAt(f, past)).toBeLessThan(lightAt(f, -past) * 1.6);
     expect(lightAt(f, past)).toBeGreaterThan(lightAt(f, -past) / 1.6);
@@ -139,7 +140,7 @@ describe('waiting on the person', () => {
     // A pattern lights fewer cells at their full warmth; only a picture is dimmed as a whole.
     expect(src).toContain('waiting ? gain * GROUND_WAITING : gain}');
     // (a picture in a chat at GROUND_IMAGE_LEVEL of home's, the Settings miniature too: round 11's review, S4)
-    expect(src).toContain("gain={wantsImage ? gain * groundImageGain(cfg.colour === 'image') * GROUND_IMAGE_LEVEL : waiting");
+    expect(src).toContain("gain={wantsImage ? gain * groundImageGain(cfg.colour === 'image') * (wash ? PICTURE_WASH_LEVEL : GROUND_IMAGE_LEVEL) : waiting");
     expect(src).toContain('speed={moving && !waiting ?');
     expect(src).toContain("palette={waiting && !wantsImage ? 'amber' : palette}");
   });
@@ -162,12 +163,13 @@ describe('waiting on the person', () => {
         expect(lumOf(b), `behind the text at ${dx}, ${y}`).toBeLessThanOrEqual(lumOf(a) + 0.004);
       }
     }
-    // Beside the column, low in the band: clearer.
+    // Beside the column, low in the band: clearer (round 15: just beside it; the stage's far corners are dim while it waits).
     let more = 0;
     for (let x = 0; x < 200; x += 10) {
       for (let y = H - 160; y < H; y += 10) {
-        plain.shade(x / H, y / H, a);
-        lifted.shade(x / H, y / H, b);
+        const px = ASPECT / 2 - chat[0] - x / H;
+        plain.shade(px, y / H, a);
+        lifted.shade(px, y / H, b);
         more = Math.max(more, lumOf(b) - lumOf(a));
       }
     }
@@ -805,7 +807,8 @@ describe('the whole stage carries the field (round 8)', () => {
 
   it('the band falls off with the distance from the column, so its crest is never on the stage’s sides', async () => {
     const { BAND_REACH } = await import('../src/art/field');
-    expect(BAND_REACH).toBeGreaterThan(0.15);
+    // Round 15: 0.15 (was 0.22), the lower corners no longer glow like light leaking in at the sheet's corners.
+    expect(BAND_REACH).toBeGreaterThanOrEqual(0.12);
     expect(BAND_REACH).toBeLessThan(0.5);
     const f = field(look(chat));
     const low = range(0.86, 0.98, 6);

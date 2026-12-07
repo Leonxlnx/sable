@@ -101,6 +101,33 @@ export function groundColumn(column: number, picture: boolean, narrow: boolean, 
 }
 
 /**
+ * A chat's picture in the Dither style (round 15, r24's D02, D03 and D03e over the owner's picture): one wide
+ * wash behind the text instead of a column. With the column's 73 px feather at 1440 x 900, the column's dark tone
+ * met the flank's dither in one hard vertical edge (x 1290), the column was a regular dot screen of 32 levels, and
+ * at a chat's level the tinted picture was a grey khaki. Now the light starts to rise `PICTURE_WASH_IN` px inside the
+ * text's edge and is whole `PICTURE_WASH_OUT` of the flank past it (275 px at 1440, 430 at 1920), the column takes
+ * `PICTURE_WASH` of the light, and the picture's tone is fine and its colour lifted (`Look.imageLift`, `imageTone`).
+ * The Settings miniature keeps its own column (GROUND_IMAGE_DEPTH), and home has none.
+ */
+export const PICTURE_WASH = 0.78;
+export const PICTURE_WASH_FOOT = 0.6;
+export const PICTURE_WASH_IN = 150;
+export const PICTURE_WASH_OUT = 0.65;
+/** The picture's level in such a chat against home's (the miniature keeps GROUND_IMAGE_LEVEL): the stage's mean near 20 of 255. */
+export const PICTURE_WASH_LEVEL = 0.45;
+/** Its colour's chroma against what the light leaves of it (`Look.imageLift`), a tinted picture only; and its tone's levels. */
+export const PICTURE_WASH_LIFT = 2;
+export const PICTURE_WASH_TONE = 255;
+
+/** `DitherField`'s `column` for a chat's picture in the Dither style: the wash round a column of `column` px on a stage `stage` px wide (0 unknown). */
+export function pictureWash(column: number, stage: number): readonly [number, number, number, number, number] {
+  const half = column / 2;
+  const inner = Math.max(half * 0.4, half - PICTURE_WASH_IN);
+  const past = stage > 0 ? Math.max(GROUND_IMAGE_FEATHER_MIN, ((stage - column) / 2) * PICTURE_WASH_OUT) : GROUND_IMAGE_AIR + GROUND_IMAGE_FEATHER;
+  return [2 * inner, half + past - inner, PICTURE_WASH, GROUND_IMAGE_FOOT, PICTURE_WASH_FOOT];
+}
+
+/**
  * The stage width under which the ground has no room beside the column. A narrower column (a tablet's)
  * does not lower it: the feather needs its room too, and a tablet held level, 885 px of stage, had
  * two thin dim strips beside a dark column in place of the glow under the composer. A picture keeps

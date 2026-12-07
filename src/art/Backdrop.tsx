@@ -4,7 +4,7 @@ import { backdropCell, DIRECTIONAL } from '@shared/backdrop';
 import { backdropImageBlob, selectBackdrop } from '@/state/actions';
 import { useStore } from '@/state/store';
 import { DitherField, type DitherPalette } from './DitherField';
-import { GROUND_BAND, GROUND_CELLS, GROUND_IMAGE_BLOOM, GROUND_IMAGE_CALM, GROUND_IMAGE_DEPTH, GROUND_IMAGE_LEVEL, groundImageGain, GROUND_PACE, GROUND_PACE_WORKING, GROUND_UPPER, GROUND_UPPER_WAITING, GROUND_WAITING, GROUND_WAITING_CLEAR, groundAmount, groundColumn, groundReach, HOME_IMAGE_TOP, READING_COLUMN } from './ground';
+import { GROUND_BAND, GROUND_CELLS, GROUND_IMAGE_BLOOM, GROUND_IMAGE_CALM, GROUND_IMAGE_DEPTH, GROUND_IMAGE_LEVEL, groundImageGain, PICTURE_WASH_LEVEL, PICTURE_WASH_LIFT, PICTURE_WASH_TONE, pictureWash, GROUND_PACE, GROUND_PACE_WORKING, GROUND_UPPER, GROUND_UPPER_WAITING, GROUND_WAITING, GROUND_WAITING_CLEAR, groundAmount, groundColumn, groundReach, HOME_IMAGE_TOP, READING_COLUMN } from './ground';
 import { bandHidden, homeDefault, HOME_RISE_DEFAULT, homeSpot, fieldHue2, fieldPalette, fieldStrength, SESSION_PALETTE, SESSION_REFERENCE } from './backdrop-look';
 
 /**
@@ -224,6 +224,9 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
     const tonal = wantsImage && cfg.style === 'dither';
     // The Settings miniature gives its own column; a picture passes behind it as it does in a chat.
     const mini = column ? ([column[0], column[1], wantsImage ? GROUND_IMAGE_DEPTH : column[2], column[3], column[4]] as const) : null;
+    // A chat's picture in the Dither style is one wide wash with its colour lifted and fine tone behind the text
+    // (art/ground.ts `pictureWash`, round 15); the miniature keeps the column it always had.
+    const wash = tonal && !mini;
     return (
       <DitherField
         {...common}
@@ -241,7 +244,7 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
         // Waiting, a pattern keeps its cells' full warmth and lights fewer of them (less light in, the same out):
         // dimmed as a whole the amber went khaki. A picture, which keeps its colours, steps back as a whole, and
         // at a chat's level (GROUND_IMAGE_LEVEL), the Settings miniature too: it shows the chat's ground as a chat has it.
-        gain={wantsImage ? gain * groundImageGain(cfg.colour === 'image') * GROUND_IMAGE_LEVEL : waiting ? gain * GROUND_WAITING : gain}
+        gain={wantsImage ? gain * groundImageGain(cfg.colour === 'image') * (wash ? PICTURE_WASH_LEVEL : GROUND_IMAGE_LEVEL) : waiting ? gain * GROUND_WAITING : gain}
         opacity={waiting && wantsImage ? opacity * GROUND_WAITING : opacity}
         // ... and those lit where nothing is read are clearer, so the band reads as amber, never khaki;
         // the canvas keeps its opacity, which would reach the cells behind the text too.
@@ -260,7 +263,8 @@ export function Backdrop({ surface, view = 'home', config, provider, status = 'i
         image={wantsImage ? bitmap : null}
         imageColour={wantsImage && cfg.colour === 'image'}
         overlay={effect ? cfg.effectAmount / 100 : 0}
-        column={mini ?? groundColumn(reading, wantsImage, narrow, stageWidth)}
+        column={mini ?? (wash ? pictureWash(reading, stageWidth) : groundColumn(reading, wantsImage, narrow, stageWidth))}
+        {...(wash ? { imageTone: PICTURE_WASH_TONE, ...(cfg.colour !== 'image' ? { imageLift: PICTURE_WASH_LIFT } : null) } : null)}
         hue2={fieldHue2(palette, wantsImage, waiting)}
         // A picture is let through as a pattern is: in the void it keeps its own drawing (field.ts `image`),
         // at about a quarter of its light; at half that, its trees and water were gone under the column.

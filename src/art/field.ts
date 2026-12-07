@@ -89,6 +89,14 @@ export interface Look {
    */
   imageSides?: number;
   /**
+   * A chat's picture in the Dither style (the ground, never the Settings miniature or home): its colour keeps this
+   * many times the chroma the field's light leaves it (`IMAGE_LIFT`; at a chat's level a tinted ink painting was a
+   * grey khaki), never more than the picture's own; and its tone behind the reading column and in its darkest
+   * light is this many levels (`IMAGE_TONE`), so no regular dot screen stands behind text. Absent: as the miniature.
+   */
+  imageLift?: number;
+  imageTone?: number;
+  /**
    * Home's light reaches higher at a low strength (0..1): a second, taller falloff from the focus
    * given this share, so the upper stage holds a few quiet cells instead of flat black. The hollow
    * behind the centre still keeps the headline on ink.
@@ -265,7 +273,13 @@ export const BAND_SIDE = 0.5;
  * never against the stage's sides: lit at full past the feather, a narrow stage's flanks were two pillars
  * on the sheet's edges (round 8).
  */
-export const BAND_REACH = 0.22;
+export const BAND_REACH = 0.15;
+/**
+ * While the chat waits on the person the band's reach beside the column is this share of `BAND_REACH` (eased with
+ * the palette): the amber stood as two coarse hot blocks in the stage's lower corners, louder than anything on
+ * screen (r24 X-plan, X-question); it is a light under the dock now, its corners a fifth of its middle.
+ */
+export const WAIT_REACH = 0.6;
 /** The faint field above the band (Look.upper): its share at the stage's top against its foot. */
 export const UPPER_TOP = 0.62;
 /**
@@ -296,7 +310,7 @@ export const KEY_DEPTH = 0.7;
  * beside it (the review of desk round 10); at two fifths it is a finer weave of the field's own cells that
  * still reads amber, never the brown of the weave's full steps.
  */
-export const WAIT_STEPS = 0.4;
+export const WAIT_STEPS = 0.6;
 
 /**
  * The band's low arm (round 8): from under the dock a little right of the middle (`ARM_FROM`, a share of the
@@ -880,6 +894,9 @@ export class Field {
   private bandK = 0;
   /** Look.imageTop, or 0. */
   private imgTop = 0;
+  /** Look.imageLift (1: none) and Look.imageTone (the tone's levels), read by the dither's renderer. */
+  imgLift = 1;
+  imgTone = GROUND_IMAGE_LEVELS;
   /** Look.imageSides: whether the sides are evened out, their gains (left, right), and how much colour goes. */
   private sides = 0;
   private sideL = 1;
@@ -1125,6 +1142,8 @@ export class Field {
     this.ss = ang == null ? STREAKS_SIN : Math.sin(ang);
     this.imgColour = !!s.imageColour;
     this.imgTop = s.imageTop && s.imageTop > 0.5 && s.imageTop < 1 ? s.imageTop : 0;
+    this.imgLift = s.imageLift && s.imageLift > 1 ? s.imageLift : 1;
+    this.imgTone = s.imageTone && s.imageTone > GROUND_IMAGE_LEVELS ? Math.min(255, Math.round(s.imageTone)) : GROUND_IMAGE_LEVELS;
     this.overlay = s.overlay && s.overlay > 0 ? Math.min(1, s.overlay) : 0;
     this.ogFrame = (this.ogFrame + 1) >>> 0 || 1;
     // A picture is sampled again for a new shape at most every IMAGE_RESAMPLE_MS: a window dragged wider
@@ -1220,7 +1239,7 @@ export class Field {
     // Nothing but the bloom moved since a frame in which nothing else moved either: its rows alone
     // differ from that frame (where it stood then, and where it stands now).
     const calm = moved - bloomMoved < 2e-4 && this.fn === 0;
-    const only = JSON.stringify([s.variant, s.full, s.column ?? 0, s.angle ?? 0, s.seed, s.imageColour ?? 0, s.imageTop ?? 0, s.imageSides ?? 0, s.rise ?? 0, s.hue2 ?? 0, s.clear ?? 0, s.upper ?? 0, s.overlay ?? 0, s.react ?? 1, aspect, this.restK, this.lite, this.flat, this.px ? 1 : 0]);
+    const only = JSON.stringify([s.variant, s.full, s.column ?? 0, s.angle ?? 0, s.seed, s.imageColour ?? 0, s.imageTop ?? 0, s.imageSides ?? 0, s.imageLift ?? 0, s.imageTone ?? 0, s.rise ?? 0, s.hue2 ?? 0, s.clear ?? 0, s.upper ?? 0, s.overlay ?? 0, s.react ?? 1, aspect, this.restK, this.lite, this.flat, this.px ? 1 : 0]);
     this.bloomSpan = !fresh && calm && this.calm && only === this.only ? (bloomChanged ? [Math.min(b0 - r0, bl[0] - this.blReach), Math.max(b0 + r0, bl[0] + this.blReach)] : [1, 0]) : null;
     this.calm = calm;
     this.only = only;
@@ -1424,8 +1443,7 @@ export class Field {
 
   /** Writes the colour (rgb in 0..1) into out[0..2] and the light level (0 = unlit) into out[3]. */
   shade(px: number, py: number, out: Float32Array) {
-    // One small method per variant: each stays monomorphic and cheap for the JIT.
-    const mode = this.mode;
+    // One small method per variant (`pattern`): each stays monomorphic and cheap for the JIT.
     this.hue = 0;
     this.pool = -1;
     this.bandK = 0;
@@ -1469,14 +1487,14 @@ export class Field {
       ? 0.62
       : this.px
         ? this.image(px, py)
-      : mode === 'streaks'
-        ? this.streaks(sx, py)
-        : mode === 'tubes'
-          ? this.tubes(sx, py)
-          : mode === 'tiles'
-            ? this.tiles(sx, py)
-            : this.broad(sx, py);
+        : this.pattern(sx, py);
     this.finish(v, px, py, out, w);
+  }
+
+  /** The moving pattern's light at (px, py). */
+  private pattern(px: number, py: number): number {
+    const mode = this.mode;
+    return mode === 'streaks' ? this.streaks(px, py) : mode === 'tubes' ? this.tubes(px, py) : mode === 'tiles' ? this.tiles(px, py) : this.broad(px, py);
   }
 
   /**
@@ -2172,7 +2190,7 @@ export class Field {
         if (!img) {
           // The band gathers beside and under the dock: past the column's edge it falls off with the distance.
           const ax = px - this.aspect * 0.5;
-          const rd = ((ax < 0 ? -ax : ax) - this.colH) / BAND_REACH;
+          const rd = ((ax < 0 ? -ax : ax) - this.colH) / (BAND_REACH * (1 - (1 - WAIT_REACH) * this.waitK));
           const near = rd <= 0 ? 1 : 1 / (1 + rd * rd);
           const rest = groundBand(px / this.aspect, py, this.aspect);
           // Waiting: one dense low band with a soft upper edge (waitBand), eased with the palette.
@@ -2543,6 +2561,13 @@ export function pictureScale(cell: number, dpr: number, cols: number, rows: numb
   return Math.max(1, Math.min(k, fit));
 }
 
+/** The largest lift (at most `c`, at least 1) that keeps a channel `d` under the grey `z` above the sheet's ink. */
+function underInk(d: number, z: number, c: number): number {
+  if (d >= 0 || z + d * c >= 0) return c;
+  const m = -z / d;
+  return m > 1 ? m : 1;
+}
+
 /** `soft`: the same field without quantization (a whisper of ordered noise keeps gradients from banding). */
 function ditherRenderer(el: Surface, soft = false): Renderer | null {
   // One canvas may move between renderers (a texture change), so every renderer asks for the same context.
@@ -2586,9 +2611,25 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
     }
     const k = a > 1 ? 1 : a;
     field.pictureAt(px, py, pc);
-    out[0] = lut[0] + (pc[0] - lut[0]) * k;
-    out[1] = lut[1] + (pc[1] - lut[1]) * k;
-    out[2] = lut[2] + (pc[2] - lut[2]) * k;
+    let r = (pc[0] - lut[0]) * k;
+    let g = (pc[1] - lut[1]) * k;
+    let b = (pc[2] - lut[2]) * k;
+    const lift = field.imgLift;
+    if (lift > 1 && k < 1) {
+      // A chat's picture (Look.imageLift): what the light leaves of its chroma is lifted about its luminance, never
+      // past the picture's own (1 / k), and never so far that a channel falls under the sheet's ink.
+      const l = r * 0.2126 + g * 0.7152 + b * 0.0722;
+      let c = lift * k > 1 ? 1 / k : lift;
+      c = underInk(r - l, lut[0] + l, c);
+      c = underInk(g - l, lut[1] + l, c);
+      c = underInk(b - l, lut[2] + l, c);
+      r = l + (r - l) * c;
+      g = l + (g - l) * c;
+      b = l + (b - l) * c;
+    }
+    out[0] = lut[0] + r;
+    out[1] = lut[1] + g;
+    out[2] = lut[2] + b;
   };
   return {
     resize(m) {
@@ -2652,6 +2693,8 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
       const picX = look.full && !!look.column && field.hasImage;
       // A picture on a full stage: its dither fades into tone toward the column and in its darkest light (below).
       const pic = look.full && field.hasImage;
+      // A picture's tone steps per dither step (Look.imageTone over IMAGE_LEVELS).
+      const toneK = field.imgTone / IMAGE_LEVELS;
       if (byX || picX) {
         if (tones.length < w) tones = new Float32Array(w);
         // A picture: how far each column of cells stands out of the reading column (0 behind the text, 1 past the
@@ -2807,8 +2850,10 @@ function ditherRenderer(el: Surface, soft = false): Renderer | null {
             // often, a dark band down the feather.
             const share = (s <= DOT_A ? 0 : s >= DOT_B ? 1 : (s - DOT_A) * DOT_K) * (picX ? tones[x] : 1);
             if (share < 1) {
-              // The same light in the tone's steps (a picture's `lv` is IMAGE_LEVELS): no second division.
-              const qt = ((s * TONE_K + n) | 0) * inv * TONE_INV;
+              // The same light in the tone's steps (a picture's `lv` is IMAGE_LEVELS): no second division. A chat's
+              // picture (Look.imageTone) has finer tone: at 32 levels the column was a regular dot screen of steps
+              // 8 / 255 apart behind the text.
+              const qt = toneK === TONE_K ? ((s * TONE_K + n) | 0) * inv * TONE_INV : (((s * toneK + n) | 0) * inv) / toneK;
               q = qt + (q - qt) * share;
             }
           }
