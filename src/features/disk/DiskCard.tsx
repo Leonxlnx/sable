@@ -1,6 +1,7 @@
 import { useMemo, useState, type CSSProperties } from 'react';
 import type { DiskEntry, ToolItem } from '@shared/protocol';
 import { Collapse } from '@/components/Collapse';
+import { Sweep } from '@/components/Sweep';
 import { Icon } from '@/icons';
 import { PathLabel, Tip } from '@/ui';
 import { moveToBin, rescan, useDisk } from './disk-store';
@@ -28,7 +29,10 @@ function DiskScan({ item }: { item: ToolItem }) {
       <div className="dk-scan" data-running="">
         <div className="dk-scan-line">
           <Icon name="drives" size={15} />
-          <span className="dk-scan-title shimmer">{scan?.phase ?? 'Scanning'}</span>
+          <span className="dk-scan-title shimmer">
+            {scan?.phase ?? 'Scanning'}
+            <Sweep text={scan?.phase ?? 'Scanning'} />
+          </span>
           {scan && scan.bytes > 0 && <span className="dk-scan-figure num">{bytesWords(scan.bytes)}</span>}
         </div>
         <span className="meter dk-scan-meter">
