@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { clearDelay, firstZero, rowWordsCss, settleMs, steerLanding } from '../src/features/composer/flight';
+import { clearDelay, firstZero, rowWordsCss, settleMs, steerLanding, STRETCH_MAX, stretchLeft } from '../src/features/composer/flight';
 import { headAt, planSignal, stretchAt, stretchEase, type SignalSpec } from '../src/features/composer/signal-shape';
 
 // N2 (cook/briefs/n2-send-steer.md): a send and a steer without a flash or a jump. Films and tables in
@@ -75,7 +75,12 @@ describe('N2b: a card whose row is still under the dock opens once the row is ou
   });
   it('is aimed at in the frame the follow is made, also after the line has left, and the ripple moves with the landing', () => {
     const flight = src('composer/flight.ts');
-    expect(flight).toMatch(/const later = below \? clearDelay\(f\.plan\.land, below, room\) : 0;/);
+    expect(flight).toMatch(/const later = below \? stretchLeft\(clearDelay\(f\.plan\.land, below, room\), f\.stretched\) : 0;/);
+    // However often it is aimed, a line takes at most STRETCH_MAX longer in all.
+    expect(stretchLeft(320, 0)).toBe(Math.min(320, STRETCH_MAX));
+    expect(stretchLeft(320, STRETCH_MAX - 100)).toBe(100);
+    expect(stretchLeft(320, STRETCH_MAX)).toBe(0);
+    expect(flight).toMatch(/if \(pass === 0 && later > 0\) f\.stretched = \(f\.stretched \?\? 0\) \+ later;/);
     expect(flight).toMatch(/if \(\(t < f\.plan\.launch - 8 \|\| later > 0\) && f\.signal\)/);
     expect(flight).toMatch(/stretchAt\(f\.plan, t, later\)/);
     expect(flight).toMatch(/if \(later > 0\) landBeat\(f\);/);
@@ -153,5 +158,13 @@ describe('N2b: a row the agent moved while its card was in the air', () => {
     expect(flight).toMatch(/if \(f\.dest === 'timeline' && ey > 0\.6\) ey = Math\.min\(ey, downTo\(f, t\)\);/);
     // A row that leaves the tray while a turn runs goes into it as a steer (its tone, its hold for the row).
     expect(src('composer/QueueTray.tsx')).toMatch(/launchFromTray\(el, q\.text, sessionId, q\.submitId \?\? q\.id, running\)/);
+  });
+});
+
+describe('N2b: before its first frame a message is never late', () => {
+  it('aims on a clock that has not started as at its zero', () => {
+    const flight = src('composer/flight.ts');
+    expect(flight).toMatch(/const t = f\.started \? performance\.now\(\) - f\.t0 : 0;/);
+    expect(flight).toMatch(/\(!f\.started \|\| performance\.now\(\) - f\.t0 < f\.plan\.land - 16\)\) aim\(f\);/);
   });
 });

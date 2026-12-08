@@ -112,6 +112,8 @@ interface Flight {
   landBeat?: number;
   /** An aim is due in the next frame (the follow it reads has not started yet). */
   reaim?: boolean;
+  /** How much longer its line has been made to take so far (ms; `STRETCH_MAX` at most). */
+  stretched?: number;
   /** The line has run its course: the card is complete (or the row's words are). */
   resting: boolean;
   target: HTMLElement | null;
@@ -1563,6 +1565,16 @@ export function steerLanding(dock: number, height: number, lastBottom: number | 
 /** How much longer a steer's line takes each time its row is not there yet (ms), and at most in all. */
 const ROW_HOLD_STEP = 48;
 const ROW_HOLD_MAX = 360;
+/**
+ * The most a line is made to take longer in all (ms), however often it is aimed: aimed each frame while the
+ * follow had not started, every aim added its own delay and a steer from the tray showed no card for 2 s; at 480 a main thread held up for 290 ms still left the hairline alone for 700 ms.
+ */
+export const STRETCH_MAX = 320;
+
+/** What is left of a line's stretch (pure): the delay asked, within what `STRETCH_MAX` still allows. */
+export function stretchLeft(asked: number, so: number | undefined): number {
+  return Math.max(0, Math.min(asked, STRETCH_MAX - (so ?? 0)));
+}
 
 /**
  * A steer's row is the bridge's: it comes some 60 to 260 ms after the press, often after the line would have
@@ -1572,11 +1584,12 @@ const ROW_HOLD_MAX = 360;
  */
 function holdForRow(f: Flight, held = 0) {
   window.setTimeout(() => {
-    if (f.ending || f.target || !f.signal || held >= ROW_HOLD_MAX) return;
+    if (f.ending || f.target || !f.signal || held >= ROW_HOLD_MAX || stretchLeft(ROW_HOLD_STEP, f.stretched) <= 0) return;
     const t = performance.now() - f.t0;
     if (t >= f.plan.land - 8) return;
     if (!f.started || t < f.plan.land - 72) return holdForRow(f, held);
     f.signal.retarget(f.box, f.plan.spec.ride, stretchAt(f.plan, t, ROW_HOLD_STEP));
+    f.stretched = (f.stretched ?? 0) + ROW_HOLD_STEP;
     f.plan = f.signal.plan;
     unfoldAnims(f);
     armRest(f);
@@ -1608,7 +1621,11 @@ function rideLayer(f: Flight) {
 function aim(f: Flight) {
   const to = targetAt(f);
   if (!to) return abort(f);
-  const t = performance.now() - f.t0;
+  // Before its first frame the message's clock has not started (`begin`): nothing of it shows, so the landing
+  // simply moves. Read on the launch's provisional zero, a main thread held up after the launch (a queued
+  // message leaving the tray in a busy commit) made it look late, and the shifts it made then played on the
+  // real clock after the card was in view: a drained message's card went 64 px down past its row (N2b).
+  const t = f.started ? performance.now() - f.t0 : 0;
   const cur = shiftAt(f.plan, Math.max(t, f.fixEnd - f.t0, rideEnd(f.plan.spec.ride)));
   const dx = to.left - (f.box.left + cur.x);
   const dy = to.top - (f.box.top + cur.y);
@@ -1625,7 +1642,7 @@ function aim(f: Flight) {
     });
   }
   const room = below ? (f.read.dock ?? Infinity) - RIDE_CLEAR - (to.top + to.height) : Infinity;
-  const later = below ? clearDelay(f.plan.land, below, room) : 0;
+  const later = below ? stretchLeft(clearDelay(f.plan.land, below, room), f.stretched) : 0;
   if ((t < f.plan.launch - 8 || later > 0) && f.signal) {
     // The conversation is still rising toward its end (the stand-in's room, the follow of a running turn):
     // the card opens where its row is drawn at that moment and rises with it, so it never stands over what
@@ -1637,6 +1654,7 @@ function aim(f: Flight) {
     for (let pass = 0; pass < 2; pass++) {
       f.box = { ...f.box, left: to.left, top: to.top + ride.lower, width: to.width, height };
       f.signal.retarget(f.box, ride.ride, pass === 0 && later > 0 ? stretchAt(f.plan, t, later) : undefined);
+      if (pass === 0 && later > 0) f.stretched = (f.stretched ?? 0) + later;
       f.plan = f.signal.plan;
       // A lower landing is reached sooner: the ride starts at the landing as it now is.
       if (!ride.ride || Math.abs(ride.ride.at - f.plan.land) < 1) break;
@@ -1869,5 +1887,5 @@ if (typeof window !== 'undefined') prewarmSignal();
 // line arrives (`rideOf`), whatever the page does next.
 if (typeof window !== 'undefined')
   onRun((el) => {
-    for (const f of [...pending]) if (f.dest === 'timeline' && !f.ending && f.target?.isConnected && el.contains(f.target) && performance.now() - f.t0 < f.plan.land - 16) aim(f);
+    for (const f of [...pending]) if (f.dest === 'timeline' && !f.ending && f.target?.isConnected && el.contains(f.target) && (!f.started || performance.now() - f.t0 < f.plan.land - 16)) aim(f);
   });
