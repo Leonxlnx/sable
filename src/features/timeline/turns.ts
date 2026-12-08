@@ -179,7 +179,8 @@ export function shapeOf(item: TimelineItem | undefined): string {
       // A widget call that showed nothing (too large, empty) is a step of its run, never a thing in view.
       if (item.kind === 'widget' && widgetFailed(item)) return 'w';
       // A change the agent made to Sable with its own tools (`ToolItem.self`) stands in view as a widget does.
-      return item.kind === 'plan' ? 'p' : item.kind === 'widget' || item.self ? 'g' : item.kind === 'share' ? 'f' : item.kind === 'todo' ? 'k' : 'w';
+      // The Disk cleaner's scan and card stand in view as a widget does.
+      return item.kind === 'plan' ? 'p' : item.kind === 'widget' || item.self || item.kind === 'disk' ? 'g' : item.kind === 'share' ? 'f' : item.kind === 'todo' ? 'k' : 'w';
     case 'notice':
       // The bridge knows the turn was cut: whatever its variant, it is that turn's last line.
       if (item.early) return 'E';

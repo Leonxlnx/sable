@@ -18,6 +18,7 @@ import type { AgentCall } from './agent-tool';
 import type { ProfileAccess } from '../services/profile';
 import type { TitlePrompt } from '../core/titles';
 import type { SelfTool } from './self-tool';
+import type { DiskTool } from './disk-tool';
 
 /** The account a provider instance serves. One instance exists per (provider, account) in use. */
 export interface AccountContext {
@@ -46,6 +47,10 @@ export interface ProviderContext {
   profile?: () => ProfileAccess;
   /** The Customize chat's brief (`services/custom.ts`), appended to the prompt of a session with `SessionMeta.custom` only. */
   customBrief?: () => string;
+  /** The Disk cleaner's brief (`services/disk.ts`), appended to the prompt of a session with `SessionMeta.disk` only. */
+  diskBrief?: () => string;
+  /** `disk_scan` / `disk_propose` for `rt` (`disk-tool.ts`): only in the Disk cleaner chat; reads and proposes, never moves. */
+  diskTool?: (rt: SessionRuntime, tool: DiskTool, args: unknown) => Promise<{ ok: boolean; text: string }>;
   /** Runs a sub-agent of another agent for `rt`, nested under the tool step `itemId` (see `agent-tool.ts`). */
   runAgent?: (rt: SessionRuntime, call: AgentCall, itemId: string | undefined, signal?: AbortSignal) => Promise<{ ok: boolean; text: string }>;
   /** `track_work` for `rt`: a process the agent started outside its tools, watched from now on (see `track-tool.ts`, `core/track.ts`). `itemId`: the call's own step. */

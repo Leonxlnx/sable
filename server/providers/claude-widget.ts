@@ -10,6 +10,7 @@ import { PROFILE_DESCRIPTION, PROFILE_FACT_DESCRIPTION, PROFILE_TOOL } from './p
 import { TRACK_DESCRIPTION, TRACK_PARAMS, TRACK_TOOL } from './track-tool';
 import { LIMITS_DESCRIPTION, LIMITS_TOOL } from './limits-tool';
 import { SELF_DESCRIPTIONS, SELF_PARAMS, SELF_SEARCH_HINT, type SelfTool } from './self-tool';
+import { DISK_DESCRIPTIONS, DISK_PARAMS, DISK_TOOLS, type DiskTool } from './disk-tool';
 
 type SelfParam = (typeof SELF_PARAMS)[SelfTool][string];
 /** One of Sable's own tools' inputs as zod: the same table the Codex schemas come from. */
@@ -51,6 +52,8 @@ export function widgetServer(
     limits?: () => Promise<{ ok: boolean; text: string }>;
     /** Sable's own tools (`self-tool.ts`): the ones this chat's agent gets and how a call runs (`stepId`: the call's own step). */
     self?: { tools: readonly SelfTool[]; run: (tool: SelfTool, args: unknown, stepId?: string, signal?: AbortSignal) => Promise<{ ok: boolean; text: string }> };
+    /** The Disk cleaner's `disk_scan` and `disk_propose` (its chat only): read and propose, never move. */
+    disk?: (tool: DiskTool, args: unknown) => Promise<{ ok: boolean; text: string }>;
   } = { widgets: true },
 ): McpSdkServerConfigWithInstance {
   const tools = [];
@@ -137,6 +140,28 @@ export function widgetServer(
         { annotations: { title: 'Plan limits', readOnlyHint: true, destructiveHint: false, openWorldHint: false }, alwaysLoad: true },
       ),
     );
+  }
+  const disk = opts.disk;
+  if (disk) {
+    for (const name of DISK_TOOLS) {
+      const shape: Record<string, z.ZodTypeAny> =
+        name === 'disk_scan'
+          ? { fresh: z.boolean().optional().describe(DISK_PARAMS.disk_scan.fresh.description) }
+          : { ids: z.array(z.string()).describe(DISK_PARAMS.disk_propose.ids.description), note: z.string().optional().describe(DISK_PARAMS.disk_propose.note.description) };
+      tools.push(
+        tool(
+          name,
+          DISK_DESCRIPTIONS[name],
+          shape,
+          async (args) => {
+            const r = await disk(name, args);
+            return { content: [{ type: 'text' as const, text: r.text }], isError: !r.ok };
+          },
+          // Read-only: the scan measures, the proposal only puts ids on the person's card.
+          { annotations: { title: name === 'disk_scan' ? 'Scan the disk' : 'Propose what to clean up', readOnlyHint: true, destructiveHint: false, openWorldHint: false }, alwaysLoad: true },
+        ),
+      );
+    }
   }
   const self = opts.self;
   if (self) {

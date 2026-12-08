@@ -6,6 +6,7 @@ import { attachBridge } from './bridge';
 import { customOf, customOptions, type Customizer } from './services/custom';
 import { watchAwake, watchPhoneAwake } from './core/awake';
 import { setThumbHost, type ThumbHost } from './services/thumbs';
+import { setDiskHost, type DiskHost } from './services/disk';
 import { registerUpdates, type UpdateHost } from './services/update';
 import { bootMark } from './util/boot';
 
@@ -25,6 +26,8 @@ export interface ServerOptions {
   updates?: UpdateHost;
   /** The desktop shell: Windows' own thumbnails for the file cards (`services/thumbs.ts`). */
   thumbs?: ThumbHost;
+  /** The desktop shell: the Disk cleaner moves the person's chosen items to the Recycle Bin (`services/disk.ts`). */
+  disk?: DiskHost;
   /**
    * Called once the port is known, right before the bridge is built in the same task: the desktop
    * shell opens its window here, so the window's renderer starts while the bridge is built (no
@@ -223,6 +226,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   custom = customOf(bridge.app);
   registerUpdates(bridge.app, opts.updates);
   setThumbHost(bridge.app, opts.thumbs);
+  setDiskHost(bridge.app, opts.disk);
   bootMark('server:bridge');
 
   let closing: Promise<void> | undefined;

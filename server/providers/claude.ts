@@ -71,6 +71,7 @@ import { agentOfTool, agentToolId, callModel, delegateOrder, type AgentCall } fr
 import { PROFILE_TOOL_ID } from './profile-tool';
 import { TRACK_TOOL_ID } from './track-tool';
 import { LIMITS_TOOL_ID } from './limits-tool';
+import { DISK_TOOL_IDS, diskToolOf, type DiskTool } from './disk-tool';
 import { selfToolId, selfToolOf, selfToolsOffered, type SelfTool } from './self-tool';
 import { pinnedProfile } from '../core/pinned-prompt';
 import { toolReceipt, type WantedReceipts } from '../core/delegate-result';
@@ -704,24 +705,24 @@ export class ClaudeProvider implements Provider {
    * generative UI on, one line that reminds the model the widget tool exists (a tool description
    * alone is rarely enough for a model to reach for an optional tool unprompted).
    */
-  appendix(meta?: Pick<SessionMeta, 'options' | 'custom'> & { id?: string; providerSessionId?: string }): string {
-    return [this.concise() ? CONCISE_REPLIES_PROMPT : '', this.widgets() ? WIDGET_FENCE_HINT : '', meta && browserTabEnabled(meta) ? BROWSER_HINT : '', meta && deviceEnabled(meta) ? DEVICE_HINT : '', this.profileText(meta), this.customText(meta), this.standing(meta)].filter(Boolean).join('\n\n');
+  appendix(meta?: Pick<SessionMeta, 'options' | 'custom' | 'disk'> & { id?: string; providerSessionId?: string }): string {
+    return [this.concise() ? CONCISE_REPLIES_PROMPT : '', this.widgets() ? WIDGET_FENCE_HINT : '', meta && browserTabEnabled(meta) ? BROWSER_HINT : '', meta && deviceEnabled(meta) ? DEVICE_HINT : '', this.profileText(meta), this.customText(meta), this.diskText(meta), this.standing(meta)].filter(Boolean).join('\n\n');
   }
 
   /** Sable's standing instructions for a chat's agent: reply first, and what Sable's own tools are for (never children, checks or the Customize chat). */
-  standing(meta?: Pick<SessionMeta, 'options' | 'custom'> & { id?: string }): string {
+  standing(meta?: Pick<SessionMeta, 'options' | 'custom' | 'disk'> & { id?: string }): string {
     const st = this.ctx.settings?.();
     return [chatReplyInstruction(st, meta), this.ctx.selfControl ? selfControlInstruction(st, meta) : ''].filter(Boolean).join('\n\n');
   }
 
   /** Sable's own tools this chat's agent gets: reading always, acting while "Let agents use Sable" is on. */
-  selfTools(meta: Pick<SessionMeta, 'options' | 'custom'> & { id?: string }): readonly SelfTool[] {
+  selfTools(meta: Pick<SessionMeta, 'options' | 'custom' | 'disk'> & { id?: string }): readonly SelfTool[] {
     if (!this.ctx.selfControl || !selfToolsFor(meta)) return [];
     return selfToolsOffered(this.ctx.settings?.().selfControl !== false);
   }
 
   /** The Customize chat's brief: only for that chat (`SessionMeta.custom`). */
-  customText(meta?: Pick<SessionMeta, 'custom'>): string {
+  customText(meta?: Pick<SessionMeta, 'custom' | 'disk'>): string {
     if (!meta?.custom) return '';
     try {
       return this.ctx.customBrief?.() ?? '';
@@ -729,6 +730,12 @@ export class ClaudeProvider implements Provider {
       this.ctx.log('claude: the Customize brief could not be made:', (err as Error).message);
       return '';
     }
+  }
+
+  /** The Disk cleaner's brief: only for that chat (`SessionMeta.disk`, `services/disk.ts`). */
+  diskText(meta?: Pick<SessionMeta, 'disk'>): string {
+    if (!meta?.disk) return '';
+    return this.ctx.diskBrief?.() ?? '';
   }
 
   /** Whether new agent processes get the user's profile and remember_about_user (Settings › Profile). */
@@ -750,7 +757,7 @@ export class ClaudeProvider implements Provider {
     }
   }
 
-  agentOptions(meta: Pick<SessionMeta, 'cwd' | 'model' | 'effort' | 'mode' | 'options' | 'providerSessionId' | 'ultracode' | 'custom'> & { id?: string }, owner: WarmOwner, resumeAt?: string): Options {
+  agentOptions(meta: Pick<SessionMeta, 'cwd' | 'model' | 'effort' | 'mode' | 'options' | 'providerSessionId' | 'ultracode' | 'custom' | 'disk'> & { id?: string }, owner: WarmOwner, resumeAt?: string): Options {
     const extraArgs: Record<string, string | null> = { 'replay-user-messages': null };
     // Claude in Chrome is a start-up flag; without it the CLI follows the machine's /chrome setting.
     if (meta.options?.browser) extraArgs.chrome = null;
@@ -794,8 +801,16 @@ export class ClaudeProvider implements Provider {
           },
         }
       : undefined;
-    const own = this.widgets() || browser || device || delegates.length > 0 || !!profile || !!track || !!limits || !!self;
-    const allowed = [...(this.widgets() ? [WIDGET_TOOL_ID] : []), ...(browser ? BROWSER_TOOL_IDS : []), ...(device ? DEVICE_TOOL_IDS : []), ...delegates.map(agentToolId), ...(profile ? [PROFILE_TOOL_ID] : []), ...(track ? [TRACK_TOOL_ID] : []), ...(limits ? [LIMITS_TOOL_ID] : []), ...selfTools.map(selfToolId)];
+    // The Disk cleaner's two tools (`disk-tool.ts`): only in that chat, reading and proposing only.
+    const diskTool = this.ctx.diskTool;
+    const disk = diskTool && meta.disk && !meta.id?.startsWith('sub-')
+      ? (tool: DiskTool, args: unknown) => {
+          const rt = owner.session?.runtime();
+          return rt ? diskTool(rt, tool, args) : Promise.resolve({ ok: false, text: 'No session is attached yet.' });
+        }
+      : undefined;
+    const own = this.widgets() || browser || device || delegates.length > 0 || !!profile || !!track || !!limits || !!self || !!disk;
+    const allowed = [...(disk ? DISK_TOOL_IDS : []), ...(this.widgets() ? [WIDGET_TOOL_ID] : []), ...(browser ? BROWSER_TOOL_IDS : []), ...(device ? DEVICE_TOOL_IDS : []), ...delegates.map(agentToolId), ...(profile ? [PROFILE_TOOL_ID] : []), ...(track ? [TRACK_TOOL_ID] : []), ...(limits ? [LIMITS_TOOL_ID] : []), ...selfTools.map(selfToolId)];
     const runAgent = this.ctx.runAgent;
     const delegate =
       delegates.length && runAgent
@@ -839,7 +854,7 @@ export class ClaudeProvider implements Provider {
       // Generative UI: an in-process server with the show_widget tool, allowed without asking.
       // The user's own MCP servers still load from their settings.
       ...(own
-        ? { mcpServers: { [WIDGET_SERVER]: widgetServer({ widgets: this.widgets(), session: browser ? () => owner.session?.runtime() : undefined, device: device ? () => owner.session?.runtime() : undefined, delegate, profile, track, limits, self }) }, allowedTools: allowed }
+        ? { mcpServers: { [WIDGET_SERVER]: widgetServer({ widgets: this.widgets(), session: browser ? () => owner.session?.runtime() : undefined, device: device ? () => owner.session?.runtime() : undefined, delegate, profile, track, limits, self, disk }) }, allowedTools: allowed }
         : {}),
       canUseTool: (name, toolInput, o) =>
         owner.session ? owner.session.canUseTool(name, toolInput, o) : Promise.resolve({ behavior: 'deny', message: 'No session is attached yet.' } as PermissionResult),
@@ -1593,10 +1608,10 @@ export function titleOptions(prompt: TitlePrompt, env: NodeJS.ProcessEnv, abortC
   };
 }
 
-function warmKey(c: { cwd: string; model?: string; mode?: string; effort?: Effort; options?: SessionOptions; ultracode?: boolean; custom?: boolean }, concise: boolean, widgets = true, profile = '', reply = '') {
+function warmKey(c: { cwd: string; model?: string; mode?: string; effort?: Effort; options?: SessionOptions; ultracode?: boolean; custom?: boolean; disk?: boolean }, concise: boolean, widgets = true, profile = '', reply = '') {
   const o = c.options ?? {};
   // A process warmed for an ordinary chat never serves the Customize chat (its prompt carries the brief).
-  return JSON.stringify([path.resolve(c.cwd).toLowerCase(), c.model && c.model !== 'default' ? c.model : '', c.mode || 'default', sdkEffort(c.effort) ?? '', o.browser ?? null, !!c.ultracode, concise, widgets, o.browserTab !== false, deviceEnabled(c), profile, !!c.custom, reply]);
+  return JSON.stringify([path.resolve(c.cwd).toLowerCase(), c.model && c.model !== 'default' ? c.model : '', c.mode || 'default', sdkEffort(c.effort) ?? '', o.browser ?? null, !!c.ultracode, concise, widgets, o.browserTab !== false, deviceEnabled(c), profile, !!c.custom, reply, !!c.disk]);
 }
 
 /** Control requests the SDK does not wrap (remote_control, mcp_call): the CLI answers them on stdio. */
@@ -3363,6 +3378,8 @@ class ClaudeSession implements ProviderSession {
     if (name === TRACK_TOOL_ID) return { behavior: 'allow', updatedInput: input };
     // usage_limits only reads the reading Sable holds.
     if (name === LIMITS_TOOL_ID) return { behavior: 'allow', updatedInput: input };
+    // The Disk cleaner's tools read and propose; moving is the person's click on the card.
+    if (diskToolOf(name)) return { behavior: 'allow', updatedInput: input };
     // Sable's own tools: reading runs at once; what needs the person asks on Sable's own card inside the call (core/self-control.ts).
     if (selfToolOf(name)) return { behavior: 'allow', updatedInput: input };
 

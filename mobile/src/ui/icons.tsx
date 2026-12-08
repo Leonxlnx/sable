@@ -146,5 +146,6 @@ export const TOOL_ICON: Record<ToolKind, IconName> = {
   browser: 'globe',
   device: 'phone',
   share: 'share',
+  disk: 'tool',
   other: 'tool',
 };

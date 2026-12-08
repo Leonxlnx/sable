@@ -7,6 +7,7 @@ import { Markdown } from '@/components/Markdown';
 import { Sweep } from '@/components/Sweep';
 import { cachedHeight } from '@/features/genui/near';
 import { WidgetBlock } from '@/features/genui/WidgetBlock';
+import { DiskBlock } from '@/features/disk/DiskCard';
 import { Icon } from '@/icons';
 import { FileLinksProvider, useResolvedFiles } from '@/lib/file-links';
 import { plural } from '@/lib/format';
@@ -127,6 +128,7 @@ export function estimate(item: TimelineItem | undefined): number {
     case 'tool':
       if (item.kind === 'widget' && !widgetFailed(item)) return (cachedHeight(item.id) ?? 340) + 24;
       if (item.kind === 'share') return 20 + Math.ceil((item.detail.files?.length || 1) / 3) * 200 + (item.detail.caption ? 36 : 0);
+      if (item.kind === 'disk') return /disk_propose$/.test(item.name) ? 420 : 40;
       return item.kind === 'agent' || item.kind === 'plan' ? 72 : 28;
     case undefined:
       return 0;
@@ -223,7 +225,8 @@ export const ItemRow = memo(function ItemRow({ id, nested = false, answer = fals
     case 'tool':
       // Generative UI: the call is the widget itself, not a step (one that showed nothing is a quiet step);
       // files handed over are their cards.
-      body = item.kind === 'widget' && !widgetFailed(item) ? <WidgetBlock item={item} sessionId={sessionId} /> : item.kind === 'share' ? <FileShare item={item} /> : <ToolView item={item} />;
+      // The Disk cleaner's scan and its card (features/disk).
+      body = item.kind === 'widget' && !widgetFailed(item) ? <WidgetBlock item={item} sessionId={sessionId} /> : item.kind === 'share' ? <FileShare item={item} /> : item.kind === 'disk' ? <DiskBlock item={item} /> : <ToolView item={item} />;
       break;
     case 'notice':
       // Why Sable woke the agent (shared/wake.ts): the quiet head line of the turn it opened.
