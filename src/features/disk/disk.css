@@ -304,6 +304,21 @@
   color: var(--text-3);
 }
 
+/* A kind whose items all went to the Recycle Bin: its words a step back, a quiet check in the box's place. */
+.dk-group[data-gone] .dk-row-label,
+.dk-group[data-gone] .dk-row-size {
+  color: var(--text-2);
+}
+
+.dk-moved {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  color: var(--text-3);
+}
+
 /* A flat checkbox, as the question card's. */
 .dk-check {
   display: grid;
@@ -381,12 +396,23 @@
   color: var(--text);
 }
 
-@container (max-width: 560px) {
+/* A narrow column (a 900 px window): the share meter and the file counts go, so each kind's why reads whole. */
+@container (max-width: 640px) {
   .dk-row-main {
     grid-template-columns: minmax(0, 1fr) 64px 12px;
   }
   .dk-row-meter,
-  .dk-row-count {
+  .dk-row-count,
+  .dk-item-count {
     display: none;
+  }
+  .dk-item {
+    grid-template-columns: 18px minmax(0, 1fr) max-content 64px 12px;
+  }
+  .dk-head {
+    gap: 14px;
+  }
+  .dk-value {
+    font-size: 34px;
   }
 }

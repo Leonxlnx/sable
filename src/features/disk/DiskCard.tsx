@@ -107,7 +107,8 @@ function DiskProposal({ item }: { item: ToolItem }) {
     await moveToBin(items);
     setBusy(false);
   };
-  const figure = bytesParts(done ? freed : total - freed);
+  // Once something moved, the figure is what was freed; what is left stays on the card below it.
+  const figure = bytesParts(freed > 0 ? freed : total);
   const canMove = !!disk.canMove && !disk.scanning;
 
   return (
@@ -118,14 +119,14 @@ function DiskProposal({ item }: { item: ToolItem }) {
           <span className="dk-unit">{figure.unit}</span>
         </div>
         <div className="dk-lead">
-          {done ? (
+          {freed > 0 ? (
             <>
-              <span className="dk-lead-main">Freed and moved to the Recycle Bin</span>
-              <span className="dk-lead-sub">Restore anything from there if you need it.</span>
+              <span className="dk-lead-main">freed, in the Recycle Bin now</span>
+              <span className="dk-lead-sub">{done ? 'Restore anything from there if you need it.' : `${bytesWords(total - freed)} more can be freed below.`}</span>
             </>
           ) : (
             <>
-              <span className="dk-lead-main">{freed > 0 ? `can still be freed, ${bytesWords(freed)} already in the Recycle Bin` : 'can be freed'}</span>
+              <span className="dk-lead-main">can be freed</span>
               <span className="dk-lead-sub">{note || `${itemWords(groups.reduce((n, g) => n + g.entries.length, 0))} that come back by themselves when a tool needs them.`}</span>
             </>
           )}
@@ -198,21 +199,30 @@ function Group({
 }) {
   const check = groupCheck(g, selected, moved);
   const live = g.entries.filter((e) => !moved.has(e.id));
-  const files = g.entries.reduce((n, e) => n + e.count, 0);
+  // What is still here: a kind whose items all went reads as moved, with its own quiet check.
+  const files = live.reduce((n, e) => n + e.count, 0);
+  const bytes = live.reduce((n, e) => n + e.bytes, 0);
+  const gone = !live.length;
   return (
-    <div className="dk-group" role="listitem" data-open={open || undefined}>
+    <div className="dk-group" role="listitem" data-open={open || undefined} data-gone={gone || undefined}>
       <div className="dk-row" onClick={onOpen}>
-        <Check on={check} label={`Choose all of ${g.label}`} disabled={disabled || !live.length} onToggle={() => toggle(live, check !== 'all')} />
+        {gone ? (
+          <span className="dk-moved" aria-label="In the Recycle Bin">
+            <Icon name="check" size={13} />
+          </span>
+        ) : (
+          <Check on={check} label={`Choose all of ${g.label}`} disabled={disabled} onToggle={() => toggle(live, check !== 'all')} />
+        )}
         <button type="button" className="dk-row-main" aria-expanded={open} onClick={(e) => (e.stopPropagation(), onOpen())}>
           <span className="dk-row-text">
             <span className="dk-row-label">{g.label}</span>
             <span className="dk-row-why">{g.why}</span>
           </span>
           <span className="meter dk-row-meter" aria-hidden>
-            <span className="meter-fill" style={{ '--p': total ? g.bytes / total : 0 } as CSSProperties} />
+            <span className="meter-fill" style={{ '--p': total ? (gone ? 0 : bytes / total) : 0 } as CSSProperties} />
           </span>
-          <span className="dk-row-size num">{bytesWords(g.bytes)}</span>
-          <span className="dk-row-count num">{countWords(files)}</span>
+          <span className="dk-row-size num">{bytesWords(gone ? g.bytes : bytes)}</span>
+          <span className="dk-row-count num">{gone ? 'Moved' : countWords(files)}</span>
           <Icon name="caret-down" size={12} className="dk-caret" />
         </button>
       </div>
