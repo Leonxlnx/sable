@@ -73,6 +73,8 @@ function DiskProposal({ item }: { item: ToolItem }) {
   const [off, setOff] = useState<ReadonlySet<string>>(() => new Set());
   const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // It rises in once, when it arrives while the person watches; history stands still.
+  const [arrive] = useState(() => !item.endedAt || Date.now() - item.endedAt < 4000);
   const selected = useMemo(() => new Set(groups.flatMap((g) => g.entries.map((e) => e.id)).filter((id) => !off.has(id))), [groups, off]);
   const sel = selectionBytes(groups, selected, moved);
   const total = groups.reduce((n, g) => n + g.bytes, 0);
@@ -109,7 +111,7 @@ function DiskProposal({ item }: { item: ToolItem }) {
   const canMove = !!disk.canMove && !disk.scanning;
 
   return (
-    <div className="dk-card" data-spot data-done={done || undefined}>
+    <div className="dk-card" data-spot data-done={done || undefined} data-arrive={arrive || undefined}>
       <div className="dk-head">
         <div className="dk-figure">
           <span className="dk-value num">{figure.value}</span>

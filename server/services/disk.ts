@@ -315,13 +315,28 @@ export function sablePlaces(env: Pick<DiskEnv, 'temp' | 'version'>): Candidate[]
 /** Absolute paths of running programs (null when they cannot be read: then nothing is moved). */
 export function runningPrograms(platform: NodeJS.Platform): Promise<string[] | null> {
   return new Promise((resolve) => {
-    const done = (err: Error | null, out: string) => resolve(err ? null : out.split(/\r?\n/).map((s) => s.trim()).filter((s) => path.isAbsolute(s)));
+    // Each as written and as it really is: a program started through a junction (a worktree's
+    // node_modules) runs from the folder the junction points at.
+    const done = (err: Error | null, out: string) => resolve(err ? null : withRealPaths(out.split(/\r?\n/).map((s) => s.trim()).filter((s) => path.isAbsolute(s))));
     if (platform === 'win32') {
       const ps = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
       // CIM answers in about a second; Get-Process reads each process's modules and took over 30 s.
       execFile(ps, ['-NoProfile', '-NonInteractive', '-Command', 'Get-CimInstance Win32_Process -Property ExecutablePath | ForEach-Object { $_.ExecutablePath }'], { timeout: 45_000, windowsHide: true, maxBuffer: 16_000_000 }, (err, out) => done(err, String(out)));
     } else execFile('/bin/ps', ['-axo', 'comm='], { timeout: 20_000, maxBuffer: 16_000_000 }, (err, out) => done(err, String(out)));
   });
+}
+
+/** The paths with the real path of each added where it differs (links and junctions resolved). */
+export function withRealPaths(list: string[]): string[] {
+  const out = new Set(list);
+  for (const p of list) {
+    try {
+      out.add(realpathSync.native(p));
+    } catch {
+      /* gone meanwhile */
+    }
+  }
+  return [...out];
 }
 
 export function driveRoots(platform: NodeJS.Platform): string[] {

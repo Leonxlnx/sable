@@ -47,12 +47,16 @@
 
 .dk-card {
   position: relative;
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   border-radius: var(--r-lg);
   border: 1px solid var(--line);
   background-color: var(--panel);
   isolation: isolate;
+}
+
+.dk-card[data-arrive] {
   animation: dk-in var(--d-3) var(--ease-out) both;
 }
 

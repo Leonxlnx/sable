@@ -18,7 +18,7 @@ import { DemoProvider } from '../server/providers/demo';
 import { pickScenario } from '../server/providers/demo-scenarios';
 import { DISK_TOOLS, diskToolOf, diskToolId } from '../server/providers/disk-tool';
 import type { ProviderContext } from '../server/providers/types';
-import { DiskCleaner, buildWhy, diskEnvForTests, protectedReason, registerDisk, runDiskTool, setDiskHost, versionAtMost, type DiskEnv, type DiskHost } from '../server/services/disk';
+import { DiskCleaner, buildWhy, withRealPaths, diskEnvForTests, protectedReason, registerDisk, runDiskTool, setDiskHost, versionAtMost, type DiskEnv, type DiskHost } from '../server/services/disk';
 import { WEB_DESK } from '../server/services/web-desk';
 import { PHONE_METHODS } from '@shared/protocol';
 import { groupCheck, moveLabel, proposalGroups, selectionBytes, bytesWords, ageWords } from '../src/features/disk/model';
@@ -275,6 +275,11 @@ describe('a move', () => {
     expect(res.refused[0].why).toMatch(/link/);
     // A program in it runs now; the programs could not be read.
     m.setPrograms([path.join(pnpm.path, 'v3', 'tool.exe')]);
+    res = await c.move([pnpm]);
+    expect(res.refused[0].why).toMatch(/running/);
+    // Started through a junction: its real path is inside, and that is what counts.
+    link(path.join(pnpm.path, 'v3'), path.join(m.root, 'via-link'));
+    m.setPrograms(withRealPaths([path.join(m.root, 'via-link', 'files', 'c.bin')]));
     res = await c.move([pnpm]);
     expect(res.refused[0].why).toMatch(/running/);
     m.setPrograms(null);
