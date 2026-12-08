@@ -1669,8 +1669,9 @@ function aim(f: Flight) {
   }
   // A card already in view never goes further down than its row is drawn now: a model of a glide still to
   // come (a turn's gather as the queue drains) once took it 80 px down past its row, which stood still, and
-  // the row then came back up from there (N2b). Whatever the row still does, the swap glides it from the copy.
-  if (f.dest === 'timeline' && ey > 0.6 && t >= f.plan.land) ey = Math.min(ey, downTo(f, t));
+  // the row then came back up from there (N2b). Also a shift made just before the landing: it plays on into the
+  // frames the card shows in. Whatever the row still does, the swap glides it from the copy.
+  if (f.dest === 'timeline' && ey > 0.6) ey = Math.min(ey, downTo(f, t));
   if (Math.abs(ex) < 0.6 && Math.abs(ey) < 0.6) {
     if (f.resting) rest(f);
     return;

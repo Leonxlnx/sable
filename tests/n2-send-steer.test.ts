@@ -149,7 +149,8 @@ describe('N2b: a row the agent moved while its card was in the air', () => {
   it('plays no take glide of its own while hidden under the card, and a card in view never goes past its row', () => {
     expect(src('timeline/User.tsx')).toMatch(/if \(el\.hasAttribute\('data-flight'\) && el\.style\.opacity === '0'\) return;/);
     const flight = src('composer/flight.ts');
-    expect(flight).toMatch(/if \(f\.dest === 'timeline' && ey > 0\.6 && t >= f\.plan\.land\) ey = Math\.min\(ey, downTo\(f, t\)\);/);
+    // Also a shift made just before the landing: it plays on into the frames the card shows in.
+    expect(flight).toMatch(/if \(f\.dest === 'timeline' && ey > 0\.6\) ey = Math\.min\(ey, downTo\(f, t\)\);/);
     // A row that leaves the tray while a turn runs goes into it as a steer (its tone, its hold for the row).
     expect(src('composer/QueueTray.tsx')).toMatch(/launchFromTray\(el, q\.text, sessionId, q\.submitId \?\? q\.id, running\)/);
   });
