@@ -5,7 +5,8 @@ import { headAt, planSignal, stretchAt, stretchEase, type SignalSpec } from '../
 
 // N2 (cook/briefs/n2-send-steer.md): a send and a steer without a flash or a jump. Films and tables in
 // cook/stills/n2/ (harness cook/harness/n2/n2.mjs); these hold the rules the fixes rest on.
-const src = (p: string) => readFileSync(new URL(`../src/features/${p}`, import.meta.url), 'utf8');
+// Line endings as the checkout has them (a Windows checkout writes CRLF); the patterns below say \n.
+const src = (p: string) => readFileSync(new URL(`../src/features/${p}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
 describe('N2: a sent card rides up with the conversation instead of standing over it', () => {
   const flight = src('composer/flight.ts');
