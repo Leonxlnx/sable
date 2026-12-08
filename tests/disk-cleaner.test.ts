@@ -232,6 +232,7 @@ describe('the scan', () => {
     expect(protectedReason('D:\\work\\app\\node_modules', env)).toBeUndefined();
     expect(buildWhy('node_modules')).toBeTruthy();
     expect(buildWhy('release-qa')).toBeTruthy();
+    expect(buildWhy('release-sable')).toBeUndefined();
     expect(buildWhy('src')).toBeUndefined();
     expect(buildWhy('.git')).toBeUndefined();
     expect(versionAtMost('0.3.10', '0.3.18')).toBe(true);

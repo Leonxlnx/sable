@@ -199,7 +199,7 @@
   column-gap: 14px;
   flex: 1;
   min-width: 0;
-  padding: 10px 12px 10px 8px;
+  padding: 10px 12px 10px 10px;
   border: 0;
   background: none;
   color: inherit;
@@ -262,13 +262,14 @@
   padding: 0 0 8px 12px;
 }
 
+/* The same columns as its kind's row: the path under the name, size under size, files under files. */
 .dk-item {
   display: grid;
-  grid-template-columns: 18px minmax(0, 1fr) max-content 64px;
+  grid-template-columns: 18px minmax(0, 1fr) max-content 64px 86px 12px;
   align-items: center;
-  column-gap: 12px;
+  column-gap: 14px;
   min-height: 28px;
-  padding-right: 42px;
+  padding-right: 12px;
   font-size: 12.5px;
 }
 
@@ -276,7 +277,12 @@
   min-width: 0;
   overflow: hidden;
   color: var(--text-2);
-  padding-left: 8px;
+}
+
+.dk-item-count {
+  font-size: 12px;
+  color: var(--text-3);
+  text-align: right;
 }
 
 .dk-item-age {

@@ -114,10 +114,10 @@ export interface Candidate {
 }
 
 export const CATEGORY: Record<DiskCategoryId, { label: string; why: string }> = {
-  caches: { label: 'Package caches', why: 'Downloads kept by package managers. They fetch again what a project needs.' },
-  builds: { label: 'Project builds', why: 'Ignored by git in your projects. An install or a build makes them again.' },
+  caches: { label: 'Package caches', why: 'Package managers download these again when needed.' },
+  builds: { label: 'Project builds', why: 'Ignored by git. A build or an install makes them again.' },
   temp: { label: 'Temporary files', why: 'Nothing in them changed for over a week.' },
-  sable: { label: "Sable's leftovers", why: 'Installers of a version that is already installed.' },
+  sable: { label: "Sable's leftovers", why: 'Installers of a version already installed.' },
 };
 const ORDER: DiskCategoryId[] = ['caches', 'builds', 'temp', 'sable'];
 
@@ -174,8 +174,15 @@ const BUILD_NAMES: Record<string, string> = {
 /** `release`, `release-qa`: packaged builds a person can make again. */
 const RELEASE = /^release([-_.][\w.-]+)?$/i;
 
+/**
+ * Release folders a person runs an installed copy from: never offered, running or not (`release-sable`
+ * holds the copy of Sable its owner uses every day; the running-program check covers it only while it runs).
+ */
+const NEVER_BUILDS = new Set(['release-sable']);
+
 /** Why `name` (a folder's last part) is build output, or undefined. */
 export function buildWhy(name: string): string | undefined {
+  if (NEVER_BUILDS.has(name.toLowerCase())) return undefined;
   if (Object.hasOwn(BUILD_NAMES, name)) return BUILD_NAMES[name];
   if (RELEASE.test(name)) return 'A packaged build: the next release build makes it again.';
   return undefined;
@@ -311,7 +318,8 @@ export function runningPrograms(platform: NodeJS.Platform): Promise<string[] | n
     const done = (err: Error | null, out: string) => resolve(err ? null : out.split(/\r?\n/).map((s) => s.trim()).filter((s) => path.isAbsolute(s)));
     if (platform === 'win32') {
       const ps = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-      execFile(ps, ['-NoProfile', '-NonInteractive', '-Command', 'Get-Process | ForEach-Object { $_.Path }'], { timeout: 20_000, windowsHide: true, maxBuffer: 16_000_000 }, (err, out) => done(err, String(out)));
+      // CIM answers in about a second; Get-Process reads each process's modules and took over 30 s.
+      execFile(ps, ['-NoProfile', '-NonInteractive', '-Command', 'Get-CimInstance Win32_Process -Property ExecutablePath | ForEach-Object { $_.ExecutablePath }'], { timeout: 45_000, windowsHide: true, maxBuffer: 16_000_000 }, (err, out) => done(err, String(out)));
     } else execFile('/bin/ps', ['-axo', 'comm='], { timeout: 20_000, maxBuffer: 16_000_000 }, (err, out) => done(err, String(out)));
   });
 }

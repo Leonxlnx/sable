@@ -228,6 +228,8 @@ function Group({
                 </Tip>
                 <span className="dk-item-age">{gone ? 'In the Recycle Bin' : ageWords(e.newest, now)}</span>
                 <span className="dk-item-size num">{bytesWords(e.bytes)}</span>
+                <span className="dk-item-count num">{countWords(e.count)}</span>
+                <span aria-hidden />
               </div>
             );
           })}
