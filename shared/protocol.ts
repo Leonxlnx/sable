@@ -3699,6 +3699,8 @@ export interface DiskEntry {
   project?: string;
   /** The walk stopped at its bound: the size is at least this. */
   partial?: boolean;
+  /** Offered but never ticked by default (a `node_modules`: a reinstall costs time). */
+  optIn?: boolean;
 }
 
 export interface DiskCategory {

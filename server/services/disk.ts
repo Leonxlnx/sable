@@ -480,6 +480,52 @@ export function measure(targets: SizeTarget[], o: { maxEntries: number; maxMs: n
 
 export const entryId = (category: DiskCategoryId, p: string) => createHash('sha1').update(`${category}\0${process.platform === 'win32' ? p.toLowerCase() : p}`).digest('hex').slice(0, 12);
 
+/** Places in a checkout where a worktree links to another checkout's folder. */
+function linksIn(dir: string, out: Set<string>) {
+  let list: import('node:fs').Dirent[];
+  try {
+    list = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const d of list) {
+    const at = path.join(dir, d.name);
+    if (d.isSymbolicLink()) {
+      try {
+        out.add(realpathSync.native(at));
+      } catch {
+        /* a dangling link */
+      }
+    } else if (d.isDirectory() && d.name !== '.git' && d.name !== 'node_modules') {
+      // One level down: `mobile/node_modules` and the like.
+      const inner = path.join(at, 'node_modules');
+      try {
+        if (lstatSync(inner).isSymbolicLink()) out.add(realpathSync.native(inner));
+      } catch {
+        /* none */
+      }
+    }
+  }
+}
+
+/**
+ * Folders another folder links to: every link or junction at the top of each known project and each
+ * worktree of its repository (`git worktree list`), and their `node_modules` one level down, resolved.
+ * Read at scan time and again before a move.
+ */
+export async function linkedTargets(projects: string[]): Promise<string[]> {
+  const places = new Set<string>();
+  for (const p of projects) {
+    places.add(path.resolve(p));
+    if (!existsSync(path.join(p, '.git'))) continue;
+    const r = await runGit(p, ['worktree', 'list', '--porcelain'], { timeoutMs: 10_000, maxBytes: 1_000_000 });
+    if (r.code === 0) for (const line of r.stdout.split(/\r?\n/)) if (line.startsWith('worktree ')) places.add(path.resolve(line.slice(9).trim()));
+  }
+  const out = new Set<string>();
+  for (const w of places) linksIn(w, out);
+  return [...out];
+}
+
 export interface ScanProgress {
   phase: string;
   done: number;
@@ -488,7 +534,7 @@ export interface ScanProgress {
 }
 
 /** Everything that may be offered, with what was left out counted. */
-export async function findCandidates(env: DiskEnv, programs: string[] | null): Promise<{ list: Candidate[]; skipped: number; places: number }> {
+export async function findCandidates(env: DiskEnv, programs: string[] | null, linked: readonly string[] = []): Promise<{ list: Candidate[]; skipped: number; places: number }> {
   const raw: Candidate[] = [];
   raw.push(...cachePlaces(env));
   const projects = [...new Set(env.projects().map((p) => path.resolve(p)))];
@@ -507,7 +553,7 @@ export async function findCandidates(env: DiskEnv, programs: string[] | null): P
     if (seen.has(key)) continue;
     seen.add(key);
     if (!existsSync(c.path)) continue;
-    const why = refusal(c, env, programs);
+    const why = refusal(c, env, programs, linked);
     if (why) {
       skipped++;
       continue;
@@ -517,8 +563,8 @@ export async function findCandidates(env: DiskEnv, programs: string[] | null): P
   return { list, skipped, places: projects.length + cachePlaces(env).length + 2 };
 }
 
-/** Why a candidate is never offered (pure but for the look at the file system: links, checkouts). */
-export function refusal(c: Candidate, env: DiskEnv, programs: string[] | null): string | undefined {
+/** Why a candidate is never offered (pure but for the look at the file system: links, checkouts). `linked`: folders another folder links to (`linkedTargets`). */
+export function refusal(c: Candidate, env: DiskEnv, programs: string[] | null, linked: readonly string[] = []): string | undefined {
   // The temp folder and the update folder live under the home folder on Windows: only their own entries are allowed there.
   const tempOwn = c.category === 'temp' && fold(env.platform, path.dirname(c.path)) === fold(env.platform, env.temp);
   const sableOwn = c.category === 'sable' && fold(env.platform, path.dirname(c.path)) === fold(env.platform, path.join(env.temp, 'sable-update'));
@@ -528,6 +574,8 @@ export function refusal(c: Candidate, env: DiskEnv, programs: string[] | null): 
   const prot = protectedReason(c.path, env);
   if (prot) return prot;
   if (!noLink(c.path)) return 'a link or junction';
+  // A folder another folder links to (the main checkout's node_modules every worktree links to): never.
+  if (linked.some((t) => inside(c.path, t, env.platform) || inside(t, c.path, env.platform))) return 'another folder links to it';
   if (!c.file && existsSync(path.join(c.path, '.git'))) return 'a checkout of its own';
   if (programs === null) return c.category === 'builds' ? 'running programs could not be read' : undefined;
   const exe = runningInside(c.path, programs, env.platform);
@@ -548,7 +596,7 @@ export function makeReport(o: { env: DiskEnv; list: Candidate[]; sizes: SizeResu
       skipped++;
       return;
     }
-    entries.push({ id: entryId(c.category, c.path), category: c.category, path: c.path, label: c.label, bytes: s.bytes, count: s.count, ...(s.newest ? { newest: Math.round(s.newest) } : {}), why: c.why, regen: c.regen, ...(c.project ? { project: c.project } : {}), ...(s.partial ? { partial: true } : {}) });
+    entries.push({ id: entryId(c.category, c.path), category: c.category, path: c.path, label: c.label, bytes: s.bytes, count: s.count, ...(s.newest ? { newest: Math.round(s.newest) } : {}), why: c.why, regen: c.regen, ...(c.project ? { project: c.project } : {}), ...(s.partial ? { partial: true } : {}), ...(c.category === 'builds' && path.basename(c.path).toLowerCase() === 'node_modules' ? { optIn: true } : {}) });
   });
   entries.sort((a, b) => ORDER.indexOf(a.category) - ORDER.indexOf(b.category) || b.bytes - a.bytes);
   const categories: DiskCategory[] = [];
@@ -636,7 +684,8 @@ export class DiskCleaner {
       try {
         progress({ phase: PHASE.find, done: 0, total: 0, bytes: 0 });
         const programs = await this.env.processes();
-        const { list, skipped, places } = await findCandidates(this.env, programs);
+        const linked = await linkedTargets(this.env.projects());
+        const { list, skipped, places } = await findCandidates(this.env, programs, linked);
         if (run.cancelled) return undefined;
         const bins = this.env.bins().filter((b) => existsSync(b));
         const targets: SizeTarget[] = [...list.map((c) => ({ path: c.path })), ...bins.map((b) => ({ path: b, quiet: true }))];
@@ -726,7 +775,8 @@ export class DiskCleaner {
     } catch {
       return 'It is gone.';
     }
-    const why = refusal(cand, this.env, programs);
+    const linked = await linkedTargets([...new Set([...this.env.projects(), ...(entry.project ? [entry.project] : [])])]);
+    const why = refusal(cand, this.env, programs, linked);
     if (why) return `Left where it is: ${why}.`;
     if (entry.category === 'builds' && (!entry.project || !(await stillIgnored(entry.project, entry.path)))) return 'Git no longer ignores it, or tracks something in it.';
     // Measured again: never more than was shown (a little growth of a cache is fine), and temp still old.
@@ -773,7 +823,7 @@ export function reportText(r: DiskReport, moved: DiskMoved[] = []): string {
   for (const c of r.categories) {
     lines.push('', `${c.label}: ${bytesText(c.bytes)} in ${c.entries} items. ${c.why}`);
     for (const e of r.entries.filter((x) => x.category === c.id).slice(0, 80)) {
-      lines.push(`- [${e.id}] ${e.label} · ${bytesText(e.bytes)} · ${e.count.toLocaleString('en-US')} files${e.newest ? ` · newest ${ago(e.newest, r.at)}` : ''} · ${e.path}${gone.has(e.id) ? ' · already in the Recycle Bin' : ''}. ${e.regen}`);
+      lines.push(`- [${e.id}] ${e.label} · ${bytesText(e.bytes)} · ${e.count.toLocaleString('en-US')} files${e.newest ? ` · newest ${ago(e.newest, r.at)}` : ''} · ${e.path}${gone.has(e.id) ? ' · already in the Recycle Bin' : ''}${e.optIn ? ' · left unticked on the card: a reinstall takes time' : ''}. ${e.regen}`);
     }
   }
   lines.push('', 'To put a selection in front of the person, call disk_propose with the ids in brackets. Only the person can move items, with the button on the card.');
@@ -811,6 +861,44 @@ export function diskEnvForTests(make?: (app: App) => DiskEnv) {
   nextEnv = make;
 }
 
+/**
+ * Checks of the packaged app (off-screen, `SABLE_DEMO=1`): `SABLE_DISK_ROOT` names a fixture folder and the
+ * scan looks there only, in place of this machine's roots: its `home` (caches under `home/AppData/Local`
+ * on Windows), `temp` and every folder in `projects`. Ignored without `SABLE_DEMO=1`.
+ */
+export function fixtureRoot(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const root = env.SABLE_DEMO === '1' ? env.SABLE_DISK_ROOT?.trim() : undefined;
+  return root && path.isAbsolute(root) && existsSync(root) ? path.resolve(root) : undefined;
+}
+
+export function fixtureEnv(root: string, data: string): DiskEnv {
+  const home = path.join(root, 'home');
+  const projectsDir = path.join(root, 'projects');
+  return {
+    platform: process.platform,
+    home,
+    local: process.platform === 'win32' ? path.join(home, 'AppData', 'Local') : undefined,
+    temp: path.join(root, 'temp'),
+    data,
+    protect: [path.join(home, '.sable'), path.join(home, '.claude'), path.join(home, '.codex')],
+    projects: () => {
+      try {
+        return readdirSync(projectsDir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => path.join(projectsDir, d.name));
+      } catch {
+        return [];
+      }
+    },
+    processes: () => runningPrograms(process.platform),
+    drives: () => [path.parse(root).root],
+    bins: () => [],
+    version: VERSION,
+    now: Date.now,
+    tempAge: WEEK,
+    maxEntries: 200_000,
+    maxMs: 30_000,
+  };
+}
+
 /** The project folders Sable knows: every chat's folder and every folder in the sidebar, outside Sable's data. */
 function knownProjects(app: App): string[] {
   const out = new Set<string>();
@@ -822,8 +910,11 @@ function knownProjects(app: App): string[] {
 export function diskOf(app: App): DiskCleaner {
   let c = cleaners.get(app);
   if (!c) {
+    const fixture = fixtureRoot();
+    if (fixture) app.log(`disk: the scan looks only at the fixture root ${fixture} (SABLE_DISK_ROOT with SABLE_DEMO=1)`);
     const env =
       nextEnv?.(app) ??
+      (fixture ? fixtureEnv(fixture, app.store.dir) : undefined) ??
       defaultEnv({
         data: app.store.dir,
         protect: (app.store.state.accounts ?? []).map((a) => a.dir).filter((d): d is string => !!d),

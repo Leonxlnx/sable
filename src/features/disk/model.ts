@@ -64,6 +64,16 @@ export function proposalGroups(report: DiskReport | undefined, ids: readonly str
   return out;
 }
 
+/**
+ * What is ticked: the person's own picks, else everything proposed but an `optIn` entry (a node_modules:
+ * a reinstall costs time), which starts unticked.
+ */
+export function chosen(groups: CardGroup[], picks: ReadonlyMap<string, boolean>): Set<string> {
+  const out = new Set<string>();
+  for (const g of groups) for (const e of g.entries) if (picks.get(e.id) ?? !e.optIn) out.add(e.id);
+  return out;
+}
+
 /** The entries of this report that were moved by the person (a move after the report was made). */
 export function movedIds(state: Pick<DiskState, 'moved' | 'report'>): Set<string> {
   const at = state.report?.at ?? 0;

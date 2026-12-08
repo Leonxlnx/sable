@@ -18,10 +18,10 @@ import { DemoProvider } from '../server/providers/demo';
 import { pickScenario } from '../server/providers/demo-scenarios';
 import { DISK_TOOLS, diskToolOf, diskToolId } from '../server/providers/disk-tool';
 import type { ProviderContext } from '../server/providers/types';
-import { DiskCleaner, buildWhy, withRealPaths, diskEnvForTests, protectedReason, registerDisk, runDiskTool, setDiskHost, versionAtMost, type DiskEnv, type DiskHost } from '../server/services/disk';
+import { DiskCleaner, buildWhy, fixtureRoot, withRealPaths, diskEnvForTests, protectedReason, registerDisk, runDiskTool, setDiskHost, versionAtMost, type DiskEnv, type DiskHost } from '../server/services/disk';
 import { WEB_DESK } from '../server/services/web-desk';
 import { PHONE_METHODS } from '@shared/protocol';
-import { groupCheck, moveLabel, proposalGroups, selectionBytes, bytesWords, ageWords } from '../src/features/disk/model';
+import { chosen, groupCheck, moveLabel, proposalGroups, selectionBytes, bytesWords, ageWords } from '../src/features/disk/model';
 
 const BASE = existsSync('D:/fabletests5.2/tmp') ? 'D:/fabletests5.2/tmp' : tmpdir();
 const roots: string[] = [];
@@ -95,13 +95,20 @@ function machine() {
   file(path.join(app, 'dist', 'app.js'), MB);
   file(path.join(app, 'release-run', 'app.exe'), MB);
   // A second project whose node_modules is a junction to the first's: never offered, never followed.
-  const linked = path.join(root, 'projects', 'linked');
-  mkdirSync(linked, { recursive: true });
-  git(linked, 'init', '-q');
-  writeFileSync(path.join(linked, '.gitignore'), 'node_modules/\n');
-  git(linked, 'add', '.');
-  git(linked, 'commit', '-q', '-m', 'fixture');
-  link(path.join(app, 'node_modules'), path.join(linked, 'node_modules'));
+  // A worktree of the same repository whose node_modules is a junction to the main checkout's: that
+  // folder is linked to, so it is never offered (the worktree itself is no project Sable knows).
+  const wt = path.join(root, 'projects-wt', 'app-wt');
+  git(app, 'worktree', 'add', '-q', wt);
+  link(path.join(app, 'node_modules'), path.join(wt, 'node_modules'));
+  // Another project with node_modules of its own: offered, but never ticked by default.
+  const other = path.join(root, 'projects', 'other');
+  mkdirSync(other, { recursive: true });
+  git(other, 'init', '-q');
+  writeFileSync(path.join(other, '.gitignore'), 'node_modules/\n');
+  git(other, 'add', '.');
+  git(other, 'commit', '-q', '-m', 'fixture');
+  file(path.join(other, 'node_modules', 'pkg', 'index.js'), 2 * MB);
+  file(path.join(other, 'node_modules', 'pkg', 'package.json'), 256);
   // A project inside Documents: never looked at.
   const docs = path.join(home, 'Documents', 'paper');
   mkdirSync(docs, { recursive: true });
@@ -126,7 +133,7 @@ function machine() {
     temp,
     data,
     protect: [path.join(home, '.sable'), path.join(home, '.claude'), path.join(home, '.codex')],
-    projects: () => [app, linked, docs, data],
+    projects: () => [app, other, docs, data],
     processes: async () => programs,
     drives: () => [],
     bins: () => [],
@@ -136,7 +143,7 @@ function machine() {
     maxEntries: 200_000,
     maxMs: 30_000,
   };
-  return { root, home, local, temp, data, app, linked, docs, env, setPrograms: (p: string[] | null) => (programs = p) };
+  return { root, home, local, temp, data, app, wt, other, docs, env, setPrograms: (p: string[] | null) => (programs = p) };
 }
 
 /** A Recycle Bin of the fixture's own: every item moved is renamed into `<root>/bin`. */
@@ -172,7 +179,7 @@ describe('the scan', () => {
     expect(has(path.join(m.local, 'npm-cache', '_cacache'))).toBe(true);
     expect(has(path.join(m.local, 'pnpm', 'store'))).toBe(true);
     expect(has(path.join(m.home, '.gradle', 'caches'))).toBe(true);
-    expect(has(path.join(m.app, 'node_modules'))).toBe(true);
+    expect(has(path.join(m.other, 'node_modules'))).toBe(true);
     expect(has(path.join(m.app, 'dist'))).toBe(true);
     expect(has(path.join(m.temp, 'old.log'))).toBe(true);
     expect(has(path.join(m.temp, 'old-dir'))).toBe(true);
@@ -180,7 +187,8 @@ describe('the scan', () => {
     // Never offered.
     expect(has(path.join(m.app, 'build'))).toBe(false); // tracked
     expect(has(path.join(m.app, 'release-run'))).toBe(false); // a program in it runs
-    expect(has(path.join(m.linked, 'node_modules'))).toBe(false); // a junction
+    expect(has(path.join(m.app, 'node_modules'))).toBe(false); // a worktree links to it
+    expect(has(path.join(m.wt, 'node_modules'))).toBe(false); // a junction, in no known project
     expect(has(path.join(m.docs, 'node_modules'))).toBe(false); // documents
     expect(has(path.join(m.temp, 'new.log'))).toBe(false); // changed this week
     expect(has(path.join(m.temp, 'mixed-dir'))).toBe(false); // something in it changed this week
@@ -194,8 +202,10 @@ describe('the scan', () => {
     }
     // Sizes from the files themselves; the link inside the pnpm store counts nothing of what it points at.
     const at = (p: string) => r.entries.find((e) => norm(e.path) === norm(p))!;
-    expect(at(path.join(m.app, 'node_modules')).bytes).toBe(5 * MB + 512);
-    expect(at(path.join(m.app, 'node_modules')).count).toBe(2);
+    expect(at(path.join(m.other, 'node_modules')).bytes).toBe(2 * MB + 256);
+    expect(at(path.join(m.other, 'node_modules')).count).toBe(2);
+    // A node_modules is offered unticked; nothing else is.
+    expect(r.entries.filter((e) => e.optIn).map((e) => norm(e.path))).toEqual([norm(path.join(m.other, 'node_modules'))]);
     expect(at(path.join(m.local, 'pnpm', 'store')).bytes).toBe(2 * MB);
     expect(r.skipped).toBeGreaterThanOrEqual(3);
     // Every entry says why it is safe and what makes it again.
@@ -235,6 +245,11 @@ describe('the scan', () => {
     expect(buildWhy('release-sable')).toBeUndefined();
     expect(buildWhy('src')).toBeUndefined();
     expect(buildWhy('.git')).toBeUndefined();
+    // The fixture root of a packaged check: only with SABLE_DEMO=1, only an absolute folder that exists.
+    expect(fixtureRoot({ SABLE_DISK_ROOT: BASE })).toBeUndefined();
+    expect(fixtureRoot({ SABLE_DEMO: '1', SABLE_DISK_ROOT: 'relative/root' })).toBeUndefined();
+    expect(fixtureRoot({ SABLE_DEMO: '1', SABLE_DISK_ROOT: path.join(BASE, 'ck-n3-none-such') })).toBeUndefined();
+    expect(fixtureRoot({ SABLE_DEMO: '1', SABLE_DISK_ROOT: BASE })).toBe(path.resolve(BASE));
     expect(versionAtMost('0.3.10', '0.3.18')).toBe(true);
     expect(versionAtMost('0.3.18', '0.3.18')).toBe(true);
     expect(versionAtMost('0.4.0', '0.3.18')).toBe(false);
@@ -251,7 +266,7 @@ describe('a move', () => {
       const e = r.entries.find((x) => norm(x.path) === norm(p))!;
       return { id: e.id, path: e.path, bytes: e.bytes };
     };
-    const nm = pick(path.join(m.app, 'node_modules'));
+    const nm = pick(path.join(m.other, 'node_modules'));
     const dist = pick(path.join(m.app, 'dist'));
     const npm = pick(path.join(m.local, 'npm-cache', '_cacache'));
     const pnpm = pick(path.join(m.local, 'pnpm', 'store'));
@@ -273,6 +288,11 @@ describe('a move', () => {
     link(`${npm.path}-real`, npm.path);
     res = await c.move([npm]);
     expect(res.refused[0].why).toMatch(/link/);
+    // Linked to since the scan (a worktree of a known project got a junction to it): never moved.
+    link(nm.path, path.join(m.wt, 'mobile', 'node_modules'));
+    res = await c.move([nm]);
+    expect(res.refused[0].why).toMatch(/links to it/);
+    unlinkSync(path.join(m.wt, 'mobile', 'node_modules'));
     // A program in it runs now; the programs could not be read.
     m.setPrograms([path.join(pnpm.path, 'v3', 'tool.exe')]);
     res = await c.move([pnpm]);
@@ -363,7 +383,7 @@ describe("the agent's tools", () => {
     for (const args of [{ ids, move: true }, { ids, confirm: true, delete: true }, { ids: ['../../..'], path: m.home }]) await runDiskTool(app, { disk: true }, 'disk_propose', args);
     await runDiskTool(app, { disk: false }, 'disk_scan', {});
     expect(host.calls).toEqual([]);
-    expect(existsSync(path.join(m.app, 'node_modules'))).toBe(true);
+    expect(existsSync(path.join(m.other, 'node_modules'))).toBe(true);
     // Outside the Disk cleaner chat the tools answer nothing.
     expect((await runDiskTool(app, { disk: false }, 'disk_propose', { ids })).ok).toBe(false);
     // By source: the tools' modules name no move and no Recycle Bin call.
@@ -431,25 +451,36 @@ describe('the whole flow with the Demo', () => {
     expect(again.session.id).toBe(snap.session.id);
     expect(rt.items.filter((i) => i.type === 'user').length).toBe(users);
 
-    // The card's model over the bridge's state: everything proposed starts chosen.
+    // The card's model over the bridge's state: everything proposed starts chosen but a node_modules,
+    // which the Demo proposes too and the card shows unticked.
     const state = await app.call('disk.state', {});
     expect(state.canMove).toBe(true);
     const ids = (propose.input as { ids: string[] }).ids;
     const groups = proposalGroups(state.report, ids);
     expect(groups.map((g) => g.id)).toEqual(['caches', 'builds', 'temp', 'sable']);
-    const chosen = new Set(ids);
-    const sel = selectionBytes(groups, chosen, new Set());
-    expect(sel.items).toBe(ids.length);
+    const nodeModules = state.report!.entries.find((e) => norm(e.path) === norm(path.join(m.other, 'node_modules')))!;
+    expect(ids).toContain(nodeModules.id);
+    const start = chosen(groups, new Map());
+    expect(start.has(nodeModules.id)).toBe(false);
+    expect(start.size).toBe(ids.length - 1);
+    expect(chosen(groups, new Map([[nodeModules.id, true]])).has(nodeModules.id)).toBe(true);
+    const sel = selectionBytes(groups, start, new Set());
+    expect(sel.items).toBe(ids.length - 1);
     expect(moveLabel(sel.bytes)).toBe(`Move ${bytesWords(sel.bytes)} to the Recycle Bin`);
-    // The person unticks the caches and moves the rest.
+    // The person unticks the caches and moves the rest as the card has it.
     const keep = new Set(groups[0].entries.map((e) => e.id));
-    expect(groupCheck(groups[0], new Set([...chosen].filter((id) => !keep.has(id))), new Set())).toBe('none');
-    const items = groups.flatMap((g) => g.entries).filter((e) => !keep.has(e.id)).map((e) => ({ id: e.id, path: e.path, bytes: e.bytes }));
+    const picks = new Map([...keep].map((id) => [id, false] as [string, boolean]));
+    expect(groupCheck(groups[0], chosen(groups, picks), new Set())).toBe('none');
+    const now = chosen(groups, picks);
+    const items = groups.flatMap((g) => g.entries).filter((e) => now.has(e.id)).map((e) => ({ id: e.id, path: e.path, bytes: e.bytes }));
+    expect(existsSync(nodeModules.path)).toBe(true);
     const res = await app.call('disk.move', { items });
     expect(res.refused).toEqual([]);
     expect(res.moved.length).toBe(items.length);
     for (const i of items) expect(existsSync(i.path)).toBe(false);
     for (const e of groups[0].entries) expect(existsSync(e.path)).toBe(true);
+    // The node_modules nobody ticked stays where it is.
+    expect(existsSync(nodeModules.path)).toBe(true);
     expect(events.some((e) => e.type === 'disk.updated' && e.state.moved.length === items.length)).toBe(true);
     expect(readdirSync(path.join(m.root, 'bin')).length).toBe(items.length);
     // The agent's tools still reach no move, and the chat runs only on agents that get its brief.

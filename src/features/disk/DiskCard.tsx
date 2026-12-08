@@ -4,7 +4,7 @@ import { Collapse } from '@/components/Collapse';
 import { Icon } from '@/icons';
 import { PathLabel, Tip } from '@/ui';
 import { moveToBin, rescan, useDisk } from './disk-store';
-import { ageWords, bytesParts, bytesWords, countWords, driveFill, driveName, freedBytes, groupCheck, itemWords, moveLabel, movedIds, proposalGroups, proposedIds, proposedNote, selectionBytes, type CardGroup } from './model';
+import { ageWords, bytesParts, bytesWords, countWords, driveFill, driveName, freedBytes, groupCheck, itemWords, moveLabel, movedIds, proposalGroups, proposedIds, proposedNote, selectionBytes, chosen, type CardGroup } from './model';
 import './disk.css';
 
 /**
@@ -29,7 +29,7 @@ function DiskScan({ item }: { item: ToolItem }) {
         <div className="dk-scan-line">
           <Icon name="drives" size={15} />
           <span className="dk-scan-title shimmer">{scan?.phase ?? 'Scanning'}</span>
-          {scan && scan.total > 0 && <span className="dk-scan-figure num">{bytesWords(scan.bytes)}</span>}
+          {scan && scan.bytes > 0 && <span className="dk-scan-figure num">{bytesWords(scan.bytes)}</span>}
         </div>
         <span className="meter dk-scan-meter">
           <span className="meter-fill" style={{ '--p': p } as CSSProperties} />
@@ -69,13 +69,13 @@ function DiskProposal({ item }: { item: ToolItem }) {
   const note = proposedNote(item.input);
   const groups = useMemo(() => proposalGroups(disk?.report, ids), [disk?.report, ids]);
   const moved = useMemo(() => (disk ? movedIds(disk) : new Set<string>()), [disk]);
-  // Everything proposed starts chosen; the person unticks what to keep.
-  const [off, setOff] = useState<ReadonlySet<string>>(() => new Set());
+  // Everything proposed starts chosen but a node_modules (a reinstall costs time); the person unticks what to keep.
+  const [picks, setPicks] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // It rises in once, when it arrives while the person watches; history stands still.
   const [arrive] = useState(() => !item.endedAt || Date.now() - item.endedAt < 4000);
-  const selected = useMemo(() => new Set(groups.flatMap((g) => g.entries.map((e) => e.id)).filter((id) => !off.has(id))), [groups, off]);
+  const selected = useMemo(() => chosen(groups, picks), [groups, picks]);
   const sel = selectionBytes(groups, selected, moved);
   const total = groups.reduce((n, g) => n + g.bytes, 0);
   const freed = freedBytes(groups, moved);
@@ -95,9 +95,9 @@ function DiskProposal({ item }: { item: ToolItem }) {
     );
 
   const toggle = (list: DiskEntry[], to: boolean) =>
-    setOff((prev) => {
-      const next = new Set(prev);
-      for (const e of list) (to ? next.delete(e.id) : next.add(e.id));
+    setPicks((prev) => {
+      const next = new Map(prev);
+      for (const e of list) next.set(e.id, to);
       return next;
     });
   const move = async () => {

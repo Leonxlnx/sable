@@ -1055,15 +1055,18 @@ function liveSelector(sessionId: string, seg: Segment, run: StepsChunk | null, h
     // A plan waiting for its approval: the card in the dock asks ("Ready to code?"), and a line saying
     // "Waiting for you" under the plan's own row said it a second time.
     let planAsks = false;
+    // The Disk cleaner's scan says its own progress in its line: the live line under it would repeat it.
+    let shows = false;
     for (const id of pieces) {
       const it = d.items[id];
       if (it?.type === 'text' && it.streaming) speaking = true;
       else if (it?.type === 'tool' && it.kind === 'plan' && it.status === 'awaiting') planAsks = true;
+      else if (it?.type === 'tool' && it.kind === 'disk' && (it.status === 'pending' || it.status === 'running')) shows = true;
       else if (!title && it?.type === 'tool' && (it.status === 'pending' || it.status === 'running')) title = it.title;
     }
     if (!title) title = recent || (meta.status === 'starting' ? 'Starting' : meta.activity || 'Working');
     held.title = title;
-    const quiet = (speaking && !waiting && !stepping) || (planAsks && !stepping);
+    const quiet = (speaking && !waiting && !stepping) || (planAsks && !stepping) || (shows && !waiting && !stepping);
     return `${waiting ? 1 : 0}|${stall}|${quiet ? 1 : 0}|${title}`;
   };
 }
