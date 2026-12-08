@@ -1074,7 +1074,7 @@ const TRAY_WAIT = 100;
  * is there (`rideOf`), which on a busy page took longer than the line's usual 90 ms, and the card then
  * opened where the row would rest, up to 140 px over the row still coming up (N2).
  */
-const STEER_WAIT = 60;
+const STEER_WAIT = 120;
 /** The longest the line is slowed for a rise (ms). */
 const RISE_WAIT_MAX = 110;
 
@@ -1363,7 +1363,7 @@ function land(f: Flight) {
   if (shown) shown.style.opacity = '';
   // A steer the agent took while its card was in the air: the copy stands at the waiting tone it had when its
   // row came, the row is at its own by now. The row starts at the copy's tone and comes to its own by the
-  // card's own fade (\`--d-3\`, as a steer taken in view does), never a step of 0.4 in one frame (N2b).
+  // card's own fade (`--d-3`, as a steer taken in view does), never a step of 0.4 in one frame (N2b).
   if (f.dest === 'timeline' && f.target && f.target !== shown) toneOn(f.target, parseFloat(f.inner.style.opacity || '1'));
   const el = landingEl(f);
   if (to && shown && el) {
@@ -1386,7 +1386,7 @@ function land(f: Flight) {
       const content = shown.closest<HTMLElement>('.tl-content');
       const rising = f.dest === 'timeline' && content ? drawnOff(content) + heldOff(shown) : 0;
       const rides = Math.abs(dx) <= 0.6 && Math.abs(rising) > 0.5 && Math.abs(dy + rising) <= 1 ? rideAgainst(content, shown) : null;
-      if (!rides) play(shown, [{ translate: `${dx.toFixed(2)}px ${dy.toFixed(2)}px` }, { translate: '0px 0px' }], { duration: 200, easing: EASE_OUT });
+      if (!rides) play(shown, [{ translate: `${dx.toFixed(2)}px ${dy.toFixed(2)}px` }, { translate: '0px 0px' }], { duration: settleMs(Math.hypot(dx, dy)), easing: EASE_OUT });
       // Landed on a stand-in: the real row that takes its place before the rise is over rides on (`landInTimeline`).
       else if (f.submitId && shown.closest('[data-standin]')) rideLeft = { submitId: f.submitId, ride: rides };
     }
@@ -1396,6 +1396,23 @@ function land(f: Flight) {
   f.pourEls = [];
   drop(f);
   f.done();
+}
+
+/**
+ * How long the row takes from where the copy stood to its place (ms, pure): 200 for the few px a landing
+ * usually leaves, longer by the root of the distance for more (a row the agent moved while the card was in
+ * the air), so its fastest frame grows only with the root, as the dock's glides (stack-glide.ts `glideMs`).
+ */
+export function settleMs(d: number): number {
+  return Math.round(Math.min(420, 200 * Math.max(1, Math.sqrt(Math.abs(d) / 40))));
+}
+
+/** How far down the copy may still go (px, page): to where its row is drawn now, never past it. */
+function downTo(f: Flight, t: number): number {
+  const el = landingEl(f);
+  if (!el?.isConnected) return 0;
+  const z = uiZoom();
+  return Math.max(0, el.getBoundingClientRect().top / z - (f.box.top + shiftAt(f.plan, t).y));
 }
 
 /** How far apart the copy's tone and the row's may be before the row fades from the one to the other. */
@@ -1565,7 +1582,7 @@ function holdForRow(f: Flight, held = 0) {
     armRest(f);
     landBeat(f);
     holdForRow(f, held + ROW_HOLD_STEP);
-  }, Math.max(0, f.t0 + f.plan.land - 48 - performance.now()));
+  }, Math.max(16, f.t0 + f.plan.land - 48 - performance.now()));
 }
 
 /** The card's layer rides on the conversation's rise with the canvas (one clock, the plan's). */
@@ -1650,6 +1667,10 @@ function aim(f: Flight) {
       ey = to.top - (f.box.top + end.y);
     }
   }
+  // A card already in view never goes further down than its row is drawn now: a model of a glide still to
+  // come (a turn's gather as the queue drains) once took it 80 px down past its row, which stood still, and
+  // the row then came back up from there (N2b). Whatever the row still does, the swap glides it from the copy.
+  if (f.dest === 'timeline' && ey > 0.6 && t >= f.plan.land) ey = Math.min(ey, downTo(f, t));
   if (Math.abs(ex) < 0.6 && Math.abs(ey) < 0.6) {
     if (f.resting) rest(f);
     return;
@@ -1793,9 +1814,9 @@ export function landInTray(textEl: HTMLElement, text: string, session?: string |
 }
 
 /** A queued message left the tray for the conversation: it gathers at the row's end and rises from there. */
-export function launchFromTray(textEl: HTMLElement, text: string, session?: string | null, submitId?: string) {
+export function launchFromTray(textEl: HTMLElement, text: string, session?: string | null, submitId?: string, steer = false) {
   if (reducedMotion()) return;
-  launchFlight({ el: textEl, text, oneLine: true }, { dest: 'timeline', session, submitId, represented: true });
+  launchFlight({ el: textEl, text, oneLine: true }, { dest: 'timeline', session, submitId, represented: true, steer });
 }
 
 /** For tests and the dev console: messages in the air. */

@@ -376,7 +376,8 @@ export const QueueTray = memo(function QueueTray({ sessionId, queue, running, st
       for (const q of prev) {
         if (now.has(q.id) || gone.delete(q.id)) continue;
         const el = textOf(q.id);
-        if (el) launchFromTray(el, q.text, sessionId, q.submitId ?? q.id);
+        // While a turn runs a row that leaves goes into it as a steer: a steer's flight, at its tone.
+        if (el) launchFromTray(el, q.text, sessionId, q.submitId ?? q.id, running);
       }
     }
     const was = geo.current;

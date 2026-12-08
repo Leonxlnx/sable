@@ -188,6 +188,10 @@ export const UserMessage = memo(function UserMessage({ item, landingId = item.id
     const el = root.current;
     if (!was || !el) return;
     stoodAt.current = null;
+    // Still hidden under its card in the air (composer/flight.ts `landInTimeline`): where it stood was never
+    // seen. The card goes to its new place and the landing glides the row from the card (N2b: the two glides
+    // on one row, the take's and the landing's, put it 108 px off the card in the frame it showed).
+    if (el.hasAttribute('data-flight') && el.style.opacity === '0') return;
     const now = el.querySelector('.user-card')?.getBoundingClientRect();
     if (!now) return;
     const z = uiZoom();

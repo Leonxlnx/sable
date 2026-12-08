@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { clearDelay, firstZero, rowWordsCss, steerLanding } from '../src/features/composer/flight';
+import { clearDelay, firstZero, rowWordsCss, settleMs, steerLanding } from '../src/features/composer/flight';
 import { headAt, planSignal, stretchAt, stretchEase, type SignalSpec } from '../src/features/composer/signal-shape';
 
 // N2 (cook/briefs/n2-send-steer.md): a send and a steer without a flash or a jump. Films and tables in
@@ -136,5 +136,21 @@ describe('N2b: a follow that has not started is counted from now', () => {
     expect(glide).toMatch(/export function runPending\(/);
     const flight = src('composer/flight.ts');
     expect(flight).toMatch(/if \(below && !f\.reaim && runPending\(landingEl\(f\)\?\.closest\('\.tl-content'\)\)\)/);
+  });
+});
+
+describe('N2b: a row the agent moved while its card was in the air', () => {
+  it('glides from the card by a time that grows with the root of the distance', () => {
+    expect(settleMs(0)).toBe(200);
+    expect(settleMs(30)).toBe(200);
+    expect(settleMs(108)).toBeGreaterThan(300);
+    expect(settleMs(400)).toBe(420);
+  });
+  it('plays no take glide of its own while hidden under the card, and a card in view never goes past its row', () => {
+    expect(src('timeline/User.tsx')).toMatch(/if \(el\.hasAttribute\('data-flight'\) && el\.style\.opacity === '0'\) return;/);
+    const flight = src('composer/flight.ts');
+    expect(flight).toMatch(/if \(f\.dest === 'timeline' && ey > 0\.6 && t >= f\.plan\.land\) ey = Math\.min\(ey, downTo\(f, t\)\);/);
+    // A row that leaves the tray while a turn runs goes into it as a steer (its tone, its hold for the row).
+    expect(src('composer/QueueTray.tsx')).toMatch(/launchFromTray\(el, q\.text, sessionId, q\.submitId \?\? q\.id, running\)/);
   });
 });
