@@ -53,6 +53,13 @@ export interface SignalSpec {
    * slower; everything after its arrival keeps its own times.
    */
   wait?: number;
+  /**
+   * The conversation the card lands in is still rising (a send at the end of a long chat, a steer the view
+   * follows): from `at` (ms) the card's place moves up with it, by `ys[i]` px at `at + i * step` (the last
+   * held), so the card rises with the conversation from the frame it opens (flight.ts `rideOf`). Before
+   * `at`, nothing: the trace's foot stays on the key.
+   */
+  ride?: { at: number; step: number; ys: number[] };
 }
 
 /** A late correction of the landing: what is still to come moves by (dx, dy), eased in from `at` over `dur` ms. */
@@ -119,8 +126,12 @@ export const COOL = 140;
 export const FILL_HANDOVER = 48;
 /** The line: ivory at near full strength, its head a touch brighter; `width` in page px (1.5 device px at 1.25). */
 export const LINE = { head: 1, body: 0.9, width: 1.2, headLength: 5 };
-/** The opening shape's hairline while it opens (it then cools to nothing; the card's own takes over). */
-export const RIM_HOT = 0.85;
+/**
+ * The opening shape's hairline: the card's own strength, never more (N2: a hot ivory rim, 0.85, lit the
+ * whole outline at four times its rest for some 200 ms, and read as a flash). It hands over to the card's
+ * own with the well, so the two never add up.
+ */
+export const RIM = 0.075;
 /** The dithered edge of the opening shape: three steps of two cells each, ¾, ½ and ¼ of the cells. */
 export const EDGE_STEPS = 3;
 export const EDGE_CELLS = 2;
@@ -296,11 +307,16 @@ export function radiusAt(plan: SignalPlan, t: number): number {
   return plan.rmax * openEase(clamp((t - plan.land) / plan.opening, 0, 1));
 }
 
-/** The opening shape's hairline: hot while it opens, cooling to nothing once whole. */
+/**
+ * The opening shape's hairline: the card's own while it opens; it goes with the canvas's well (the card's
+ * own hairline comes in with its own well, so the outline is one strength throughout); a row, which has no
+ * well, lets it go over `COOL`.
+ */
 export function rimAt(plan: SignalPlan, t: number): number {
   if (t < plan.land) return 0;
   const tone = plan.spec.tone ?? 1;
-  return RIM_HOT * tone * (t <= plan.close ? 1 : clamp(1 - (t - plan.close) / COOL, 0, 1));
+  const out = plan.fill.length ? clamp(1 - (t - plan.fill[0]) / (plan.fill[1] - plan.fill[0]), 0, 1) : clamp(1 - (t - plan.close) / COOL, 0, 1);
+  return RIM * tone * out;
 }
 
 /** The well the canvas draws (alpha): the card's own ink until the handover, then gone. */
@@ -310,10 +326,22 @@ export function fillAt(plan: SignalPlan, t: number): number {
   return INK.a * tone * clamp(1 - (t - plan.fill[0]) / (plan.fill[1] - plan.fill[0]), 0, 1);
 }
 
-/** The sum of the late corrections at `t`. */
-export function shiftAt(plan: Pick<SignalPlan, 'shifts'>, t: number): { x: number; y: number } {
+/** Where the conversation's rise has taken the card at `t` (px, 0 before the ride; see `SignalSpec.ride`). */
+export function rideAt(ride: SignalSpec['ride'], t: number): number {
+  if (!ride || !ride.ys.length || t <= ride.at) return 0;
+  const k = (t - ride.at) / ride.step;
+  const i = Math.floor(k);
+  if (i >= ride.ys.length - 1) return ride.ys[ride.ys.length - 1];
+  return lerp(ride.ys[i], ride.ys[i + 1], k - i);
+}
+
+/** When the ride is over (ms; 0 without one). */
+export const rideEnd = (ride: SignalSpec['ride']) => (ride?.ys.length ? ride.at + (ride.ys.length - 1) * ride.step : 0);
+
+/** The sum of the late corrections at `t`, and the conversation's rise the card rides on. */
+export function shiftAt(plan: Pick<SignalPlan, 'shifts'> & { spec?: Pick<SignalSpec, 'ride'> }, t: number): { x: number; y: number } {
   let x = 0;
-  let y = 0;
+  let y = rideAt(plan.spec?.ride, t);
   for (const s of plan.shifts) {
     const e = shiftEase((t - s.at) / s.dur);
     x += s.dx * e;
@@ -330,8 +358,10 @@ export function signalBounds(plan: SignalPlan, room = 8): { left: number; top: n
   const { from, to } = plan.spec;
   const xs = [from.x, ...plan.path.map((p) => p.x), to.left, to.left + to.width];
   const ys = [from.y, ...plan.path.map((p) => p.y), to.top, to.top + to.height];
+  // The card rides up with the conversation: room for where it ends.
+  const up = Math.max(0, ...(plan.spec.ride?.ys ?? []).map((y) => -y));
   const left = Math.min(...xs) - room;
-  const top = Math.min(...ys) - room;
+  const top = Math.min(...ys) - room - up;
   const right = Math.max(...xs) + room;
   const bottom = Math.max(...ys) + room;
   return { left: Math.floor(left), top: Math.floor(top), width: Math.ceil(right - left), height: Math.ceil(bottom - top) };

@@ -196,15 +196,13 @@ export const UserMessage = memo(function UserMessage({ item, landingId = item.id
     if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) play(el, [{ transform: `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)` }, { transform: 'translate(0px, 0px)' }], { duration: MOVE_GLIDE_MS, easing: EASE_OUT });
   });
 
-  // A steer the agent has just taken: the card comes out of its waiting tone into the turn, and
-  // the light answers once from it.
+  // A steer the agent has just taken: the card comes out of its waiting tone into the turn (the card's
+  // own opacity transition, timeline.css `.user-card`), and the light answers once from it. No swell of
+  // its own (N2: a scale from .985 over 1.012 to 1, played after the frame that had already drawn the
+  // card whole, put its edges 2 px in and out again: a second entrance).
   const wasQueued = useRef(queued);
   useEffect(() => {
-    if (wasQueued.current && !queued && item.steered) {
-      const card = root.current?.querySelector('.user-card');
-      play(card, [{ opacity: 0.6, transform: 'scale(0.985)', offset: 0 }, { opacity: 1, transform: 'scale(1.012)', offset: 0.45 }, { opacity: 1, transform: 'scale(1)' }], { duration: 420, easing: EASE_OUT });
-      fieldBeat('pulse', card, 0.6);
-    }
+    if (wasQueued.current && !queued && item.steered) fieldBeat('pulse', root.current?.querySelector('.user-card'), 0.6);
     wasQueued.current = queued;
   }, [queued, item.steered]);
 

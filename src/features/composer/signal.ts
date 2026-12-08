@@ -188,8 +188,8 @@ export interface Pour {
   plan: SignalPlan;
   /** Starts drawing, `t0` (the page's clock) being time zero of the plan. */
   start(t0: number): void;
-  /** A better landing before the line has reached it (a new shape and place). */
-  retarget(to: Box): void;
+  /** A better landing before the line has reached it (a new shape and place, and the rise it rides on from there). */
+  retarget(to: Box, ride?: SignalSpec['ride']): void;
   /** The start was a little off (the compositor's own report came in): time zero moves, while nothing shows yet. */
   retime(t0: number): void;
   /** Before the start: the bar it leaves will glide away under it (signal-shape.ts `spec.bar`). */
@@ -273,8 +273,8 @@ export function pour(spec: SignalSpec, below = 0): Pour {
         post({ type: 'start', id, layer: slot.id, origin: slot.at, spec: this.plan.spec, shifts: this.plan.shifts, at: performance.timeOrigin + t0 });
         if (frozenAt != null) post({ type: 'freeze', t: frozenAt });
       },
-      retarget(to) {
-        this.plan = planSignal({ ...this.plan.spec, to }, this.plan.shifts);
+      retarget(to, ride) {
+        this.plan = planSignal({ ...this.plan.spec, to, ride }, this.plan.shifts);
         if (started) post({ type: 'retarget', id, spec: this.plan.spec });
       },
       retime(t0) {
@@ -333,8 +333,8 @@ function drawHere(plan: SignalPlan, finished: Promise<void>, gone: () => void): 
       void finished.then(() => local.delete(draw));
       requestAnimationFrame(draw);
     },
-    retarget(to) {
-      this.plan = planSignal({ ...this.plan.spec, to }, this.plan.shifts);
+    retarget(to, ride) {
+      this.plan = planSignal({ ...this.plan.spec, to, ride }, this.plan.shifts);
     },
     retime(at) {
       if (started) t0 = at;

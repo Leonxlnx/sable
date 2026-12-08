@@ -351,6 +351,26 @@ export function springPath(x0: number, v0: number, w: number): { frames: Keyfram
 
 const runs = new WeakMap<Element, Run>();
 
+/**
+ * Who wants to know, in the frame it is made, that `el` has a new glide or follow (flight.ts: a sent card
+ * that rides the conversation's rise is aimed at it right then; a timer or the next frame came too late on
+ * a busy page, and the card opened where its row would rest, over the conversation still rising).
+ */
+const runWatchers = new Set<(el: Element) => void>();
+export function onRun(fn: (el: Element) => void): () => void {
+  runWatchers.add(fn);
+  return () => void runWatchers.delete(fn);
+}
+function madeRun(el: Element) {
+  for (const fn of runWatchers) {
+    try {
+      fn(el);
+    } catch {
+      /* a watcher's fault is its own */
+    }
+  }
+}
+
 const alive = (r: Run | undefined): r is Run => !!r && (r.anim.playState === 'running' || r.anim.playState === 'paused');
 
 /**
@@ -360,12 +380,13 @@ const alive = (r: Run | undefined): r is Run => !!r && (r.anim.playState === 'ru
  * it was made said 74 px of it were gone while it was still drawn whole (Timeline.tsx keeps the
  * layout's end by it: the view went 74 px too far and was clamped back frame by frame).
  */
-function leftOf(r: Run, now: number): number {
+function leftOf(r: Run, now: number, ahead = false): number {
   if (r.held) return r.from;
   const start = r.anim.startTime;
   // Pending: still where it stood. (A stand-in without a timeline of its own, in tests: from when it was made.)
-  if (start === null) return r.from;
-  const elapsed = now - (typeof start === 'number' ? start : r.t0);
+  // Asked ahead (`drawnYAhead`): from the frame after the one it was made in, where a pending start lands.
+  if (start === null && !ahead) return r.from;
+  const elapsed = now - (typeof start === 'number' ? start : ahead && start === null ? r.t0 + PENDING_START : r.t0);
   if (r.path) return elapsed >= r.ms ? 0 : onPath(r.path.xs, elapsed);
   if (r.spring) return elapsed >= r.ms ? 0 : springAt(r.from, r.spring.v0, r.spring.w, elapsed / 1000).x;
   return glideLeft(r.from, elapsed, r.ms, r.ease?.at);
@@ -398,6 +419,20 @@ export function drawnY(el: Element | null | undefined, now = performance.now()):
   const r = el ? runs.get(el) : undefined;
   if (!alive(r)) return 0;
   return leftOf(r, now);
+}
+
+/**
+ * Where `el` will be drawn at a time to come (px from its place): `drawnY`, except that a run still pending
+ * (made in this frame, its start not yet reported) is counted from the next frame, where its start lands. For a sent card that opens where its row will be drawn and rides the rest of the rise (flight.ts
+ * `rideOf`): asked right after the rise was made, `drawnY` says it stands still for ever.
+ */
+/** A run made in a frame starts in the next one (ms after it was made, at 60 Hz). */
+const PENDING_START = 1000 / 60;
+
+export function drawnYAhead(el: Element | null | undefined, at: number): number {
+  const r = el ? runs.get(el) : undefined;
+  if (!alive(r)) return 0;
+  return leftOf(r, at, true);
 }
 
 export interface GlideOpts {
@@ -469,6 +504,7 @@ export function glideY(el: Element | null | undefined, d: number, now = performa
     run.beside.push(b);
   }
   runs.set(el, run);
+  madeRun(el);
   if (run.held) {
     // Paused at its first frame: the thing is drawn where it stood.
     const all = [anim, ...run.beside];
@@ -653,6 +689,7 @@ export function followY(el: Element | null | undefined, d: number, now = frameTi
     }
   }
   runs.set(el, { from, t0: now, ms: path.ms, anim, held: false, beside, spring: { w, v0 }, path: { xs: path.xs, vs: path.vs }, room: limit ? limit.max : Infinity });
+  madeRun(el);
   return anim;
 }
 

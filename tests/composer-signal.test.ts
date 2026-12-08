@@ -15,6 +15,9 @@ import {
   meetX,
   planSignal,
   radiusAt,
+  RIM,
+  rideAt,
+  rideEnd,
   rimAt,
   shiftAt,
   shiftEase,
@@ -161,7 +164,7 @@ describe('the card opens out of where the line arrives', () => {
       }
     });
 
-    it(`${name}: the canvas’s well hands over to the card’s own in three frames, its hot hairline cools away by the end`, () => {
+    it(`${name}: the canvas’s well hands over to the card’s own in three frames, its hairline with it, never brighter than the card’s own`, () => {
       const p = planSignal(spec);
       expect(fillAt(p, p.land)).toBeCloseTo(INK.a, 6);
       expect(fillAt(p, p.fill[0])).toBeCloseTo(INK.a, 6);
@@ -169,8 +172,13 @@ describe('the card opens out of where the line arrives', () => {
       expect(p.fill[1] - p.fill[0]).toBe(FILL_HANDOVER);
       expect(FILL_HANDOVER).toBeGreaterThanOrEqual(48);
       expect(p.hand).toBe(p.fill[1]);
-      expect(rimAt(p, p.land)).toBeGreaterThan(0.8);
-      expect(rimAt(p, p.close)).toBeGreaterThan(0.8);
+      // N2: the outline is the card's own hairline from the frame it opens (a hot ivory rim read as a flash).
+      expect(RIM).toBe(INK.rim);
+      for (let t = p.land; t <= p.end; t += 4) expect(rimAt(p, t)).toBeLessThanOrEqual(INK.rim + 1e-9);
+      expect(rimAt(p, p.land)).toBeCloseTo(INK.rim, 6);
+      expect(rimAt(p, p.fill[1])).toBe(0);
+      // It goes as the card's own comes (the well's three frames): the two never add up past the rest.
+      for (let t = p.fill[0]; t <= p.fill[1]; t += 4) expect(rimAt(p, t) / INK.rim + (t - p.fill[0]) / (p.fill[1] - p.fill[0])).toBeCloseTo(1, 6);
       expect(rimAt(p, p.end)).toBe(0);
     });
   }
@@ -185,6 +193,24 @@ describe('the card opens out of where the line arrives', () => {
     const p = planSignal(steer);
     expect(fillAt(p, p.land)).toBeCloseTo(INK.a * 0.6, 6);
     expect(rimAt(p, p.land)).toBeCloseTo(rimAt(planSignal(idle), p.land) * 0.6, 6);
+  });
+
+  it('a card rides up with a conversation still rising (N2: never over what comes up from under it)', () => {
+    const ride = { at: 150, step: 16, ys: [0, -10, -18, -24, -27, -28] };
+    const p = planSignal({ ...idle, ride });
+    expect(rideAt(ride, 100)).toBe(0);
+    expect(rideAt(ride, 150)).toBe(0);
+    expect(rideAt(ride, 158)).toBeCloseTo(-5, 6);
+    expect(rideAt(ride, 150 + 5 * 16)).toBe(-28);
+    expect(rideAt(ride, 2000)).toBe(-28);
+    expect(rideEnd(ride)).toBe(230);
+    expect(rideEnd(undefined)).toBe(0);
+    // The card and the trace's end ride; the late corrections add to it.
+    expect(shiftAt(p, 182).y).toBeCloseTo(-18, 6);
+    expect(shiftAt({ ...p, shifts: [{ at: 0, dx: 0, dy: 4, dur: 1 }] }, 182).y).toBeCloseTo(-14, 6);
+    expect(shiftAt({ shifts: p.shifts }, 182).y).toBe(0);
+    // The canvas has room for where the card ends.
+    expect(signalBounds(p).top).toBeLessThanOrEqual(idle.to.top - 28 - 8);
   });
 
   it('a queue row has no well and is done sooner', () => {

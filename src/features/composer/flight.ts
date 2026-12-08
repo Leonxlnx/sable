@@ -5,9 +5,9 @@ import { freezeSignal, pour, prewarmSignal, type Pour } from './signal';
 import { fieldBeatAt } from '@/art/events';
 import { quarterTiles } from '@/art/veil';
 import { addStandIn, dropStandIn, scopeStandIn, standInTaken } from '@/features/timeline/stand-in';
-import { gliding, rideAgainst, rideOn, riseReaches } from './stack-glide';
+import { drawnY, drawnYAhead, gliding, onRun, rideAgainst, rideOn, riseReaches } from './stack-glide';
 import { drawnOff, gathering, heldOff, sendTo } from '@/features/timeline/gather';
-import { BORN, COLLAPSE, collapseEase, linearEasing, planSignal, shiftAt, shiftEase, type Box, type SignalPlan, type SignalSpec } from './signal-shape';
+import { BORN, COLLAPSE, collapseEase, linearEasing, planSignal, rideEnd, shiftAt, shiftEase, type Box, type SignalPlan, type SignalSpec } from './signal-shape';
 
 /**
  * A sent message leaves the composer as signal and arrives as a card, made of the app's own
@@ -104,6 +104,8 @@ interface Flight {
   /** The late correction, played on `inner` (the same curve the worker follows). */
   fixAnim: Animation | null;
   fixEnd: number;
+  /** The card riding up with the conversation from its landing (`SignalSpec.ride`), played on `el`. */
+  rideAnim?: Animation | null;
   /** Every animation of the message, for the dev freeze. */
   all: Animation[];
   /** The line has run its course: the card is complete (or the row's words are). */
@@ -670,7 +672,10 @@ export function launchFlight(source: Source, opts: { dest: FlightDest; submitId?
   // the line that arrived after its usual 100 drew the row's outline on the bare field for two or three
   // frames. A row that is leaving (out of the layout, its exit still running) or a tray folding is none.
   const firstRow = !bubble && !source.oneLine && ![...document.querySelectorAll<HTMLElement>('.cq-clip [data-qrow]')].some((r) => r.style.display !== 'none' && r.closest<HTMLElement>('.cq-clip')?.style.display !== 'none');
-  const wait = firstRow ? TRAY_WAIT : room > 0.5 && g.fromEnd <= 2 && room <= g.viewH ? riseWait(room, LANDING_GAP, planSignal(plain).land) : 0;
+  // The card opens where its row is drawn then and rides the rest of the rise up with it (`rideOf`). The line
+  // still arrives once most of the rise is done: the rise is made a few frames after the press (the stand-in's
+  // render, then the conversation's observer), and the landing is aimed at it before the line arrives.
+  const wait = firstRow ? TRAY_WAIT : bubble && steer ? STEER_WAIT : room > 0.5 && g.fromEnd <= 2 && room <= g.viewH ? riseWait(room, LANDING_GAP, planSignal(plain).land) : 0;
   const spec: SignalSpec = wait > 0.5 ? { ...plain, wait } : plain;
   // Under a first message the bar leaves while the line draws: room for that below.
   const signal = pour(spec, first ? 150 : 0);
@@ -1021,12 +1026,22 @@ const STILL_MAX_MS = 900;
 const RISE_BEGINS = 30;
 /** How much longer the line takes to a first queue row, whose tray is still rising (ms). */
 const TRAY_WAIT = 100;
+/**
+ * How much longer the line takes to a steer's card (ms). Its row is the bridge's (no stand-in), and the
+ * running turn's follow brings it up from under the dock: the landing is aimed at that follow once the row
+ * is there (`rideOf`), which on a busy page took longer than the line's usual 90 ms, and the card then
+ * opened where the row would rest, up to 140 px over the row still coming up (N2).
+ */
+const STEER_WAIT = 60;
 /** The longest the line is slowed for a rise (ms). */
 const RISE_WAIT_MAX = 110;
 
 /**
  * How much longer the line takes to reach the card of a message sent at the end of a conversation
- * that fills the view (pure). The conversation rises `room` px for the card and its line (Timeline.tsx,
+ * that fills the view (pure): until the conversation's rise has `gap` px left to go. Since N2 the card
+ * opens where its row is drawn then and rides the rest of the rise with it (`rideOf`), so what is left
+ * of the rise never stands over the card; the wait keeps the ride short and leaves the landing time to
+ * be aimed at the rise once it is there. The conversation rises `room` px for the card and its line (Timeline.tsx,
  * on stack-glide.ts `RISE`), and its last lines stand in the card's place until they have risen `room`
  * less the `gap` kept above the card. On the dock's sudden curve that took 65 ms; on the rise's even
  * one about 160, and a line that arrived after its usual 100 opened the card's well over the last
@@ -1401,6 +1416,52 @@ function certainTarget(target: HTMLElement): boolean {
   return landingCertain(box, col, { top: s.top / z, bottom: s.bottom / z });
 }
 
+/** How long the card may ride with the conversation (ms), sampled every frame of 16 ms. */
+const RIDE_MAX_MS = 1200;
+const RIDE_STEP = 16;
+/** The card is a layer above the composer: where it opens it keeps this far clear of the dock's top edge (px). */
+const RIDE_CLEAR = 6;
+
+/**
+ * Where the conversation the row stands in will draw it at `land` (ms on the flight's clock), lower than
+ * its place while the conversation rises to its end, and the rest of that rise as the card's ride (a pure
+ * reading of the glide under way, stack-glide.ts: never a computed style). Never lower than the dock's top
+ * edge allows; the card then waits where it opened until the row comes up to it and rides on from there.
+ */
+function rideOf(f: Flight, to: { top: number; height: number }, land: number): { lower: number; ride?: SignalSpec['ride'] } {
+  if (f.dest !== 'timeline') return { lower: 0 };
+  const content = landingEl(f)?.closest<HTMLElement>('.tl-content');
+  if (!content) return { lower: 0 };
+  // The glide counted from the frame it was made in (it may still be pending), the gather as drawn.
+  const off = (ms: number) => Math.max(0, drawnOff(content, f.t0 + ms) - drawnY(content, f.t0 + ms) + drawnYAhead(content, f.t0 + ms));
+  const at = off(land);
+  if (at < 0.5) return { lower: 0 };
+  const dock = f.read.card ? f.read.card.top / f.read.z : Infinity;
+  const lower = Math.max(0, Math.min(at, dock - RIDE_CLEAR - (to.top + to.height)));
+  const ys: number[] = [];
+  for (let ms = 0; ms <= RIDE_MAX_MS; ms += RIDE_STEP) {
+    const o = off(land + ms);
+    ys.push(Math.round(Math.min(0, o - lower) * 100) / 100);
+    if (o < 0.25) break;
+  }
+  return ys.some((y) => y < -0.25) ? { lower, ride: { at: land, step: RIDE_STEP, ys } } : { lower };
+}
+
+/** The card's layer rides on the conversation's rise with the canvas (one clock, the plan's). */
+function rideLayer(f: Flight) {
+  if (f.rideAnim) {
+    f.rideAnim.cancel();
+    const i = f.all.indexOf(f.rideAnim);
+    if (i >= 0) f.all.splice(i, 1);
+    f.rideAnim = null;
+  }
+  const ride = f.plan.spec.ride;
+  if (!ride || ride.ys.length < 2) return;
+  const n = ride.ys.length - 1;
+  const frames: Keyframe[] = ride.ys.map((y, i) => ({ offset: i / n, translate: `0px ${y.toFixed(2)}px` }));
+  f.rideAnim = fromKey(f, f.el, frames, { duration: n * ride.step, delay: ride.at });
+}
+
 /**
  * The real landing takes over from the guess. Before the line reaches the card, the landing simply moves
  * (nothing of it shows yet). After that, everything still to come moves by the difference: the
@@ -1410,28 +1471,57 @@ function aim(f: Flight) {
   const to = targetAt(f);
   if (!to) return abort(f);
   const t = performance.now() - f.t0;
-  const cur = shiftAt(f.plan, Math.max(t, f.fixEnd - f.t0));
+  const cur = shiftAt(f.plan, Math.max(t, f.fixEnd - f.t0, rideEnd(f.plan.spec.ride)));
   const dx = to.left - (f.box.left + cur.x);
   const dy = to.top - (f.box.top + cur.y);
   const resized = Math.abs(to.width - f.box.width) > 0.5 || Math.abs(to.height - f.box.height) > 0.5;
   if (t < f.plan.launch - 8 && f.signal) {
-    if (Math.abs(dx) < 0.3 && Math.abs(dy) < 0.3 && !resized) return;
+    // The conversation is still rising toward its end (the stand-in's room, the follow of a running turn):
+    // the card opens where its row is drawn at that moment and rises with it, so it never stands over what
+    // is still coming up from under it (N2: a copy aimed at where the row would rest stood up to 28 px over
+    // the answer above it, and a steer's 50 px above its own row).
+    let ride = rideOf(f, to, f.plan.land);
+    if (Math.abs(dx) < 0.3 && Math.abs(dy) < 0.3 && !resized && !ride.ride && !f.plan.spec.ride) return;
     const height = f.dest === 'tray' ? f.box.height : to.height;
-    f.box = { ...f.box, left: to.left, top: to.top, width: to.width, height };
+    for (let pass = 0; pass < 2; pass++) {
+      f.box = { ...f.box, left: to.left, top: to.top + ride.lower, width: to.width, height };
+      f.signal.retarget(f.box, ride.ride);
+      f.plan = f.signal.plan;
+      // A lower landing is reached sooner: the ride starts at the landing as it now is.
+      if (!ride.ride || Math.abs(ride.ride.at - f.plan.land) < 1) break;
+      ride = rideOf(f, to, f.plan.land);
+    }
     place(f);
-    f.signal.retarget(f.box);
-    f.plan = f.signal.plan;
+    rideLayer(f);
     unfoldAnims(f);
     armRest(f);
     return;
   }
-  if (Math.abs(dx) < 0.6 && Math.abs(dy) < 0.6) {
+  // Late (the line has left the key) but not arrived: a rise found only now (its frame came after the
+  // line left, on a busy page) still decides where the card opens. The card rides it from the landing,
+  // and a shift that ends at the landing brings the landing down to where the row is drawn then.
+  let due = 0;
+  let ex = dx;
+  let ey = dy;
+  if (f.signal && f.dest === 'timeline' && !f.plan.spec.ride && t < f.plan.land - 16) {
+    const ride = rideOf(f, to, f.plan.land);
+    if (ride.ride) {
+      f.signal.retarget(f.box, ride.ride);
+      f.plan = f.signal.plan;
+      rideLayer(f);
+      due = f.plan.land - t;
+      const end = shiftAt(f.plan, Math.max(t, f.fixEnd - f.t0, rideEnd(f.plan.spec.ride)));
+      ex = to.left - (f.box.left + end.x);
+      ey = to.top - (f.box.top + end.y);
+    }
+  }
+  if (Math.abs(ex) < 0.6 && Math.abs(ey) < 0.6) {
     if (f.resting) rest(f);
     return;
   }
   // Lands where the row is by the time it touches down (or soon after, when it already has).
-  const dur = Math.max(160, f.plan.land - t);
-  const s = { at: t, dx, dy, dur };
+  const dur = due || Math.max(160, f.plan.land - t);
+  const s = { at: t, dx: ex, dy: ey, dur };
   if (f.signal) f.signal.shift(s);
   if (f.signal?.plan !== f.plan) f.plan.shifts.push(s);
   f.fixEnd = f.t0 + t + dur;
@@ -1440,7 +1530,7 @@ function aim(f: Flight) {
   const n = Math.max(4, Math.round(dur / 16));
   for (let i = 0; i <= n; i++) {
     const at = t + (dur * i) / n;
-    const p = shiftAt(f.plan, at);
+    const p = shiftAt({ shifts: f.plan.shifts }, at);
     frames.push({ offset: i / n, transform: `translate(${p.x.toFixed(2)}px, ${p.y.toFixed(2)}px)` });
   }
   const old = f.fixAnim;
@@ -1521,6 +1611,10 @@ export function landInTimeline(root: HTMLElement, text: string, opts: { steer?: 
  */
 function watch(f: Flight) {
   requestAnimationFrame(() => !f.ending && aim(f));
+  // The conversation makes its room for the row in the frame after it mounts (Timeline.tsx, after this
+  // frame's callbacks): aimed again once that rise is there, the card opens where the row is drawn then
+  // and rides the rest (`rideOf`). Timers can come late on a busy page; frames are what the rise runs on.
+  requestAnimationFrame(() => requestAnimationFrame(() => !f.ending && aim(f)));
   const at = (ms: number) => {
     const wait = f.t0 + ms - performance.now();
     if (wait > 0) window.setTimeout(() => !f.ending && aim(f), wait);
@@ -1600,3 +1694,10 @@ function devHook() {
 
 // The worker that draws the line is loaded while the page is idle, ahead of the first send.
 if (typeof window !== 'undefined') prewarmSignal();
+
+// The conversation a card is landing in got a new rise or follow: aimed at it in the same frame, before the
+// line arrives (`rideOf`), whatever the page does next.
+if (typeof window !== 'undefined')
+  onRun((el) => {
+    for (const f of [...pending]) if (f.dest === 'timeline' && !f.ending && f.target?.isConnected && el.contains(f.target) && performance.now() - f.t0 < f.plan.land - 16) aim(f);
+  });
