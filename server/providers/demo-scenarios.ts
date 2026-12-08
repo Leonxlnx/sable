@@ -20,6 +20,7 @@ import { AUTH_FIXED, AUTH_JS, SESSION_FIXED, SESSION_JS, seedUntilFixture, until
 import { briefFiles, CHECK_LEAD, NO_PROBLEMS } from '../core/check';
 import { TRACK_TOOL_ID } from './track-tool';
 import * as SELF from './demo-self';
+import { clean as cleanDisk, type DiskRun } from './demo-disk';
 import { RESUME_SUMMARY_TRAILER, stripWrappers } from '../../shared/synthetic';
 import path from 'node:path';
 
@@ -51,6 +52,8 @@ export interface ScenarioContext {
   track?: (args: unknown, stepId?: string) => { ok: boolean; text: string };
   /** Sable's own tools as the bridge runs them for this chat (absent in bare tests). */
   self?: SELF.SelfRun;
+  /** The Disk cleaner's tools (its chat only; absent elsewhere). */
+  disk?: DiskRun;
 }
 
 export type ScenarioResult = void | { error: string };
@@ -2329,6 +2332,8 @@ export const SCENARIOS = {
   selfStart: ({ s, self }) => SELF.startChats(s, self),
   selfBrowser: ({ s, self }) => SELF.showBrowser(s, self),
   selfSend: ({ s, self }) => SELF.messageChat(s, self),
+  // The Disk cleaner (demo-disk.ts).
+  diskClean: ({ s, disk }) => cleanDisk(s, disk),
   outlive,
   tracked,
   reported,
@@ -2389,6 +2394,8 @@ const KEYWORDS: [RegExp, ScenarioId][] = [
   [/\b(change|switch|new)\b.*\bbackdrop\b/i, 'selfBackdrop'],
   [/\bstart\b.*\b(two|2|three|3)\s+chats?\b/i, 'selfStart'],
   [/^\s*message another chat\b/i, 'selfSend'],
+  // The Disk cleaner: its chat's first message, or asked in words.
+  [/\b(clean(\s*up)?|free( up)?)\b.*\b(disk|drive|space|computer)\b/i, 'diskClean'],
   // Only the tab shown: "open the browser (at <page> and …)" is the Browser tab tools' own scenario.
   [/^\s*show the browser( tab)?\s*$/i, 'selfBrowser'],
   // The Browser tab tools in an exact, listed order (tests and films).

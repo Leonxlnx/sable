@@ -232,6 +232,12 @@ export const WEB_DESK: Record<RpcName, DeskDecision> = {
   'custom.build': no(SETTINGS),
   'custom.use': no(SETTINGS),
   'custom.bring': no(SETTINGS),
+  // The Disk cleaner reads this machine's disks and moves its files to the Recycle Bin: the desktop's alone.
+  'disk.open': no(MACHINE),
+  'disk.state': no(MACHINE),
+  'disk.scan': no(MACHINE),
+  'disk.cancel': no(MACHINE),
+  'disk.move': no(MACHINE),
 };
 
 export { DESK_REFUSED };

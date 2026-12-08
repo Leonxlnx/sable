@@ -1344,6 +1344,8 @@ if (!app.requestSingleInstanceLock()) {
       updates: app.isPackaged && !screenshotFile ? { quit: () => app.quit() } : undefined,
       // Windows' own thumbnails for the files an agent hands over.
       thumbs: windowsThumbs,
+      // The Disk cleaner's Recycle Bin: one item per call, never a permanent delete (`server/services/disk.ts`).
+      disk: { trash: (file) => shell.trashItem(file) },
       headers: pageHeaders,
       onListening: (url) => {
         if (electronReady) openWindow(url);

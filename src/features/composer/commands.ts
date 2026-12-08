@@ -14,6 +14,7 @@ import { spareCommand } from './spare';
 import { raceCommand } from '@/features/race/race';
 import { getPrompts, subscribePrompts } from '@/features/saved/prompts-store';
 import { openCustomize } from '@/features/customize/custom-store';
+import { openDisk } from '@/features/disk/disk-store';
 import { lastResponse } from '@/features/timeline/turns';
 
 /** Slash commands Sable handles itself, before anything reaches the agent. */
@@ -142,6 +143,12 @@ const BUILT_IN: AppCommand[] = [
     description: 'Change how Sable looks with an agent',
     argumentHint: '<what you want>',
     run: async (_c, arg) => (await openCustomize(arg)) !== null,
+  },
+  {
+    name: 'clean',
+    description: 'Find disk space to free with an agent',
+    argumentHint: '[what to look at]',
+    run: async (_c, arg) => (await openDisk(arg)) !== null,
   },
   { name: 'stop', description: 'Stop the current turn', session: true, run: ({ sessionId }) => sessionId && void interrupt(sessionId) },
   { name: 'copy', description: 'Copy the last answer', session: true, run: ({ sessionId }) => sessionId && copyLastAnswer(sessionId) },

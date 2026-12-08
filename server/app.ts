@@ -95,6 +95,7 @@ import { limitsText, type LimitsToolAccount } from './providers/limits-tool';
 import { profileOf } from './services/profile';
 import { anyPageHeld, registerSignIns } from './services/sign-ins';
 import { CUSTOM_AGENT_ONLY, customAgent, customOf } from './services/custom';
+import { DISK_AGENT_ONLY, diskAgent, diskBrief, runDiskTool } from './services/disk';
 import { parseUntil, runCheck, UntilLoops } from './core/until';
 import { ChatTitles, type TitleModel, type TitleOwner, type TitlePrompt } from './core/titles';
 import { Lanes, LaneUnavailable, worktreesRoot } from './core/lanes';
@@ -1089,6 +1090,13 @@ export class App {
       otherAgents: () => this.otherAgents(),
       profile: () => profileOf(this),
       customBrief: () => customOf(this).brief(),
+      diskBrief: () => diskBrief(),
+      // The Disk cleaner's two tools (`services/disk.ts`): reading and proposing only, never a move.
+      diskTool: (session, tool, args) => {
+        const rt = this.sessions.get(session.id);
+        if (this.disposed || !rt || rt.meta !== session.meta) return Promise.resolve({ ok: false, text: 'No session is attached yet.' });
+        return runDiskTool(this, rt.meta, tool, args);
+      },
       trackWork: (session, args, itemId) => {
         const rt = this.sessions.get(session.id);
         if (this.disposed || !rt || rt.meta !== session.meta) return { ok: false, text: 'No session is attached yet.' };
@@ -4480,6 +4488,7 @@ export class App {
       if (!this.providers.has(due.provider)) throw new Error(`Provider not available: ${due.provider}`);
       if (due.provider === rt.meta.provider) return undefined;
       if (rt.meta.custom && !customAgent(due.provider)) throw new Error(CUSTOM_AGENT_ONLY);
+      if (rt.meta.disk && !diskAgent(due.provider)) throw new Error(DISK_AGENT_ONLY);
       const str = (v: unknown) => (typeof v === 'string' && v ? v : undefined);
       const out: SwitchDue = { kind: 'agent', provider: due.provider };
       if (str(due.model)) out.model = due.model;
@@ -6083,6 +6092,8 @@ export class App {
     if (!this.providers.has(provider)) throw new Error(`Provider not available: ${provider}`);
     // The Customize chat only with an agent that gets its brief (`services/custom.ts`).
     if (rt.meta.custom && !customAgent(provider)) throw new Error(CUSTOM_AGENT_ONLY);
+    // The Disk cleaner likewise (`services/disk.ts`).
+    if (rt.meta.disk && !diskAgent(provider)) throw new Error(DISK_AGENT_ONLY);
     // The same reading of the chat's work as every move: a turn (one the agent began by itself too), a
     // message on its way to the agent, sub-agents working in the background. Background commands do not
     // hold a switch the person asks for: they are lost with the process it closes, and said so.
@@ -6989,11 +7000,11 @@ export class App {
    * and this rejects.
    */
   /** A new session with what `session.create` cannot ask for (the Customize chat, `services/custom.ts`). */
-  startSession(p: RpcMethods['session.create']['params'], extra: { custom?: boolean } = {}): Promise<SessionSnapshot> {
+  startSession(p: RpcMethods['session.create']['params'], extra: { custom?: boolean; disk?: boolean } = {}): Promise<SessionSnapshot> {
     return this.createSession(p, extra);
   }
 
-  private async createSession(p: RpcMethods['session.create']['params'], extra: { lane?: { slug: string; detail?: string }; custom?: boolean; fork?: { source: string; items: TimelineItem[]; chainFrom?: string } } = {}, ctx?: CallContext): Promise<SessionSnapshot> {
+  private async createSession(p: RpcMethods['session.create']['params'], extra: { lane?: { slug: string; detail?: string }; custom?: boolean; disk?: boolean; fork?: { source: string; items: TimelineItem[]; chainFrom?: string } } = {}, ctx?: CallContext): Promise<SessionSnapshot> {
     if (!this.registryReady()) throw new Error('Sable could not read your saved chats and settings.');
     const settings = this.store.state.settings;
     let accountId = p.accountId ?? this.defaultAccountId(p.provider);
@@ -7024,6 +7035,8 @@ export class App {
       ...(p.chat ? { chat: true } : {}),
       // The Customize chat lives in Sable's own folder, never one of the sidebar's folders.
       ...(extra.custom ? { custom: true, chat: true } : {}),
+      // The Disk cleaner lives in Sable's own folder too (`services/disk.ts`).
+      ...(extra.disk ? { disk: true, chat: true } : {}),
       status: 'starting',
       createdAt: now,
       updatedAt: now,

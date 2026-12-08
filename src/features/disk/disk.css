@@ -1,0 +1,382 @@
+/* The Disk cleaner in the conversation (N3, DiskCard.tsx): the scan's line and the Disk card. Flat and
+   in flow (a card of the column: --r-lg, --panel, one hairline that brightens near the pointer);
+   monochrome; the meters are the app's dither meters; amber only for a drive that is nearly full. */
+
+/* ── the scan's line ── */
+
+.dk-scan {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 0;
+  color: var(--text-2);
+  font-size: var(--t-ui);
+}
+
+.dk-scan-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dk-scan-line > svg {
+  flex-shrink: 0;
+  color: var(--text-3);
+}
+
+.dk-scan-title {
+  color: var(--text);
+}
+
+.dk-scan-figure,
+.dk-scan-facts {
+  color: var(--text-3);
+}
+
+.dk-scan-facts .num {
+  color: var(--text-2);
+}
+
+.dk-scan-meter {
+  max-width: 280px;
+  margin-left: 23px;
+}
+
+/* ── the card ── */
+
+.dk-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--line);
+  background-color: var(--panel);
+  isolation: isolate;
+  animation: dk-in var(--d-3) var(--ease-out) both;
+}
+
+@keyframes dk-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dk-card {
+    animation: none;
+  }
+}
+
+.dk-card-wait {
+  height: 120px;
+  animation: none;
+}
+
+.dk-gone {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  color: var(--text-3);
+  font-size: var(--t-ui);
+}
+
+.dk-small {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: calc(var(--r-sm) - 1px);
+}
+
+/* The figure and what it means, on one line where there is room. */
+.dk-head {
+  display: flex;
+  align-items: flex-end;
+  gap: 16px;
+  padding: 20px 20px 16px;
+}
+
+.dk-figure {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-shrink: 0;
+  line-height: 1;
+}
+
+.dk-value {
+  font-size: 40px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  color: var(--text);
+}
+
+.dk-unit {
+  font-size: var(--t-lg, 17px);
+  font-weight: var(--w-med, 500);
+  color: var(--text-2);
+}
+
+.dk-lead {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding-bottom: 2px;
+}
+
+.dk-lead-main {
+  font-size: var(--t-ui);
+  color: var(--text);
+}
+
+.dk-lead-sub {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-3);
+}
+
+/* Each drive: its name, a meter that fills as it is used, what is free. */
+.dk-drives {
+  display: grid;
+  grid-template-columns: max-content minmax(60px, 1fr) max-content;
+  align-items: center;
+  column-gap: 12px;
+  row-gap: 8px;
+  padding: 0 20px 16px;
+}
+
+.dk-drive {
+  display: contents;
+}
+
+.dk-drive-name {
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.dk-drive-free {
+  font-size: 12px;
+  color: var(--text-3);
+  text-align: right;
+}
+
+.dk-drive-free .num {
+  color: var(--text-2);
+}
+
+/* The kinds: one row each, opening to its items. */
+.dk-groups {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 4px;
+  border-top: 1px solid var(--line);
+}
+
+.dk-group + .dk-group {
+  border-top: 1px solid var(--line);
+}
+
+.dk-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-left: 12px;
+  border-radius: calc(var(--r-lg) - 4px);
+  cursor: pointer;
+}
+
+.dk-row:hover {
+  background-color: var(--fill-1);
+}
+
+.dk-row-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 88px 64px 86px 12px;
+  align-items: center;
+  column-gap: 14px;
+  flex: 1;
+  min-width: 0;
+  padding: 10px 12px 10px 8px;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  border-radius: calc(var(--r-lg) - 4px);
+}
+
+.dk-row-main:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.dk-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dk-row-label {
+  font-size: var(--t-ui);
+  color: var(--text);
+}
+
+.dk-row-why {
+  font-size: 12px;
+  color: var(--text-3);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.dk-row-size {
+  font-size: var(--t-ui);
+  color: var(--text);
+  text-align: right;
+}
+
+.dk-row-count {
+  font-size: 12px;
+  color: var(--text-3);
+  text-align: right;
+}
+
+.dk-caret {
+  color: var(--text-3);
+  transition: transform var(--d-2) var(--ease-out);
+}
+
+.dk-group[data-open] .dk-caret {
+  transform: rotate(180deg);
+}
+
+/* The items of a kind: path, when it last changed, size. */
+.dk-items {
+  display: flex;
+  flex-direction: column;
+  padding: 0 0 8px 12px;
+}
+
+.dk-item {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) max-content 64px;
+  align-items: center;
+  column-gap: 12px;
+  min-height: 28px;
+  padding-right: 42px;
+  font-size: 12.5px;
+}
+
+.dk-item-path {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  padding-left: 8px;
+}
+
+.dk-item-age {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.dk-item-size {
+  color: var(--text-2);
+  text-align: right;
+}
+
+.dk-item[data-gone] .dk-item-path,
+.dk-item[data-gone] .dk-item-size {
+  color: var(--text-3);
+}
+
+/* A flat checkbox, as the question card's. */
+.dk-check {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  padding: 0;
+  border-radius: var(--r-xs);
+  border: 1px solid color-mix(in srgb, var(--text-3) 70%, transparent);
+  color: var(--text-inverse);
+  background-color: transparent;
+  cursor: pointer;
+  transition: background-color var(--d-1) var(--ease);
+}
+
+.dk-check:hover:not(:disabled) {
+  background-color: var(--fill-2);
+}
+
+.dk-check:active:not(:disabled) {
+  scale: 0.94;
+}
+
+.dk-check:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.dk-check[data-on] {
+  border-color: transparent;
+  background-color: var(--text);
+}
+
+.dk-check[data-on]:hover:not(:disabled) {
+  background-color: var(--text);
+}
+
+.dk-check i {
+  width: 8px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--text-inverse);
+}
+
+.dk-check:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+/* The foot: a quiet line and the one ivory key. */
+.dk-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 12px 12px 20px;
+  border-top: 1px solid var(--line);
+}
+
+.dk-foot-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.dk-key {
+  flex-shrink: 0;
+}
+
+.dk-card[data-done] .dk-value {
+  color: var(--text);
+}
+
+@container (max-width: 560px) {
+  .dk-row-main {
+    grid-template-columns: minmax(0, 1fr) 64px 12px;
+  }
+  .dk-row-meter,
+  .dk-row-count {
+    display: none;
+  }
+}

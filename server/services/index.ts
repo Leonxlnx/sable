@@ -4,6 +4,7 @@ import { registerCapture } from './capture';
 import { registerConfig } from './config';
 import { registerCustom } from './custom';
 import { registerDevice } from './device';
+import { registerDisk } from './disk';
 import { registerFiles } from './files';
 import { registerFs } from './fs';
 import { registerGit } from './git';
@@ -48,6 +49,7 @@ export function registerServices(app: App, opts: ServiceOptions = {}) {
   registerPrompts(app);
   registerWidgetPictures(app, registerThumbs(app));
   registerCustom(app);
+  registerDisk(app);
   registerPulls(app);
   registerSeen(app);
 }

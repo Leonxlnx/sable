@@ -8,6 +8,7 @@ import { baseName, tildePath } from '@/lib/format';
 import { skillLabeller } from '@/lib/skills';
 import { SECTIONS as SETTINGS_SECTIONS } from '@/features/settings/sections';
 import { customized, getCustom, openCustomize, useOriginal } from '@/features/customize/custom-store';
+import { openDisk } from '@/features/disk/disk-store';
 import { openImport } from '@/features/history/History';
 import { checkForUpdate, goHome, interrupt, openSession, openSettings, switchAgent } from '@/state/actions';
 import { RAIL_TABS, railTabKeys } from '@/features/rail/tabs';
@@ -137,6 +138,8 @@ export function buildItems(opts: {
   }
   // Customize Sable: the Customize chat, and the way back while something of the person's is applied.
   act('customize', 'Customize Sable', 'wand', () => void openCustomize(), { keywords: 'customize customise redesign restyle theme css styles look sidebar change sable agent' });
+  // The Disk cleaner (N3): its chat, made the first time.
+  act('disk', 'Clean up disk', 'drives', () => void openDisk(), { keywords: 'disk space clean cleaner free storage drive cache node_modules recycle bin temp' });
   if (customized(getCustom())) act('customize:original', "Use Sable's own look", 'rewind', () => void useOriginal(), { keywords: 'original default reset styles theme customize off' });
   act('toggle-sidebar', ui().sidebarOpen ? 'Hide sidebar' : 'Show sidebar', 'sidebar', () => setUi({ sidebarOpen: !ui().sidebarOpen }), {
     keys: 'mod+b',
@@ -252,6 +255,7 @@ const NEEDS: [RegExp, string][] = [
   [/^prompt:/, 'prompts.list'],
   [/^action:(settings:|shortcuts$)/, 'app.setSettings'],
   [/^action:customize/, 'custom.open'],
+  [/^action:disk$/, 'disk.open'],
   [/^action:(copy-markdown|download)$/, 'session.markdown'],
   [/^action:switch:/, 'session.switchAgent'],
   [/^action:lane:create$/, 'lane.create'],

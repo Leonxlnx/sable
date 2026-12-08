@@ -53,6 +53,7 @@ import { runsTask, worksInBackground } from '../../shared/background';
 import { Aborted, BASE_CONTEXT, CONTEXT_WINDOW, Denied, Halt, Refused, Script } from './demo-script';
 import { selfToolsFor } from '../../shared/protocol';
 import type { SelfTool } from './self-tool';
+import type { DiskTool } from './disk-tool';
 
 export interface DemoOptions {
   /** Delay multiplier: 1 = realistic pacing, 0 = instant (tests). */
@@ -478,7 +479,9 @@ class DemoSession implements ProviderSession {
       const trackWork = this.ctx.trackWork;
       // Sable's own tools as a chat's agent gets them: never a delegated child's, a check's or the Customize chat's.
       const selfControl = this.ctx.selfControl && selfToolsFor(this.rt.meta) ? this.ctx.selfControl : undefined;
-      const result = await SCENARIOS[id]({ s, prompt: item.text, item, model, ...(trackWork ? { track: (args: unknown, stepId?: string) => trackWork(this.rt, args, stepId) } : {}), ...(selfControl ? { self: (tool: SelfTool, args: unknown, stepId?: string) => selfControl(this.rt, tool, args, stepId, ctrl.signal) } : {}) });
+      // The Disk cleaner's tools: only in its chat (`services/disk.ts`), reading and proposing only.
+      const diskTool = this.ctx.diskTool && this.rt.meta.disk ? this.ctx.diskTool : undefined;
+      const result = await SCENARIOS[id]({ s, prompt: item.text, item, model, ...(trackWork ? { track: (args: unknown, stepId?: string) => trackWork(this.rt, args, stepId) } : {}), ...(selfControl ? { self: (tool: SelfTool, args: unknown, stepId?: string) => selfControl(this.rt, tool, args, stepId, ctrl.signal) } : {}), ...(diskTool ? { disk: (tool: DiskTool, args: unknown) => diskTool(this.rt, tool, args) } : {}) });
       if (result && 'error' in result) error = result.error;
     } catch (err) {
       if (this.current !== ctrl || err instanceof Aborted) {

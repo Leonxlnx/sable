@@ -30,6 +30,7 @@ import { agentOfTool, callModel, describeAgentCall } from './agent-tool';
 import { describeProfileCall, isProfileTool } from './profile-tool';
 import { describeTrackCall, isTrackTool } from './track-tool';
 import { describeLimitsCall, isLimitsTool } from './limits-tool';
+import { describeDiskCall, diskToolOf } from './disk-tool';
 import { describeSelfCall, selfCallOf } from './self-tool';
 import type {
   RateLimitResetCreditsSummary,
@@ -710,6 +711,16 @@ export function draftItem(item: ThreadItem, opts: { streaming?: boolean } = {}):
         });
       }
       // Sable's own tools: one line with what it does (the bridge puts what changed on the step).
+      // The Disk cleaner's scan and proposal: the scan's line and the Disk card.
+      if (!item.namespace && diskToolOf(item.tool)) {
+        return tool({
+          name: item.tool,
+          ...describeDiskCall(item.tool),
+          status,
+          input: item.arguments,
+          ...(status !== 'running' ? { result: { text, isError: status === 'error' || undefined }, endedAt: done(status) } : {}),
+        });
+      }
       if (selfCallOf(item.tool, item.namespace)) {
         return tool({
           name: item.tool,

@@ -4,6 +4,7 @@ import './styles/base.css';
 import './styles/ui.css';
 import { App } from './app/App';
 import { openCustomize } from './features/customize/custom-store';
+import { openDisk } from './features/disk/disk-store';
 import { startCustomLive } from './features/customize/live';
 import { bootMark } from './lib/boot';
 import { startKeysWithin } from './lib/keys-within';
@@ -61,6 +62,8 @@ if (import.meta.env.DEV || desktop?.debug) {
     },
     /** Opens the Customize chat and sends `text` (`provider: 'demo'` for checks without quota). */
     customize: (text?: string, provider?: 'demo' | 'claude' | 'codex') => openCustomize(text, provider),
+    /** Opens the Disk cleaner chat and sends `text` (`provider: 'demo'` for checks without quota). */
+    disk: (text?: string, provider?: 'demo' | 'claude' | 'codex') => openDisk(text, provider),
   };
 }
 

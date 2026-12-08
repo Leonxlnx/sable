@@ -660,6 +660,8 @@ export interface SessionMeta {
   } | null;
   /** The Customize chat (`custom.open`): its agent gets the brief about changing Sable itself (`server/services/custom.ts`). */
   custom?: boolean;
+  /** The Disk cleaner chat (`disk.open`): its agent gets the disk brief and `disk_scan` / `disk_propose` (`server/services/disk.ts`). */
+  disk?: boolean;
 }
 
 /**
@@ -1021,6 +1023,8 @@ export type ToolKind =
   | 'device'
   /** Files the agent hands the person (Claude Code's SendUserFile): shown as file cards in the conversation (`detail.files`). */
   | 'share'
+  /** The Disk cleaner's `disk_scan` and `disk_propose` (`server/providers/disk-tool.ts`): shown as the scan's line and the Disk card. */
+  | 'disk'
   | 'other';
 
 export type ToolStatus = 'pending' | 'running' | 'awaiting' | 'done' | 'error' | 'denied' | 'cancelled';
@@ -2286,6 +2290,8 @@ export type BridgeEvent =
   | { type: 'prompts.updated'; prompts: SavedPrompt[] }
   /** Customize Sable changed: the person's styles (a new `styles.rev`: the page reloads the sheet), the build's state or work. */
   | { type: 'custom.updated'; state: CustomState }
+  /** The Disk cleaner's scan progressed, a report arrived or items were moved (`server/services/disk.ts`). Never sent to phones. */
+  | { type: 'disk.updated'; state: DiskState }
   /** A turn's before / after pictures of a local page were taken or changed state (server/services/capture.ts). */
   | { type: 'capture.updated'; sessionId: string; capture: TurnCapture }
   /** The agent asked a desktop window to show something (Sable's own tools): never sent to phones or browsers. */
@@ -3458,6 +3464,25 @@ export interface RpcMethods {
    * is none; `text`, when given, is sent to it. Answers its snapshot (open it like any chat).
    */
   'custom.open': { params: { text?: string; provider?: ProviderId }; result: SessionSnapshot };
+  /**
+   * The Disk cleaner chat (one, kept, in `<data>/disk`; `server/services/disk.ts`), made with the person's
+   * default agent when there is none (Claude Code or Codex; the Demo only when named); `text`, when given,
+   * is sent to it, and a new chat gets a first message of its own. Answers its snapshot.
+   */
+  'disk.open': { params: { text?: string; provider?: ProviderId }; result: SessionSnapshot };
+  /** The Disk cleaner's scan, report and moves as the bridge has them. */
+  'disk.state': { params: Record<string, never>; result: DiskState };
+  /** Scans again (read-only); answers at once, progress and the report arrive as `disk.updated`. */
+  'disk.scan': { params: Record<string, never>; result: DiskState };
+  /** Stops a scan that runs. */
+  'disk.cancel': { params: Record<string, never>; result: DiskState };
+  /**
+   * The person's click on the Disk card: each item, as the card showed it, is checked again (same path,
+   * still under an allowed root, not a link, no running program in it, size within what was shown) and
+   * moved to the Recycle Bin by the desktop shell, one at a time. Never on a phone's allowlist; no agent
+   * tool reaches it.
+   */
+  'disk.move': { params: { items: { id: string; path: string; bytes: number }[] }; result: DiskMoveResult };
   /** "Use Sable's own look": the person's styles and build both off, at once. */
   'custom.original': { params: Record<string, never>; result: CustomState };
   /** The page served from a custom build started (it calls this within `CUSTOM_READY_MS` or the build is set aside). */
@@ -3627,12 +3652,12 @@ export function withoutAgentOrigin(text: string): string {
 /** The same with the acting tools off (Settings › General › "Let agents use Sable"). */
 export const SELF_READ_PROMPT = 'You run inside Sable, the desktop app the person uses for coding agents. sable_read shows this chat, the sidebar, accounts with their limits, and settings. The person turned off changes by agents (Settings › General › Let agents use Sable): say what they would change by hand.';
 
-/** Whether a chat's agent gets Sable's own tools: never a delegated child, a read-only check or the Customize chat. */
-export function selfToolsFor(session?: { id?: string; options?: SessionOptions; custom?: boolean }): boolean {
-  return !!session && !session.options?.readOnly && !session.id?.startsWith('sub-') && !session.custom;
+/** Whether a chat's agent gets Sable's own tools: never a delegated child, a read-only check, the Customize chat or the Disk cleaner. */
+export function selfToolsFor(session?: { id?: string; options?: SessionOptions; custom?: boolean; disk?: boolean }): boolean {
+  return !!session && !session.options?.readOnly && !session.id?.startsWith('sub-') && !session.custom && !session.disk;
 }
 
-export function selfControlInstruction(settings?: Pick<AppSettings, 'selfControl'>, session?: { id?: string; options?: SessionOptions; custom?: boolean }) {
+export function selfControlInstruction(settings?: Pick<AppSettings, 'selfControl'>, session?: { id?: string; options?: SessionOptions; custom?: boolean; disk?: boolean }) {
   if (!selfToolsFor(session)) return '';
   return settings?.selfControl === false ? SELF_READ_PROMPT : SELF_CONTROL_PROMPT;
 }
@@ -3647,3 +3672,91 @@ export const CONCISE_REPLIES_PROMPT =
   + 'The app shows every change and step, so do not list the files you changed or recap what you did. '
   + 'No headings in short replies, no closing offers. Notes between steps: one sentence. '
   + 'If you built something viewable in a browser, start or reuse a local dev server in the background and put its http://localhost URL on its own line.';
+
+// ─────────────────────────────── the Disk cleaner (N3) ───────────────────────────────
+
+/** Where a Disk cleaner entry comes from: what kind of regenerable thing it is. */
+export type DiskCategoryId = 'caches' | 'builds' | 'temp' | 'sable';
+
+/** One thing the scan found that can be moved to the Recycle Bin as a whole (a cache folder, a project's build output, an old temp entry). */
+export interface DiskEntry {
+  /** Stable for the same category and path across scans. */
+  id: string;
+  category: DiskCategoryId;
+  path: string;
+  /** What it is, in a few words ("npm cache", "node_modules"). */
+  label: string;
+  bytes: number;
+  /** Files in it. */
+  count: number;
+  /** The newest modification inside (ms). */
+  newest?: number;
+  /** Why it is safe to remove, one line. */
+  why: string;
+  /** What makes it again. */
+  regen: string;
+  /** The project folder it belongs to (builds). */
+  project?: string;
+  /** The walk stopped at its bound: the size is at least this. */
+  partial?: boolean;
+}
+
+export interface DiskCategory {
+  id: DiskCategoryId;
+  label: string;
+  /** One line: why this kind is safe to remove. */
+  why: string;
+  bytes: number;
+  count: number;
+  entries: number;
+}
+
+export interface DiskDrive {
+  /** "C:\\" or "/". */
+  root: string;
+  free: number;
+  total: number;
+}
+
+export interface DiskReport {
+  id: string;
+  at: number;
+  /** How long the scan took (ms). */
+  ms: number;
+  drives: DiskDrive[];
+  categories: DiskCategory[];
+  entries: DiskEntry[];
+  /** The Recycle Bin's size on each drive, for information only. */
+  bin?: { bytes: number; count: number };
+  /** Places looked at. */
+  places: number;
+  /** Candidates left out (a link, a running program, a tracked folder, a protected place). */
+  skipped: number;
+  /** The scan was stopped or hit its time bound: what it says is a lower bound. */
+  partial?: boolean;
+}
+
+export interface DiskMoved {
+  id: string;
+  path: string;
+  bytes: number;
+  at: number;
+}
+
+export interface DiskState {
+  /** A scan running now. */
+  scanning?: { phase: string; done: number; total: number; bytes: number; startedAt: number };
+  report?: DiskReport;
+  /** What was moved to the Recycle Bin from this machine by the person's click, newest last. */
+  moved: DiskMoved[];
+  /** Whether this bridge can move items to the Recycle Bin (only the desktop shell can). */
+  canMove: boolean;
+  /** Why it cannot, in a sentence. */
+  whyNot?: string;
+}
+
+export interface DiskMoveResult {
+  state: DiskState;
+  moved: DiskMoved[];
+  refused: { id: string; why: string }[];
+}
