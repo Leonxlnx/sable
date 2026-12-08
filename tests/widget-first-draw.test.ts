@@ -75,6 +75,17 @@ describe('no follow glide while the open holds (follow.ts openHold, followsByGli
     expect(followsByGlide({ d: 22, live: false, opening: false, reduced: false })).toBe(false);
     expect(followsByGlide({ d: 22, live: true, opening: false, reduced: true })).toBe(false);
   });
+
+  it('a chat that works is followed from its open, before the conversation is live (N1)', () => {
+    // A line streamed between the reveal and the 400 ms after which a conversation is live stepped the text 23 to 33 px.
+    expect(followsByGlide({ d: 23, live: false, working: true, opening: false, reduced: false })).toBe(true);
+    // At rest, history being laid out is only kept, as before.
+    expect(followsByGlide({ d: 23, live: false, working: false, opening: false, reduced: false })).toBe(false);
+    // The open's hold for a widget's first height and reduced motion still win.
+    expect(followsByGlide({ d: 23, live: false, working: true, opening: true, reduced: false })).toBe(false);
+    expect(followsByGlide({ d: 23, live: false, working: true, opening: false, reduced: true })).toBe(false);
+    expect(followsByGlide({ d: 0, live: false, working: true, opening: false, reduced: false })).toBe(false);
+  });
 });
 
 describe('a first draw keeps the shrink hold and says it is sizing until its height is decided (WidgetFrame; finding 4)', () => {

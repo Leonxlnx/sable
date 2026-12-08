@@ -244,6 +244,9 @@ export function Timeline({ sessionId }: { sessionId: string }) {
   const chat = useRef(sessionId);
   chat.current = sessionId;
   const stuck = useRef(true);
+  /** The chat works (a turn runs or starts): what grows at its end is followed from the open on (follow.ts `followsByGlide`). */
+  const working = useRef(busy);
+  working.current = busy;
   // A streamed text of this conversation opens its next line or block once it fits the room under the
   // newest words (smooth.ts): this conversation's own follow, keyed by the flag its texts follow with.
   useEffect(() => {
@@ -625,7 +628,7 @@ export function Timeline({ sessionId }: { sessionId: string }) {
       const now = mark ? placeOf(mark.el, inner) : null;
       const d = endFollow(endMoved(el.scrollTop, snap, prevView), mark?.at ?? null, now?.at ?? null, el.clientHeight, !!mark?.exact && !!now?.exact);
       const stands = d ? standsAtEnd(inner) : null;
-      if (stands !== 'tail' && followsByGlide({ d, live: live.current, opening: opening.quiet(), reduced: reducedMotion() }) && !heldLive(inner, el)) {
+      if (stands !== 'tail' && followsByGlide({ d, live: live.current, working: working.current, opening: opening.quiet(), reduced: reducedMotion() }) && !heldLive(inner, el)) {
         // The live line keeps its place on screen while what grew above it rises (r02: the conversation
         // stepped up by the new lines in one frame, or the line was carried down 23 px and rose again).
         // It is held by the follow's own path the other way, on its row's ink (timeline.css

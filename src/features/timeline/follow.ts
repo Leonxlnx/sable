@@ -166,9 +166,17 @@ export function frameWheel(dir: number, now: number, pulled: { at: number; by: n
  * end, and followed, the first frame that showed the text showed it 15 to 25 px from its place, gliding
  * home for some hundred ms, whenever the widget needed longer than the 400 ms after which a conversation
  * is live. Nor for history being laid out or under reduced motion.
+ *
+ * A chat that works is followed from its open (`working`): its history is laid out in the first frame, and
+ * what grows below its newest words after that is the agent's own next line. Held back until the
+ * conversation was live (400 ms after it mounted), a line streamed between the veil's reveal and that
+ * moment stepped every line in view up by 23 to 33 px in one frame, in the middle of the reveal, and
+ * the lines after it glided (N1, the packaged app at 125%: an open by Ctrl+Tab or a quick click into a
+ * chat that streams). What changed above the newest words is never growth (`endFollow`), so a turn
+ * taking its real height in those frames is still only kept.
  */
-export function followsByGlide(s: { d: number; live: boolean; opening: boolean; reduced: boolean }): boolean {
-  return !!s.d && s.live && !s.opening && !s.reduced;
+export function followsByGlide(s: { d: number; live: boolean; opening: boolean; reduced: boolean; working?: boolean }): boolean {
+  return !!s.d && (s.live || !!s.working) && !s.opening && !s.reduced;
 }
 
 /**
