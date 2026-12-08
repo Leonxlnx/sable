@@ -386,7 +386,9 @@ function leftOf(r: Run, now: number, ahead = false): number {
   // Pending: still where it stood. (A stand-in without a timeline of its own, in tests: from when it was made.)
   // Asked ahead (`drawnYAhead`): from the frame after the one it was made in, where a pending start lands.
   if (start === null && !ahead) return r.from;
-  const elapsed = now - (typeof start === 'number' ? start : ahead && start === null ? r.t0 + PENDING_START : r.t0);
+  // Asked ahead of a run still pending: it starts in the frame after the later of when it was made and now (a
+  // busy page holds a start back; counted from when it was made, a card aimed at it opened 90 px over its row, N2b).
+  const elapsed = now - (typeof start === 'number' ? start : ahead && start === null ? Math.max(r.t0, performance.now()) + PENDING_START : r.t0);
   if (r.path) return elapsed >= r.ms ? 0 : onPath(r.path.xs, elapsed);
   if (r.spring) return elapsed >= r.ms ? 0 : springAt(r.from, r.spring.v0, r.spring.w, elapsed / 1000).x;
   return glideLeft(r.from, elapsed, r.ms, r.ease?.at);
@@ -428,6 +430,12 @@ export function drawnY(el: Element | null | undefined, now = performance.now()):
  */
 /** A run made in a frame starts in the next one (ms after it was made, at 60 Hz). */
 const PENDING_START = 1000 / 60;
+
+/** Whether the glide or follow of `el` is made but its start not yet known (it has not drawn its first frame). */
+export function runPending(el: Element | null | undefined): boolean {
+  const r = el ? runs.get(el) : undefined;
+  return alive(r) && !r.held && r.anim.startTime === null;
+}
 
 export function drawnYAhead(el: Element | null | undefined, at: number): number {
   const r = el ? runs.get(el) : undefined;

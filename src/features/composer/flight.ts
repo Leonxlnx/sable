@@ -5,9 +5,9 @@ import { freezeSignal, pour, prewarmSignal, type Pour } from './signal';
 import { fieldBeatAt } from '@/art/events';
 import { quarterTiles } from '@/art/veil';
 import { addStandIn, dropStandIn, scopeStandIn, standInTaken } from '@/features/timeline/stand-in';
-import { drawnY, drawnYAhead, gliding, onRun, rideAgainst, rideOn, riseReaches } from './stack-glide';
+import { drawnY, drawnYAhead, gliding, onRun, rideAgainst, rideOn, riseReaches, runPending } from './stack-glide';
 import { drawnOff, gathering, heldOff, sendTo } from '@/features/timeline/gather';
-import { BORN, COLLAPSE, collapseEase, linearEasing, planSignal, rideEnd, shiftAt, shiftEase, type Box, type SignalPlan, type SignalSpec } from './signal-shape';
+import { BORN, COLLAPSE, collapseEase, linearEasing, planSignal, rideEnd, shiftAt, shiftEase, stretchAt, type Box, type SignalPlan, type SignalSpec } from './signal-shape';
 
 /**
  * A sent message leaves the composer as signal and arrives as a card, made of the app's own
@@ -83,7 +83,7 @@ interface Flight {
   /** Animations of others that run on this message's clock (the home bar's glide). */
   synced: Animation[];
   /** What the launch read of the page (others acting in the same handler take it from here instead of reading again). */
-  read: { card: DOMRect | null; stage: DOMRect | null; column: number; fieldHeight: number; z: number };
+  read: { card: DOMRect | null; stage: DOMRect | null; column: number; fieldHeight: number; z: number; dock: number | null };
   /** The backdrop's beats still to come (the wave where the line leaves, the ripple where it meets the card). */
   beats: number[];
   signal: Pour | null;
@@ -108,6 +108,10 @@ interface Flight {
   rideAnim?: Animation | null;
   /** Every animation of the message, for the dev freeze. */
   all: Animation[];
+  /** The ripple's timer where the line meets the card (`landBeat`). */
+  landBeat?: number;
+  /** An aim is due in the next frame (the follow it reads has not started yet). */
+  reaim?: boolean;
   /** The line has run its course: the card is complete (or the row's words are). */
   resting: boolean;
   target: HTMLElement | null;
@@ -385,7 +389,7 @@ function measure(el: HTMLElement) {
 }
 type Measured = NonNullable<ReturnType<typeof measure>>;
 
-function fontOf(cs: CSSStyleDeclaration) {
+function fontOf(cs: Pick<CSSStyleDeclaration, 'fontSize' | 'lineHeight' | 'fontFamily' | 'fontWeight' | 'letterSpacing'>) {
   return `font-size:${cs.fontSize};line-height:${cs.lineHeight};font-family:${cs.fontFamily};font-weight:${cs.fontWeight};letter-spacing:${cs.letterSpacing};`;
 }
 
@@ -396,6 +400,14 @@ function fontOf(cs: CSSStyleDeclaration) {
  * took to make: nothing more of the motion is ever skipped.
  */
 const FIRST_FRAME = 16;
+
+/**
+ * Time zero of a message (pure): `FIRST_FRAME` before the frame its layers first show in (`frame`, that
+ * frame's own time from requestAnimationFrame), or before now when no frame has come yet.
+ */
+export function firstZero(frame: number | null, now: number): number {
+  return (frame != null && frame <= now ? frame : now) - FIRST_FRAME;
+}
 
 /**
  * An animation timed from the message's start (`t0`, the page's clock), so it agrees with the
@@ -635,6 +647,12 @@ export function launchFlight(source: Source, opts: { dest: FlightDest; submitId?
   const cardR = g.card;
   // Fractional: a width rounded down would wrap the last word.
   const size = bubble ? made.el.getBoundingClientRect() : null;
+  // The top of what the dock holds (the pane, or the queue tray standing on it), page px: the conversation is
+  // hidden under it, so a card landing in the conversation opens clear of it (`RIDE_CLEAR`, `clearDelay`).
+  const dockEl = bubble && !first ? (bar ?? source.el).closest<HTMLElement>('.dock') : null;
+  const dockCard = dockEl?.querySelector<HTMLElement>('.cmp-card')?.getBoundingClientRect();
+  const dockTray = dockEl?.querySelector<HTMLElement>('.cq')?.getBoundingClientRect();
+  const dockTop = dockCard?.height ? Math.min(dockCard.top, dockTray?.height ? dockTray.top : Infinity) / z : null;
   // The field closes to one line with the words. A docked bar grows upward, so its key stays
   // where it is; the home card's copy keeps its top (home/handoff.ts), so its key comes up by
   // what the field loses.
@@ -660,6 +678,10 @@ export function launchFlight(source: Source, opts: { dest: FlightDest; submitId?
     // No guess (a view changing under it): just above the bar, on the column's right; the row decides.
     const at = guess ?? { left: (cardR ? cardR.right / z : from.x + CORNER) - w, top: (cardR ? cardR.top / z : from.y) - 64 - h };
     box = { left: at.left, top: at.top, width: w, height: h, radii: [18, 18, 6, 18] };
+    // A steer's row comes from the bridge at the end of the running turn, under the dock while the view follows
+    // it: the line aims at the dock's edge until the row is there (`holdForRow`), so the card it opens on later
+    // only ever lies further up the same line, and never opens over the turn's last lines (N2b).
+    if (steer && guess && dockTop != null) box.top = steerLanding(dockTop, h, g.lastBottom != null ? g.lastBottom / z : null);
     // A steer lands while the view follows a running turn: that follower keeps it clear.
     if (guess && !first && !steer && g.lastBottom != null) room = g.lastBottom / z + LANDING_GAP - guess.top;
   } else box = rowBoxOf(g, from, first ? 0 : shrink);
@@ -689,7 +711,7 @@ export function launchFlight(source: Source, opts: { dest: FlightDest; submitId?
     t0,
     started: false,
     synced: [],
-    read: { card: cardR, stage: g.stage, column, fieldHeight: m.box.bottom - m.box.top, z },
+    read: { card: cardR, stage: g.stage, column, fieldHeight: m.box.bottom - m.box.top, z, dock: dockTop },
     beats: [],
     signal,
     plan: signal.plan,
@@ -758,6 +780,7 @@ export function launchFlight(source: Source, opts: { dest: FlightDest; submitId?
   // No waiting sign on the card: a late row is said by the conversation's live line ("Starting",
   // then "Thinking", StandIn.tsx and the turn it starts), never by a loader on the message.
   begin(f, g, lead);
+  if (bubble && steer) holdForRow(f);
   if (early) landInTimeline(early, source.text, { steer, late: true, session: f.session, submitId: f.submitId });
   // Whatever happens on the way, nothing outlives this: the real message always shows.
   window.setTimeout(() => abort(f), bubble ? HOLD_MS + 2000 : MAX_LIFE_MS);
@@ -871,9 +894,17 @@ function begin(f: Flight, g: Geometry, lead: Animation | null) {
     armRest(f);
     after(f, g);
   };
-  // The first frame shows the message `FIRST_FRAME` in, so its zero lies that far before that frame.
-  requestAnimationFrame(() => nextTask(() => go(performance.now() - FIRST_FRAME)));
-  window.setTimeout(() => go(performance.now() - FIRST_FRAME), 160);
+  // The first frame shows the message `FIRST_FRAME` in, so its zero lies that far before that frame: the
+  // frame's own time (the one the compositor starts the layers at), never when the task after it got to run.
+  // Behind the long task a send sets off (the composer and the tray re-rendering) that task ran some 140 ms
+  // after the frame, and the zero taken then put every layer the compositor already played back by as much:
+  // the key's stop square grew, went, and grew again; the field's words could stand again (N2b).
+  let frameAt: number | null = null;
+  requestAnimationFrame((ts) => {
+    frameAt = ts;
+    nextTask(() => go(firstZero(ts, performance.now())));
+  });
+  window.setTimeout(() => go(firstZero(frameAt, performance.now())), 160);
   const exact = () => {
     const at = lead?.startTime;
     if (typeof at !== 'number') return;
@@ -930,11 +961,22 @@ function beatsFor(f: Flight) {
     fieldBeatAt('send', o.x * z, o.y * z, f.dest === 'tray' ? 0.6 : 1);
   });
   if (f.dest !== 'timeline') return;
-  at(p.land, () => {
+  landBeat(f);
+}
+
+/** The softer ripple where the line meets the card, at the landing as it is now (a stretched trip moves it). */
+function landBeat(f: Flight) {
+  if (f.landBeat) {
+    window.clearTimeout(f.landBeat);
+    f.beats = f.beats.filter((b) => b !== f.landBeat);
+  }
+  const z = uiZoom();
+  f.landBeat = window.setTimeout(() => {
     const s = shiftAt(f.plan, f.plan.land);
     const meet = f.plan.path[f.plan.path.length - 1];
     fieldBeatAt('pulse', (meet.x + s.x) * z, (meet.y + s.y) * z, 0.5);
-  });
+  }, Math.max(0, f.t0 + f.plan.land - performance.now()));
+  f.beats.push(f.landBeat);
 }
 
 function dropBeats(f: Flight) {
@@ -1319,6 +1361,10 @@ function land(f: Flight) {
   window.clearTimeout(f.restTimer);
   const shown = f.row ?? f.target;
   if (shown) shown.style.opacity = '';
+  // A steer the agent took while its card was in the air: the copy stands at the waiting tone it had when its
+  // row came, the row is at its own by now. The row starts at the copy's tone and comes to its own by the
+  // card's own fade (\`--d-3\`, as a steer taken in view does), never a step of 0.4 in one frame (N2b).
+  if (f.dest === 'timeline' && f.target && f.target !== shown) toneOn(f.target, parseFloat(f.inner.style.opacity || '1'));
   const el = landingEl(f);
   if (to && shown && el) {
     const fix = shiftAt(f.plan, performance.now() - f.t0);
@@ -1350,6 +1396,19 @@ function land(f: Flight) {
   f.pourEls = [];
   drop(f);
   f.done();
+}
+
+/** How far apart the copy's tone and the row's may be before the row fades from the one to the other. */
+export const TONE_STEP = 0.05;
+const TONE_MS = 200;
+
+/** The row's card takes over at the copy's tone `from` and fades to its own (the steer's taken fade). */
+function toneOn(card: HTMLElement, from: number) {
+  if (!Number.isFinite(from)) return;
+  // Its own: the waiting tone while it still waits, else whole (a fade of its own may still be on the way there).
+  const own = card.closest('.user[data-queued]') ? parseFloat(getComputedStyle(card).opacity) : 1;
+  if (!Number.isFinite(own) || Math.abs(own - from) <= TONE_STEP) return;
+  play(card, [{ opacity: from }, { opacity: own }], { duration: TONE_MS, easing: EASE_OUT });
 }
 
 function abort(f: Flight) {
@@ -1429,14 +1488,11 @@ const RIDE_CLEAR = 6;
  * edge allows; the card then waits where it opened until the row comes up to it and rides on from there.
  */
 function rideOf(f: Flight, to: { top: number; height: number }, land: number): { lower: number; ride?: SignalSpec['ride'] } {
-  if (f.dest !== 'timeline') return { lower: 0 };
-  const content = landingEl(f)?.closest<HTMLElement>('.tl-content');
-  if (!content) return { lower: 0 };
-  // The glide counted from the frame it was made in (it may still be pending), the gather as drawn.
-  const off = (ms: number) => Math.max(0, drawnOff(content, f.t0 + ms) - drawnY(content, f.t0 + ms) + drawnYAhead(content, f.t0 + ms));
+  const off = belowOf(f);
+  if (!off) return { lower: 0 };
   const at = off(land);
   if (at < 0.5) return { lower: 0 };
-  const dock = f.read.card ? f.read.card.top / f.read.z : Infinity;
+  const dock = f.read.dock ?? Infinity;
   const lower = Math.max(0, Math.min(at, dock - RIDE_CLEAR - (to.top + to.height)));
   const ys: number[] = [];
   for (let ms = 0; ms <= RIDE_MAX_MS; ms += RIDE_STEP) {
@@ -1445,6 +1501,71 @@ function rideOf(f: Flight, to: { top: number; height: number }, land: number): {
     if (o < 0.25) break;
   }
   return ys.some((y) => y < -0.25) ? { lower, ride: { at: land, step: RIDE_STEP, ys } } : { lower };
+}
+
+/**
+ * How far under its place the conversation draws the row at a time to come (ms on the flight's clock), or
+ * null where nothing rises: the glide counted from the frame it was made in (it may still be pending), the
+ * gather as drawn.
+ */
+function belowOf(f: Flight): ((ms: number) => number) | null {
+  if (f.dest !== 'timeline') return null;
+  const content = landingEl(f)?.closest<HTMLElement>('.tl-content');
+  if (!content) return null;
+  return (ms: number) => Math.max(0, drawnOff(content, f.t0 + ms) - drawnY(content, f.t0 + ms) + drawnYAhead(content, f.t0 + ms));
+}
+
+/** The longest a card's line is made to take longer for its row to come out from under the dock (ms). */
+const CLEAR_MAX_MS = 320;
+const CLEAR_STEP = 8;
+
+/**
+ * How much later the line should arrive (ms, 0 when it need not, pure but for the glide it reads): until the
+ * row it lands on is drawn clear of the dock's top edge. A steer's row comes from the bridge with no stand-in,
+ * at the end of a running turn the view follows, and the follow brings it up from under the dock some 300 ms
+ * after the press: a card that opened at the usual time stood 6 px over the dock (`RIDE_CLEAR`), over the
+ * turn's last lines still rising out from under it, until its row came up to it (N2: the owner's "overlapping
+ * with the other stuff"). The line takes longer instead (`stretchAt`: the head goes on from where it is) and
+ * the card opens on its row as it comes out.
+ */
+export function clearDelay(land: number, below: (ms: number) => number, room: number, max = CLEAR_MAX_MS): number {
+  if (!(room < Infinity) || below(land) <= room + 0.5) return 0;
+  for (let ms = CLEAR_STEP; ms <= max; ms += CLEAR_STEP) if (below(land + ms) <= room + 0.5) return ms;
+  return max;
+}
+
+/**
+ * Where a steer's line aims before its row exists (pure): just clear of the dock (`RIDE_CLEAR`) when the
+ * conversation reaches down to it, else a message's gap under its last row.
+ */
+export function steerLanding(dock: number, height: number, lastBottom: number | null): number {
+  const low = dock - RIDE_CLEAR - height;
+  return lastBottom == null ? low : Math.min(low, lastBottom + LANDING_GAP);
+}
+
+/** How much longer a steer's line takes each time its row is not there yet (ms), and at most in all. */
+const ROW_HOLD_STEP = 48;
+const ROW_HOLD_MAX = 360;
+
+/**
+ * A steer's row is the bridge's: it comes some 60 to 260 ms after the press, often after the line would have
+ * arrived, and the card then opened on the guess, over the turn's last lines, while its row came up from under
+ * the dock (N2b). While no row is there the line goes on more slowly (`stretchAt`: from where its head is,
+ * never back), a step at a time; once the row is there it is aimed at it as it comes out (`aim`, `clearDelay`).
+ */
+function holdForRow(f: Flight, held = 0) {
+  window.setTimeout(() => {
+    if (f.ending || f.target || !f.signal || held >= ROW_HOLD_MAX) return;
+    const t = performance.now() - f.t0;
+    if (t >= f.plan.land - 8) return;
+    if (!f.started || t < f.plan.land - 72) return holdForRow(f, held);
+    f.signal.retarget(f.box, f.plan.spec.ride, stretchAt(f.plan, t, ROW_HOLD_STEP));
+    f.plan = f.signal.plan;
+    unfoldAnims(f);
+    armRest(f);
+    landBeat(f);
+    holdForRow(f, held + ROW_HOLD_STEP);
+  }, Math.max(0, f.t0 + f.plan.land - 48 - performance.now()));
 }
 
 /** The card's layer rides on the conversation's rise with the canvas (one clock, the plan's). */
@@ -1475,17 +1596,30 @@ function aim(f: Flight) {
   const dx = to.left - (f.box.left + cur.x);
   const dy = to.top - (f.box.top + cur.y);
   const resized = Math.abs(to.width - f.box.width) > 0.5 || Math.abs(to.height - f.box.height) > 0.5;
-  if (t < f.plan.launch - 8 && f.signal) {
+  // The row is still under the dock where the line would arrive: the line takes longer, until it is out.
+  const below = f.signal && t < f.plan.land - 16 ? belowOf(f) : null;
+  // The conversation's follow is made but has not started yet (a busy page): aimed again each frame until it
+  // has, so the landing follows where the row really comes up (`drawnYAhead` counts a pending start from now).
+  if (below && !f.reaim && runPending(landingEl(f)?.closest('.tl-content'))) {
+    f.reaim = true;
+    requestAnimationFrame(() => {
+      f.reaim = false;
+      if (!f.ending) aim(f);
+    });
+  }
+  const room = below ? (f.read.dock ?? Infinity) - RIDE_CLEAR - (to.top + to.height) : Infinity;
+  const later = below ? clearDelay(f.plan.land, below, room) : 0;
+  if ((t < f.plan.launch - 8 || later > 0) && f.signal) {
     // The conversation is still rising toward its end (the stand-in's room, the follow of a running turn):
     // the card opens where its row is drawn at that moment and rises with it, so it never stands over what
     // is still coming up from under it (N2: a copy aimed at where the row would rest stood up to 28 px over
     // the answer above it, and a steer's 50 px above its own row).
-    let ride = rideOf(f, to, f.plan.land);
-    if (Math.abs(dx) < 0.3 && Math.abs(dy) < 0.3 && !resized && !ride.ride && !f.plan.spec.ride) return;
+    let ride = rideOf(f, to, f.plan.land + later);
+    if (Math.abs(dx) < 0.3 && Math.abs(dy) < 0.3 && !resized && !ride.ride && !f.plan.spec.ride && !later) return;
     const height = f.dest === 'tray' ? f.box.height : to.height;
     for (let pass = 0; pass < 2; pass++) {
       f.box = { ...f.box, left: to.left, top: to.top + ride.lower, width: to.width, height };
-      f.signal.retarget(f.box, ride.ride);
+      f.signal.retarget(f.box, ride.ride, pass === 0 && later > 0 ? stretchAt(f.plan, t, later) : undefined);
       f.plan = f.signal.plan;
       // A lower landing is reached sooner: the ride starts at the landing as it now is.
       if (!ride.ride || Math.abs(ride.ride.at - f.plan.land) < 1) break;
@@ -1495,6 +1629,7 @@ function aim(f: Flight) {
     rideLayer(f);
     unfoldAnims(f);
     armRest(f);
+    if (later > 0) landBeat(f);
     return;
   }
   // Late (the line has left the key) but not arrived: a rise found only now (its frame came after the
@@ -1623,6 +1758,19 @@ function watch(f: Flight) {
   at(f.plan.land - 40);
 }
 
+/**
+ * The type and inset of a queue row's words in the air: the row's own type on the row's line
+ * (`.send-row-text`, the row's 28 px: the text's own `line-height` is `normal`, and taken over it put the
+ * words 6 px high in the row, N2), from where the row's text starts. A first row is claimed while its tray
+ * is still out of the layout (QueueTray shows it later in the same effect): its boxes are empty then, and
+ * the row's padding says where its text starts (the words stood 10 px left of the row's and jumped there
+ * at the swap, N2).
+ */
+export function rowWordsCss(cs: Pick<CSSStyleDeclaration, 'fontSize' | 'lineHeight' | 'fontFamily' | 'fontWeight' | 'letterSpacing'>, m: { text: number; row: number; rowWidth: number; padding: number; z: number }): string {
+  const inset = m.rowWidth > 0 ? (m.text - m.row) / m.z : Number.isFinite(m.padding) ? m.padding : 0;
+  return `${fontOf(cs).replace(/line-height:[^;]*;/, '')}padding-left:${inset.toFixed(2)}px;`;
+}
+
 /** A queued message's row appeared in the tray: the words land on it. */
 export function landInTray(textEl: HTMLElement, text: string, session?: string | null, submitId?: string): boolean {
   if (reducedMotion()) return false;
@@ -1632,9 +1780,9 @@ export function landInTray(textEl: HTMLElement, text: string, session?: string |
   const row = textEl.closest<HTMLElement>('[data-qrow]');
   const words = f.el.querySelectorAll<HTMLElement>('.send-row-text');
   if (words.length && row) {
-    const cs = getComputedStyle(textEl);
-    const z = uiZoom();
-    const css = `${fontOf(cs)}padding-left:${((textEl.getBoundingClientRect().left - row.getBoundingClientRect().left) / z).toFixed(2)}px;`;
+    const rs = getComputedStyle(row);
+    const r = row.getBoundingClientRect();
+    const css = rowWordsCss(getComputedStyle(textEl), { text: textEl.getBoundingClientRect().left, row: r.left, rowWidth: r.width, padding: parseFloat(rs.paddingLeft) + parseFloat(rs.borderLeftWidth), z: uiZoom() });
     for (const w of words) w.style.cssText = css;
   }
   f.target = textEl;

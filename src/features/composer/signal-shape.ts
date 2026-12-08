@@ -60,6 +60,13 @@ export interface SignalSpec {
    * `at`, nothing: the trace's foot stays on the key.
    */
   ride?: { at: number; step: number; ys: number[] };
+  /**
+   * The trip was made longer after the head had left the key (`stretchAt`): until the first segment's `at`
+   * the head keeps the trip it had (`trip`, ms); from each segment's `at` it goes on from where it was (`d`,
+   * px along the trace) at the speed it had (`k`, `stretchEase`) and arrives at the plan's `land`, which
+   * `wait` has moved. So a landing found to come later never moves the head back or makes it jump (N2).
+   */
+  stretch?: { trip: number; segs: { at: number; d: number; k: number }[] };
 }
 
 /** A late correction of the landing: what is still to come moves by (dx, dy), eased in from `at` over `dur` ms. */
@@ -294,7 +301,39 @@ export function planSignal(spec: SignalSpec, shifts: Shift[] = []): SignalPlan {
 
 /** How far the head is along the trace at `t`, px (0 before it leaves, the whole trace once arrived). */
 export function headAt(plan: SignalPlan, t: number): number {
-  return plan.reach * headEase(clamp((t - plan.born) / plan.trip, 0, 1));
+  const s = plan.spec.stretch;
+  if (!s?.segs.length || t <= s.segs[0].at) return plan.reach * headEase(clamp((t - plan.born) / (s?.trip ?? plan.trip), 0, 1));
+  let seg = s.segs[0];
+  for (const x of s.segs) if (x.at < t) seg = x;
+  if (plan.land <= seg.at + 0.5) return plan.reach;
+  return seg.d + (plan.reach - seg.d) * stretchEase(clamp((t - seg.at) / (plan.land - seg.at), 0, 1), seg.k);
+}
+
+/**
+ * The rest of a stretched trip (0..1 over what is left of it): leaves at slope `k` (the head's speed
+ * when the trip was stretched, in units of what is left), arrives at rest. Never past 1 for `k` <= 3.
+ */
+export function stretchEase(u: number, k: number): number {
+  return k * u + (3 - 2 * k) * u * u + (k - 2) * u * u * u;
+}
+
+/**
+ * The trip from `t` on, made longer by `extra` ms (pure): the head goes on from where it is at `t`, at its
+ * speed then, and arrives `extra` ms later (`SignalSpec.stretch`; flight.ts: a card whose row is still
+ * under the dock opens once its row is clear of it). Undefined while the head has not left the key (a plain
+ * `wait` is then the same and simpler) or has arrived.
+ */
+export function stretchAt(plan: SignalPlan, t: number, extra: number): { wait: number; stretch?: NonNullable<SignalSpec['stretch']> } {
+  const wait = Math.max(0, plan.spec.wait ?? 0) + Math.max(0, extra);
+  if (t <= plan.born) return { wait };
+  const d = headAt(plan, t);
+  if (d >= plan.reach - 0.5 || t >= plan.land) return { wait: plan.spec.wait ?? 0 };
+  const v = Math.max(0, (headAt(plan, t + 1) - headAt(plan, Math.max(plan.born, t - 1))) / (t + 1 - Math.max(plan.born, t - 1)));
+  const left = plan.land + extra - t;
+  const k = clamp((v * left) / Math.max(0.5, plan.reach - d), 0, 3);
+  const s = plan.spec.stretch;
+  const segs = [...(s?.segs ?? []).filter((x) => x.at < t), { at: Math.round(t * 100) / 100, d: Math.round(d * 100) / 100, k: Math.round(k * 1000) / 1000 }];
+  return { wait, stretch: { trip: s?.trip ?? plan.trip, segs } };
 }
 
 /** How far the foot is along the trace at `t`, px: on the key until it lets go, at the head once taken in. */
