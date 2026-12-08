@@ -41,6 +41,16 @@ for (const [name, model] of Object.entries({ desktop: { groupTurns, shapeOf, tur
       expect(finished.segments[0].flow[2]).toEqual({ kind: 'text', id: 'answer' });
     });
 
+    it('keeps the reply under the message when the agent thinks first (the owner’s chat, 8 Dec)', () => {
+      const thought = { type: 'thinking', id: 'thought', ts: 1500, text: 'Weighing the two points.' } as TimelineItem;
+      const nod = { ...words('nod', 'Noted for later. Ready for the next task whenever you are.'), ts: 160_000 };
+      const s = segment([prompt, thought, reply, steps[0], nod, end]);
+      expect(s).toMatchObject({ reply: 'reply' });
+      expect(s.notes).not.toContain('reply');
+      expect(segment([prompt, thought, reply, ...steps, answer, end])).toMatchObject({ reply: 'reply', answer: 'answer', notes: [] });
+      expect(segment([prompt, thought, { ...reply, streaming: true }], true)).toMatchObject({ answer: 'reply' });
+    });
+
     it('uses one row for a sole answer, with work before or after it', () => {
       for (const rows of [[reply], [...steps, reply], [reply, ...steps]]) {
         const s = segment([prompt, ...rows, end]);

@@ -260,6 +260,10 @@ function settleLeads(chars: string[], live: boolean, steered: boolean, final: bo
 function buildSegment(raw: RawSeg, index: number, turnKey: string, failed: boolean, live = false, cut = false): Segment {
   // An opening message pairs only with immediate prose. A steer can arrive during earlier work.
   const openingAt = raw.opening ? raw.chars.findIndex(c => c !== '.') : -1;
+  // The agent's first words after the person's message, past any thinking (thinking is not words: a
+  // model that thinks first had its whole reply folded as a note, the owner's chat of 8 Dec). They are
+  // the reply when they are words, not a lead-in; a lead-in after thinking folds with its steps as before.
+  const wordsAt = raw.opening ? raw.chars.findIndex(c => c !== '.' && c !== 'h') : -1;
   const chars = settleLeads(raw.chars, live, raw.steered, !live && !failed && !cut, openingAt);
   const errors: string[] = [];
   // A lead-in or a nod said in view after all (nothing followed it): never what the person waits for.
@@ -302,7 +306,7 @@ function buildSegment(raw: RawSeg, index: number, turnKey: string, failed: boole
   const tail = !live && keptAt >= 0 ? raw.ids.filter((_, i) => i > keptAt && chars[i] === 't') : [];
   // Nothing but notices (a /compact, a model change on its own): they are the turn, so they show.
   const lone = !chars.some((c) => c !== 'n' && c !== '.' && c !== 'i' && c !== 'e' && c !== 'a');
-  const first = raw.steered ? chars.indexOf('t') : openingAt;
+  const first = raw.steered ? chars.indexOf('t') : chars[openingAt] === 't' ? openingAt : wordsAt;
   const replyAt = chars[first] === 't' && first !== answerAt ? first : -1;
   const flow: FlowChunk[] = [];
   const work: string[] = [];
