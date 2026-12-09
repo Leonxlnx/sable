@@ -140,4 +140,13 @@ describe('a picture at the edges of a chat’s stage', () => {
     const tsx = readFileSync(new URL('../src/features/settings/Background.tsx', import.meta.url), 'utf8');
     expect(tsx).toContain('{!bandHidden(cfg, true) && (');
   });
+
+  it('lays no ink above the dock while the reader is up the conversation (the owner, 9 Dec: a dark box round "Jump to latest")', () => {
+    const css = readFileSync(new URL('../src/features/timeline/timeline.css', import.meta.url), 'utf8');
+    const rule = css.match(/:root\[data-picture\] \.tl::after,\s*:root\[data-picture\] \.tl-jump-pair::before,\s*:root\[data-picture\] \.tl-covers::after \{([^}]*)\}/);
+    expect(rule).not.toBeNull();
+    expect(rule![1]).toContain('content: none');
+    // A pattern keeps its fades: the column there is ink.
+    for (const sel of ['.tl::after {', '.tl-jump-pair::before {', '.tl-covers::after {']) expect(css).toContain(sel);
+  });
 });

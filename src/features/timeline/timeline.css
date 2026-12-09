@@ -3405,6 +3405,16 @@ button:hover > .row-caret {
     visibility 0s;
 }
 
+/* Over a picture (Backdrop.tsx `usePictureMark`) no ink is laid above the dock: the column there carries the
+   picture (art/ground.ts GROUND_IMAGE_DEPTH), and the sheet's flat ink stood over it as a dark box with
+   straight sides, "Jump to latest" in its middle (the owner, 9 Dec). The words pass behind the pane's frosted
+   upper part instead, and the pill is glass of its own. Gone as pseudo-elements, not hidden: no layer stays. */
+:root[data-picture] .tl::after,
+:root[data-picture] .tl-jump-pair::before,
+:root[data-picture] .tl-covers::after {
+  content: none;
+}
+
 /* Whole lines at the fades (whole-edges.ts): at rest a line a fade would cut is covered whole, under the bar
    down to its lower edge, above the dock from its upper edge, with a dissolve that fits the gap to the next
    line. The fades above never change. Each cover is a layer of its own, a pseudo-element of a box with no
