@@ -210,22 +210,30 @@ export function capReached(limits: RateLimit[] | undefined, cap: AccountCap | un
 }
 
 /**
- * How long background work may hold a move off an account past its cap. A cap is the person's own
- * limit: after this, what still runs stops there as at a plan limit and the chat moves. Without it a
- * chat whose sub-agents kept reporting never rested, and on 7 Dec 2026 one ran an account set to 90%
- * up to 99%. One minute since 10 Dec: five, at the pace of eight sub-agents (about 2.4 points of a
- * 5-hour window a minute), was twelve points past the cap.
+ * How long background work that uses no quota (a young command, a wake-up due) may hold a move off an
+ * account past its cap; after it what still runs stops there as at a plan limit and the chat moves.
+ * Without it a chat whose sub-agents kept reporting never rested, and on 7 Dec 2026 one ran an account
+ * set to 90% up to 99%. Sub-agents and workflows, which work on the account's quota, get none since
+ * 10 Dec (`App.moveOffCap`): the owner asked for a cap that is never passed, and at the pace of eight
+ * sub-agents (about 2.4 points of a 5-hour window a minute) every minute of grace was points past it.
  */
 export const CAP_GRACE_MS = 60_000;
 
 /**
  * How long a running turn goes on past its account's cap once a reading shows it, before it is ended
- * there as at a plan limit (`App.capInTurn`): long enough for the step under way to land, short enough
- * that a turn with a crew of sub-agents does not run on for points. On 10 Dec 2026 two chats with six
- * and eight sub-agents took Max3, set to 50%, from 0 to 100% of its 5-hour window in half an hour: the cap
- * was looked at only before a message and at a turn's end, and neither turn ended.
+ * there as at a plan limit (`App.capInTurn`): none. On 10 Dec 2026 two chats with six and eight
+ * sub-agents took Max3, set to 50%, from 0 to 100% of its 5-hour window in half an hour: the cap was
+ * looked at only before a message and at a turn's end, and neither turn ended.
  */
-export const CAP_TURN_GRACE_MS = 15_000;
+export const CAP_TURN_GRACE_MS = 0;
+
+/**
+ * A turn that begins on an account already past its cap (a message, the queue, a wake of the agent's
+ * own, a report) is ended this long after its start: by then the agent has read what began it, so the
+ * message is the turn's refused one and goes on with the next account (cut before it was read, it went
+ * back to the queue instead). A few seconds of a turn, against a whole turn past the cap.
+ */
+export const CAP_START_MS = 3_000;
 
 /** The window a step stopped at a cap names ("90% weekly limit", "Weekly · Fable"), as `limitTitle` words it. */
 export function capStopWindow(r: CapReached): string {

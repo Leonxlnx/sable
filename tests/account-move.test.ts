@@ -364,21 +364,22 @@ describe('moving a chat to another account', () => {
     expect(rt.meta.usage.contextTokens).toBeLessThan(740_000);
   });
 
-  it('a big chat past its cap compacts there (it can still run a turn), then moves with the cap line', { timeout: 15_000 }, async () => {
+  it('a big chat past its cap runs nothing there, not even a compaction: it moves with a summary and the cap line', { timeout: 15_000 }, async () => {
     const { app, home, log } = start();
     const studio = await demoAccount(app, 'Studio', 'near');
     const work = await demoAccount(app, 'Work', 'light');
     const rt = await bigChat(app, home, studio.id);
     log.sent.length = 0;
-    // Studio's weekly is at 74%: a 70% cap is reached; the next message moves the chat first.
+    // Studio's weekly is at 74%: a 70% cap is reached; the next message moves the chat first (10 Dec: a cap
+    // is never run past, so the compaction that would have run on Studio does not).
     await app.call('app.setSettings', { patch: { accountCaps: { [`demo:${studio.id}`]: { weekly: 70 } } } });
     await app.call('session.send', { sessionId: rt.id, text: 'hello again' });
     expect(rt.meta.accountId).toBe(work.id);
-    expect(log.sent[0]).toEqual({ text: '/compact', home: studio.dir });
-    await until(() => log.sent.length === 2, 'the message under Work');
-    expect(log.sent[1].home).toBe(work.dir);
-    expect(log.sent[1].text).toContain('<system-reminder>\nThis conversation moved');
-    expect(infoLines(rt.items).find((n) => n.text.startsWith('Moved to Work'))!.text).toMatch(/^Moved to Work: Studio reached its 70% cap · context 740k → \d+k$/);
+    await until(() => log.sent.length === 1, 'the message under Work');
+    expect(log.sent.filter((s) => s.home === studio.dir)).toEqual([]);
+    expect(log.sent[0].home).toBe(work.dir);
+    expect(log.sent[0].text).toContain('hello again');
+    expect(infoLines(rt.items).find((n) => n.text.startsWith('Moved to Work'))).toMatchObject({ text: 'Moved to Work: Studio reached its 70% cap', detail: 'With a summary of the conversation so far' });
   });
 
   it('a new conversation with a summary empties the ring until its first turn', async () => {

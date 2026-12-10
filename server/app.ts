@@ -68,7 +68,7 @@ import { chatRecord } from './core/state-recovery';
 import { DiskCache } from './core/cache';
 import { amended, isGuess } from './core/caps-guess';
 import { isLight, recentStart, RECENT_TURNS, sessionPatchForJson, SNAPSHOT_THRESHOLD, snapshotEnd, snapshotPage } from './core/trim';
-import { BACKGROUND_LIMIT_SETTLE_MS, backgroundLimitDue, CAP_GRACE_MS, CAP_TURN_GRACE_MS, capReached, capReason, capStopWindow, creditsKey, decideAtLimit, dueResets, hasCap, heldMove, limitStoppedAgents, nextResetAlert, readingShowsRoom, RETURN_AT_START_MS, RETURN_RECHECK_MS, returnRetryMs, returnsAtStart, returnTarget, runningOnCredits } from './core/limit-policy';
+import { BACKGROUND_LIMIT_SETTLE_MS, backgroundLimitDue, CAP_GRACE_MS, CAP_START_MS, CAP_TURN_GRACE_MS, capReached, capReason, capStopWindow, creditsKey, decideAtLimit, dueResets, hasCap, heldMove, limitStoppedAgents, nextResetAlert, readingShowsRoom, RETURN_AT_START_MS, RETURN_RECHECK_MS, returnRetryMs, returnsAtStart, returnTarget, runningOnCredits } from './core/limit-policy';
 import { rankAccount } from '../shared/use-first';
 import { defaultChatsRoot, makeChatFolder, removeEmptyChatFolder } from './core/chats';
 import { speedFor, startSpeedFor } from '../shared/speed';
@@ -99,7 +99,7 @@ import { DISK_AGENT_ONLY, diskAgent, diskBrief, runDiskTool } from './services/d
 import { parseUntil, runCheck, UntilLoops } from './core/until';
 import { ChatTitles, type TitleModel, type TitleOwner, type TitlePrompt } from './core/titles';
 import { Lanes, LaneUnavailable, worktreesRoot } from './core/lanes';
-import { backgroundAgentName, isAllModelsWeekly } from './core/limit-policy';
+import { backgroundAgentName, isAllModelsWeekly, type CapReached } from './core/limit-policy';
 import { isSessionWindow, matchesWindowModel, windowForModel, windowModel } from '../shared/limit-windows';
 import { mergeWindows } from './services/limits';
 import { workOf, WAKE_DELIVERY_GRACE_MS, type ChatWork } from './core/work';
@@ -226,6 +226,8 @@ interface MoveOptions {
    * (a command, a wake-up) is named to the agent on the next account.
    */
   capStop?: { window: string; resetsAt?: number };
+  /** A move a cap the person set decided (a cap card, `capCards`): it goes whatever "continue at a limit" says. */
+  cap?: boolean;
 }
 
 /** A message's words and pictures as a send or a queue edit takes them: words a string, pictures a list or nothing. */
@@ -259,6 +261,8 @@ export interface AppOptions {
   capGraceMs?: number;
   /** Tests: how long a running turn goes on past its account's cap before it is ended there (`CAP_TURN_GRACE_MS`). */
   capTurnGraceMs?: number;
+  /** Tests: how long after its start a turn begun on an account past its cap is ended (`CAP_START_MS`). */
+  capStartMs?: number;
   /** Tests: when the returns chats still owe are looked at after a start (`RETURN_AT_START_MS`). */
   returnAtStartMs?: { first: number; gap: number };
   /** Tests: how tracked work's processes are looked at (`core/track.ts`; default: the system's own answers). */
@@ -390,8 +394,14 @@ export class App {
   private backgroundLimitMs?: { settle: number; max: number };
   private capGraceMs: number;
   private capTurnGraceMs: number;
+  private capStartMs: number;
   /** Per chat whose running turn is past its account's cap: the timer that ends the turn there (`capInTurn`). */
   private capCuts = new Map<string, NodeJS.Timeout>();
+  /**
+   * Limit cards a cap wrote (`cutAtCap`, `capStopHere`): decided as a cap move is, whatever "continue at
+   * a limit" says (a cap is the person's "up to here, then the next account") and in the person's order.
+   */
+  private capCards = new Set<string>();
   /**
    * Per chat past its account's cap whose move background work holds: since when (per account and
    * window), and the timer that looks again once the grace is over (`moveOffCap`).
@@ -639,6 +649,7 @@ export class App {
     this.backgroundLimitMs = opts.backgroundLimitMs;
     this.capGraceMs = opts.capGraceMs ?? CAP_GRACE_MS;
     this.capTurnGraceMs = opts.capTurnGraceMs ?? CAP_TURN_GRACE_MS;
+    this.capStartMs = opts.capStartMs ?? CAP_START_MS;
     this.store = new Store(opts.home, (session, id) => this.sessions.get(session)?.get(id));
     this.tracker = new WorkTracker({ session: id => this.sessions.get(id), log: (...args) => this.log(...args) }, opts.trackProbe);
     this.self = new SelfControl({
@@ -2076,6 +2087,8 @@ export class App {
       if (this.compacting.has(r.id)) return;
       this.until.turnStarted(r);
       this.spare.turnStarted(r);
+      // No turn runs on an account past the cap the person set, whatever began it (`capInTurn`).
+      void this.capInTurn(r, this.capStartMs).catch((err) => this.log('cap check at a turn start failed', (err as Error).message));
     };
     return rt;
   }
@@ -2394,6 +2407,9 @@ export class App {
         return this.deferSend(rt, text, attachments, ctx, extra);
       }
       await this.checkCap(rt);
+      // A cap is never run past: with no account under its own cap the message does not go out at all
+      // (its words go back to the field with why), rather than begin a turn that is ended at the cap.
+      await this.refuseAtCap(rt);
     }
     still(ctx);
     // Stop or Close during lane validation or the cap check leaves the message with its sender's guard.
@@ -3615,6 +3631,9 @@ export class App {
     const name = this.accountLabel(provider, from);
     if (!next) {
       this.releaseCapHold(rt);
+      // A cap is never run past: with no account under its cap, agents still working stop at it here and
+      // the chat waits on the card, as at a plan limit with no account to go on with. Commands use no quota.
+      if (this.workOf(rt, true).agents > 0) return this.capStopHere(rt, from, reached);
       const key = `${rt.id}:${from}:${reached.kind}:${reached.resetsAt ?? ''}`;
       if (this.capWarned.has(key)) return;
       this.capWarned.add(key);
@@ -3632,7 +3651,9 @@ export class App {
       const key = `${from}:${reached.kind}:${reached.resetsAt ?? ''}`;
       const held = this.capHeld.get(rt.id);
       const since = held?.key === key ? held.since : Date.now();
-      const left = since + this.capGraceMs - Date.now();
+      // Sub-agents and workflows work on the account's quota: none of it past the cap. A command or a
+      // wake-up due uses none (a wake is a turn, ended at the cap by itself): it keeps the grace.
+      const left = since + (work.agents > 0 ? 0 : this.capGraceMs) - Date.now();
       if (left > 0) {
         if (held?.key !== key || !held.timer) {
           clearTimeout(held?.timer);
@@ -3707,28 +3728,50 @@ export class App {
   /**
    * A turn running past the cap the person set for its account (the owner, 10 Dec 2026: two chats with
    * six and eight sub-agents in one long turn each took Max3, set to 50%, from 0 to 100% of its 5-hour
-   * window in half an hour; the cap was looked at only before a message and at a turn's end). After a
-   * short grace the turn is ended there as at a plan limit: a limit card names the cap and the turn is
-   * stopped, and its end decides as a refused turn's does (`afterTurn` → `onLimitHit`): what still runs
-   * stops at the cap, the chat moves to the next account under its own cap and carries on by itself with
-   * Sable's hidden continuation. Only when another account takes the chat: with none the turn runs on,
-   * and its end says once that no account is under its cap (`moveOffCap`).
+   * window in half an hour; the cap was looked at only before a message and at a turn's end). The turn
+   * is ended there as at a plan limit: a limit card names the cap and the turn is stopped, and its end
+   * decides as a refused turn's does (`afterTurn` → `onLimitHit`): what still runs stops at the cap, and
+   * the chat moves to the next account under its own cap and carries on by itself there, or, with none,
+   * waits on the card (Continue at reset, another account, or a cap the person raises). A cap is never
+   * run past: looked at with every reading during a turn (at once) and at every turn's start (`graceMs`
+   * `capStartMs`, so the agent has read what began the turn).
    */
-  private async capInTurn(rt: SessionRuntime) {
+  private async capInTurn(rt: SessionRuntime, graceMs = this.capTurnGraceMs) {
     if (this.capCuts.has(rt.id)) return;
     const from = rt.meta.accountId ?? DEFAULT_ACCOUNT;
     const reached = await this.capNow(rt, from);
     if (!reached || !this.cuttable(rt, from) || this.capCuts.has(rt.id)) return;
-    const next = await this.nextAccount(rt.meta.provider, from, { rt }).catch(() => undefined);
-    if (!next || !this.cuttable(rt, from) || this.capCuts.has(rt.id)) return;
     const stops = this.stopsOf(rt);
     const turn = rt.turnStartedAt;
     const timer = setTimeout(() => {
       if (this.capCuts.get(rt.id) === timer) this.capCuts.delete(rt.id);
       void this.cutAtCap(rt, from, stops, turn).catch((err) => this.log('cap cut failed', (err as Error).message));
-    }, this.capTurnGraceMs);
+    }, graceMs);
     timer.unref?.();
     this.capCuts.set(rt.id, timer);
+  }
+
+  /** A message to a chat whose account is past its cap while no other account is under its own: refused, with why and what lifts it. */
+  private async refuseAtCap(rt: SessionRuntime) {
+    const provider = rt.meta.provider;
+    const from = rt.meta.accountId ?? DEFAULT_ACCOUNT;
+    const reached = await this.capNow(rt, from);
+    if (!reached) return;
+    if (await this.nextAccount(provider, from, { rt }).catch(() => undefined)) return;
+    const when = reached.resetsAt && reached.resetsAt > Date.now() ? ` It resets ${new Date(reached.resetsAt).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}.` : '';
+    throw new Error(`${capReason(this.accountLabel(provider, from), reached)} and no other account is under its cap, so nothing was sent.${when} Raise a cap in Settings › Accounts to go on now.`);
+  }
+
+  /** Background work past the cap with no account under its own: one card, and it stops as at a plan limit (`onLimitHit`). */
+  private async capStopHere(rt: SessionRuntime, from: string, reached: CapReached) {
+    if (rt.turnActive || this.limitPending(rt) || this.moving.has(rt.id) || this.switching.has(rt.id)) return;
+    if (rt.items.some((i) => i.type === 'notice' && !!i.limit && !i.limit.provider && !i.limit.continuedWith && !i.parentId)) return;
+    const name = this.accountLabel(rt.meta.provider, from);
+    this.log(`cap: stopping background work past ${name}'s ${capStopWindow(reached)}`);
+    const card = rt.add<NoticeItem>({ type: 'notice', variant: 'info', text: capReason(name, reached), limit: { origin: 'background', window: capStopWindow(reached), ...(reached.resetsAt ? { resetsAt: reached.resetsAt } : {}) } });
+    this.capCards.add(card.id);
+    this.refusalQueues.set(rt, card.id);
+    await this.onLimitHit(rt, card);
   }
 
   private async cutAtCap(rt: SessionRuntime, from: string, stops: number, turn: number | undefined) {
@@ -3739,7 +3782,11 @@ export class App {
     if (!reached || !same()) return;
     const name = this.accountLabel(rt.meta.provider, from);
     this.log(`cap: ending a turn past ${name}'s ${capStopWindow(reached)}`);
-    rt.add<NoticeItem>({ type: 'notice', variant: 'info', text: capReason(name, reached), limit: { window: capStopWindow(reached), ...(reached.resetsAt ? { resetsAt: reached.resetsAt } : {}) } });
+    const card = rt.add<NoticeItem>({ type: 'notice', variant: 'info', text: capReason(name, reached), limit: { window: capStopWindow(reached), ...(reached.resetsAt ? { resetsAt: reached.resetsAt } : {}) } });
+    this.capCards.add(card.id);
+    // What waits in the queue goes after the card's decision, as at a plan limit: on the next account
+    // behind the carry-on, never first on its own (it moved the chat and left the cut turn's work behind).
+    this.refusalQueues.set(rt, card.id);
     await rt.handle?.interrupt();
   }
 
@@ -3887,7 +3934,9 @@ export class App {
     const previous = this.autoContinued.get(rt);
     const chain = previous && previous.user === user ? previous : { user, accounts: new Set<string>() };
     const tried = chain.accounts;
-    const selection = await this.nextAccount(provider, accountId, { rt, refusedModel: refusedModel ?? wakeModel, wakeModel, except: tried }).catch((err: Error) => {
+    // A card a cap wrote moves as a cap move does: in the person's order, whatever "continue at a limit" says.
+    const byCap = this.capCards.has(notice.id) || undefined;
+    const selection = await this.nextAccount(provider, accountId, { rt, refusedModel: refusedModel ?? wakeModel, wakeModel, except: tried, byCap }).catch((err: Error) => {
       this.log('could not check alternative accounts', err.message);
       return null;
     });
@@ -3895,12 +3944,12 @@ export class App {
     // An unavailable reading still permits a reset wait. Only a completed selection can report no room.
     const next = selection ?? undefined;
     // The other accounts that take the refused model now, in the same order: the card's menu.
-    const others = next ? await this.nextAccounts(provider, accountId, { rt, refusedModel: refusedModel ?? wakeModel, wakeModel, except: new Set([...tried, next]) }).catch(() => []) : [];
+    const others = next ? await this.nextAccounts(provider, accountId, { rt, refusedModel: refusedModel ?? wakeModel, wakeModel, except: new Set([...tried, next]), byCap }).catch(() => []) : [];
     if (!open()) return;
     const limit = { ...notice.limit, provider: selection === null ? undefined : provider, accountId, resetsAt: notice.limit?.resetsAt ?? full?.resetsAt, window: window ?? full?.label, next, others: others.length ? others : undefined };
     // A refused turn was not carried by credits, so only the next account or the notice remain.
     const settings = this.store.state.settings;
-    const moves = decideAtLimit({ creditsAllowed: false, creditsAvailable: false, continueAtLimit: !!settings.continueAtLimit, next }) === 'next' && !!next;
+    const moves = decideAtLimit({ creditsAllowed: false, creditsAvailable: false, continueAtLimit: !!settings.continueAtLimit || !!byCap, next }) === 'next' && !!next;
     // Moving by itself: the notice never offers the button for it, not even for a frame.
     const willMove = !stopped() && !spare && moves && !rt.turnActive;
     rt.patch<NoticeItem>(notice.id, { limit: willMove ? { ...limit, moving: true } : limit });
@@ -3936,14 +3985,14 @@ export class App {
           if (prior) await prior.catch(() => {});
           if (rt.turnActive && !stopped()) this.deferredLimits.set(rt, { card: notice.id, stops });
           if (stopped() || rt.turnActive || this.moving.has(rt.id) || !this.openLimit(rt, notice.id) || !open()) return;
-          if (!this.store.state.settings.continueAtLimit) {
+          if (!this.store.state.settings.continueAtLimit && !byCap) {
             if (this.store.state.settings.continueAtReset) this.spare.atReset(rt, notice.id);
             return;
           }
           try {
             // Where it goes back and where new chats start meanwhile: written only for a move that
             // happens, before the refused message goes out again there (D5).
-            await this.switchAccount(rt, next, { retry: true, refusalId: notice.id, automatic: true, limitReturn: { at: full?.resetsAt ?? limit.resetsAt, models: [refusedModel, wakeModel] } });
+            await this.switchAccount(rt, next, { retry: true, refusalId: notice.id, automatic: true, cap: byCap, limitReturn: { at: full?.resetsAt ?? limit.resetsAt, models: [refusedModel, wakeModel] } });
             moved = true;
           } catch (err) {
             this.autoMoveFailed(rt, err, `Could not continue with ${this.accountLabel(provider, next)}`);
@@ -5571,6 +5620,8 @@ export class App {
     const known = await this.knownLimits(provider).catch(() => new Map<string, { limits?: RateLimit[] }>());
     const model = effectiveModel(rt.meta.model || undefined, rt.caps?.models, this.store.state.settings.defaultModels[provider]);
     if (atCap(known.get(accountId)?.limits, Date.now(), model)) return false;
+    // Past the cap the person set it runs nothing either (a compaction before a move included): the chat goes on from a summary.
+    if (capReached(known.get(accountId)?.limits, this.capOf(provider, accountId), model)) return false;
     return !runningOnCredits(this.limitsMeta.get(accountKey(provider, accountId)));
   }
 
@@ -5595,6 +5646,9 @@ export class App {
     if (!limits?.length) return undefined;
     // A full window of every model (the 5-hour one, the week of all models) leaves nothing to run.
     if (limits.some((l) => !(l.resetsAt && l.resetsAt <= now) && !windowModel(l) && l.percent >= 100)) return undefined;
+    // Nor does a cap the person set that the 5-hour window or the week has reached (a model's own week is this saving's case).
+    const capped = capReached(limits, this.capOf(provider, accountId), undefined, now);
+    if (capped && capped.kind !== 'model') return undefined;
     // Only when the reading shows the chat's own model held by a week of its own: nothing else is this saving's case.
     const chat = effectiveModel(rt.meta.model || undefined, rt.caps?.models ?? [...models], this.store.state.settings.defaultModels[provider]);
     if (!chat || !limits.some((l) => !(l.resetsAt && l.resetsAt <= now) && !!windowModel(l) && l.percent >= 100 && windowForModel(l, chat))) return undefined;
@@ -5800,7 +5854,7 @@ export class App {
     const { stops } = attempt;
     const live = () => {
       attempt.live();
-      if (opts.automatic && !this.store.state.settings.continueAtLimit) throw new NotNow('Automatic continuation was turned off.');
+      if (opts.automatic && !opts.cap && !this.store.state.settings.continueAtLimit) throw new NotNow('Automatic continuation was turned off.');
       if (opts.automatic && !opts.retry && this.store.state.settings.creditsAtLimit?.[creditsKey(provider, fromId)]) throw new NotNow('Credits are now allowed on this account.');
       if (opts.waits && (rt.meta.accountId ?? DEFAULT_ACCOUNT) === fromId && this.limitPending(rt)) throw new NotNow('The move waits for the plan limit decision.');
     };

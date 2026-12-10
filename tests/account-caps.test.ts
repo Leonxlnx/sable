@@ -157,7 +157,7 @@ describe('caps: moving a session', () => {
     expect(rt.meta.movedFrom).toBe(studio.id);
   });
 
-  it('moves when a turn ends past the cap, never during it, and a queued message goes out under the new account', { timeout: 20_000 }, async () => {
+  it('ends a turn that runs past the cap there, moves, and a queued message goes out under the new account', { timeout: 20_000 }, async () => {
     const { app, home } = start(0.2);
     const studio = await demoAccount(app, 'Studio', 'light');
     const work = await demoAccount(app, 'Work', 'light');
@@ -166,21 +166,20 @@ describe('caps: moving a session', () => {
     const rt = app.runtime(snap.session.id);
     await app.call('session.send', { sessionId: rt.id, text: 'hi' });
     await until(() => rt.turnActive, 'turn running');
-    // The limits climb past the cap while the turn runs (the ticker or the turn's own report).
-    await setProfile(app, studio, 'Studio', 'near');
     const queued = await app.call('session.send', { sessionId: rt.id, text: 'hi then' });
     expect(queued.queued).toBe(true);
-    expect(rt.meta.accountId).toBe(studio.id);
-    await until(() => rt.meta.accountId === work.id, 'move at the turn end', 10_000);
-    expect(notices(rt.items).some((n) => n.text === 'Moved to Work: Studio reached its 70% cap')).toBe(true);
-    // The queued message went out after the move.
-    await until(() => !rt.turnActive && rt.meta.status === 'idle' && rt.items.filter((i) => i.type === 'user').length === 2, 'queued message sent', 10_000);
-    const moved = rt.items.findIndex((i) => i.type === 'notice' && i.text.startsWith('Moved to Work'));
-    const second = rt.items.findLastIndex((i) => i.type === 'user');
-    expect(moved).toBeLessThan(second);
+    // The limits climb past the cap while the turn runs (the turn's own report): it ends there (10 Dec).
+    await setProfile(app, studio, 'Studio', 'near');
+    await until(() => rt.meta.accountId === work.id, 'move at the cap', 10_000);
+    await until(() => !!notices(rt.items).find((n) => n.limit)?.limit?.continuedWith, 'carried on under Work', 10_000);
+    const card = notices(rt.items).find((n) => n.limit);
+    expect(card).toMatchObject({ text: 'Studio reached its 70% cap', limit: { window: '70% weekly limit', continuedWith: work.id } });
+    // The queued message went out after the move, under Work.
+    await until(() => !rt.turnActive && rt.meta.status === 'idle' && rt.queue.length === 0 && rt.items.some((i) => i.type === 'user' && i.text === 'hi then' && i.state !== 'queued'), 'queued message sent', 10_000);
+    expect(rt.items.findIndex((i) => i === card)).toBeLessThan(rt.items.findLastIndex((i) => i.type === 'user' && i.text === 'hi then'));
   });
 
-  it('stays when no account is under its cap, and says so once', { timeout: 20_000 }, async () => {
+  it('refuses a message when no account is under its cap, and says why', { timeout: 20_000 }, async () => {
     const { app, home } = start();
     const studio = await demoAccount(app, 'Studio', 'near');
     const work = await demoAccount(app, 'Work', 'near');
@@ -190,14 +189,11 @@ describe('caps: moving a session', () => {
     const snap = await app.call('session.create', { provider: 'demo', cwd: path.join(home, 'p'), accountId: studio.id });
     const rt = app.runtime(snap.session.id);
     expect(notices(rt.items)).toHaveLength(0);
-    await app.call('session.send', { sessionId: rt.id, text: 'hi' });
-    await until(() => answered(rt.items) && rt.meta.status === 'idle', 'answer');
-    await app.call('session.send', { sessionId: rt.id, text: 'hi again' });
-    await until(() => rt.meta.status === 'idle' && rt.items.filter((i) => i.type === 'text').length >= 2, 'second answer');
+    // A cap is never run past (10 Dec): the words go back to the field with why, nothing reaches the agent.
+    await expect(app.call('session.send', { sessionId: rt.id, text: 'hi' })).rejects.toThrow(/^Studio reached its 70% cap and no other account is under its cap, so nothing was sent\. It resets .+ Raise a cap in Settings › Accounts to go on now\.$/);
+    expect(rt.items.filter((i) => i.type === 'user')).toHaveLength(0);
+    expect(rt.turnActive).toBe(false);
     expect(rt.meta.accountId).toBe(studio.id);
-    const said = notices(rt.items).filter((n) => n.text === 'Studio reached its 70% cap');
-    expect(said).toHaveLength(1);
-    expect(said[0].detail).toMatch(/No other account is under its cap/);
   });
 
   it('does nothing with caps off, however high the usage', { timeout: 20_000 }, async () => {

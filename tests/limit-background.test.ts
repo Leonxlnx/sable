@@ -147,8 +147,10 @@ const hit = (i: number) => ({ stepId: `toolu_${i}`, window: '5-hour limit', rese
 describe('background agents past a cap the person set', { timeout: 20_000 }, () => {
   // 7 Dec 2026: a chat on Ultra1, set to "use up to 90%", ran to 99%. Every turn after the cap was
   // begun by a sub-agent's report, and the agents still running held the move at each turn's end.
-  it('waits a short grace for them, then stops them at the cap, moves, and tells the agent on the next account', async () => {
-    const h = start({ capGraceMs: 1500 });
+  it('stops them at the cap as soon as a reading shows it, moves, and tells the agent on the next account', async () => {
+    // 10 Dec 2026: agents work on the account's quota, so past a cap they get no grace (it was five minutes,
+    // then one), and no message of the person's is needed for the move.
+    const h = start({ capGraceMs: 60_000 });
     const max3 = await demoAccount(h.app, 'Max3', 'light');
     const ultra3 = await demoAccount(h.app, 'Ultra3', 'light');
     await h.app.call('provider.limits', { provider: 'demo', force: true });
@@ -160,17 +162,10 @@ describe('background agents past a cap the person set', { timeout: 20_000 }, () 
     rt.add<UserItem>({ type: 'user', text: 'audit two parts in the background', state: 'sent' });
     for (let i = 1; i <= 2; i++) rt.add<ToolItem>(agentStep(i));
     expect(rt.meta.background).toBe(2);
-    // Max3's week climbs past the cap while they work (74% against 70%).
-    await setProfile(h.app, max3, 'Max3', 'near');
     h.sent.length = 0;
-    // Within the grace the agents hold the move: the next message still goes out on Max3.
-    await h.app.call('session.send', { sessionId: rt.id, text: 'how far are they?' });
-    await until(() => rt.meta.status === 'idle' && h.sent.length === 1, 'the answer on Max3');
-    expect(h.sent[0].account).toBe(max3.id);
-    expect(rt.meta.accountId).toBe(max3.id);
-    expect(rt.meta.background).toBe(2);
-    // The grace is over: they stop at the cap, the chat moves, and the agent hears of them there.
-    await until(() => rt.meta.accountId === ultra3.id, 'the move after the grace', 8000);
+    // Max3's week climbs past the cap while they work (74% against 70%): even with a command's grace of a minute, agents stop at once.
+    await setProfile(h.app, max3, 'Max3', 'near');
+    await until(() => rt.meta.accountId === ultra3.id, 'the move at the cap', 8000);
     expect(notices(rt.items).some((n) => n.text === 'Moved to Ultra3: Max3 reached its 70% cap')).toBe(true);
     expect(rt.meta.background).toBe(0);
     for (const id of ['toolu_1', 'toolu_2']) expect(rt.get<ToolItem>(id)!.result!.agent).toMatchObject({ background: 'stopped', limit: { window: '70% weekly limit' } });
@@ -179,7 +174,7 @@ describe('background agents past a cap the person set', { timeout: 20_000 }, () 
     const told = h.sent.find((s) => s.account === ultra3.id)!.text;
     for (let i = 1; i <= 2; i++) expect(told).toContain(`Audit part ${i}`);
     // Nothing more went out on the account past its cap.
-    expect(h.sent.filter((s) => s.account === max3.id)).toHaveLength(1);
+    expect(h.sent.filter((s) => s.account === max3.id)).toEqual([]);
   });
 });
 

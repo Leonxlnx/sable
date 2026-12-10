@@ -1453,7 +1453,7 @@ describe('the account that refused Fable', () => {
 });
 
 describe('a move Sable makes by itself waits for work in the background (D1, E3)', { timeout: 20_000 }, () => {
-  it.each(['return', 'cap'])('the night run holds a %s on B through both the fresh and resumed agent', async reason => {
+  it.each(['return', 'cap'])('the night run holds a %s on B through both the fresh and resumed agent (a cap: stops them at once, 10 Dec)', async reason => {
     const h = start();
     const { studio: a, work: b } = await twoAccounts(h);
     const rt = await chat(h, a.id, { tokens: 453000 });
@@ -1474,6 +1474,12 @@ describe('a move Sable makes by itself waits for work in the background (D1, E3)
     rt.endTurn();
     const check = () => reason === 'return' ? h.app.returnAfterLimit(rt) : internals(h.app).checkCap(rt);
     await check();
+    if (reason === 'cap') {
+      // Agents work on B's quota: past its cap they get no grace. They stop at the cap and the chat moves at once.
+      await until(() => !rt.meta.moving && rt.meta.accountId !== b.id, 'the move at the cap');
+      expect(rt.items.filter((i) => i.type === 'tool' && i.id === 'fresh-call').map((i) => (i as ToolItem).result?.agent?.background)).toEqual(['stopped']);
+      return;
+    }
     expect(rt.meta.background).toBe(2);
     rt.stopBackground(i => i.id === 'fresh-call');
     rt.setReportedTasks([{ id: 'resumed', agent: true }]);
@@ -1977,10 +1983,12 @@ describe('after a move', { timeout: 20_000 }, () => {
 });
 
 describe('a move Sable makes by itself that fails (D5)', { timeout: 20_000 }, () => {
-  it.each(['copy', 'missing copy', 'close', 'exit', 'compact', 'compact result', 'open', 'send'] as const)('recovers an automatic %s failure on the old account and retries', async (failure) => {
+  // No compaction among them since 10 Dec: the cap move was the one automatic move that compacted first,
+  // and past a cap nothing runs on the account, not even a compaction (`canRunTurn`).
+  it.each(['copy', 'missing copy', 'close', 'exit', 'open', 'send'] as const)('recovers an automatic %s failure on the old account and retries', async (failure) => {
     const h = start();
     const { studio, work } = await twoAccounts(h, 'near');
-    const rt = await chat(h, studio.id, { tokens: failure.startsWith('compact') ? 740_000 : undefined });
+    const rt = await chat(h, studio.id);
     const dest = h.app.provider('demo', work.id);
     const id = rt.meta.providerSessionId;
     const emitted: string[] = [];
@@ -1995,12 +2003,6 @@ describe('a move Sable makes by itself that fails (D5)', { timeout: 20_000 }, ()
     if (failure === 'missing copy') vi.spyOn(dest, 'adoptConversation').mockResolvedValueOnce(false);
     if (failure === 'close') vi.spyOn(rt.handle!, 'close').mockImplementationOnce(fail);
     if (failure === 'exit') rt.handle!.exited = vi.fn(async () => {}).mockImplementationOnce(fail);
-    if (failure === 'compact') vi.spyOn(rt.handle!, 'send').mockImplementationOnce(fail);
-    if (failure === 'compact result') vi.spyOn(rt.handle!, 'send').mockImplementationOnce(async () => {
-      rt.beginTurn('Compacting');
-      rt.notice('error', 'Could not compact the transcript', 'simulated compact failure');
-      rt.endTurn('simulated compact failure');
-    });
     if (failure === 'open') vi.spyOn(dest, 'open').mockImplementationOnce(async () => {
       rt.notice('error', 'The new process could not start');
       return fail();
@@ -2314,7 +2316,8 @@ describe('the words, pure', () => {
  * on the new account with one hidden message naming what was lost.
  */
 describe('a move Sable makes by itself carries on after it lost work (N17)', { timeout: 20000 }, () => {
-  const resumed = (h: H, account: string) => h.ctl.sent.filter((s) => s.account === account && s.text.startsWith('Check what the lost background work finished'));
+  // The note may travel inside the summary a move past a cap carries (it runs no compaction there).
+  const resumed = (h: H, account: string) => h.ctl.sent.filter((s) => s.account === account && s.text.includes('Check what the lost background work finished'));
 
   it.each(['after this turn', 'cap'] as const)('%s: compacts, moves, loses the command, and the agent hears it on the new account', async (kind) => {
     const h = start();
@@ -2326,7 +2329,9 @@ describe('a move Sable makes by itself carries on after it lost work (N17)', { t
       await internals(h.app).checkCap(rt);
     } else h.app.setSwitchDue(rt, { kind: 'account', accountId: work.id });
     await until(() => rt.meta.accountId === work.id, 'the move');
-    expect(h.ctl.sent.filter((s) => s.account === studio.id).map((s) => s.text)).toContain('/compact');
+    // Past its cap Studio runs nothing, not even the compaction (10 Dec): the chat goes on from a summary.
+    if (kind === 'cap') expect(h.ctl.sent.filter((s) => s.account === studio.id).map((s) => s.text)).not.toContain('/compact');
+    else expect(h.ctl.sent.filter((s) => s.account === studio.id).map((s) => s.text)).toContain('/compact');
     expect(rt.get<ToolItem>(step.id)!.task).toMatchObject({ state: 'lost', why: 'move' });
     await until(() => resumed(h, work.id).length === 1, 'the carry-on on the new account');
     expect(resumed(h, work.id)[0].text).toContain('"Wait for the test and assemble" (command, task b1)');

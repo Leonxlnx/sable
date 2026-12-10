@@ -203,7 +203,9 @@ describe('the compaction deadline bounds the whole move (review wave 8, #11)', (
 });
 
 describe('Stop, a close and a removed phone during a move (review wave 8, #21)', () => {
-  it('Stop while a send compacts before its cap move: the message starts no turn and waits in the queue', { timeout: 15_000 }, async () => {
+  // A send's cap move compacted first until 10 Dec, and a Stop during that compaction left the message in
+  // the queue. Past a cap nothing runs on the account now, not even a compaction: there is nothing to stop.
+  it('a send past its cap moves without compacting there: nothing runs on Studio, the message goes out on Work', { timeout: 15_000 }, async () => {
     const { app, home, ctl } = start();
     ctl.compact = 'gate';
     const studio = await demoAccount(app, 'Studio', 'near');
@@ -211,14 +213,13 @@ describe('Stop, a close and a removed phone during a move (review wave 8, #21)',
     const rt = await chat(app, home, studio.id, 740_000);
     await app.call('app.setSettings', { patch: { accountCaps: { [`demo:${studio.id}`]: { weekly: 70 } } } });
     ctl.sent.length = 0;
-    const sending = app.call('session.send', { sessionId: rt.id, text: 'hello again' });
-    await until(() => !!ctl.release && rt.turnActive, 'compacting');
-    await app.call('session.interrupt', { sessionId: rt.id });
-    await sending;
-    await until(() => rt.meta.accountId === work.id, 'the move');
-    await new Promise((r) => setTimeout(r, 100));
-    expect(ctl.sent.map((s) => s.text)).toEqual(['/compact']);
-    expect(rt.queue.map((q) => q.text)).toEqual(['hello again']);
+    await app.call('session.send', { sessionId: rt.id, text: 'hello again' });
+    expect(rt.meta.accountId).toBe(work.id);
+    await until(() => ctl.sent.length === 1, 'the message on Work');
+    expect(ctl.release).toBeUndefined();
+    expect(ctl.sent.map((s) => s.text)).not.toContain('/compact');
+    expect(ctl.sent[0].text).toContain('hello again');
+    expect(rt.queue).toEqual([]);
   });
 
   it('a message a phone queued during the move is not sent once that phone was removed', async () => {
