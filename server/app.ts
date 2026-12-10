@@ -68,7 +68,7 @@ import { chatRecord } from './core/state-recovery';
 import { DiskCache } from './core/cache';
 import { amended, isGuess } from './core/caps-guess';
 import { isLight, recentStart, RECENT_TURNS, sessionPatchForJson, SNAPSHOT_THRESHOLD, snapshotEnd, snapshotPage } from './core/trim';
-import { BACKGROUND_LIMIT_SETTLE_MS, backgroundLimitDue, CAP_GRACE_MS, capReached, capReason, capStopWindow, creditsKey, decideAtLimit, dueResets, hasCap, heldMove, limitStoppedAgents, nextResetAlert, readingShowsRoom, RETURN_AT_START_MS, RETURN_RECHECK_MS, returnRetryMs, returnsAtStart, returnTarget, runningOnCredits } from './core/limit-policy';
+import { BACKGROUND_LIMIT_SETTLE_MS, backgroundLimitDue, CAP_GRACE_MS, CAP_TURN_GRACE_MS, capReached, capReason, capStopWindow, creditsKey, decideAtLimit, dueResets, hasCap, heldMove, limitStoppedAgents, nextResetAlert, readingShowsRoom, RETURN_AT_START_MS, RETURN_RECHECK_MS, returnRetryMs, returnsAtStart, returnTarget, runningOnCredits } from './core/limit-policy';
 import { rankAccount } from '../shared/use-first';
 import { defaultChatsRoot, makeChatFolder, removeEmptyChatFolder } from './core/chats';
 import { speedFor, startSpeedFor } from '../shared/speed';
@@ -257,6 +257,8 @@ export interface AppOptions {
   backgroundLimitMs?: { settle: number; max: number };
   /** Tests: how long background work may hold a move off an account past its cap (`CAP_GRACE_MS`). */
   capGraceMs?: number;
+  /** Tests: how long a running turn goes on past its account's cap before it is ended there (`CAP_TURN_GRACE_MS`). */
+  capTurnGraceMs?: number;
   /** Tests: when the returns chats still owe are looked at after a start (`RETURN_AT_START_MS`). */
   returnAtStartMs?: { first: number; gap: number };
   /** Tests: how tracked work's processes are looked at (`core/track.ts`; default: the system's own answers). */
@@ -387,6 +389,9 @@ export class App {
   private compactTimeoutMs: number;
   private backgroundLimitMs?: { settle: number; max: number };
   private capGraceMs: number;
+  private capTurnGraceMs: number;
+  /** Per chat whose running turn is past its account's cap: the timer that ends the turn there (`capInTurn`). */
+  private capCuts = new Map<string, NodeJS.Timeout>();
   /**
    * Per chat past its account's cap whose move background work holds: since when (per account and
    * window), and the timer that looks again once the grace is over (`moveOffCap`).
@@ -633,6 +638,7 @@ export class App {
     this.compactTimeoutMs = opts.compactTimeoutMs ?? COMPACT_TIMEOUT_MS;
     this.backgroundLimitMs = opts.backgroundLimitMs;
     this.capGraceMs = opts.capGraceMs ?? CAP_GRACE_MS;
+    this.capTurnGraceMs = opts.capTurnGraceMs ?? CAP_TURN_GRACE_MS;
     this.store = new Store(opts.home, (session, id) => this.sessions.get(session)?.get(id));
     this.tracker = new WorkTracker({ session: id => this.sessions.get(id), log: (...args) => this.log(...args) }, opts.trackProbe);
     this.self = new SelfControl({
@@ -1203,6 +1209,8 @@ export class App {
         this.limitsSeq.set(key, (this.limitsSeq.get(key) ?? 0) + 1);
         this.scheduleResetAlert();
         this.emit({ ...e, accountId });
+        // A cap the person set holds while work runs too, not only between turns (`capWatch`).
+        this.capWatch(e.provider, accountId);
         // After the usage service has recorded the read (it listens to the event above). Past a
         // limit on credits now (a full window, not a flag left from before a reset): a spare turn there stops.
         const now = Date.now();
@@ -3659,6 +3667,83 @@ export class App {
   }
 
   /**
+   * A fresh reading of an account with a cap: the chats on it that work are looked at now, not only
+   * before their next message or at their turn's end. A running turn past the cap is ended there
+   * (`capInTurn`); background work after the turn takes the move with its grace (`checkCap`). A chat
+   * at rest moves before its next message, as before: nobody's idle chat is moved for a reading.
+   */
+  private capWatch(provider: ProviderId, accountId: string) {
+    if (this.disposed || !this.capOf(provider, accountId)) return;
+    for (const rt of this.sessions.values()) {
+      if (rt.meta.provider !== provider || (rt.meta.accountId ?? DEFAULT_ACCOUNT) !== accountId || this.lazy.has(rt.id)) continue;
+      if (rt.turnActive) void this.capInTurn(rt).catch((err) => this.log('cap check in a turn failed', (err as Error).message));
+      else if (this.holdsMove(this.workOf(rt, true))) void this.checkCap(rt);
+    }
+  }
+
+  /** Whether this chat's account is past its cap now, with the limits known (undefined: under it, or no cap). */
+  private async capNow(rt: SessionRuntime, accountId: string) {
+    const cap = this.capOf(rt.meta.provider, accountId);
+    if (!cap) return undefined;
+    return capReached((await this.knownLimits(rt.meta.provider)).get(accountId)?.limits, cap, this.chatModel(rt));
+  }
+
+  /** A running turn on `from` that a cap may end: nothing else is deciding for this chat or ending its turn. */
+  private cuttable(rt: SessionRuntime, from: string): boolean {
+    return (
+      !this.disposed &&
+      this.sessions.get(rt.id) === rt &&
+      rt.turnActive &&
+      !rt.stopRequested &&
+      (rt.meta.accountId ?? DEFAULT_ACCOUNT) === from &&
+      !this.limitPending(rt) &&
+      !this.moving.has(rt.id) &&
+      !this.switching.has(rt.id) &&
+      // A limit card this turn already has (a refusal) decides at the turn's end by itself.
+      !rt.items.some((i) => i.type === 'notice' && !!i.limit && !i.limit.provider && !i.limit.continuedWith && !i.parentId)
+    );
+  }
+
+  /**
+   * A turn running past the cap the person set for its account (the owner, 10 Dec 2026: two chats with
+   * six and eight sub-agents in one long turn each took Max3, set to 50%, from 0 to 100% of its 5-hour
+   * window in half an hour; the cap was looked at only before a message and at a turn's end). After a
+   * short grace the turn is ended there as at a plan limit: a limit card names the cap and the turn is
+   * stopped, and its end decides as a refused turn's does (`afterTurn` → `onLimitHit`): what still runs
+   * stops at the cap, the chat moves to the next account under its own cap and carries on by itself with
+   * Sable's hidden continuation. Only when another account takes the chat: with none the turn runs on,
+   * and its end says once that no account is under its cap (`moveOffCap`).
+   */
+  private async capInTurn(rt: SessionRuntime) {
+    if (this.capCuts.has(rt.id)) return;
+    const from = rt.meta.accountId ?? DEFAULT_ACCOUNT;
+    const reached = await this.capNow(rt, from);
+    if (!reached || !this.cuttable(rt, from) || this.capCuts.has(rt.id)) return;
+    const next = await this.nextAccount(rt.meta.provider, from, { rt }).catch(() => undefined);
+    if (!next || !this.cuttable(rt, from) || this.capCuts.has(rt.id)) return;
+    const stops = this.stopsOf(rt);
+    const turn = rt.turnStartedAt;
+    const timer = setTimeout(() => {
+      if (this.capCuts.get(rt.id) === timer) this.capCuts.delete(rt.id);
+      void this.cutAtCap(rt, from, stops, turn).catch((err) => this.log('cap cut failed', (err as Error).message));
+    }, this.capTurnGraceMs);
+    timer.unref?.();
+    this.capCuts.set(rt.id, timer);
+  }
+
+  private async cutAtCap(rt: SessionRuntime, from: string, stops: number, turn: number | undefined) {
+    const same = () => this.cuttable(rt, from) && this.stopsOf(rt) === stops && rt.turnStartedAt === turn;
+    if (!same()) return;
+    // Read again at the end of the grace: a reset or a cap the person raised meanwhile ends nothing.
+    const reached = await this.capNow(rt, from);
+    if (!reached || !same()) return;
+    const name = this.accountLabel(rt.meta.provider, from);
+    this.log(`cap: ending a turn past ${name}'s ${capStopWindow(reached)}`);
+    rt.add<NoticeItem>({ type: 'notice', variant: 'info', text: capReason(name, reached), limit: { window: capStopWindow(reached), ...(reached.resetsAt ? { resetsAt: reached.resetsAt } : {}) } });
+    await rt.handle?.interrupt();
+  }
+
+  /**
    * A move Sable made by itself did not happen. Refused for now (the chat works: `NotNow`), it is
    * looked at again at the next rest; a removed phone or a closed chat needs nothing. Anything else is
    * said in the chat, once, with why (`text`: what did not happen).
@@ -4261,6 +4346,8 @@ export class App {
     clearTimeout(this.workTimers.get(rt.id));
     this.workTimers.delete(rt.id);
     this.releaseCapHold(rt);
+    clearTimeout(this.capCuts.get(rt.id));
+    this.capCuts.delete(rt.id);
     this.scheduleLossWake(rt);
   }
 
