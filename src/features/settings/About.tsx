@@ -23,8 +23,9 @@ export function About() {
   const custom = customized(useCustom());
   const agentUpdates = useStore((s) => s.agentUpdates);
   const autoAgents = useStore((s) => s.settings.updateAgents !== false);
-  // The switch only where Sable keeps Codex current itself (the desktop app).
-  const keepsCodex = !!agentUpdates?.codex && agentUpdates.codex.status !== 'unsupported';
+  // The switch only where Sable keeps an agent current itself (the desktop app): Codex, and Claude Code where the app ships it.
+  const keeps = (['codex', 'claude'] as const).filter((id) => !!agentUpdates?.[id] && agentUpdates[id]!.status !== 'unsupported');
+  const keepLabel = keeps.length > 1 ? 'Keep agents up to date' : keeps[0] === 'claude' ? 'Keep Claude Code up to date' : 'Keep Codex up to date';
   // Whatever agents the bridge reports, Claude Code and Codex first; any other (OpenCode) only where it is installed.
   const agents: ProviderId[] = [...connectableAgents(providers), ...(Object.keys(providers) as ProviderId[]).filter((id) => !connectableAgents(providers).includes(id) && providers[id]?.installed)];
 
@@ -73,9 +74,9 @@ export function About() {
             </Row>
           );
         })}
-        {keepsCodex && (
-          <Row label="Keep Codex up to date">
-            <Switch label="Keep Codex up to date" checked={autoAgents} onChange={(updateAgents) => setSettings({ updateAgents })} />
+        {keeps.length > 0 && (
+          <Row label={keepLabel}>
+            <Switch label={keepLabel} checked={autoAgents} onChange={(updateAgents) => setSettings({ updateAgents })} />
           </Row>
         )}
       </Card>

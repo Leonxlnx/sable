@@ -153,6 +153,8 @@ function world(over: Partial<AgentUpdateHost> = {}, latestIs = '0.177.4', global
     announce: () => {},
     toast: (t) => toasts.push(t),
     auto: () => true,
+    useOwn: (copy) => useOwnCodex(copy),
+    ownInUse: () => ownCodexInUse(),
     ...over,
   };
   return { host, toasts, fetches, states };

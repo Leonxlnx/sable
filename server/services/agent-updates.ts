@@ -8,6 +8,7 @@ import type { AgentUpdate, ModelInfo, ProviderId } from '../../shared/protocol';
 import { gptName } from '../../shared/model-name';
 import { findProgram } from '../util/which';
 import { CodexProvider } from '../providers/codex';
+import { ClaudeProvider, claudeIn, ownClaudeInUse, useOwnClaude } from '../providers/claude';
 import { ownCodexInUse, resolveCodexCommand, useOwnCodex, vendorIn } from '../providers/codex-rpc';
 import { newer } from './update';
 
@@ -33,6 +34,16 @@ import { newer } from './update';
  * A failed fetch keeps the binary in use and says why; the next try comes in 6 hours. Nothing happens
  * while Sable quits or installs its own update. Dev, standalone and test bridges report
  * `unsupported` and never ask the network (`SABLE_NO_AGENT_UPDATES=1` keeps it so in any run).
+ *
+ * Claude Code the same way (the owner, 21 Dec, after Opus 5.6 and Sonnet 5.6 came out and the app's own
+ * Claude Code 2.1.325 knew neither): the version to beat is the copy the desktop app ships
+ * (SABLE_CLAUDE_BIN), never the person's own `claude`. npm's latest `@anthropic-ai/claude-agent-sdk`
+ * names the Claude Code it carries (`claudeCodeVersion`); its platform package
+ * (`@anthropic-ai/claude-agent-sdk-<platform>-<arch>`, the binary alone, about 370 MB on Windows) is
+ * installed the same way into `<data>/agents/claude/<temp>` and must answer `--version` (run on an
+ * empty config folder: nothing of an account is read) with that version before it becomes
+ * `<data>/agents/claude/<x.y.z>` and every new Claude Code process starts from it (`useOwnClaude`,
+ * `claudeBinary()`). A Sable update that ships a version as new or newer retires the copy.
  */
 
 /** Soon after start, so a newer copy is there before the person opens a Codex chat (fetching it took 31 s on a 0.177.4). */
@@ -54,7 +65,7 @@ export interface Copy {
 }
 
 /** The copies under `root` that are whole (named x.y.z, a native binary in place), newest first. */
-export function copiesIn(root: string): Copy[] {
+export function copiesIn(root: string, exeIn: (prefix: string) => string | null | undefined = vendorIn): Copy[] {
   let names: string[];
   try {
     names = readdirSync(root);
@@ -65,7 +76,7 @@ export function copiesIn(root: string): Copy[] {
   for (const name of names) {
     if (!STRICT_SEMVER.test(name)) continue;
     const prefix = path.join(root, name);
-    const exe = vendorIn(prefix);
+    const exe = exeIn(prefix);
     if (exe) out.push({ version: name, prefix, exe });
   }
   return out.sort((a, b) => (newer(a.version, b.version) ? -1 : newer(b.version, a.version) ? 1 : 0));
@@ -108,12 +119,17 @@ const removeTree = (dir: string) => rm(dir, { recursive: true, force: true, maxR
 export async function fetchCopy(
   root: string,
   version: string,
-  deps: { npm: { node: string; cli: string } | undefined; versionOf: (exe: string) => Promise<string | undefined>; timeoutMs?: number; started?: (temp: string) => void },
+  deps: {
+    npm: { node: string; cli: string } | undefined; versionOf: (exe: string) => Promise<string | undefined>; timeoutMs?: number; started?: (temp: string) => void;
+    /** What npm installs (default `@openai/codex@<version>`), where the binary lies in it, and the agent's name for errors. */
+    spec?: string; exeIn?: (prefix: string) => string | null | undefined; agent?: string;
+  },
 ): Promise<{ ok: true; copy: Copy } | { ok: false; error: string }> {
   if (!STRICT_SEMVER.test(version)) return { ok: false, error: 'npm named no plain version.' };
   if (!deps.npm) return { ok: false, error: 'npm was not found.' };
+  const exeIn = deps.exeIn ?? vendorIn;
   const final = path.join(root, version);
-  const have = copiesIn(root).find((c) => c.version === version);
+  const have = copiesIn(root, exeIn).find((c) => c.version === version);
   if (have) return { ok: true, copy: have };
   const temp = path.join(root, `.tmp-${version}-${randomBytes(4).toString('hex')}`);
   try {
@@ -126,10 +142,10 @@ export async function fetchCopy(
     await removeTree(temp);
     return { ok: false as const, error };
   };
-  const npm = await run(deps.npm.node, [deps.npm.cli, 'install', '--prefix', temp, `${PACKAGE}@${version}`, '--no-audit', '--no-fund', '--ignore-scripts', '--loglevel=error'], deps.timeoutMs ?? FETCH_MS);
+  const npm = await run(deps.npm.node, [deps.npm.cli, 'install', '--prefix', temp, deps.spec ?? `${PACKAGE}@${version}`, '--no-audit', '--no-fund', '--ignore-scripts', '--loglevel=error'], deps.timeoutMs ?? FETCH_MS);
   if (!npm.ok) return fail(failure(npm.output, npm.timedOut));
-  const exe = vendorIn(temp);
-  if (!exe) return fail('The download has no Codex for this computer.');
+  const exe = exeIn(temp);
+  if (!exe) return fail(`The download has no ${deps.agent ?? 'Codex'} for this computer.`);
   if ((await deps.versionOf(exe).catch(() => undefined)) !== version) return fail('The new version did not start.');
   try {
     // A folder of that name that is no whole copy (a crash between npm and here) is ours to replace; a link never is.
@@ -140,7 +156,7 @@ export async function fetchCopy(
   } catch {
     return fail('The new version could not be put in place.');
   }
-  const placed = vendorIn(final);
+  const placed = exeIn(final);
   return placed ? { ok: true, copy: { version, prefix: final, exe: placed } } : fail('The new version could not be put in place.');
 }
 
@@ -150,14 +166,14 @@ export async function fetchCopy(
  * followed or removed, and `rm` removes a link found inside without following it. A folder a running
  * process still holds fails to go and stays for a later look. How many went.
  */
-export async function prune(root: string, inUse: string | undefined, keep = 1, busy?: string): Promise<number> {
+export async function prune(root: string, inUse: string | undefined, keep = 1, busy?: string, exeIn: (prefix: string) => string | null | undefined = vendorIn): Promise<number> {
   let names: string[];
   try {
     names = await readdir(root);
   } catch {
     return 0;
   }
-  const kept = new Set(copiesIn(root).slice(0, keep).map((c) => c.version));
+  const kept = new Set(copiesIn(root, exeIn).slice(0, keep).map((c) => c.version));
   if (inUse) kept.add(inUse);
   let gone = 0;
   for (const name of names) {
@@ -172,20 +188,37 @@ export async function prune(root: string, inUse: string | undefined, keep = 1, b
   return gone;
 }
 
-/** The toast once a copy is in place: the version, and the newest model it brought that the menu lists. */
+/**
+ * The name a model row stands as: its own when it carries a version, else the versioned name its
+ * description leads with (Claude Code's alias rows: 'opus' says "Opus 5.6 · For complex work …").
+ */
+export function shownName(m: ModelInfo): string {
+  if (/\d/.test(m.name)) return gptName(m.name);
+  const head = m.description?.split(' · ')[0]?.trim();
+  return head && /\d/.test(head) && head.length <= 40 ? head : m.name;
+}
+
+/**
+ * The toast once a copy is in place: the version, and the newest model it brought that the menu lists
+ * (a new row, or an alias row that now runs a model it did not: 'opus' from Opus 5.5 to Opus 5.6).
+ */
 export function updatedWords(agent: string, version: string, before: ModelInfo[], after: ModelInfo[]): string {
-  const had = new Set(before.map((m) => m.id));
-  const fresh = after.filter((m) => !had.has(m.id) && m.picker !== false);
+  const had = new Set(before.map(shownName));
+  const fresh = after.filter((m) => !had.has(shownName(m)) && m.picker !== false);
   const lead = fresh.find((m) => m.isDefault) ?? fresh[0];
-  return `${agent} updated to ${version}${lead ? `. ${gptName(lead.name)} is in the model menu.` : '.'}`;
+  return `${agent} updated to ${version}${lead ? `. ${shownName(lead)} is in the model menu.` : '.'}`;
 }
 
 // ── the updater ──
 
 /** What the updater needs of the world, so its rules can be tested without npm, the registry or a CLI. */
 export interface AgentUpdateHost {
-  /** The version of the person's own CLI (never Sable's copy); undefined when there is none. */
+  /** The version new processes start with when Sable has no copy of its own (Codex: the person's own CLI; Claude Code: the copy the app ships); undefined when there is none. */
   globalVersion(): Promise<string | undefined>;
+  /** Records Sable's copy as the one new processes start from (null: back to the other). */
+  useOwn(copy: Copy | null): void;
+  /** Sable's copy new processes start from now, if any. */
+  ownInUse(): { version: string } | null;
   /** npm's latest version of the package. */
   latest(): Promise<string>;
   /** Fetches a copy of `version` (`fetchCopy`). */
@@ -213,14 +246,14 @@ export class AgentUpdater {
     readonly provider: ProviderId,
     private host: AgentUpdateHost,
     private emit: (state: AgentUpdate) => void,
-    private opts: { supported: boolean; root: string; firstMs?: number; everyMs?: number },
+    private opts: { supported: boolean; root: string; firstMs?: number; everyMs?: number; name?: string; exeIn?: (prefix: string) => string | null | undefined },
   ) {
     this.state = { provider, status: opts.supported ? 'idle' : 'unsupported' };
     if (!opts.supported) return;
-    // The newest copy on disk is in use from the first process on (the first look checks it against the person's own CLI).
-    const own = copiesIn(opts.root)[0];
+    // The newest copy on disk is in use from the first process on (the first look checks it against the version it must beat).
+    const own = copiesIn(opts.root, opts.exeIn)[0];
     if (own) {
-      useOwnCodex(own);
+      host.useOwn(own);
       this.state = { ...this.state, current: own.version, source: 'own' };
     }
     this.arm(opts.firstMs ?? FIRST_LOOK_MS);
@@ -271,10 +304,10 @@ export class AgentUpdater {
       this.arm(every);
       return this.state;
     }
-    // The person's own CLI caught up with (or passed) Sable's copy: new processes start from theirs.
-    let own = ownCodexInUse();
+    // The person's own CLI (Claude Code: the app's own copy) caught up with or passed Sable's copy: new processes start from that.
+    let own = this.host.ownInUse();
     if (own && global && !newer(own.version, global)) {
-      useOwnCodex(null);
+      this.host.useOwn(null);
       own = null;
       this.host.announce();
     }
@@ -282,7 +315,7 @@ export class AgentUpdater {
     const checkedAt = Date.now();
     if (current && !newer(latest, current)) {
       this.set({ status: 'idle', current, source: own ? 'own' : 'global', latest: undefined, error: undefined, retryAt: undefined, checkedAt });
-      await prune(this.opts.root, own?.version, 1, this.fetching);
+      await prune(this.opts.root, own?.version, 1, this.fetching, this.opts.exeIn);
       this.arm(every);
       return this.state;
     }
@@ -298,12 +331,12 @@ export class AgentUpdater {
     }
     if (this.disposed || this.host.halted()) return this.state;
     // Recorded as current: new processes start from it; running ones keep theirs until they start again.
-    useOwnCodex(got.copy);
+    this.host.useOwn(got.copy);
     this.set({ status: 'idle', current: got.copy.version, source: 'own', latest: undefined, error: undefined, retryAt: undefined });
     this.host.announce();
     const after = await this.host.models(true).catch(() => [] as ModelInfo[]);
-    this.host.toast(updatedWords('Codex', got.copy.version, models, after));
-    await prune(this.opts.root, got.copy.version, 1);
+    this.host.toast(updatedWords(this.opts.name ?? 'Codex', got.copy.version, models, after));
+    await prune(this.opts.root, got.copy.version, 1, undefined, this.opts.exeIn);
     this.arm(every);
     return this.state;
   }
@@ -323,12 +356,14 @@ function globalPackageVersion(): string | undefined {
   }
 }
 
-export function registerAgentUpdates(app: App, opts: { supported: boolean; root?: string }) {
+export function registerAgentUpdates(app: App, opts: { supported: boolean; root?: string; claudeRoot?: string }) {
   const supported = opts.supported && process.env.SABLE_NO_AGENT_UPDATES !== '1';
   const root = opts.root ?? path.join(app.store.dir, 'agents', 'codex');
   const codex = () => app.agentProviders('codex').filter((p): p is CodexProvider => p instanceof CodexProvider);
   const base = () => app.provider('codex') as CodexProvider;
   const host: AgentUpdateHost = {
+    useOwn: (copy) => useOwnCodex(copy),
+    ownInUse: () => ownCodexInUse(),
     async globalVersion() {
       const fromPackage = globalPackageVersion();
       if (fromPackage) return fromPackage;
@@ -364,13 +399,78 @@ export function registerAgentUpdates(app: App, opts: { supported: boolean; root?
     toast: (text) => app.emit({ type: 'toast', level: 'success', text }),
     auto: () => app.store.state.settings.updateAgents !== false,
   };
-  const updater = new AgentUpdater('codex', host, (state) => app.emit({ type: 'agentUpdate.state', state }), { supported, root });
-  app.agentUpdates = [updater];
+  const updater = new AgentUpdater('codex', host, (state) => app.emit({ type: 'agentUpdate.state', state }), { supported, root, name: 'Codex' });
+  const claude = registerClaudeUpdates(app, { supported, root: opts.claudeRoot ?? path.join(app.store.dir, 'agents', 'claude') });
+  app.agentUpdates = claude ? [updater, claude] : [updater];
   app.register('agentUpdate.run', ({ provider }) => {
     const u = app.agentUpdates?.find((x) => x.provider === provider);
     if (!u) return { provider, status: 'unsupported' } as AgentUpdate;
     return u.run(true);
   });
-  app.onDispose(() => updater.dispose());
+  app.onDispose(() => {
+    updater.dispose();
+    claude?.dispose();
+  });
   return updater;
+}
+
+const CLAUDE_REGISTRY = 'https://registry.npmjs.org/@anthropic-ai%2fclaude-agent-sdk/latest';
+const claudePackage = () => `@anthropic-ai/claude-agent-sdk-${process.platform}-${process.arch}`;
+
+/** `claude --version` of `exe` on an empty config folder (no account's files are read): "2.1.354 (Claude Code)" gives "2.1.354". */
+export async function claudeVersionOf(exe: string, ms = 30_000): Promise<string | undefined> {
+  const { mkdtemp } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const cfg = await mkdtemp(path.join(tmpdir(), 'sable-claude-version-'));
+  try {
+    const out = await new Promise<string | undefined>((resolve) => {
+      execFile(exe, ['--version'], { windowsHide: true, timeout: ms, maxBuffer: 1 << 20, env: { ...process.env, CLAUDE_CONFIG_DIR: cfg, ANTHROPIC_API_KEY: '' } },
+        (err, stdout) => resolve(err ? undefined : String(stdout)));
+    });
+    const v = out?.trim().split(/\s+/)[0];
+    return v && STRICT_SEMVER.test(v) ? v : undefined;
+  } finally {
+    await removeTree(cfg);
+  }
+}
+
+/**
+ * Claude Code kept current (see the header): only where the app ships its own copy (SABLE_CLAUDE_BIN),
+ * for the platform packages npm has (Windows and macOS on x64 and arm64).
+ */
+function registerClaudeUpdates(app: App, opts: { supported: boolean; root: string }): AgentUpdater | undefined {
+  const shipped = process.env.SABLE_CLAUDE_BIN;
+  const supported = opts.supported && !!shipped && existsSync(shipped) && ['win32', 'darwin'].includes(process.platform) && ['x64', 'arm64'].includes(process.arch);
+  let shippedVersion: Promise<string | undefined> | undefined;
+  // npm's latest SDK and the Claude Code it carries, from the last look (what `fetch` installs).
+  let sdkFor = new Map<string, string>();
+  const host: AgentUpdateHost = {
+    useOwn: (copy) => useOwnClaude(copy),
+    ownInUse: () => ownClaudeInUse(),
+    globalVersion: () => (shippedVersion ??= shipped ? claudeVersionOf(shipped) : Promise.resolve(undefined)),
+    async latest() {
+      const res = await fetch(CLAUDE_REGISTRY, { headers: { accept: 'application/json', 'user-agent': 'Sable' }, signal: AbortSignal.timeout(10_000) });
+      if (!res.ok) throw new Error(`npm answered ${res.status}`);
+      const v = (await res.json()) as { version?: unknown; claudeCodeVersion?: unknown };
+      if (typeof v.version !== 'string' || !STRICT_SEMVER.test(v.version) || typeof v.claudeCodeVersion !== 'string') throw new Error('npm gave no version');
+      sdkFor = new Map([[v.claudeCodeVersion, v.version]]);
+      return v.claudeCodeVersion;
+    },
+    fetch: (version, started) => {
+      const sdk = sdkFor.get(version);
+      if (!sdk) return Promise.resolve({ ok: false as const, error: 'npm named no package for it.' });
+      return fetchCopy(opts.root, version, { npm: findNpm(), versionOf: (exe) => claudeVersionOf(exe), started, spec: `${claudePackage()}@${sdk}`, exeIn: claudeIn, agent: 'Claude Code' });
+    },
+    halted: () => app.quitting || !!app.updates?.installing,
+    async models(fresh) {
+      // Accounts with no process read their models with the new binary now; the others when their process starts again.
+      if (fresh) await app.refreshIdleModels('claude', (p) => !(p as ClaudeProvider).hasProcess());
+      return app.agentModels('claude');
+    },
+    announce: () => void app.reannounce('claude'),
+    toast: (text) => app.emit({ type: 'toast', level: 'success', text }),
+    auto: () => app.store.state.settings.updateAgents !== false,
+  };
+  if (!supported) return undefined;
+  return new AgentUpdater('claude', host, (state) => app.emit({ type: 'agentUpdate.state', state }), { supported, root: opts.root, name: 'Claude Code', exeIn: claudeIn });
 }

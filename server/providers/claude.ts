@@ -229,11 +229,27 @@ function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
 const sdkEffort = (e?: Effort) => (e === 'minimal' ? 'low' : e);
 
 /**
- * The Claude Code binary the SDK starts. The packaged desktop app ships its own copy and points
- * SABLE_CLAUDE_BIN at it (electron/main.ts); otherwise the SDK finds its platform package.
- * Read per call: the desktop shell sets it after this module has loaded.
+ * A newer Claude Code Sable fetched for itself (services/agent-updates.ts): every NEW process starts from
+ * it; running ones keep the binary they started with. Null: the copy the desktop app ships.
  */
-const claudeBinary = () => process.env.SABLE_CLAUDE_BIN || undefined;
+let ownClaude: { prefix: string; exe: string; version: string } | null = null;
+export function useOwnClaude(copy: { prefix: string; exe: string; version: string } | null) {
+  ownClaude = copy;
+}
+export const ownClaudeInUse = () => ownClaude;
+
+/** Where an npm install of the Agent SDK's platform package (`--prefix`) holds its Claude Code, if it does. */
+export function claudeIn(prefix: string): string | undefined {
+  const exe = path.join(prefix, 'node_modules', '@anthropic-ai', `claude-agent-sdk-${process.platform}-${process.arch}`, process.platform === 'win32' ? 'claude.exe' : 'claude');
+  return existsSync(exe) ? exe : undefined;
+}
+
+/**
+ * The Claude Code binary the SDK starts: Sable's own newer copy when it has one, else the copy the
+ * packaged desktop app ships (SABLE_CLAUDE_BIN, set by electron/main.ts); otherwise the SDK finds its
+ * platform package. Read per call: the desktop shell sets it after this module has loaded.
+ */
+export const claudeBinary = () => ownClaude?.exe ?? (process.env.SABLE_CLAUDE_BIN || undefined);
 
 /** Whether a version the CLI reports ("2.1.325", "2.2.0-beta.1") is at least `min`; anything unreadable is not. */
 export function atLeast(version: unknown, min: readonly number[]): boolean {
@@ -327,6 +343,11 @@ export class ClaudeProvider implements Provider {
   limitResetCommand() {
     const bin = claudeBinary() ?? 'claude';
     return { bin, args: ['/limit-reset'], env: this.env(), line: resetLine(bin, this.configDir) };
+  }
+
+  /** A process of this account runs (a chat's or the warm one): it keeps its binary and its model list until it starts again. */
+  hasProcess(): boolean {
+    return !!this.warm || [...this.sessions].some((s) => !!s.liveQuery());
   }
 
   private historyWaiters = new Map<string, Set<() => void>>();
