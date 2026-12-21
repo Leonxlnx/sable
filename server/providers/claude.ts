@@ -4809,7 +4809,7 @@ class ClaudeSession implements ProviderSession {
     if (m.task_id && !this.currentTaskRun(m)) return;
     switch (m.subtype) {
       case 'init': {
-        // The bundled CLI (2.1.325) implements for_user_message_uuids; older ones ignore unknown
+        // Claude Code implements for_user_message_uuids since 2.1.325; older ones ignore unknown
         // fields. From that version on, not that version alone: the next SDK update would otherwise
         // turn "Send now" and the deadline off without a word.
         this.scopedInterrupt = atLeast(m.claude_code_version, [2, 1, 325]);
