@@ -50,6 +50,7 @@ import { BROWSER_CORE, BROWSER_DESCRIPTIONS, BROWSER_HINT, BROWSER_INPUT_SCHEMAS
 import { DEVICE_CORE, DEVICE_DESCRIPTIONS, DEVICE_HINT, DEVICE_INPUT_SCHEMAS, DEVICE_NAMESPACE, DEVICE_NAMESPACE_DESCRIPTION, DEVICE_OPS, DEVICE_TOOLS, deviceDynamicAnswer, deviceEnabled, deviceOp } from './device-tool';
 import { CodexRpc, RpcError, UnissuedRpcError, resolveCodexCommand, type ExitInfo } from './codex-rpc';
 import { withDeadline } from '../util/deadline';
+import { quietProgramsPrompt } from '../util/quiet-consoles';
 import { serviceTierFor } from './codex-map';
 import { AGENT_INPUT_SCHEMA, AGENT_TOOLS, agentOfTool, delegateOrder, agentToolDescription, readAgentCall } from './agent-tool';
 import { PROFILE_DESCRIPTION, PROFILE_INPUT_SCHEMA, PROFILE_TOOL, isProfileTool, profileDynamicAnswer } from './profile-tool';
@@ -965,7 +966,7 @@ export class CodexProvider implements Provider {
    */
   async developerInstructions(cwd: string, meta?: Pick<SessionMeta, 'options' | 'custom' | 'disk'> & { id?: string; providerSessionId?: string }): Promise<string | undefined> {
     const settings = this.ctx.settings?.();
-    const ours = [settings?.conciseReplies === false ? '' : CONCISE_REPLIES_PROMPT, widgetsEnabled(settings) ? WIDGET_FENCE_HINT : '', meta && browserTabEnabled(meta) ? BROWSER_HINT : '', meta && deviceEnabled(meta) ? DEVICE_HINT : '', this.profileText(meta), this.customText(meta), this.diskText(meta), chatReplyInstruction(settings, meta), this.ctx.selfControl ? selfControlInstruction(settings, meta) : ''].filter(Boolean).join('\n\n');
+    const ours = [settings?.conciseReplies === false ? '' : CONCISE_REPLIES_PROMPT, widgetsEnabled(settings) ? WIDGET_FENCE_HINT : '', meta && browserTabEnabled(meta) ? BROWSER_HINT : '', meta && deviceEnabled(meta) ? DEVICE_HINT : '', this.profileText(meta), this.customText(meta), this.diskText(meta), chatReplyInstruction(settings, meta), this.ctx.selfControl ? selfControlInstruction(settings, meta) : '', quietProgramsPrompt()].filter(Boolean).join('\n\n');
     if (!ours) return undefined;
     let own: string | undefined;
     try {

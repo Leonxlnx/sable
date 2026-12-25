@@ -315,7 +315,8 @@ export class AgentUpdater {
     const checkedAt = Date.now();
     if (current && !newer(latest, current)) {
       this.set({ status: 'idle', current, source: own ? 'own' : 'global', latest: undefined, error: undefined, retryAt: undefined, checkedAt });
-      await prune(this.opts.root, own?.version, 1, this.fetching, this.opts.exeIn);
+      // None in use: the last copy goes too (its 310 MB lay on the disk unused for good).
+      await prune(this.opts.root, own?.version, own ? 1 : 0, this.fetching, this.opts.exeIn);
       this.arm(every);
       return this.state;
     }

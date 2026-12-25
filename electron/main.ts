@@ -10,6 +10,7 @@ import { RequestFlood, toSlow } from './guest-busy';
 import { GuestLog, watchGuestRequests } from './guest-log';
 import { bootMark } from '../server/util/boot';
 import { fixPathFromLoginShell } from '../server/util/login-env';
+import { useQuietConsoles } from '../server/util/quiet-consoles';
 import { pageHeaders as csp } from './csp';
 import { pickFolder, type ShowFolderDialog } from './folder';
 import { preferredPort } from './port';
@@ -105,6 +106,8 @@ if (!process.env.SABLE_CLAUDE_BIN) {
   const bin = app.isPackaged ? path.join(process.resourcesPath, 'claude', exe) : path.join(app.getAppPath(), 'dist-resources', 'claude', exe);
   if (existsSync(bin)) process.env.SABLE_CLAUDE_BIN = bin;
 }
+// What agents start in the background opens no console windows (Windows; server/util/quiet-consoles.ts).
+useQuietConsoles(process.env.SABLE_HOME ?? path.join(app.getPath('home'), '.sable'));
 if (screenshotFile || perfRun) {
   // Keep rendering when the window is covered or the display is off, so the capture is never blank.
   app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');

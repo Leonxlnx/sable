@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { boundedLines } from '../util/lines';
 import { cliCommand } from '../util/proc';
+import { quietConsoles } from '../util/quiet-consoles';
 import { killTree } from './codex-rpc';
 
 /** The largest ACP frame kept (a replayed conversation's update with a long tool output fits well within it). */
@@ -102,7 +103,7 @@ export class AcpClient {
   static async start(opts: { log: (...a: unknown[]) => void; clientVersion: string; env?: NodeJS.ProcessEnv; initTimeoutMs?: number }): Promise<AcpClient> {
     const cmd = opencodeCommand(['acp'], opts.env);
     opts.log('[opencode] spawning', cmd.file, cmd.args.join(' '));
-    const child = spawn(cmd.file, cmd.args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, shell: cmd.shell, env: cmd.env });
+    const child = spawn(cmd.file, cmd.args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, shell: cmd.shell, env: quietConsoles(cmd.env) });
     const acp = new AcpClient(child, opts.log);
     try {
       acp.init = await acp.request(

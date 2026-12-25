@@ -64,6 +64,7 @@ import { carryClaudeConversation } from '../accounts/handover';
 import { agentOrigin, chatReplyInstruction, CONCISE_REPLIES_PROMPT, selfControlInstruction, selfToolsFor, STEER_FIRST_BLOCK } from '../../shared/protocol';
 import { UNTIL_INPUT_END, nativePersonalPrompt, nativePersonalWords, endsWithSteerNote, syntheticOf, withoutHandover, HANDOVER_JOIN, STEER_NOW_BLOCK, isAuthFailure, isCompactOutput, isStandIn, parseSynthetic, stripWrappers, syntheticLine } from '../../shared/synthetic';
 import { widgetServer } from './claude-widget';
+import { quietProgramsPrompt } from '../util/quiet-consoles';
 import { BROWSER_HINT, BROWSER_TOOL_IDS, browserTabEnabled, cleanToolInput, streamsInput } from './browser-tool';
 import { DEVICE_HINT, DEVICE_TOOL_IDS, deviceEnabled } from './device-tool';
 import { WIDGET_FENCE_HINT, WIDGET_SERVER, WIDGET_TOOL_ID, widgetsEnabled } from './widget-tool';
@@ -733,7 +734,7 @@ export class ClaudeProvider implements Provider {
   /** Sable's standing instructions for a chat's agent: reply first, and what Sable's own tools are for (never children, checks or the Customize chat). */
   standing(meta?: Pick<SessionMeta, 'options' | 'custom' | 'disk'> & { id?: string }): string {
     const st = this.ctx.settings?.();
-    return [chatReplyInstruction(st, meta), this.ctx.selfControl ? selfControlInstruction(st, meta) : ''].filter(Boolean).join('\n\n');
+    return [chatReplyInstruction(st, meta), this.ctx.selfControl ? selfControlInstruction(st, meta) : '', quietProgramsPrompt()].filter(Boolean).join('\n\n');
   }
 
   /** Sable's own tools this chat's agent gets: reading always, acting while "Let agents use Sable" is on. */

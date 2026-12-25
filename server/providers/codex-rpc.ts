@@ -7,6 +7,7 @@ import { homedir } from 'node:os';
 import { authGate, gateKey, GATE } from '../core/auth-gate';
 import type { AuthScope, EndReason } from '../core/auth-journal';
 import { cliCommand, killTree as stopTree, retireReader } from '../util/proc';
+import { quietConsoles } from '../util/quiet-consoles';
 import { trustedPathDirs } from '../util/which';
 
 /**
@@ -269,7 +270,7 @@ export class CodexRpc {
         stdio: ['pipe', 'pipe', 'pipe'],
         windowsHide: true,
         shell: cmd.shell,
-        env: cmd.env,
+        env: quietConsoles(cmd.env, { sandboxed: true }),
       });
     } catch (err) {
       leave();

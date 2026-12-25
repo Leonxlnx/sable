@@ -8,6 +8,7 @@ import { record, type AuthScope, type EndReason } from './auth-journal';
 import { PassThrough } from 'node:stream';
 import { isAuthFailure } from '../../shared/synthetic';
 import { retireReader, terminateDelegateProcess } from '../util/proc';
+import { quietConsoles } from '../util/quiet-consoles';
 
 /**
  * Schedules Sable-owned starts per config folder. Refreshes inside a CLI and processes
@@ -397,7 +398,7 @@ export class GatedProcess extends EventEmitter {
     }
     let child: ChildProcess;
     try {
-      child = spawn(this.o.command, this.o.args, { cwd: this.o.cwd, env: this.o.env as NodeJS.ProcessEnv, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+      child = spawn(this.o.command, this.o.args, { cwd: this.o.cwd, env: quietConsoles(this.o.env) as NodeJS.ProcessEnv, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     } catch (err) {
       leave();
       this.emit('error', err as Error);

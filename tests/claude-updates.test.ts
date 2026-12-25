@@ -126,6 +126,7 @@ describe("Sable's own copy of Claude Code", () => {
     const s = await u.run(false);
     expect(s).toMatchObject({ status: 'idle', current: '2.1.360', source: 'global' });
     expect(claudeBinary()).toBe(shipped());
+    expect(readdirSync(root())).toEqual([]);
   });
 
   it('up to date with what the app ships: nothing is fetched', async () => {
