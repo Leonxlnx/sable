@@ -36,7 +36,7 @@ describe("an agent's environment", () => {
 
   it('names the file, which is written first; a second start changes nothing', () => {
     useQuietConsoles(dir);
-    const env = quietConsoles({ PATH: 'x' }, win);
+    const env = quietConsoles<Record<string, string | undefined>>({ PATH: 'x' }, win);
     expect(env).toEqual({ PATH: 'x', NODE_OPTIONS: requireOption(file()) });
     expect(env.NODE_OPTIONS).toMatch(/^--require "[^"\\]+\/quiet-consoles\.cjs"$/);
     expect(readFileSync(file(), 'utf8')).toBe(QUIET_CONSOLES);
@@ -63,7 +63,7 @@ describe("an agent's environment", () => {
 
   it("in Codex's sandbox only from inside the person's profile, which that user can read", () => {
     useQuietConsoles(path.join(dir, 'home', '.sable'));
-    const env = { PATH: 'x' };
+    const env: Record<string, string | undefined> = { PATH: 'x' };
     expect(quietConsoles(env, { ...win, sandboxed: true, profile: path.join(dir, 'other') })).toBe(env);
     expect(quietConsoles(env, { ...win, sandboxed: true, profile: path.join(dir, 'home') }).NODE_OPTIONS).toContain('quiet-consoles.cjs');
   });
