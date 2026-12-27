@@ -3120,6 +3120,16 @@ class ClaudeSession implements ProviderSession {
     return waiting.map(([, id]) => id).filter(id => recalled.has(id));
   }
 
+  /** Claude Code's own Ctrl+B, for the root steps under way (a command, a sub-agent), never for a helper's own. */
+  async makeWay(signal: AbortSignal): Promise<boolean> {
+    const q = this.q as (Query & { backgroundTasks?: (toolUseId?: string) => Promise<boolean> }) | undefined;
+    if (!q || typeof q.backgroundTasks !== 'function' || this.interrupted || !this.rt.turnActive) return false;
+    const steps = [...this.rt.foregroundSteps()].filter((it) => it.status === 'running' && (it.kind === 'bash' || it.kind === 'agent'));
+    const moved = await Promise.all(steps.map((it) => withTimeout(Promise.resolve(q.backgroundTasks!(it.id)), 3_000, 'backgroundTasks').catch(() => false)));
+    signal.throwIfAborted();
+    return moved.includes(true);
+  }
+
   async interruptSteer(signal: AbortSignal) {
     const target = this.steerTarget;
     this.steerTarget = undefined;

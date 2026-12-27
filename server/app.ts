@@ -159,6 +159,13 @@ const still = (ctx?: CallContext) => {
 export class NotNow extends Error {}
 type DeliveryFields = Partial<Pick<UserItem, 'until' | 'id' | 'submitPrint' | 'ts' | 'steerAttempts' | 'steerOrder'>> & { submitId?: string; steerNow?: () => void };
 
+/** An interruption for a waiting message would end the chat's background helpers with the step. */
+class HelpersAtWork extends NotNow {
+  constructor() { super('Its helpers would stop with an interruption. The agent reads this at its next step.'); }
+}
+/** How long a message whose step went to the background is waited for: the agent reads it with that step's answer. */
+const MADE_WAY_MS = 8_000;
+
 class DeliveryMissed extends Error {}
 class DeliveryUncertain extends Error {
   /** `item`: the message whose reading was not confirmed. */
@@ -2056,7 +2063,8 @@ export class App {
           } catch (err) {
             if (rt.get(id) !== card || card.state !== 'queued') return;
             const reason = (err as Error).message;
-            if (!retry && !rt.stopRequested && !/timed out|stopped|closed|process changed/i.test(reason)) arm(true, reason);
+            // Kept for its helpers, it is looked at again and again: the next command it waits on can make way.
+            if (err instanceof HelpersAtWork && !rt.stopRequested || !retry && !rt.stopRequested && !/timed out|stopped|closed|process changed/i.test(reason)) arm(true, reason);
             else rt.patch<UserItem>(id, { steerWait: { ...card.steerWait, autoAt: undefined, reason } });
           }
         };
@@ -6800,6 +6808,20 @@ export class App {
     const control = new AbortController();
     this.steerControls.set(rt, control);
     try {
+      // The command or sub-agent it waits on goes on in the background and the agent reads the message
+      // now: nothing is interrupted.
+      if (await handle.makeWay?.(control.signal)) {
+        const waiting = () => rt.get<UserItem>(itemId)?.state === 'queued';
+        for (const end = Date.now() + MADE_WAY_MS; waiting() && !ended && Date.now() < end;) {
+          await new Promise((r) => setTimeout(r, 50));
+          control.signal.throwIfAborted();
+        }
+        if (!waiting()) return { ok: true };
+        check();
+      }
+      // An interruption ends the sub-agents and workflows in the background too (Claude Code 2.1.354; ten of
+      // them on 27 Dec). They are never the price of a message: it waits for the agent's next step.
+      if (!ended && rt.turnActive && handle.liveWork?.().agents) throw new HelpersAtWork();
       const ids = await handle.recallSteers(itemId, check, control.signal, automatic);
       if (!ids.length) {
         if (rt.get(itemId) === card && card.state === 'queued') rt.patch<UserItem>(itemId, { steerWait: { ...card.steerWait, reason: 'Claude did not confirm withdrawal.' } });

@@ -109,6 +109,8 @@ export interface ProviderSession {
   /** Recall still-unread steers from the provider queue. Only confirmed withdrawals may be sent again. */
   recallSteers?(itemId: string, check: () => void, signal?: AbortSignal, automatic?: boolean): Promise<string[]>;
   interruptSteer?(signal: AbortSignal): Promise<void>;
+  /** The steps a waiting message waits on go on in the background, so the agent reads the message at once and nothing is cut. False when none of them can. */
+  makeWay?(signal: AbortSignal): Promise<boolean>;
   wasWithdrawn?(itemId: string): boolean;
   stillQueued?(uuid: string): boolean;
   interrupt(): Promise<void>;

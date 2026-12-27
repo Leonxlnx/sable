@@ -206,12 +206,17 @@ export class SessionRuntime {
   get hasUnreadSteer() { return this.waitingSteers.size > 0; }
 
   private foregroundStep() {
+    for (const step of this.foregroundSteps()) return step.id;
+  }
+
+  /** The root steps of the running turn that are under way in the foreground, the newest first. */
+  *foregroundSteps(): Generator<ToolItem> {
     for (let n = this.items.length - 1; n >= 0; n--) {
       const it = this.items[n];
       if (it.parentId) continue;
       if (it.type === 'turn' || it.type === 'user' && it.state !== 'queued') break;
       if (it.type === 'tool' && !it.check && !worksInBackground(it) && !runsTask(it) &&
-        (it.status === 'running' || it.status === 'pending' || it.status === 'awaiting')) return it.id;
+        (it.status === 'running' || it.status === 'pending' || it.status === 'awaiting')) yield it;
     }
   }
 

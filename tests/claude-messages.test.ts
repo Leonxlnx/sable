@@ -2913,6 +2913,44 @@ describe('interrupt and send now', () => {
     expect(h.rt.queue).toEqual([]);
   });
 
+  it('moves the step the message waits on to the background: the agent reads it at once, nothing is interrupted (27 Dec)', async () => {
+    const h = await waitingSteer();
+    const moved: (string | undefined)[] = [];
+    Object.assign((h.rt.handle as unknown as Session).q as Obj, { backgroundTasks: async (id?: string) => {
+      moved.push(id);
+      setTimeout(() => h.replay(h.uuid, h.card.text), 30);
+      return true;
+    } });
+    expect(await h.now()).toEqual({ ok: true });
+    expect(moved).toEqual([h.tool.id]);
+    expect(h.rt.get<UserItem>(h.card.id)?.state).toBe('sent');
+    expect(h.interrupt).not.toHaveBeenCalled();
+    expect(h.request).not.toHaveBeenCalled();
+    expect(h.rt.turnActive).toBe(true);
+    expect(h.pushed).toHaveLength(2);
+  });
+
+  it('never interrupts while background helpers would end with it, by hand or by itself, and goes on trying', async () => {
+    const h = await waitingSteer(40);
+    let movable = false;
+    const asked = vi.fn(async (_id?: string) => {
+      if (movable) setTimeout(() => h.replay(h.uuid, h.card.text), 10);
+      return movable;
+    });
+    const handle = h.rt.handle as unknown as Session & { liveWork(): Obj };
+    Object.assign(handle.q as Obj, { backgroundTasks: asked });
+    handle.liveWork = () => ({ turn: true, agents: 10, commands: 0 });
+    await until(() => !!h.rt.get<UserItem>(h.card.id)?.steerWait?.reason, 'the reason on the card');
+    expect(h.rt.get<UserItem>(h.card.id)?.steerWait).toMatchObject({ reason: expect.stringContaining('Its helpers would stop'), autoAt: expect.any(Number) });
+    await expect(h.now()).rejects.toThrow('Its helpers would stop with an interruption');
+    expect(h.interrupt).not.toHaveBeenCalled();
+    expect(h.request).not.toHaveBeenCalled();
+    movable = true;
+    await until(() => h.rt.get<UserItem>(h.card.id)?.state === 'sent', 'the message read', 12_000);
+    expect(h.interrupt).not.toHaveBeenCalled();
+    expect(asked.mock.calls.length).toBeGreaterThanOrEqual(3);
+  }, 20_000);
+
   it('leaves a steer already taken by the SDK alone, even if its replay arrives late', async () => {
     const h = await waitingSteer();
     h.request.mockResolvedValueOnce({ response: { cancelled: false } });
