@@ -11,7 +11,7 @@
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS, type BridgeEvent, type SessionMeta, type UserItem } from '@shared/protocol';
 import { App } from '../server/app';
 import { SessionRuntime } from '../server/core/runtime';
@@ -550,7 +550,7 @@ describe('Codex: a fast turn that ends while turn/start is still out', () => {
     let release!: (v: unknown) => void;
     const h = await codexWith({ turnStart: () => new Promise((r) => (release = r)) });
     void h.send('first');
-    await tick();
+    await vi.waitFor(() => expect(release).toBeDefined(), 10_000);
     // The thread's idle from before this turn began, delivered while the start is out.
     h.status('idle');
     release({ turn: { id: 'turn1' } });
