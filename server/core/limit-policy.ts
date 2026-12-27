@@ -39,6 +39,26 @@ export function backgroundLimitDue(o: { first: number; last: number; now: number
   return Math.max(0, at - o.now);
 }
 
+// ── a continuation that did not happen at once ──
+//
+// Continue at a limit is owed until it happened. Work that ends by itself at the limit (a workflow whose
+// agents were all refused) leaves the agent's process saying it runs for a while; on a busy computer that
+// is far longer than a moment. The move waits for it, then stops that process: whatever it still wants
+// to do is refused by the same limit. A move that is put off or fails all the same is tried again, and one
+// that failed for good waits for the account's own reset, so the chat never rests on its button.
+
+/** How long a move at a limit waits for the agent to come to rest by itself before its process is stopped. */
+export const LIMIT_REST_MS = 20_000;
+/** A continuation at a limit that did not happen is tried again after these, then every time after the last. */
+export const LIMIT_RETRY_MS = [5_000, 15_000, 30_000, 60_000, 120_000, 300_000];
+/** After this many tries that failed (not: that were put off) the chat waits for the account's reset instead. */
+export const LIMIT_FAILURES_MAX = 5;
+/** And after this many tries of any kind (about two hours). */
+export const LIMIT_TRIES_MAX = 30;
+
+/** Milliseconds until the `nth` retry (from 0). */
+export const limitRetryMs = (nth: number, waits: readonly number[] = LIMIT_RETRY_MS) => waits[Math.min(Math.max(0, nth), waits.length - 1)];
+
 /** At most this many background agents are named to the agent after a move, each cut to `NAME_MAX` characters. */
 const NAMES_MAX = 12;
 const NAME_MAX = 90;

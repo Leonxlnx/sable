@@ -11,6 +11,7 @@ type Event = { event: 'start'; reason: StartReason; process: number; alive: numb
   | { event: 'wait' | 'enter' | 'leave'; reason: StartReason; pid?: number }
   | { event: 'status-answer'; answer: 'in' | 'out' | 'unknown'; pid?: number }
   | { event: 'refused'; pid?: number; alive?: number; processes?: { process: number; pid?: number; ageMs: number }[] }
+  | { event: 'limit'; step: 'put-off' | 'failed' | 'moved' | 'unconfirmed' | 'gave-up'; tries: number; pid?: number }
   | { event: 'status' | 'retry' | 'signed-out' | 'signed-in' | 'wake' | 'quit-deadline'; pid?: number };
 export type JournalRow = Event & { at: number; run: string; agent?: ProviderId; accountId?: string; folder?: number };
 export interface AuthScope {

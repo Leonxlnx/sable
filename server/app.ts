@@ -69,7 +69,7 @@ import { chatRecord } from './core/state-recovery';
 import { DiskCache } from './core/cache';
 import { amended, isGuess } from './core/caps-guess';
 import { isLight, recentStart, RECENT_TURNS, sessionPatchForJson, SNAPSHOT_THRESHOLD, snapshotEnd, snapshotPage } from './core/trim';
-import { BACKGROUND_LIMIT_SETTLE_MS, backgroundLimitDue, CAP_GRACE_MS, CAP_START_MS, CAP_TURN_GRACE_MS, capReached, capReason, capStopWindow, creditsKey, decideAtLimit, dueResets, hasCap, heldMove, limitStoppedAgents, nextResetAlert, readingShowsRoom, RETURN_AT_START_MS, RETURN_RECHECK_MS, returnRetryMs, returnsAtStart, returnTarget, runningOnCredits } from './core/limit-policy';
+import { BACKGROUND_LIMIT_SETTLE_MS, backgroundLimitDue, CAP_GRACE_MS, CAP_START_MS, CAP_TURN_GRACE_MS, capReached, capReason, capStopWindow, creditsKey, decideAtLimit, dueResets, hasCap, heldMove, LIMIT_FAILURES_MAX, LIMIT_REST_MS, LIMIT_TRIES_MAX, limitRetryMs, limitStoppedAgents, nextResetAlert, readingShowsRoom, RETURN_AT_START_MS, RETURN_RECHECK_MS, returnRetryMs, returnsAtStart, returnTarget, runningOnCredits } from './core/limit-policy';
 import { rankAccount } from '../shared/use-first';
 import { defaultChatsRoot, makeChatFolder, removeEmptyChatFolder } from './core/chats';
 import { speedFor, startSpeedFor } from '../shared/speed';
@@ -161,7 +161,8 @@ type DeliveryFields = Partial<Pick<UserItem, 'until' | 'id' | 'submitPrint' | 't
 
 class DeliveryMissed extends Error {}
 class DeliveryUncertain extends Error {
-  constructor() { super('The agent did not confirm this message. Check its reply before continuing by hand.'); }
+  /** `item`: the message whose reading was not confirmed. */
+  constructor(readonly item: UserItem) { super('The agent did not confirm this message. Check its reply before continuing by hand.'); }
 }
 
 /** When the last thing in a timeline happened: the latest start or end of any of its items (undefined when empty). */
@@ -257,7 +258,7 @@ export interface AppOptions {
   /** How long a compaction before a move to another account may take (tests shorten it). */
   compactTimeoutMs?: number;
   /** How long a limit met by background work waits for the next refusal, and at most (`core/limit-policy.ts`; tests shorten them). */
-  backgroundLimitMs?: { settle: number; max: number };
+  backgroundLimitMs?: { settle: number; max: number; /** `LIMIT_REST_MS` */ rest?: number; /** `LIMIT_RETRY_MS` */ retry?: number[] };
   /** Tests: how long background work may hold a move off an account past its cap (`CAP_GRACE_MS`). */
   capGraceMs?: number;
   /** Tests: how long a running turn goes on past its account's cap before it is ended there (`CAP_TURN_GRACE_MS`). */
@@ -394,7 +395,7 @@ export class App {
   private userHome: string;
   private loginTimeoutMs: number;
   private compactTimeoutMs: number;
-  private backgroundLimitMs?: { settle: number; max: number };
+  private backgroundLimitMs?: AppOptions['backgroundLimitMs'];
   private capGraceMs: number;
   private capTurnGraceMs: number;
   private capStartMs: number;
@@ -2934,7 +2935,7 @@ export class App {
     try {
       await this.sendWithHandover(rt, handle, item, check, false, finish, () => finish('uncertain'));
       const outcome = await boundedBy(received, 90_000, 'uncertain' as const);
-      if (outcome === 'uncertain') throw new DeliveryUncertain();
+      if (outcome === 'uncertain') throw new DeliveryUncertain(item);
       if (!outcome) {
         check();
         throw new DeliveryMissed('The agent ended before confirming the message.');
@@ -3836,6 +3837,8 @@ export class App {
     const detail = `${(err as Error).message}\nThis chat stays on ${this.accountLabel(rt.meta.provider, rt.meta.accountId ?? DEFAULT_ACCOUNT)}.`;
     if (rt.meta.status === 'error' && !rt.turnActive) rt.update({ status: 'idle', lastError: undefined });
     const card = rt.items.findLast((i): i is NoticeItem => i.type === 'notice' && !!i.limit?.moving && !i.limit.continuedWith);
+    // Said once, however often the move is tried again (`oweLimit`).
+    if (card?.detail?.includes(`${text}\n${detail}`)) return;
     if (card) rt.patch<NoticeItem>(card.id, { detail: [card.detail, text, detail].filter(Boolean).join('\n') });
     else rt.notice('info', text, detail);
   }
@@ -3916,22 +3919,142 @@ export class App {
   }
 
   /**
-   * A limit card that named the next account but did not move because a turn ran when it was decided
-   * (Claude Code woke by itself during the wait) is decided again once the chat rests, so continue at a
-   * limit never ends with the chat resting on the account at its limit. Never after the person's Stop.
+   * Limit cards whose continuation is still owed (continue at a limit): one that named the next account
+   * but did not move (a turn ran when it was decided, the agent's process was still busy, the move
+   * failed), or one that moved and whose carry-on the agent did not confirm (`sent`). Looked at again when
+   * the chat's turn ends and by a timer (`limitRetryMs`), so a chat never rests on the button of a card
+   * Sable was to carry on by itself (27 Dec: one stood there for almost five hours). `stops` and `closes`
+   * are the chat's counts at that moment: never after the person's Stop. `failures`: the tries that
+   * failed, not those that were put off.
    */
-  /** Cards decided with a next account that did not move because a turn ran then, with the chat's Stop count at that moment. */
-  private deferredLimits = new WeakMap<SessionRuntime, { card: string; stops: number }>();
+  private deferredLimits = new Map<SessionRuntime, { card: string; stops: number; closes: number; tries: number; failures: number; sent?: UserItem; timer?: NodeJS.Timeout }>();
+
+  /** The continuation of `card` is owed. False once it was tried too often: the caller ends it another way. */
+  private oweLimit(rt: SessionRuntime, card: string, stops: number, o: { failed?: boolean; sent?: UserItem } = {}): boolean {
+    const was = this.deferredLimits.get(rt);
+    clearTimeout(was?.timer);
+    const again = was?.card === card && was.stops === stops && !!was.sent === !!o.sent ? was : undefined;
+    const tries = again ? again.tries + 1 : 0;
+    const failures = (again?.failures ?? 0) + (o.failed ? 1 : 0);
+    const over = failures >= LIMIT_FAILURES_MAX || tries >= LIMIT_TRIES_MAX;
+    this.journal.record({ agent: rt.meta.provider, accountId: rt.meta.accountId ?? DEFAULT_ACCOUNT }, { event: 'limit', step: over ? 'gave-up' : o.sent ? 'unconfirmed' : o.failed ? 'failed' : 'put-off', tries });
+    if (over) {
+      this.deferredLimits.delete(rt);
+      return false;
+    }
+    // On the account it moved to, a new refusal is a card of its own.
+    if (o.sent && rt.limitCard === card) rt.limitCard = undefined;
+    this.deferredLimits.set(rt, { card, stops, closes: this.closesOf(rt), tries, failures, ...(o.sent ? { sent: o.sent } : {}) });
+    this.armLimit(rt);
+    return true;
+  }
+
+  private armLimit(rt: SessionRuntime) {
+    const owed = this.deferredLimits.get(rt);
+    if (!owed || this.disposed) return;
+    clearTimeout(owed.timer);
+    owed.timer = setTimeout(() => this.limitAgain(rt), limitRetryMs(owed.tries, this.backgroundLimitMs?.retry));
+    owed.timer.unref?.();
+  }
+
+  private forgetLimit(rt: SessionRuntime) {
+    clearTimeout(this.deferredLimits.get(rt)?.timer);
+    this.deferredLimits.delete(rt);
+  }
 
   private limitAgain(rt: SessionRuntime) {
-    const deferred = this.deferredLimits.get(rt);
-    const card = deferred && this.openLimit(rt, deferred.card);
+    const owed = this.deferredLimits.get(rt);
+    if (!owed) return;
+    const card = this.openLimit(rt, owed.card);
     const limit = card?.limit;
-    if (!card || !limit?.next || limit.moving || !this.store.state.settings.continueAtLimit) return;
-    if (rt.turnActive || rt.stopRequested || this.limitPending(rt) || this.moving.has(rt.id) || this.stopsOf(rt) !== deferred.stops) return;
-    if ((limit.accountId ?? DEFAULT_ACCOUNT) !== (rt.meta.accountId ?? DEFAULT_ACCOUNT) || !this.limitHoldsWake(rt)) return;
-    this.deferredLimits.delete(rt);
-    void this.onLimitHit(rt, card, false, 0).catch((err) => this.log('limit follow-up failed', (err as Error).message));
+    const here = rt.meta.accountId ?? DEFAULT_ACCOUNT;
+    // Over: carried on meanwhile, stopped or closed, moved on, switched off, or answered by a turn of the person's.
+    if (!card || !limit?.next || this.disposed || this.sessions.get(rt.id) !== rt || rt.stopRequested || this.stopsOf(rt) !== owed.stops || this.closesOf(rt) !== owed.closes ||
+      !this.store.state.settings.continueAtLimit || (owed.sent ? limit.next !== here : (limit.accountId ?? DEFAULT_ACCOUNT) !== here) || !this.limitHoldsWake(rt)) {
+      this.forgetLimit(rt);
+      // The chat did move there: that is what the card says, whatever came of the carry-on.
+      if (owed.sent && card?.limit?.next) this.closeLimitCards(rt, card.limit.next, card.id);
+      return;
+    }
+    // The agent took the carry-on after all, only later than Sable waited for its word.
+    if (owed.sent && this.workedSince(rt, card)) {
+      this.closeLimitCards(rt, here, card.id);
+      return this.forgetLimit(rt);
+    }
+    if (rt.turnActive || this.limitPending(rt) || this.moving.has(rt.id) || this.switching.has(rt.id) || this.opening.has(rt.id) || this.dispatching.has(rt.id) || (limit.moving && !owed.sent)) return this.armLimit(rt);
+    clearTimeout(owed.timer);
+    void (owed.sent ? this.carryOnAgain(rt, card, owed.sent) : this.onLimitHit(rt, card, false, 0))
+      .catch((err) => this.log('limit follow-up failed', (err as Error).message))
+      // A try that is owed again has put a new entry here; else nothing is owed any more.
+      .finally(() => { if (this.deferredLimits.get(rt) === owed) this.forgetLimit(rt); });
+  }
+
+  /** Whether the agent has said or done anything of its own in the chat since `card` was written. */
+  private workedSince(rt: SessionRuntime, card: NoticeItem): boolean {
+    return rt.items.slice(rt.items.indexOf(card) + 1).some((i) => !i.parentId && ((i.type === 'text' && !!i.text.trim()) || i.type === 'tool' || i.type === 'thinking'));
+  }
+
+  /**
+   * The chat moved at a limit, but the agent on the new account never said it read the carry-on (a
+   * start on a busy computer can take minutes). It goes once more, in a new process: the first one ends
+   * before that, so the message cannot run twice.
+   */
+  private async carryOnAgain(rt: SessionRuntime, card: NoticeItem, item: UserItem) {
+    const here = rt.meta.accountId ?? DEFAULT_ACCOUNT;
+    const stops = this.stopsOf(rt), closes = this.closesOf(rt);
+    const valid = () => !this.disposed && this.sessions.get(rt.id) === rt && this.stopsOf(rt) === stops && this.closesOf(rt) === closes &&
+      (rt.meta.accountId ?? DEFAULT_ACCOUNT) === here && this.openLimit(rt, card.id)?.id === card.id;
+    const release = this.beginDispatch(rt);
+    try {
+      const old = rt.handle;
+      rt.handle = undefined;
+      if (old) await this.closeWriter(rt, here, old, rt.meta.provider, 'move');
+      if (!valid() || rt.turnActive) return;
+      const handle = await this.ensureHandle(rt);
+      if (!valid() || rt.turnActive || rt.handle !== handle) return;
+      const refused = this.refusedMessage(rt, card);
+      if (refused && !this.refusedAllowed(rt, refused)) return;
+      if (refused && item.id === refused.id) this.retryOwners.set(rt, refused.id);
+      if (refused) rt.nextTurnFor = refused.id;
+      try {
+        await this.sendFirstInput(rt, handle, item, () => {
+          if (!valid()) throw new NotNow('The chat no longer waits for this limit.');
+          if (!refused) return;
+          still(this.refusedGuard(rt, refused));
+          this.agentWriteGuard(rt, refused, false, true);
+        }, () => {});
+      } finally {
+        rt.nextTurnFor = undefined;
+      }
+      this.closeLimitCards(rt, here, card.id);
+    } catch (err) {
+      this.retryOwners.delete(rt);
+      if (!valid()) return;
+      this.log('the carry-on after a limit did not go through:', (err as Error).message);
+      if (err instanceof CallerGone || this.oweLimit(rt, card.id, stops, { sent: item, failed: !(err instanceof NotNow) })) return;
+      const open = this.openLimit(rt, card.id);
+      if (open?.limit?.moving) rt.patch<NoticeItem>(open.id, { limit: { ...open.limit, moving: undefined } });
+      rt.notice('info', 'The agent did not start', 'Send any message and it carries on.');
+    } finally {
+      release();
+    }
+  }
+
+  /**
+   * Before a move at a limit: the agent's process often still says it runs after its background work
+   * ended by itself (a workflow whose agents were all refused). It gets a while to say its end or to
+   * begin the turn it wants (which is refused and decides again). Past that it is stopped as background
+   * work at a limit is: what it still wants to do is refused by the same limit. Never under an open
+   * question or permission.
+   */
+  private async restAtLimit(rt: SessionRuntime, go: () => boolean, ms: number) {
+    const busy = () => !rt.turnActive && go() && this.workOf(rt).turn;
+    const end = Date.now() + ms;
+    while (busy() && Date.now() < end) await new Promise((r) => setTimeout(r, 100));
+    const waiting = rt.prompts();
+    if (!busy() || waiting.permissions.length || waiting.questions.length) return;
+    const h = rt.handle as (ProviderSession & { stopBackgroundWork?: (automatic: boolean) => Promise<unknown> }) | undefined;
+    if (h?.stopBackgroundWork) await boundedBy(h.stopBackgroundWork(true).catch(() => {}), MOVE_CLOSE_MS, undefined);
   }
 
   private pendingPersonal(rt: SessionRuntime) {
@@ -3992,11 +4115,13 @@ export class App {
       // No other account takes over: the chat waits for this account's reset and then carries on by itself.
       if (this.store.state.settings.continueAtReset) this.spare.atReset(rt, notice.id);
     }
-    if (moves && rt.turnActive && !stopped()) this.deferredLimits.set(rt, { card: notice.id, stops });
+    if (moves && rt.turnActive && !stopped()) this.oweLimit(rt, notice.id, stops);
     if (!moves || rt.turnActive || stopped()) return;
     if (tried.has(next)) return;
     tried.add(next);
     let moved = false;
+    /** Not moved now, and still to be: put off (the chat was busy) or failed. */
+    let owed: { failed?: boolean } | undefined;
     // This account refused it: a later limit of the same message does not come back here.
     tried.add(accountId);
     this.autoContinued.set(rt, chain);
@@ -4013,7 +4138,7 @@ export class App {
           await this.settleBackground(rt, limit, settleMs);
           const prior = this.accountMoves.get(rt.id);
           if (prior) await prior.catch(() => {});
-          if (rt.turnActive && !stopped()) this.deferredLimits.set(rt, { card: notice.id, stops });
+          if (rt.turnActive && !stopped()) owed = {};
           if (stopped() || rt.turnActive || this.moving.has(rt.id) || !this.openLimit(rt, notice.id) || !open()) return;
           if (!this.store.state.settings.continueAtLimit && !byCap) {
             if (this.store.state.settings.continueAtReset) this.spare.atReset(rt, notice.id);
@@ -4026,14 +4151,20 @@ export class App {
             moved = true;
           } catch (err) {
             this.autoMoveFailed(rt, err, `Could not continue with ${this.accountLabel(provider, next)}`);
+            if (!(err instanceof CallerGone)) owed = { failed: !(err instanceof NotNow) };
           }
         })(),
       );
     } finally {
       if (!moved) tried.delete(next);
-      // Not moved after all (it failed, or something took over): the notice offers the move again.
+      // Not moved after all (it failed, or something took over): the notice offers the move again. Moved
+      // with its carry-on not confirmed yet, it still says it goes on: Sable sends that again.
       const card = rt.get<NoticeItem>(notice.id);
-      if (card?.limit?.moving) rt.patch<NoticeItem>(notice.id, { limit: { ...card.limit, moving: undefined } });
+      const pending = this.deferredLimits.get(rt);
+      if (card?.limit?.moving && !(pending?.sent && pending.card === notice.id)) rt.patch<NoticeItem>(notice.id, { limit: { ...card.limit, moving: undefined } });
+      if (moved && !pending?.sent) this.journal.record({ agent: provider, accountId }, { event: 'limit', step: 'moved', tries: pending?.tries ?? 0 });
+      // It failed again and again: the chat carries on where it is once this account's window resets.
+      if (owed && !moved && open() && !stopped() && this.openLimit(rt, notice.id) && !this.oweLimit(rt, notice.id, stops, owed)) this.spare.atReset(rt, notice.id);
     }
   }
 
@@ -4417,6 +4548,7 @@ export class App {
   /** A chat closed or let go: its limit decision and its return wait for nothing any more (review wave 16, #10). */
   private dropLimitTimers(rt: SessionRuntime) {
     this.refusalQueues.delete(rt);
+    this.forgetLimit(rt);
     const bg = this.bgLimits.get(rt.id);
     if (bg) clearTimeout(bg.timer);
     this.bgLimits.delete(rt.id);
@@ -5366,6 +5498,12 @@ export class App {
       if (current !== (rt.meta.accountId ?? DEFAULT_ACCOUNT) || this.stopsOf(rt) !== stops) throw new NotNow('The chat changed while checking the account.');
     }
     if (rt.meta.lane) await this.lanes.ready(rt);
+    // At a limit a process that only says it runs does not hold the move for long: by itself it waits a
+    // while for its end, at the person's click a moment (`restAtLimit`).
+    if (requested && opts.retry && current !== accountId) {
+      const rest = this.backgroundLimitMs?.rest ?? LIMIT_REST_MS;
+      await this.restAtLimit(rt, () => !this.disposed && this.sessions.get(rt.id) === rt && this.closesOf(rt) === closes && this.stopsOf(rt) === stops, opts.automatic ? rest : Math.min(rest, LIVE_TURN_SETTLE_MS));
+    }
     // One transition at a time, never under work (review wave 8, #10; D-moves).
     await this.settleLiveTurn(rt);
     live();
@@ -6229,10 +6367,13 @@ export class App {
     } catch (err) {
       this.retryOwners.delete(rt);
       // An unnamed completion may already have answered on the destination. Keep its transcript
-      // and the open refusal for a deliberate retry. Only a known miss rolls back.
-      if (err instanceof DeliveryUncertain) rt.notice('info', 'Delivery unconfirmed', err.message);
-      else await closeFailedDestination();
-      throw err;
+      // and the open refusal for a deliberate retry. Only a known miss rolls back. A move Sable made by
+      // itself at a limit did happen: its carry-on is looked at again and sent once more (`carryOnAgain`).
+      if (!(err instanceof DeliveryUncertain && opts.automatic && open && this.oweLimit(rt, open.id, stops, { sent: err.item }))) {
+        if (err instanceof DeliveryUncertain) rt.notice('info', 'Delivery unconfirmed', err.message);
+        else await closeFailedDestination();
+        throw err;
+      }
     }
     this.endedByMove(rt, ended, label);
     if (opts.limitReturn) this.armReturn(rt);
@@ -6916,7 +7057,7 @@ export class App {
   /** Includes work admitted before a provider has published its first turn or task. */
   get preparingWork() {
     return !!(this.journal.busy || this.sending.size || this.dispatching.size || this.opening.size || this.switching.size ||
-      this.moving.size || this.firstInputs.size || this.limitDecisions.size || this.bgLimits.size);
+      this.moving.size || this.firstInputs.size || this.limitDecisions.size || this.bgLimits.size || this.deferredLimits.size);
   }
 
   private async ensureHandle(rt: SessionRuntime, forMove = false, reportDeadline?: number) {

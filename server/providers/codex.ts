@@ -2947,8 +2947,9 @@ class CodexSession implements ProviderSession {
    * the app-server. `failed`: the spawn steps one of whose sub-agents could not be stopped (review
    * wave 17, #6): they keep working, and the bridge says so.
    */
-  async stopBackgroundWork(only?: string): Promise<{ failed: string[] }> {
-    const live = [...this.receiverLive].filter((tid) => only === undefined || this.receivers.get(tid) === only);
+  async stopBackgroundWork(only?: string | boolean): Promise<{ failed: string[] }> {
+    // At a limit the bridge says here whether Sable stops them by itself (as to Claude Code's session): that names no step.
+    const live = [...this.receiverLive].filter((tid) => typeof only !== 'string' || this.receivers.get(tid) === only);
     const spawnsOf = (tids: string[]) => [...new Set(tids.map((t) => this.receivers.get(t)).filter((x): x is string => !!x))];
     if (!live.length) return { failed: [] };
     let rpc: CodexRpc;

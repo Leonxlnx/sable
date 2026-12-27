@@ -307,6 +307,21 @@ it.each(['completed', 'idle', 'trailing item', 'unrelated stored turn', 'unident
   expect(codex.count('thread/unsubscribe')).toBeGreaterThanOrEqual(2);
 });
 
+it('stops the sub-agents still working at a plan limit, asked as the bridge asks it', async () => {
+  const h = await codexFake({ turnsList: () => ({ data: [{ id: 'subturn', status: 'inProgress' }] }) });
+  await h.send('review');
+  h.notify('item/completed', { threadId: 'th1', turnId: 'turn1', item: { id: 'spawn', type: 'collabAgentToolCall', tool: 'spawnAgent', status: 'completed',
+    receiverThreadIds: ['receiver'], agentsStates: { receiver: { status: 'running' } } } });
+  h.notify('turn/started', { threadId: 'receiver', turn: { id: 'subturn' } });
+  h.complete('turn1');
+  // The bridge's word that Sable stops them by itself (`stopLiveBackground`) names no step.
+  const stopped = (h.rt.handle as unknown as { stopBackgroundWork(automatic: boolean): Promise<{ failed: string[] }> }).stopBackgroundWork(true);
+  await until(() => h.count('turn/interrupt') === 1, 'the receiver interrupted');
+  expect(h.calls.find(c => c.method === 'turn/interrupt')?.params).toEqual({ threadId: 'receiver', turnId: 'subturn' });
+  h.notify('turn/completed', { threadId: 'receiver', turn: { id: 'subturn', status: 'interrupted' } });
+  expect((await stopped).failed).toEqual([]);
+});
+
 it('keeps an idle quit interrupt open for the definitive Codex completion', async () => {
   const h = await codexFake({ turnsList: () => ({ data: [{ id: 'turn1', status: 'inProgress' }] }) });
   await h.send('review');
